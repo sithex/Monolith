@@ -1060,3 +1060,110 @@ fn commands_rs_is_adapters_only() {
         );
     }
 }
+
+#[test]
+fn p4_icon_glyphs_and_schemes_catalog_are_valid_json() {
+    let glyphs: Value = serde_json::from_str(crate::schemes::ICON_GLYPHS_JSON).unwrap();
+    let active: Value = serde_json::from_str(crate::schemes::ACTIVE_ICON_GLYPHS_JSON).unwrap();
+    assert!(glyphs.get("terminal").is_some());
+    assert!(glyphs.get("settings").is_some());
+    assert!(glyphs.get("coffee").is_some());
+    assert!(active.as_object().is_some_and(|o| !o.is_empty()));
+
+    let schemes: Value = serde_json::from_str(&crate::schemes::schemes_catalog_json()).unwrap();
+    assert_eq!(schemes.as_array().unwrap().len(), 29);
+}
+
+#[test]
+fn p4_focus_plan_explicit_vs_hover_vs_collapse() {
+    use crate::window_region::FocusPlan;
+    assert_eq!(
+        FocusPlan::plan(IslandMode::Large, true),
+        FocusPlan::Activate
+    );
+    assert_eq!(FocusPlan::plan(IslandMode::Large, false), FocusPlan::Keep);
+    assert_eq!(FocusPlan::plan(IslandMode::Hover, true), FocusPlan::Release);
+    assert_eq!(
+        FocusPlan::plan(IslandMode::Still, false),
+        FocusPlan::Release
+    );
+}
+
+#[test]
+fn p4_native_host_writes_status_and_handles_panel_socket() {
+    use crate::native_host::{discover_initial_anchor, NativeHost};
+    use std::io::{BufRead, BufReader, Write};
+    use std::os::unix::net::UnixStream;
+
+    let dir = scratch_dir("p4-native");
+    let _cleanup = ScratchCleanup(dir.clone());
+    let data = dir.join("data");
+    let config = dir.join("config");
+    let runtime = dir.join("run");
+    let repo = dir.join("repo");
+    fs::create_dir_all(&repo).unwrap();
+
+    let opts = LaunchOptions {
+        cli: crate::core::cli::Cli::parse_with_env(
+            ["--test-instance", "--data-dir", data.to_str().unwrap()],
+            Some("1"),
+        )
+        .unwrap(),
+        test_mode: None,
+        data_dir_override: Some(data.clone()),
+        config_dir_override: Some(config.clone()),
+        runtime_dir_override: Some(runtime.clone()),
+        repo_root_override: Some(repo.clone()),
+        home: dir.join("home"),
+        test_env: Some("1".into()),
+    };
+    let (paths, mut cfg) = opts.resolve().unwrap();
+    cfg.test_instance = true;
+
+    std::env::set_var(
+        "MONOLITH_TEST_ANCHOR_JSON",
+        r#"{"output":"WL-1","panel":1,"widget":2,"native":true,"center":640,"top":0,"panelHeight":44,"left":0,"screenWidth":1280,"screenHeight":800,"screen":{"x":0,"y":0,"width":1280,"height":800},"pill":{"x":565,"y":4,"width":150,"height":36},"pillRadius":18}"#,
+    );
+    let anchor = discover_initial_anchor(true);
+    std::env::remove_var("MONOLITH_TEST_ANCHOR_JSON");
+    assert_eq!(anchor.as_ref().map(|a| a.output.as_str()), Some("WL-1"));
+
+    let guard = InstanceGuard::acquire_with_status(&paths.runtime_dir, &paths.data_dir).unwrap();
+    let host = AppHost::start(
+        paths.clone(),
+        &cfg,
+        Some(guard),
+        EventBus::new(),
+        Arc::new(|_| Ok(())),
+        Arc::new(|| {}),
+    )
+    .unwrap();
+    let guard_taken = host.take_instance_guard().unwrap();
+    let nh = NativeHost::start(Arc::clone(&host), guard_taken, anchor).unwrap();
+    host.set_native_host(nh);
+
+    let status_raw = fs::read_to_string(&paths.status).unwrap();
+    let status: Value = serde_json::from_str(&status_raw).unwrap();
+    assert_eq!(status["online"], true);
+    assert_eq!(status["mode"], "idle");
+    assert_eq!(status["anchor"]["output"], "WL-1");
+    assert!(status["rectangles"].is_array());
+    assert!(status["notchBorder"].is_object());
+
+    // Singleton guard still blocks second instance while NativeHost holds lock
+    assert!(InstanceGuard::acquire_with_status(&paths.runtime_dir, &paths.data_dir).is_err());
+
+    // Query and pin through panel.sock
+    let mut sock = UnixStream::connect(&paths.panel_sock).unwrap();
+    sock.write_all(b"pin\n").unwrap();
+    sock.flush().unwrap();
+    let mut line = String::new();
+    BufReader::new(sock).read_line(&mut line).unwrap();
+    let reply: Value = serde_json::from_str(&line).unwrap();
+    assert_eq!(reply["ok"], true);
+
+    std::thread::sleep(std::time::Duration::from_millis(80));
+    assert_eq!(host.actor.handle.state().mode, IslandMode::Large);
+
+    host.shutdown();
+}

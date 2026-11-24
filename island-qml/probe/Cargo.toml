@@ -1,0 +1,13 @@
+[package]
+name = "monolith-qml-probe"
+version = "0.1.0"
+edition = "2021"
+license = "GPL-2.0-or-later"
+description = "Private-KWin Wayland underlay and org_kde_kwin_fake_input injector for P4 shell verification"
+
+[dependencies]
+libc = "=0.2.191"
+smithay-client-toolkit = "=0.21.1"
+wayland-client = "=0.31.15"
+wayland-protocols-wlr = "=0.3.12"
+wayland-protocols-plasma = { version = "=0.3.12", features = ["client"] }

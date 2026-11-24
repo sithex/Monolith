@@ -33,10 +33,13 @@ use crate::core::{
     },
     testhooks::{ProbeHost, TestHooks},
 };
-use crate::events::EventBus;
+use crate::{
+    events::EventBus,
+    window_region::{FocusPlan, QtRegionBackend, QtRegionController},
+};
 use serde_json::{json, Value};
 use std::{
-    sync::{Arc, Mutex},
+    sync::{mpsc, Arc, Mutex},
     time::Duration,
 };
 
@@ -48,6 +51,7 @@ struct QmlActorSink {
     terminal: Arc<Terminal>,
     clipboard: Mutex<Option<Arc<Clipboard>>>,
     quit_cb: QuitCallback,
+    focus_active: bool,
 }
 
 impl Sink for QmlActorSink {
@@ -55,7 +59,9 @@ impl Sink for QmlActorSink {
         if effects.contains(&Effect::EmitState) {
             self.events
                 .emit(&IslandStateChanged(snapshot.state.clone()))?;
+            crate::bridge::sync_tray_via_qt(&snapshot.state);
         }
+        let mut focus_handled = false;
         for effect in effects {
             match effect {
                 Effect::SetClipboardPaused(paused) => {
@@ -78,7 +84,11 @@ impl Sink for QmlActorSink {
                     })?;
                 }
                 Effect::RequestFocus => {
-                    tracing::debug!("Island focus requested (P3 bridge)");
+                    focus_handled = true;
+                    if FocusPlan::plan(snapshot.state.mode, true) == FocusPlan::Activate {
+                        self.focus_active = true;
+                        crate::bridge::set_focus_mode_via_qt(1);
+                    }
                 }
                 Effect::StartTerminal => {
                     tracing::debug!("Terminal start requested");
@@ -95,6 +105,14 @@ impl Sink for QmlActorSink {
                     });
                 }
             }
+        }
+        if !focus_handled
+            && effects.contains(&Effect::EmitState)
+            && FocusPlan::plan(snapshot.state.mode, false) == FocusPlan::Release
+            && self.focus_active
+        {
+            self.focus_active = false;
+            crate::bridge::set_focus_mode_via_qt(0);
         }
         Ok(())
     }
@@ -238,6 +256,7 @@ impl ActorHost {
 
 pub struct AppHost {
     pub paths: Paths,
+    pub test_instance: bool,
     pub services: Arc<Services>,
     pub visual: Arc<VisualService>,
     pub workspace: Arc<WorkspaceService>,
@@ -246,8 +265,10 @@ pub struct AppHost {
     pub notifications: Option<Arc<Notifications>>,
     pub system: Option<Arc<SystemServices>>,
     pub events: Arc<EventBus>,
+    pub region: Arc<Mutex<QtRegionController<QtRegionBackend>>>,
     clipboard_setter: ClipboardSetter,
-    geometry: Mutex<Option<GeometryReport>>,
+    native_nudge: Mutex<Option<mpsc::SyncSender<crate::native_host::StatusMsg>>>,
+    native_host: Mutex<Option<crate::native_host::NativeHost>>,
     instance_guard: Mutex<Option<InstanceGuard>>,
 }
 
@@ -308,6 +329,7 @@ impl AppHost {
             terminal: Arc::clone(&services.terminal),
             clipboard: Mutex::new(None),
             quit_cb,
+            focus_active: false,
         };
         let clipboard_slot_init = Arc::clone(&services);
         let _ = clipboard_slot_init;
@@ -413,6 +435,7 @@ impl AppHost {
 
         Ok(Arc::new(Self {
             paths,
+            test_instance: cfg.test_instance,
             services,
             visual,
             workspace,
@@ -421,8 +444,14 @@ impl AppHost {
             notifications,
             system,
             events,
+            region: Arc::new(Mutex::new(QtRegionController::new(
+                QtRegionBackend::new(),
+                false,
+                None,
+            ))),
             clipboard_setter,
-            geometry: Mutex::new(None),
+            native_nudge: Mutex::new(None),
+            native_host: Mutex::new(None),
             instance_guard: Mutex::new(guard),
         }))
     }
@@ -481,6 +510,49 @@ impl AppHost {
         (self.clipboard_setter)(text)
     }
 
+    pub fn take_instance_guard(&self) -> Option<InstanceGuard> {
+        self.instance_guard.lock().ok().and_then(|mut g| g.take())
+    }
+
+    pub fn set_native_nudge(&self, tx: mpsc::SyncSender<crate::native_host::StatusMsg>) {
+        if let Ok(mut slot) = self.native_nudge.lock() {
+            *slot = Some(tx);
+        }
+    }
+
+    pub fn set_native_host(&self, nh: crate::native_host::NativeHost) {
+        if let Ok(mut slot) = self.native_host.lock() {
+            *slot = Some(nh);
+        }
+    }
+
+    pub fn nudge_native(&self) {
+        if let Ok(slot) = self.native_nudge.lock() {
+            if let Some(tx) = slot.as_ref() {
+                let _ = tx.try_send(crate::native_host::StatusMsg::Refresh);
+            }
+        }
+    }
+
+    pub fn configure_region(
+        &self,
+        win_x: i32,
+        win_y: i32,
+        win_w: i32,
+        win_h: i32,
+        native_pill: bool,
+        pill: Option<crate::core::contract::island::RoundedRect>,
+    ) -> Result<(), IslandError> {
+        let mut guard = self
+            .region
+            .lock()
+            .map_err(|_| IslandError::internal("region lock poisoned"))?;
+        let mut backend = QtRegionBackend::new();
+        backend.set_window_bounds(win_x, win_y, win_w, win_h);
+        *guard = QtRegionController::new(backend, native_pill, pill);
+        guard.install()
+    }
+
     pub fn shutdown(&self) {
         let secs = Duration::from_secs;
         let clipboard = self.clipboard.clone();
@@ -508,6 +580,11 @@ impl AppHost {
 
         if let Err(error) = self.actor.shutdown() {
             tracing::warn!(%error, "State actor shutdown failed");
+        }
+        if let Ok(mut nh) = self.native_host.lock() {
+            if let Some(native) = nh.take() {
+                native.shutdown();
+            }
         }
         services.shutdown();
         if let Ok(mut guard) = self.instance_guard.lock() {
@@ -577,12 +654,12 @@ impl crate::core::commands::shared::CommandHost for QmlCommandHost {
         self.events.emit(snapshot)
     }
     fn scheme_changed(&self) {
-        // QML has no Plasma status-file integration yet; update its visual event directly.
         self.publish_visual();
+        self.nudge_native();
     }
 }
 pub struct QmlGeometryGuard<'a> {
-    slot: std::sync::MutexGuard<'a, Option<GeometryReport>>,
+    region: std::sync::MutexGuard<'a, QtRegionController<QtRegionBackend>>,
     actor: &'a Handle,
 }
 impl crate::core::commands::shared::GeometryGuard for QmlGeometryGuard<'_> {
@@ -593,30 +670,26 @@ impl crate::core::commands::shared::GeometryGuard for QmlGeometryGuard<'_> {
         true
     }
     fn applied_rows(&self) -> u16 {
-        0
-    } // P3 has no applied native input region yet.
+        self.region.applied_row_count()
+    }
     fn apply(&mut self, report: &GeometryReport) -> Result<GeometryAck, IslandError> {
-        let rows = report.rects.len().min(u16::MAX as usize) as u16;
-        *self.slot = Some(report.clone());
-        Ok(GeometryAck {
-            applied: true,
-            rows,
-        })
+        self.region.report(report)
     }
 }
 impl crate::core::commands::shared::GeometryHost for QmlCommandHost {
     type Guard<'a> = QmlGeometryGuard<'a>;
     fn lock_geometry(&self) -> Result<Self::Guard<'_>, IslandError> {
-        // P3 records geometry; native QRegion application belongs to the Qt window host.
         Ok(QmlGeometryGuard {
-            slot: self
-                .geometry
+            region: self
+                .region
                 .lock()
-                .map_err(|_| IslandError::internal("geometry slot poisoned"))?,
+                .map_err(|_| IslandError::internal("region slot poisoned"))?,
             actor: &self.actor.handle,
         })
     }
-    fn geometry_applied(&self) {} // No Plasma status-file integration in the QML P3 host.
+    fn geometry_applied(&self) {
+        self.nudge_native();
+    }
 }
 impl crate::core::commands::shared::ClipboardHost for QmlCommandHost {
     async fn write_clipboard(self, text: String) -> Result<(), IslandError> {

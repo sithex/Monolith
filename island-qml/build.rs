@@ -3,6 +3,7 @@ use std::{
     collections::BTreeMap,
     env, fs,
     path::{Path, PathBuf},
+    process::Command,
 };
 
 struct ParsedCommand {
@@ -221,38 +222,199 @@ fn generate_contract_rs(
     Ok(())
 }
 
+fn prepare_openrunde_fonts(manifest_dir: &Path, out_dir: &Path) -> Result<(), String> {
+    let fonts_dir = manifest_dir.join("../island-tauri/ui/src/assets/fonts");
+    for weight in ["Regular", "Medium", "Semibold", "Bold"] {
+        let src = fonts_dir.join(format!("OpenRunde-{weight}.woff2"));
+        println!("cargo:rerun-if-changed={}", src.display());
+        let dst_woff2 = out_dir.join(format!("OpenRunde-{weight}.woff2"));
+        let dst_ttf = out_dir.join(format!("OpenRunde-{weight}.ttf"));
+        fs::copy(&src, &dst_woff2).map_err(|e| format!("copy {}: {e}", src.display()))?;
+        if dst_ttf.exists() {
+            let _ = fs::remove_file(&dst_ttf);
+        }
+        let status = Command::new("woff2_decompress")
+            .arg(&dst_woff2)
+            .status()
+            .map_err(|e| format!("run woff2_decompress on {}: {e}", dst_woff2.display()))?;
+        if !status.success() || !dst_ttf.is_file() {
+            return Err(format!(
+                "woff2_decompress failed for OpenRunde-{weight}.woff2"
+            ));
+        }
+    }
+    Ok(())
+}
+
+fn split_top_level_array_items(inner: &str) -> Result<Vec<String>, String> {
+    let mut items = Vec::new();
+    let mut cur = String::new();
+    let mut depth = 0usize;
+    let mut in_str = false;
+    let mut esc = false;
+    for ch in inner.chars() {
+        if in_str {
+            cur.push(ch);
+            if esc {
+                esc = false;
+            } else if ch == '\\' {
+                esc = true;
+            } else if ch == '"' {
+                in_str = false;
+            }
+            continue;
+        }
+        match ch {
+            '"' => {
+                in_str = true;
+                cur.push(ch);
+            }
+            '{' | '[' => {
+                depth += 1;
+                cur.push(ch);
+            }
+            '}' | ']' => {
+                depth = depth.saturating_sub(1);
+                cur.push(ch);
+            }
+            ',' if depth == 0 => {
+                let t = cur.trim();
+                if !t.is_empty() {
+                    items.push(t.to_owned());
+                }
+                cur.clear();
+            }
+            _ => cur.push(ch),
+        }
+    }
+    let tail = cur.trim();
+    if !tail.is_empty() {
+        items.push(tail.to_owned());
+    }
+    Ok(items)
+}
+
+fn parse_ts_glyph_map_json(block: &str) -> Result<String, String> {
+    let mut entries = Vec::new();
+    for raw_line in block.lines() {
+        let line = raw_line.trim();
+        if line.is_empty() || line.starts_with("//") {
+            continue;
+        }
+        let Some((key, rest)) = line.split_once(':') else {
+            continue;
+        };
+        let key = key.trim().trim_matches('"');
+        let arr_raw = rest.trim().trim_end_matches(',');
+        if !arr_raw.starts_with('[') || !arr_raw.ends_with(']') {
+            continue;
+        }
+        let inner = &arr_raw[1..arr_raw.len() - 1];
+        let mut normalized = Vec::new();
+        for item in split_top_level_array_items(inner)? {
+            if item.starts_with('"') {
+                normalized.push(format!("{{\"d\":{item}}}"));
+            } else if item.starts_with('{') {
+                normalized.push(item);
+            } else {
+                return Err(format!("unexpected glyph item in `{key}`: {item}"));
+            }
+        }
+        entries.push(format!("\"{key}\":[{}]", normalized.join(",")));
+    }
+    if entries.is_empty() {
+        return Err("parsed zero glyphs from icon-glyphs.ts".into());
+    }
+    Ok(format!("{{{}}}", entries.join(",")))
+}
+
+fn generate_icon_glyphs_rs(manifest_dir: &Path, out_dir: &Path) -> Result<(), String> {
+    let path = manifest_dir.join("../island-tauri/ui/island/components/icon-glyphs.ts");
+    println!("cargo:rerun-if-changed={}", path.display());
+    let src = fs::read_to_string(&path).map_err(|e| format!("read {}: {e}", path.display()))?;
+
+    let extract_block = |marker: &str| -> Result<&str, String> {
+        let start = src
+            .find(marker)
+            .ok_or_else(|| format!("missing `{marker}` in icon-glyphs.ts"))?;
+        let brace = src[start..]
+            .find('{')
+            .ok_or_else(|| format!("missing opening brace after `{marker}`"))?
+            + start
+            + 1;
+        let end = src[brace..]
+            .find("\n};")
+            .ok_or_else(|| format!("unterminated block for `{marker}`"))?
+            + brace;
+        Ok(&src[brace..end])
+    };
+
+    let glyphs_json = parse_ts_glyph_map_json(extract_block("export const GLYPHS:")?)?;
+    let active_json = parse_ts_glyph_map_json(extract_block("export const ACTIVE_GLYPHS:")?)?;
+
+    let mut code = String::new();
+    code.push_str("// @generated by island-qml/build.rs from icon-glyphs.ts. Do not edit.\n");
+    code.push_str(&format!(
+        "pub const ICON_GLYPHS_JSON: &str = {glyphs_json:?};\n"
+    ));
+    code.push_str(&format!(
+        "pub const ACTIVE_ICON_GLYPHS_JSON: &str = {active_json:?};\n"
+    ));
+    fs::write(out_dir.join("icon_glyphs_generated.rs"), code)
+        .map_err(|e| format!("write icon_glyphs_generated.rs: {e}"))?;
+    Ok(())
+}
+
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let manifest_dir = PathBuf::from(env::var("CARGO_MANIFEST_DIR")?);
     let bindings_path = manifest_dir.join("../island-tauri/ui/ipc/bindings.ts");
     let lib_rs_path = manifest_dir.join("../island-tauri/src-tauri/src/lib.rs");
 
+    let qml_files = [
+        "qml/Main.qml",
+        "qml/BridgeSelfTest.qml",
+        "qml/ShellTest.qml",
+        "qml/IslandIcon.qml",
+        "qml/Topline.qml",
+        "qml/SideControls.qml",
+        "qml/ViewPager.qml",
+        "qml/IslandSurface.qml",
+    ];
+
     println!("cargo:rerun-if-changed={}", bindings_path.display());
     println!("cargo:rerun-if-changed={}", lib_rs_path.display());
     println!("cargo:rerun-if-changed=src/qt_app.h");
     println!("cargo:rerun-if-changed=src/qt_app.cpp");
-    println!("cargo:rerun-if-changed=qml/Main.qml");
-    println!("cargo:rerun-if-changed=qml/BridgeSelfTest.qml");
+    for f in qml_files {
+        println!("cargo:rerun-if-changed={f}");
+    }
 
     let out_dir = PathBuf::from(env::var("OUT_DIR")?);
     generate_contract_rs(&out_dir, &bindings_path, &lib_rs_path)?;
+    prepare_openrunde_fonts(&manifest_dir, &out_dir)?;
+    generate_icon_glyphs_rs(&manifest_dir, &out_dir)?;
 
-    let mut builder = CxxQtBuilder::new_qml_module(
-        QmlModule::new("com.monolith.island").qml_files(["qml/Main.qml", "qml/BridgeSelfTest.qml"]),
-    )
-    .qt_module("Gui")
-    .qt_module("Quick")
-    .qt_module("QuickControls2")
-    .qt_module("Widgets")
-    .file("src/bridge.rs")
-    .cpp_file("src/qt_app.cpp");
+    let mut builder =
+        CxxQtBuilder::new_qml_module(QmlModule::new("com.monolith.island").qml_files(qml_files))
+            .qt_module("Gui")
+            .qt_module("Quick")
+            .qt_module("QuickControls2")
+            .qt_module("Widgets")
+            .file("src/bridge.rs")
+            .cpp_file("src/qt_app.cpp");
 
     unsafe {
         builder = builder.cc_builder(|cc| {
             cc.include("src");
+            cc.include("/usr/include/KF6/KWindowSystem");
+            cc.include("/usr/include/LayerShellQt");
             cc.flag_if_supported("-Wno-overloaded-virtual");
         });
     }
 
     builder.build();
+
+    println!("cargo:rustc-link-lib=KF6WindowSystem");
+    println!("cargo:rustc-link-lib=LayerShellQtInterface");
     Ok(())
 }

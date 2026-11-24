@@ -1,20 +1,15 @@
 #[cfg(feature = "tauri-app")]
-use super::blocking;
+use super::{shared, tauri_host::TauriHost};
+use crate::error::IslandError;
 #[cfg(feature = "tauri-app")]
 use crate::{
     contract::{
         palette::Palette,
         settings::{ObjectOnly, Settings, SettingsPatch},
     },
-    error::IslandError,
     services::Services,
     state::host::IslandActor,
-    window::ISLAND_LABEL,
 };
-#[cfg(not(feature = "tauri-app"))]
-use crate::error::IslandError;
-#[cfg(feature = "tauri-app")]
-use std::sync::Arc;
 #[cfg(feature = "tauri-app")]
 use tauri::Manager;
 
@@ -22,8 +17,7 @@ use tauri::Manager;
 #[tauri::command]
 #[specta::specta]
 pub async fn settings_get(services: tauri::State<'_, Services>) -> Result<Settings, IslandError> {
-    let settings = Arc::clone(&services.settings);
-    blocking(move || settings.get()).await
+    shared::settings_get(&services).await
 }
 
 /// Atomic: any invalid key rejects the whole patch. Side effects after success:
@@ -38,43 +32,8 @@ pub async fn settings_patch(
     services: tauri::State<'_, Services>,
     actor: tauri::State<'_, IslandActor>,
 ) -> Result<Settings, IslandError> {
-    // Phase 7b: registry edits and launcher commits share one transaction boundary.
-    let _workspace_transaction = super::workspace::settings_guard().await;
-    let ObjectOnly(patch) = patch;
-    let service = Arc::clone(&services.settings);
-    let requested = patch.clone();
-    let next = blocking(move || service.patch(&requested)).await?;
-    if services.overlay && patch.show_in_taskbar.is_some() {
-        if let Some(window) = app.get_webview_window(ISLAND_LABEL) {
-            window
-                .set_skip_taskbar(!next.show_in_taskbar)
-                .map_err(|e| IslandError::internal(format!("taskbar update failed: {e}")))?;
-        }
-    }
-    // The state actor owns hoverDelay / clickSounds / toast / dnd decisions: it must see every
-    // persisted change before the caller does.
-    actor.handle.settings(next.clone()).await?;
-    // Subsystems that failed to start are skipped: a degraded island still saves settings.
-    if let Some(notifications) =
-        app.try_state::<crate::integrations::notifications::hub::Notifications>()
-    {
-        let hub = notifications.hub.clone();
-        blocking(move || hub.refresh_policy()).await?;
-    }
-    if let Some(clipboard) = app.try_state::<Arc<crate::integrations::clipboard::Clipboard>>() {
-        let clipboard = clipboard.inner().clone();
-        let settings = services.settings.clone();
-        blocking(move || clipboard.configure(settings.get()?)).await?;
-    }
-    if let Some(system) =
-        app.try_state::<Arc<crate::integrations::system_services::SystemServices>>()
-    {
-        let system = system.inner().clone();
-        let configured = next.clone();
-        blocking(move || system.configure(&configured)).await?;
-    }
-    services.settings_topic.publish(next.clone());
-    Ok(next)
+    let _ = (services, actor); // Keep the IPC state extraction contract unchanged.
+    shared::settings_patch(TauriHost(app), patch.0).await
 }
 
 /// Host-side settings change (tray): the exact `settings_patch` path, side effects included.
@@ -97,7 +56,7 @@ pub async fn patch_from_host(
 #[tauri::command]
 #[specta::specta]
 pub async fn settings_defaults() -> Result<Settings, IslandError> {
-    Ok(Settings::default())
+    shared::settings_defaults().await
 }
 
 /// Connected, enabled output names (`kscreen-doctor -j`) for the notch monitor checklist.
@@ -129,7 +88,7 @@ pub async fn query_display_outputs() -> Result<Vec<String>, IslandError> {
 #[tauri::command]
 #[specta::specta]
 pub async fn display_outputs() -> Result<Vec<String>, IslandError> {
-    query_display_outputs().await
+    shared::display_outputs().await
 }
 
 /// Names of connected, enabled outputs that pass the settings' output-name rule, deduped,
@@ -169,6 +128,15 @@ mod tests {
         assert_eq!(output_names(&value), ["DP-1", "HDMI-A-1"]);
         assert!(output_names(&json!({})).is_empty());
         assert!(output_names(&json!([1, 2])).is_empty());
+        // Exercise the public Tauri wrapper, not a second implementation of defaults.
+        #[cfg(feature = "tauri-app")]
+        {
+            let defaults = crate::runtime::block_on(super::settings_defaults()).unwrap();
+            assert_eq!(
+                serde_json::to_value(defaults).unwrap(),
+                serde_json::to_value(crate::contract::settings::Settings::default()).unwrap()
+            );
+        }
     }
 }
 
@@ -177,8 +145,7 @@ mod tests {
 #[tauri::command]
 #[specta::specta]
 pub async fn palette_get(services: tauri::State<'_, Services>) -> Result<Palette, IslandError> {
-    let palette = Arc::clone(&services.palette);
-    blocking(move || palette.get()).await
+    shared::palette_get(&services).await
 }
 
 /// Nov 2: mirror the island colour scheme into the Hermes skin (`Some`), or restore the skin
@@ -190,8 +157,7 @@ pub async fn hermes_theme_sync(
     services: tauri::State<'_, Services>,
     palette: Option<Palette>,
 ) -> Result<String, IslandError> {
-    let service = Arc::clone(&services.palette);
-    blocking(move || service.sync_hermes_theme(palette.as_ref())).await
+    shared::hermes_theme_sync(&services, palette).await
 }
 
 /// Nov 2: the island's active colour-scheme roles for the native notch (`None` = follow the
@@ -204,36 +170,6 @@ pub async fn notch_scheme_set(
     services: tauri::State<'_, Services>,
     palette: Option<Palette>,
 ) -> Result<(), IslandError> {
-    if let Some(p) = &palette {
-        let roles = [
-            &p.background,
-            &p.accent,
-            &p.text,
-            &p.primary,
-            &p.dim,
-            &p.border,
-            &p.surface,
-            &p.error,
-        ];
-        if !roles
-            .iter()
-            .all(|r| crate::contract::settings::is_hex_color(r))
-        {
-            return Err(IslandError::invalid("Invalid scheme palette"));
-        }
-    }
-    let mut slot = services
-        .scheme_palette
-        .lock()
-        .map_err(|_| IslandError::internal("Scheme palette poisoned"))?;
-    let next = crate::services::palette::NotchScheme::from(palette);
-    if *slot != next {
-        *slot = next;
-        drop(slot);
-        crate::integrations::plasma::runtime::nudge_status(&app);
-        // The renderer's effective notch colours changed with the scheme: publish a fresh
-        // visual snapshot so the Follow-skin swatches stay in sync.
-        crate::services::frontend::publish(&app);
-    }
-    Ok(())
+    let _ = services;
+    shared::notch_scheme_set(TauriHost(app), palette).await
 }

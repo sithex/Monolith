@@ -1,4 +1,4 @@
-use super::blocking;
+use super::shared;
 use crate::{
     contract::system::{
         GeoPlace, KillSignal, MonolithCost, ProcessList, SystemStats, WeatherState,
@@ -14,8 +14,7 @@ use std::sync::Arc;
 pub async fn system_stats(
     services: tauri::State<'_, Services>,
 ) -> Result<SystemStats, IslandError> {
-    let stats = Arc::clone(&services.stats);
-    blocking(move || stats.sample()).await
+    shared::system_stats(&services).await
 }
 
 /// Monolith's own CPU / PSS / wakeups plus plasmashell and kwin CPU, averaged over the last
@@ -25,8 +24,7 @@ pub async fn system_stats(
 pub async fn monolith_cost(
     services: tauri::State<'_, Services>,
 ) -> Result<MonolithCost, IslandError> {
-    let stats = Arc::clone(&services.stats);
-    blocking(move || stats.monolith_cost()).await
+    shared::monolith_cost(&services).await
 }
 
 /// Monitor → Processes: every user-visible process with CPU / memory / GPU. CPU and GPU are
@@ -36,8 +34,7 @@ pub async fn monolith_cost(
 pub async fn process_list(
     services: tauri::State<'_, Services>,
 ) -> Result<ProcessList, IslandError> {
-    let stats = Arc::clone(&services.stats);
-    blocking(move || stats.processes()).await
+    shared::process_list(&services).await
 }
 
 /// End one of the user's processes (SIGTERM, or SIGKILL when forced). `start_ticks` comes
@@ -50,8 +47,7 @@ pub async fn process_kill(
     signal: KillSignal,
     services: tauri::State<'_, Services>,
 ) -> Result<(), IslandError> {
-    let stats = Arc::clone(&services.stats);
-    blocking(move || stats.kill(pid, start_ticks, signal)).await
+    shared::process_kill(&services, pid, start_ticks, signal).await
 }
 
 /// SPEC §4.3 `weather_refresh`: fetch now (only when weather is enabled with a location;
@@ -61,8 +57,7 @@ pub async fn process_kill(
 pub async fn weather_refresh(
     system: crate::commands::managed::Managed<'_, Arc<SystemServices>>,
 ) -> Result<WeatherState, IslandError> {
-    let weather = Arc::clone(&system.weather);
-    weather.refresh().await
+    shared::weather_refresh(&system).await
 }
 
 /// SPEC §4.3 `weather_geocode`: user-initiated place search (never automatic, no IP lookup).
@@ -72,6 +67,5 @@ pub async fn weather_geocode(
     query: String,
     system: crate::commands::managed::Managed<'_, Arc<SystemServices>>,
 ) -> Result<Vec<GeoPlace>, IslandError> {
-    let weather = Arc::clone(&system.weather);
-    weather.geocode(&query).await
+    shared::weather_geocode(&system, query).await
 }

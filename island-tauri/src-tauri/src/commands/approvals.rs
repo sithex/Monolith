@@ -1,10 +1,9 @@
-use super::blocking;
+use super::shared;
 use crate::{
     contract::approvals::{ApprovalAnswer, ApprovalChanged},
     error::IslandError,
     services::Services,
 };
-use std::sync::Arc;
 
 /// The prompt to show right now (the page also hears every change as `ApprovalChanged`).
 #[tauri::command]
@@ -12,7 +11,7 @@ use std::sync::Arc;
 pub async fn approval_get(
     services: tauri::State<'_, Services>,
 ) -> Result<ApprovalChanged, IslandError> {
-    Ok(services.approvals.snapshot())
+    shared::approval_get(&services).await
 }
 
 /// Answer the prompt the page saw. The prompt id must still be the pending one; every guard
@@ -23,7 +22,5 @@ pub async fn approval_answer(
     answer: ApprovalAnswer,
     services: tauri::State<'_, Services>,
 ) -> Result<ApprovalChanged, IslandError> {
-    let approvals = Arc::clone(&services.approvals);
-    let terminal = Arc::clone(&services.terminal);
-    blocking(move || approvals.answer(&answer.prompt_id, &answer.choice, terminal.as_ref())).await
+    shared::approval_answer(&services, answer).await
 }

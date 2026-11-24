@@ -1,9 +1,9 @@
-//! Controls IPC is additive; no legacy renderer or Phase 7 component changes.
+//! Controls IPC adapters; all subsystem behavior is shared.
 use crate::{
     contract::{
         controls::{
             AgentsChanged, BrightnessChanged, BrightnessOp, MixerChanged, MixerOp, TogglesChanged,
-            TogglesOp, UpdateManager, UpdatesChanged, UpdatesOp,
+            TogglesOp, UpdateManager, UpdatesChanged,
         },
         settings::ObjectOnly,
         tiles::{TilesChanged, TilesOp},
@@ -17,14 +17,14 @@ use std::sync::Arc;
 pub async fn agents_get(
     system: crate::commands::managed::Managed<'_, Arc<SystemServices>>,
 ) -> Result<AgentsChanged, IslandError> {
-    system.apps.agents()?.current()
+    super::shared::agents_get(&system).await
 }
 #[tauri::command]
 #[specta::specta]
 pub async fn brightness_get(
     system: crate::commands::managed::Managed<'_, Arc<SystemServices>>,
 ) -> Result<BrightnessChanged, IslandError> {
-    Ok(system.apps.brightness()?.current())
+    super::shared::brightness_get(&system).await
 }
 #[tauri::command]
 #[specta::specta]
@@ -32,15 +32,14 @@ pub async fn brightness_command(
     system: crate::commands::managed::Managed<'_, Arc<SystemServices>>,
     op: ObjectOnly<BrightnessOp>,
 ) -> Result<BrightnessChanged, IslandError> {
-    system.apps.brightness()?.request(op.0).await
+    super::shared::brightness_command(&system, op.0).await
 }
-
 #[tauri::command]
 #[specta::specta]
 pub async fn mixer_get(
     system: crate::commands::managed::Managed<'_, Arc<SystemServices>>,
 ) -> Result<MixerChanged, IslandError> {
-    Ok(system.apps.mixer()?.current())
+    super::shared::mixer_get(&system).await
 }
 #[tauri::command]
 #[specta::specta]
@@ -48,15 +47,14 @@ pub async fn mixer_command(
     system: crate::commands::managed::Managed<'_, Arc<SystemServices>>,
     op: ObjectOnly<MixerOp>,
 ) -> Result<MixerChanged, IslandError> {
-    system.apps.mixer()?.request(op.0).await
+    super::shared::mixer_command(&system, op.0).await
 }
-
 #[tauri::command]
 #[specta::specta]
 pub async fn toggles_get(
     system: crate::commands::managed::Managed<'_, Arc<SystemServices>>,
 ) -> Result<TogglesChanged, IslandError> {
-    Ok(system.apps.toggles()?.current())
+    super::shared::toggles_get(&system).await
 }
 #[tauri::command]
 #[specta::specta]
@@ -64,24 +62,22 @@ pub async fn toggles_command(
     system: crate::commands::managed::Managed<'_, Arc<SystemServices>>,
     op: ObjectOnly<TogglesOp>,
 ) -> Result<TogglesChanged, IslandError> {
-    system.apps.toggles()?.request(op.0).await
+    super::shared::toggles_command(&system, op.0).await
 }
-
 #[tauri::command]
 #[specta::specta]
 pub async fn updates_get(
     system: crate::commands::managed::Managed<'_, Arc<SystemServices>>,
 ) -> Result<UpdatesChanged, IslandError> {
-    Ok(system.apps.updates()?.current())
+    super::shared::updates_get(&system).await
 }
 #[tauri::command]
 #[specta::specta]
 pub async fn updates_refresh(
     system: crate::commands::managed::Managed<'_, Arc<SystemServices>>,
 ) -> Result<UpdatesChanged, IslandError> {
-    system.apps.updates()?.request(UpdatesOp::Refresh).await
+    super::shared::updates_refresh(&system).await
 }
-
 /// Opens Konsole running the full upgrade for `manager`; the list is re-checked once the
 /// window closes. Returns as soon as the window is open.
 #[tauri::command]
@@ -90,23 +86,14 @@ pub async fn updates_install(
     system: crate::commands::managed::Managed<'_, Arc<SystemServices>>,
     manager: UpdateManager,
 ) -> Result<bool, IslandError> {
-    let service = system.apps.updates()?;
-    let backend = service.current().backend;
-    let after = service.clone();
-    crate::integrations::updates::install::launch(manager, backend, move || {
-        if let Err(error) = tauri::async_runtime::block_on(after.request(UpdatesOp::Refresh)) {
-            tracing::debug!(%error, "Re-check after the update window failed");
-        }
-    })?;
-    Ok(true)
+    super::shared::updates_install(&system, manager).await
 }
-
 #[tauri::command]
 #[specta::specta]
 pub async fn tiles_get(
     system: crate::commands::managed::Managed<'_, Arc<SystemServices>>,
 ) -> Result<TilesChanged, IslandError> {
-    Ok(system.apps.tiles()?.current())
+    super::shared::tiles_get(&system).await
 }
 #[tauri::command]
 #[specta::specta]
@@ -114,5 +101,5 @@ pub async fn tiles_command(
     system: crate::commands::managed::Managed<'_, Arc<SystemServices>>,
     op: ObjectOnly<TilesOp>,
 ) -> Result<TilesChanged, IslandError> {
-    system.apps.tiles()?.request(op.0).await
+    super::shared::tiles_command(&system, op.0).await
 }

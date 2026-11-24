@@ -444,28 +444,37 @@ impl AppHost {
             .map_err(|e| IslandError::internal(format!("Failed to serialize command reply: {e}")))
     }
 
+    pub fn require_notifications(&self) -> Result<&Notifications, IslandError> {
+        self.notifications.as_deref().ok_or_else(|| {
+            IslandError::unavailable("Notifications are unavailable: they failed to start")
+        })
+    }
+    pub fn notification_hub(&self) -> Result<Arc<Hub>, IslandError> {
+        Ok(self.require_notifications()?.hub.clone())
+    }
+    pub fn require_clipboard(&self) -> Result<Arc<Clipboard>, IslandError> {
+        self.clipboard.clone().ok_or_else(|| {
+            IslandError::unavailable("Clipboard history is unavailable: it failed to start")
+        })
+    }
+    pub fn require_system(&self) -> Result<&SystemServices, IslandError> {
+        self.system.as_deref().ok_or_else(|| {
+            IslandError::unavailable("System services are unavailable: they failed to start")
+        })
+    }
+    pub fn terminal_sink(&self) -> Arc<dyn crate::core::services::terminal::TerminalSink> {
+        let events = self.events.clone();
+        // Qt terminal output is an event signal rather than Tauri's per-invoke channel.
+        Arc::new(move |event| match serde_json::to_string(&event) {
+            Ok(json) => {
+                events.emit_raw(crate::events::TERMINAL_EVENT_NAME, json);
+                true
+            }
+            Err(_) => false,
+        })
+    }
     pub fn publish_visual(&self) {
         publish_visual_snapshot(&self.services, &self.visual, &self.events);
-    }
-
-    pub fn report_geometry(&self, report: GeometryReport) -> Result<GeometryAck, IslandError> {
-        let current = self.actor.handle.state();
-        if report.state_rev != current.rev || report.mode != current.mode {
-            return Ok(GeometryAck {
-                applied: false,
-                rows: 0,
-            });
-        }
-        let rows = report.rects.len().min(u16::MAX as usize) as u16;
-        let mut slot = self
-            .geometry
-            .lock()
-            .map_err(|_| IslandError::internal("geometry slot poisoned"))?;
-        *slot = Some(report);
-        Ok(GeometryAck {
-            applied: true,
-            rows,
-        })
     }
 
     pub fn set_clipboard_text(&self, text: &str) -> Result<(), IslandError> {
@@ -504,6 +513,115 @@ impl AppHost {
         if let Ok(mut guard) = self.instance_guard.lock() {
             guard.take();
         }
+    }
+}
+
+#[derive(Clone)]
+pub struct QmlCommandHost(pub Arc<AppHost>);
+impl std::ops::Deref for QmlCommandHost {
+    type Target = AppHost;
+    fn deref(&self) -> &Self::Target {
+        &self.0
+    }
+}
+
+impl crate::core::commands::shared::CommandHost for QmlCommandHost {
+    fn services(&self) -> &Services {
+        &self.services
+    }
+    fn actor(&self) -> &Handle {
+        &self.actor.handle
+    }
+    fn workspace(&self) -> &Arc<WorkspaceService> {
+        &self.workspace
+    }
+    fn visual(&self) -> &VisualService {
+        &self.visual
+    }
+    fn notifications(
+        &self,
+    ) -> Option<(
+        Arc<Hub>,
+        Arc<crate::core::integrations::service_status::Reporter>,
+    )> {
+        self.notifications
+            .as_ref()
+            .map(|n| (n.hub.clone(), n.status.clone()))
+    }
+    fn clipboard(&self) -> Option<Arc<Clipboard>> {
+        self.clipboard.clone()
+    }
+    fn system(&self) -> Option<Arc<SystemServices>> {
+        self.system.clone()
+    }
+    fn set_skip_taskbar(&self, _skip: bool) -> Result<(), IslandError> {
+        // Layer-shell surfaces have no taskbar entry to toggle.
+        Ok(())
+    }
+    fn emit_visual(
+        &self,
+        snapshot: &crate::core::contract::frontend::VisualChanged,
+    ) -> Result<(), IslandError> {
+        self.events.emit(snapshot)
+    }
+    fn emit_launcher(
+        &self,
+        snapshot: &crate::core::contract::workspace::LauncherChanged,
+    ) -> Result<(), IslandError> {
+        self.events.emit(snapshot)
+    }
+    fn emit_layout(
+        &self,
+        snapshot: &crate::core::contract::workspace::LayoutChanged,
+    ) -> Result<(), IslandError> {
+        self.events.emit(snapshot)
+    }
+    fn scheme_changed(&self) {
+        // QML has no Plasma status-file integration yet; update its visual event directly.
+        self.publish_visual();
+    }
+}
+pub struct QmlGeometryGuard<'a> {
+    slot: std::sync::MutexGuard<'a, Option<GeometryReport>>,
+    actor: &'a Handle,
+}
+impl crate::core::commands::shared::GeometryGuard for QmlGeometryGuard<'_> {
+    fn state(&self) -> crate::core::contract::island::IslandState {
+        self.actor.state()
+    }
+    fn actor_geometry(&self) -> bool {
+        true
+    }
+    fn applied_rows(&self) -> u16 {
+        0
+    } // P3 has no applied native input region yet.
+    fn apply(&mut self, report: &GeometryReport) -> Result<GeometryAck, IslandError> {
+        let rows = report.rects.len().min(u16::MAX as usize) as u16;
+        *self.slot = Some(report.clone());
+        Ok(GeometryAck {
+            applied: true,
+            rows,
+        })
+    }
+}
+impl crate::core::commands::shared::GeometryHost for QmlCommandHost {
+    type Guard<'a> = QmlGeometryGuard<'a>;
+    fn lock_geometry(&self) -> Result<Self::Guard<'_>, IslandError> {
+        // P3 records geometry; native QRegion application belongs to the Qt window host.
+        Ok(QmlGeometryGuard {
+            slot: self
+                .geometry
+                .lock()
+                .map_err(|_| IslandError::internal("geometry slot poisoned"))?,
+            actor: &self.actor.handle,
+        })
+    }
+    fn geometry_applied(&self) {} // No Plasma status-file integration in the QML P3 host.
+}
+impl crate::core::commands::shared::ClipboardHost for QmlCommandHost {
+    async fn write_clipboard(self, text: String) -> Result<(), IslandError> {
+        // The configured Qt setter marshals selection ownership to the GUI thread.
+        self.set_clipboard_text(&text)
     }
 }
 

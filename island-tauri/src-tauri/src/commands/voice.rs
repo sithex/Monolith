@@ -1,10 +1,9 @@
-use super::blocking;
+use super::shared;
 use crate::{
     contract::ai::{VoiceOp, VoicePanel, VoicePanelOp, VoiceStatus},
     error::IslandError,
     services::Services,
 };
-use std::sync::Arc;
 
 #[tauri::command]
 #[specta::specta]
@@ -12,8 +11,7 @@ pub async fn voice_command(
     op: VoiceOp,
     services: tauri::State<'_, Services>,
 ) -> Result<VoiceStatus, IslandError> {
-    let voice = Arc::clone(&services.voice);
-    blocking(move || voice.run(op)).await
+    shared::voice_command(&services, op).await
 }
 
 /// Hermes page voice picker + TTS mute (optional helpers; missing ones report unavailable).
@@ -23,6 +21,5 @@ pub async fn voice_panel(
     op: VoicePanelOp,
     services: tauri::State<'_, Services>,
 ) -> Result<VoicePanel, IslandError> {
-    let voice = Arc::clone(&services.voice);
-    blocking(move || voice.panel(op)).await
+    shared::voice_panel(&services, op).await
 }

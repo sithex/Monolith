@@ -37,6 +37,10 @@ pub mod terminal;
 pub mod voice;
 pub mod workspace;
 
+pub mod shared;
+#[cfg(feature = "tauri-app")]
+pub mod tauri_host;
+
 use crate::error::IslandError;
 
 /// Run blocking work off the async runtime and flatten the join error.

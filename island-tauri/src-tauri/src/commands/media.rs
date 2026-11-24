@@ -15,8 +15,7 @@ pub async fn media_control(
     cmd: MediaCommand,
     system: crate::commands::managed::Managed<'_, Arc<SystemServices>>,
 ) -> Result<(), IslandError> {
-    let media = Arc::clone(&system.media);
-    media.control(cmd).await
+    super::shared::media_control(&system, cmd).await
 }
 
 /// The music view is (not) on screen. The equalizer captures audio only while this is true
@@ -27,6 +26,5 @@ pub async fn media_set_visible(
     visible: bool,
     system: crate::commands::managed::Managed<'_, Arc<SystemServices>>,
 ) -> Result<(), IslandError> {
-    system.equalizer.set_visible(visible);
-    Ok(())
+    super::shared::media_set_visible(&system, visible).await
 }

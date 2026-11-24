@@ -127,16 +127,23 @@ impl cxx_qt::Initialize for qobject::Backend {
         }
 
         if let Some(host) = INSTALLED_HOST.get() {
+            // Thread-delivery diagnostics are debug/test only: release builds must not
+            // clone, format or compare thread ids per event.
+            #[cfg(debug_assertions)]
             let expected_tid = tid.clone();
             let sink_thread = qt_thread;
             host.events.install_sink(Arc::new(move |name, payload| {
+                #[cfg(debug_assertions)]
                 let expected_tid = expected_tid.clone();
                 let _ = sink_thread.queue(move |mut obj| {
-                    let cur_tid = qobject::current_thread_id_str();
-                    if cur_tid != expected_tid {
-                        eprintln!(
-                            "ERROR: event {name} delivered off GUI thread ({cur_tid} != {expected_tid})"
-                        );
+                    #[cfg(debug_assertions)]
+                    {
+                        let cur_tid = qobject::current_thread_id_str();
+                        if cur_tid != expected_tid {
+                            eprintln!(
+                                "ERROR: event {name} delivered off GUI thread ({cur_tid} != {expected_tid})"
+                            );
+                        }
                     }
                     obj.as_mut()
                         .event(QString::from(name), QString::from(&payload));
@@ -160,6 +167,7 @@ impl qobject::Backend {
         let cmd = command.to_string();
         let args = args_json.to_string();
         let qt_thread = self.qt_thread();
+        #[cfg(debug_assertions)]
         let expected_tid = self.rust().gui_thread_id.to_string();
 
         let Some(host) = INSTALLED_HOST.get().cloned() else {
@@ -186,11 +194,14 @@ impl qobject::Backend {
                 ),
             };
             let _ = qt_thread.queue(move |mut obj| {
-                let cur_tid = qobject::current_thread_id_str();
-                if !expected_tid.is_empty() && cur_tid != expected_tid {
-                    eprintln!(
-                        "ERROR: invoke reply {req_id} delivered off GUI thread ({cur_tid} != {expected_tid})"
-                    );
+                #[cfg(debug_assertions)]
+                {
+                    let cur_tid = qobject::current_thread_id_str();
+                    if !expected_tid.is_empty() && cur_tid != expected_tid {
+                        eprintln!(
+                            "ERROR: invoke reply {req_id} delivered off GUI thread ({cur_tid} != {expected_tid})"
+                        );
+                    }
                 }
                 obj.as_mut()
                     .result(req_id, ok, QString::from(&payload));

@@ -10,13 +10,5 @@ pub async fn test_probe_reply(
     value_json: String,
     services: tauri::State<'_, Services>,
 ) -> Result<(), IslandError> {
-    let hooks = services
-        .test_hooks
-        .lock()
-        .map_err(|_| IslandError::internal("test hooks are poisoned"))?
-        .clone();
-    match hooks {
-        Some(hooks) => hooks.reply(id, ok, value_json),
-        None => Err(IslandError::unsupported("test hooks are not enabled")),
-    }
+    super::shared::test_probe_reply(&services, id, ok, value_json).await
 }

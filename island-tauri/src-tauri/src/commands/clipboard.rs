@@ -1,10 +1,10 @@
-//! Clipboard commands use the blocking pool; pause is an actor effect.
-use super::blocking;
+//! Clipboard commands delegate to the shared command implementation.
+use super::shared;
 use crate::{
     contract::clipboard::{ClipContent, ClipSummary},
     error::IslandError,
     integrations::clipboard::Clipboard,
-    state::{host::IslandActor, machine::Intent},
+    state::host::IslandActor,
 };
 use std::sync::Arc;
 
@@ -15,8 +15,7 @@ pub async fn clipboard_list(
     limit: u16,
     clipboard: tauri::State<'_, Arc<Clipboard>>,
 ) -> Result<Vec<ClipSummary>, IslandError> {
-    let service = clipboard.inner().clone();
-    blocking(move || service.list(query.as_deref(), limit)).await
+    shared::clipboard_list(clipboard.inner().clone(), query, limit).await
 }
 #[tauri::command]
 #[specta::specta]
@@ -24,8 +23,7 @@ pub async fn clipboard_get(
     id: String,
     clipboard: tauri::State<'_, Arc<Clipboard>>,
 ) -> Result<ClipContent, IslandError> {
-    let service = clipboard.inner().clone();
-    blocking(move || service.get(&id)).await
+    shared::clipboard_get(clipboard.inner().clone(), id).await
 }
 #[tauri::command]
 #[specta::specta]
@@ -33,8 +31,7 @@ pub async fn clipboard_copy(
     id: String,
     clipboard: tauri::State<'_, Arc<Clipboard>>,
 ) -> Result<(), IslandError> {
-    let service = clipboard.inner().clone();
-    blocking(move || service.copy(&id)).await
+    shared::clipboard_copy(clipboard.inner().clone(), id).await
 }
 #[tauri::command]
 #[specta::specta]
@@ -43,8 +40,7 @@ pub async fn clipboard_pin(
     pinned: bool,
     clipboard: tauri::State<'_, Arc<Clipboard>>,
 ) -> Result<(), IslandError> {
-    let service = clipboard.inner().clone();
-    blocking(move || service.pin(&id, pinned)).await
+    shared::clipboard_pin(clipboard.inner().clone(), id, pinned).await
 }
 #[tauri::command]
 #[specta::specta]
@@ -52,16 +48,14 @@ pub async fn clipboard_delete(
     id: String,
     clipboard: tauri::State<'_, Arc<Clipboard>>,
 ) -> Result<(), IslandError> {
-    let service = clipboard.inner().clone();
-    blocking(move || service.delete(&id)).await
+    shared::clipboard_delete(clipboard.inner().clone(), id).await
 }
 #[tauri::command]
 #[specta::specta]
 pub async fn clipboard_clear(
     clipboard: tauri::State<'_, Arc<Clipboard>>,
 ) -> Result<(), IslandError> {
-    let service = clipboard.inner().clone();
-    blocking(move || service.clear()).await
+    shared::clipboard_clear(clipboard.inner().clone()).await
 }
 #[tauri::command]
 #[specta::specta]
@@ -69,9 +63,5 @@ pub async fn clipboard_set_paused(
     paused: bool,
     actor: tauri::State<'_, IslandActor>,
 ) -> Result<(), IslandError> {
-    actor
-        .handle
-        .dispatch(Intent::SetClipboardPaused(paused))
-        .await?;
-    Ok(())
+    shared::clipboard_set_paused(&actor.handle, paused).await
 }

@@ -945,6 +945,10 @@ fn settings_load_save_schema_validation_and_events_match_tauri() {
             serde_json::from_str(&host.invoke_json("settings_defaults", "{}").await.unwrap())
                 .unwrap();
         assert_eq!(defaults.to_file_map().len(), SETTINGS_KEYS.len());
+        assert_eq!(
+            serde_json::to_value(&defaults).unwrap(),
+            serde_json::to_value(Settings::default()).unwrap()
+        );
 
         let loaded: Value =
             serde_json::from_str(&host.invoke_json("settings_get", "{}").await.unwrap()).unwrap();
@@ -1040,4 +1044,19 @@ fn path_overrides_refuse_live_dirs_and_singleton_blocks_second_instance() {
         ..opts
     };
     assert!(bad_opts.resolve().is_err());
+}
+
+#[test]
+fn commands_rs_is_adapters_only() {
+    // commands.rs must stay a thin QML adapter layer: service logic, actor access and
+    // blocking offload belong in the shared core. Whitespace is stripped so multiline
+    // method chains (`host\n    .services\n    .settings`) cannot bypass the check.
+    let src = include_str!("commands.rs");
+    let compact: String = src.chars().filter(|c| !c.is_whitespace()).collect();
+    for needle in [".services.", ".actor.", "blocking("] {
+        assert!(
+            !compact.contains(needle),
+            "commands.rs must not contain `{needle}` (whitespace-normalized); move service logic into the shared core"
+        );
+    }
 }

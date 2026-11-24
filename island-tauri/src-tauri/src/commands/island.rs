@@ -1,5 +1,8 @@
 #[cfg(feature = "tauri-app")]
-use super::blocking;
+use super::{
+    shared,
+    tauri_host::{TauriGeometry, TauriHost},
+};
 #[cfg(feature = "tauri-app")]
 use crate::{
     contract::island::{BootstrapSnapshot, GeometryAck, GeometryReport, IslandState, UiIntent},
@@ -21,41 +24,8 @@ pub async fn island_bootstrap(
     services: tauri::State<'_, Services>,
     actor: tauri::State<'_, IslandActor>,
 ) -> Result<BootstrapSnapshot, IslandError> {
-    use tauri::Manager;
-    let settings = Arc::clone(&services.settings);
-    let palette = Arc::clone(&services.palette);
-    let runtime = services.runtime.clone();
-    let state = actor.handle.snapshot().await?.state;
-    // Optional subsystems that failed to start are reported unavailable, never a failed boot.
-    let notifications = app
-        .try_state::<crate::integrations::notifications::hub::Notifications>()
-        .map(|n| (n.hub.clone(), n.status.clone()));
-    let clipboard = app
-        .try_state::<Arc<crate::integrations::clipboard::Clipboard>>()
-        .map(|c| c.inner().clone());
-    let system = app
-        .try_state::<Arc<crate::integrations::system_services::SystemServices>>()
-        .map(|s| s.inner().clone());
-    blocking(move || {
-        let parts = optional_parts(notifications, clipboard.as_deref(), system)?;
-        Ok(BootstrapSnapshot {
-            apps: parts.apps,
-            runtime,
-            state,
-            settings: settings.get()?,
-            palette: palette.get()?,
-            capabilities: parts.capabilities,
-            power: parts.power,
-            weather: parts.weather,
-            media: parts.media,
-            media_rev: parts.media_rev,
-            lyrics: parts.lyrics,
-            bluetooth: parts.bluetooth,
-            bluetooth_rev: parts.bluetooth_rev,
-            notifications: parts.notifications,
-        })
-    })
-    .await
+    let _ = (services, actor);
+    shared::island_bootstrap(TauriHost(app)).await
 }
 
 /// The boot snapshot fields that come from the optional subsystems.
@@ -174,7 +144,7 @@ pub async fn island_dispatch(
     intent: UiIntent,
     actor: tauri::State<'_, IslandActor>,
 ) -> Result<IslandState, IslandError> {
-    Ok(actor.handle.dispatch_ui(intent.into()).await?.state)
+    shared::island_dispatch(&actor.handle, intent).await
 }
 
 /// Frontend → Rust geometry report (SPEC §4.4). Never blocks the async runtime: the controller
@@ -194,28 +164,5 @@ pub async fn island_report_geometry(
     runtime: tauri::State<'_, IslandRuntime>,
     actor: tauri::State<'_, IslandActor>,
 ) -> Result<GeometryAck, IslandError> {
-    let region = Arc::clone(&runtime.region);
-    let handle = actor.handle.clone();
-    let actor_geometry = runtime.actor_geometry;
-    blocking(move || {
-        let mut controller = region
-            .lock()
-            .map_err(|_| IslandError::internal("input region controller is poisoned"))?;
-        // Read the authority AFTER taking the region lock: reports serialize here, and the
-        // actor publishes its state before it emits the event the renderer reacts to.
-        let current = handle.state();
-        if actor_geometry && (report.state_rev != current.rev || report.mode != current.mode) {
-            return Ok(GeometryAck {
-                applied: false,
-                rows: controller.applied_row_count(),
-            });
-        }
-        let ack = controller.report(&report)?;
-        drop(controller);
-        if ack.applied {
-            crate::integrations::plasma::runtime::nudge_status(&app);
-        }
-        Ok(ack)
-    })
-    .await
+    shared::island_report_geometry(TauriGeometry::new(app, &runtime, &actor), report).await
 }

@@ -4,10 +4,13 @@ use crate::{
     contract::frontend::{Appearance, VisualChanged},
     error::IslandError,
     services::{autostart::atomic_write, Services},
-    window::ISLAND_LABEL,
 };
+#[cfg(feature = "tauri-app")]
+use crate::window::ISLAND_LABEL;
 use std::{fs, path::PathBuf, sync::Mutex};
+#[cfg(feature = "tauri-app")]
 use tauri::Manager;
+#[cfg(feature = "tauri-app")]
 use tauri_specta::Event;
 
 struct State {
@@ -87,6 +90,7 @@ impl VisualService {
 }
 
 /// Called only from existing appearance/settings wakeups. No timer or renderer polling.
+#[cfg(feature = "tauri-app")]
 pub fn publish(app: &tauri::AppHandle) {
     if app.state::<Services>().runtime.ui != crate::contract::island::UiKind::Island {
         return;

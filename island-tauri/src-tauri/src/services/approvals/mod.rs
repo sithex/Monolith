@@ -12,6 +12,7 @@
 //! the terminal title alone then reports `waiting_unknown`.
 
 pub mod frame;
+#[cfg(feature = "tauri-app")]
 pub mod host;
 pub mod ws;
 
@@ -460,7 +461,7 @@ impl ApprovalService {
         listener.set_nonblocking(true).ok()?;
         self.lock().port = Some(port);
         let service = Arc::clone(self);
-        tauri::async_runtime::spawn(async move {
+        crate::runtime::spawn(async move {
             if let Err(error) = ws::serve(listener, service).await {
                 tracing::warn!(%error, "approval sidecar stopped");
             }

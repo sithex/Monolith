@@ -11,7 +11,8 @@ pub struct BrightnessDisplay {
     pub dragging: bool,
 }
 
-#[derive(Clone, Debug, PartialEq, Serialize, specta::Type, tauri_specta::Event)]
+#[derive(Clone, Debug, PartialEq, Serialize, specta::Type)]
+#[cfg_attr(feature = "tauri-app", derive(tauri_specta::Event))]
 #[serde(rename_all = "camelCase")]
 pub struct BrightnessChanged {
     pub rev: u32,
@@ -54,7 +55,8 @@ pub struct AgentChip {
     pub is_delegated: bool,
     pub children: u32,
 }
-#[derive(Clone, Debug, PartialEq, Serialize, specta::Type, tauri_specta::Event)]
+#[derive(Clone, Debug, PartialEq, Serialize, specta::Type)]
+#[cfg_attr(feature = "tauri-app", derive(tauri_specta::Event))]
 #[serde(rename_all = "camelCase")]
 pub struct AgentsChanged {
     pub rev: u32,
@@ -102,7 +104,8 @@ pub struct MixerApp {
     pub sink_index: Option<u32>,
     pub idle: bool,
 }
-#[derive(Clone, Debug, PartialEq, Serialize, specta::Type, tauri_specta::Event)]
+#[derive(Clone, Debug, PartialEq, Serialize, specta::Type)]
+#[cfg_attr(feature = "tauri-app", derive(tauri_specta::Event))]
 #[serde(rename_all = "camelCase")]
 pub struct MixerChanged {
     pub rev: u32,
@@ -130,7 +133,8 @@ pub enum MixerOp {
     DefaultSink { name: String },
 }
 
-#[derive(Clone, Debug, PartialEq, Serialize, specta::Type, tauri_specta::Event)]
+#[derive(Clone, Debug, PartialEq, Serialize, specta::Type)]
+#[cfg_attr(feature = "tauri-app", derive(tauri_specta::Event))]
 #[serde(rename_all = "camelCase")]
 pub struct TogglesChanged {
     pub rev: u32,
@@ -185,7 +189,8 @@ pub enum UpdatesBackend {
     /// Image-based or unknown system: nothing is checked.
     Unsupported,
 }
-#[derive(Clone, Debug, PartialEq, Serialize, specta::Type, tauri_specta::Event)]
+#[derive(Clone, Debug, PartialEq, Serialize, specta::Type)]
+#[cfg_attr(feature = "tauri-app", derive(tauri_specta::Event))]
 #[serde(rename_all = "camelCase")]
 pub struct UpdatesChanged {
     pub rev: u32,

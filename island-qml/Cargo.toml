@@ -1,0 +1,40 @@
+[package]
+name = "monolith-qml-island"
+version = "0.1.0"
+edition = "2021"
+license = "GPL-3.0-or-later"
+description = "Monolith Qt 6 QML + Rust (CXX-Qt) desktop island"
+build = "build.rs"
+
+[lib]
+name = "monolith_qml_island"
+path = "src/lib.rs"
+
+[[bin]]
+name = "monolith-qml-island"
+path = "src/main.rs"
+
+[dependencies]
+hermes-island-lib = { package = "hermes-island", path = "../island-tauri/src-tauri", default-features = false }
+cxx = "=1.0.205"
+cxx-qt = "=0.10.0"
+cxx-qt-lib = { version = "=0.10.0", features = ["qt_gui", "qt_qml", "qt_quickcontrols"] }
+libc = "=0.2.191"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tokio = { version = "1", features = ["sync", "time", "macros", "rt-multi-thread"] }
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+
+[build-dependencies]
+cxx-qt-build = "=0.10.0"
+
+[lints.clippy]
+unwrap_used = "warn"
+expect_used = "warn"
+todo = "deny"
+unimplemented = "deny"
+
+[profile.release]
+opt-level = 3
+lto = "thin"

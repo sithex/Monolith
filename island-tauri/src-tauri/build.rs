@@ -2,6 +2,7 @@
 // permission, so `capabilities/island.json` is a real allow-list (SPEC §1.3).
 // Keep this list literal and in sync with `collect_commands!` in `src/lib.rs`; the
 // `command_lists_match` test in lib.rs fails if they drift.
+#[cfg(feature = "tauri-app")]
 const COMMANDS: &[&str] = &[
     "launcher_get",
     "launcher_command",
@@ -92,10 +93,13 @@ const COMMANDS: &[&str] = &[
 ];
 
 fn main() {
-    let attributes = tauri_build::Attributes::new()
-        .app_manifest(tauri_build::AppManifest::new().commands(COMMANDS));
-    if let Err(error) = tauri_build::try_build(attributes) {
-        eprintln!("tauri build failed: {error:#}");
-        std::process::exit(1);
+    #[cfg(feature = "tauri-app")]
+    {
+        let attributes = tauri_build::Attributes::new()
+            .app_manifest(tauri_build::AppManifest::new().commands(COMMANDS));
+        if let Err(error) = tauri_build::try_build(attributes) {
+            eprintln!("tauri build failed: {error:#}");
+            std::process::exit(1);
+        }
     }
 }

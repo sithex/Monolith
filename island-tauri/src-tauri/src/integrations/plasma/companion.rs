@@ -218,8 +218,8 @@ pub struct CompanionBus {
     connection: zbus::Connection,
     copy_current: Arc<AtomicI32>,
     clicking: Arc<std::sync::atomic::AtomicBool>,
-    relay: Mutex<Option<tauri::async_runtime::JoinHandle<()>>>,
-    clicker_relay: Mutex<Option<tauri::async_runtime::JoinHandle<()>>>,
+    relay: Mutex<Option<crate::runtime::JoinHandle<()>>>,
+    clicker_relay: Mutex<Option<crate::runtime::JoinHandle<()>>>,
 }
 
 impl CompanionBus {
@@ -280,7 +280,7 @@ impl CompanionBus {
 
     /// Starts relaying the copy aggregate as `CopyProgress` signals (once).
     pub fn relay_copy_progress(&self, aggregate: watch::Receiver<Option<u8>>) {
-        let task = tauri::async_runtime::spawn(relay_progress(
+        let task = crate::runtime::spawn(relay_progress(
             self.connection.clone(),
             self.copy_current.clone(),
             aggregate,
@@ -296,7 +296,7 @@ impl CompanionBus {
 impl CompanionBus {
     /// Starts relaying the autoclicker's running state as `ClickingChanged` (once).
     pub fn relay_clicking(&self, running: watch::Receiver<bool>) {
-        let task = tauri::async_runtime::spawn(relay_clicking(
+        let task = crate::runtime::spawn(relay_clicking(
             self.connection.clone(),
             self.clicking.clone(),
             running,

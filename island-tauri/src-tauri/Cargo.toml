@@ -14,22 +14,41 @@ crate-type = ["rlib"]
 # Phase 1 deviation from SPEC §1.2 (see VERIFICATION.md): without `custom-protocol` a plain
 # `cargo build/test` binary loads `devUrl` instead of the embedded `dist/`, which would make
 # the Xvfb integration test exercise a blank page. `cargo tauri dev` turns it off itself.
-default = ["custom-protocol"]
+default = ["custom-protocol", "tauri-app"]
 custom-protocol = ["tauri/custom-protocol"]
+# Enables the Tauri + GTK + WebKitGTK desktop shell. Disable (`default-features = false`) to
+# link services, contract types, settings and integrations from a Qt/QML frontend without
+# pulling Tauri, GTK or WebKit into the dependency tree.
+tauri-app = [
+    "dep:tauri",
+    "dep:tauri-build",
+    "dep:tauri-specta",
+    "dep:specta-typescript",
+    "dep:gtk",
+    "dep:gdk",
+    "dep:glib",
+    "dep:cairo-rs",
+    "dep:x11rb",
+    "dep:raw-window-handle",
+    "dep:gtk-layer-shell",
+    "dep:wayland-protocols-plasma",
+    "dep:gdkwayland-sys",
+    "dep:webkit2gtk",
+]
 
 [build-dependencies]
-tauri-build = { version = "2.7", features = [] }
+tauri-build = { version = "2.7", features = [], optional = true }
 
 # Phase 1 subset of the SPEC §1.2 table. Every version/pin is copied verbatim; the remaining
 # rows (reqwest, keyring, zbus, portable-pty, ...) are added in the phase that first uses them.
 # The full table was resolved and checked in a scratch crate (see VERIFICATION.md).
 [dependencies]
-tauri = { version = "2.12", features = ["tray-icon", "image-png"] }
+tauri = { version = "2.12", features = ["tray-icon", "image-png"], optional = true }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 specta = { version = "=2.0.0-rc.26", features = ["derive", "serde_json"] }
-specta-typescript = "=0.0.13"
-tauri-specta = { version = "=2.0.0-rc.26", features = ["derive", "typescript"] }
+specta-typescript = { version = "=0.0.13", optional = true }
+tauri-specta = { version = "=2.0.0-rc.26", features = ["derive", "typescript"], optional = true }
 tokio = { version = "1", features = ["sync", "time", "macros", "rt-multi-thread", "net", "io-util", "process"] }
 thiserror = "2"
 portable-pty = "0.9"
@@ -57,15 +76,15 @@ reqwest = { version = "=0.13.5", default-features = false, features = ["rustls"]
 jiff = { version = "=0.2.38", default-features = false, features = ["std", "tz-system", "tzdb-zoneinfo"] }
 
 [target.'cfg(target_os = "linux")'.dependencies]
-gtk = "0.18"
-gdk = "0.18"
-glib = "0.18"
-cairo-rs = "0.18"
+gtk = { version = "0.18", optional = true }
+gdk = { version = "0.18", optional = true }
+glib = { version = "0.18", optional = true }
+cairo-rs = { version = "0.18", optional = true }
 zbus = { version = "6", default-features = false, features = ["tokio", "service"] }
 image = { version = "=0.25.10", default-features = false, features = ["png", "jpeg", "webp"] }
-x11rb = { version = "0.14", features = ["shape", "xfixes"] }
+x11rb = { version = "0.14", features = ["shape", "xfixes"], optional = true }
 # Deviation (VERIFICATION.md): tauri does not re-export it; already in the tree at 0.6.2.
-raw-window-handle = "0.6"
+raw-window-handle = { version = "0.6", optional = true }
 # `system`: libwayland-backed client, so the native-Wayland window path can share GDK's own
 # wl_display (input region + KDE blur on the island surface). The clipboard's private
 # connection works the same on either backend.
@@ -74,12 +93,12 @@ wayland-protocols = { version = "=0.32.12", features = ["client", "staging"] }
 wayland-protocols-wlr = { version = "=0.3.12", features = ["client"] }
 # Native Wayland (Nov 2c, `displayBackend: wayland`): wlr-layer-shell overlay surface for the
 # island (exact placement over the panel), KDE blur-behind protocol, GDK Wayland handles.
-gtk-layer-shell = { version = "=0.8.2", features = ["v0_6"] }
-wayland-protocols-plasma = { version = "=0.3.12", features = ["client"] }
-gdkwayland-sys = "0.18"
+gtk-layer-shell = { version = "=0.8.2", features = ["v0_6"], optional = true }
+wayland-protocols-plasma = { version = "=0.3.12", features = ["client"], optional = true }
+gdkwayland-sys = { version = "0.18", optional = true }
 # Memory tunables on the island's WebKit view (cache model, page cache, WebGL). Same version and
 # feature set wry already pulls in, so the tree does not change.
-webkit2gtk = { version = "=2.0.2", features = ["v2_40"] }
+webkit2gtk = { version = "=2.0.2", features = ["v2_40"], optional = true }
 
 [target.'cfg(target_os = "linux")'.dev-dependencies]
 wl-clipboard-rs = "=0.9.5"

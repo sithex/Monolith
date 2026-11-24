@@ -94,7 +94,7 @@ impl TilesService {
     ) -> Arc<Self> {
         let (service, rx) = Self::new(empty("starting"));
         let owned = service.clone();
-        service.own(tauri::async_runtime::spawn(async move {
+        service.own(crate::runtime::spawn(async move {
             worker(owned, runner, session, system, clipboard, rx).await
         }));
         service

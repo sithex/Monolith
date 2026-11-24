@@ -29,7 +29,7 @@ pub struct BrightnessService {
     current: Mutex<BrightnessChanged>,
     commands: mpsc::Sender<Request>,
     stop: watch::Sender<bool>,
-    task: Mutex<Option<tauri::async_runtime::JoinHandle<()>>>,
+    task: Mutex<Option<crate::runtime::JoinHandle<()>>>,
     origin: Instant,
 }
 impl BrightnessService {
@@ -52,7 +52,7 @@ impl BrightnessService {
             origin: Instant::now(),
         });
         let owned = service.clone();
-        let task = tauri::async_runtime::spawn(async move { owned.run(address, receiver).await });
+        let task = crate::runtime::spawn(async move { owned.run(address, receiver).await });
         match service.task.lock() {
             Ok(mut slot) => *slot = Some(task),
             Err(_) => task.abort(),
@@ -124,7 +124,7 @@ impl BrightnessService {
             // Synchronous configure/shutdown may also be called by an async test. Never
             // nest block_on inside its runtime; the small owned joiner has no desktop IO.
             std::thread::spawn(move || {
-                tauri::async_runtime::block_on(async {
+                crate::runtime::block_on(async {
                     match tokio::time::timeout(Duration::from_secs(3), &mut task).await {
                         Ok(result) => {
                             result.map_err(|_| IslandError::internal("Brightness worker panicked"))

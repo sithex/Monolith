@@ -119,7 +119,7 @@ fn named_event_reaches_notification_body_and_legacy_delivery_falls_back() {
     let root = std::env::temp_dir().join(format!("agent-names-{}", std::process::id()));
     std::fs::create_dir(&root).unwrap();
     let clock = Arc::new(Fake);
-    let (handle, task) = tauri::async_runtime::block_on(async {
+    let (handle, task) = crate::runtime::block_on(async {
         actor::spawn(Settings::default(), clock.clone(), Sink)
     });
     let settings = Arc::new(SettingsService::new(
@@ -148,7 +148,7 @@ fn named_event_reaches_notification_body_and_legacy_delivery_falls_back() {
     })
     .unwrap();
     assert_eq!(hub.list().unwrap()[0].body, None);
-    tauri::async_runtime::block_on(async {
+    crate::runtime::block_on(async {
         handle.shutdown();
         task.await.unwrap().unwrap();
     });

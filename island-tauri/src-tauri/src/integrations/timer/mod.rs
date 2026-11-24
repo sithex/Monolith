@@ -25,7 +25,7 @@ pub struct TimerService {
     queue: mpsc::Sender<Request>,
     stop: watch::Sender<bool>,
     pub topic: Latest<TimerChanged>,
-    worker: Mutex<Option<tauri::async_runtime::JoinHandle<Result<(), IslandError>>>>,
+    worker: Mutex<Option<crate::runtime::JoinHandle<Result<(), IslandError>>>>,
     clock: Arc<dyn Clock + Send + Sync>,
 }
 fn snapshot(
@@ -149,7 +149,7 @@ impl TimerService {
             .topic
             .publish(snapshot(&core, clock.now_ms(), 0, None));
         let s = Arc::clone(&service);
-        let task = tauri::async_runtime::spawn(async move {
+        let task = crate::runtime::spawn(async move {
             let mut rev = 0u32;
             let mut completed_kind = None;
             loop {
@@ -231,7 +231,7 @@ impl TimerService {
             .map_err(|_| IslandError::internal("Timer worker poisoned"))?
             .take();
         if let Some(task) = task {
-            tauri::async_runtime::block_on(async {
+            crate::runtime::block_on(async {
                 tokio::time::timeout(Duration::from_secs(2), task)
                     .await
                     .map_err(|_| IslandError::timeout("Timer shutdown"))?

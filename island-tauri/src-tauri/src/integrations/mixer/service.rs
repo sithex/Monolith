@@ -39,7 +39,7 @@ impl MixerService {
     pub fn start(runner: Runner) -> Arc<Self> {
         let (service, rx) = Self::new(empty("starting"));
         let owned = service.clone();
-        service.own(tauri::async_runtime::spawn(async move {
+        service.own(crate::runtime::spawn(async move {
             worker(owned, runner, rx).await
         }));
         service

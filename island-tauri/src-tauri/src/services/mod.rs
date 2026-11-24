@@ -225,20 +225,32 @@ impl Services {
     }
 
     /// Spawn the coalescing forwarders that turn topic values into typed island events.
+    pub fn start_event_forwarders_with<FS, FP>(&self, on_settings: FS, on_palette: FP)
+    where
+        FS: Fn(Settings) + Send + Sync + 'static,
+        FP: Fn(Palette) + Send + Sync + 'static,
+    {
+        crate::runtime::spawn(self.settings_topic.forwarder(bus::COALESCE, on_settings));
+        crate::runtime::spawn(self.palette_topic.forwarder(bus::COALESCE, on_palette));
+    }
+
+    /// Spawn the coalescing forwarders that turn topic values into typed island events.
+    #[cfg(feature = "tauri-app")]
     pub fn start_event_forwarders(&self, app: &tauri::AppHandle) {
         let handle = app.clone();
-        tauri::async_runtime::spawn(self.settings_topic.forwarder(bus::COALESCE, move |s| {
+        let on_settings = move |s| {
             bus::emit_settings(&handle, s);
             crate::integrations::plasma::runtime::nudge_status(&handle);
             frontend::publish(&handle);
             crate::commands::workspace::publish(&handle);
-        }));
+        };
         let handle = app.clone();
-        tauri::async_runtime::spawn(self.palette_topic.forwarder(bus::COALESCE, move |p| {
+        let on_palette = move |p| {
             bus::emit_palette(&handle, p);
             crate::integrations::plasma::runtime::nudge_status(&handle);
             frontend::publish(&handle);
-        }));
+        };
+        self.start_event_forwarders_with(on_settings, on_palette);
     }
 
     /// Watch the Hermes profile directory for skin changes (see [`profile_dir`]).

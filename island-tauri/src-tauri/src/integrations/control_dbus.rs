@@ -46,7 +46,7 @@ impl PropertyFeed {
     pub fn start(address: Option<String>, name: &'static str) -> Arc<Self> {
         let (service, rx) = Self::new(empty("starting"));
         let owned = service.clone();
-        service.own(tauri::async_runtime::spawn(async move {
+        service.own(crate::runtime::spawn(async move {
             worker(owned, address, name, rx).await
         }));
         service

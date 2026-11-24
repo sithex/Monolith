@@ -77,6 +77,7 @@ pub fn over_panel(
 }
 
 /// Origin for the island window on the primary monitor.
+#[cfg(feature = "tauri-app")]
 pub fn resolve(app: &tauri::AppHandle) -> LogicalOrigin {
     let monitor = app.primary_monitor().ok().flatten().or_else(|| {
         app.available_monitors()

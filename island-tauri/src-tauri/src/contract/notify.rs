@@ -41,12 +41,14 @@ pub struct IslandNotification {
     pub progress: Option<f64>,
 }
 
-#[derive(Serialize, Clone, Debug, PartialEq, specta::Type, tauri_specta::Event)]
+#[derive(Serialize, Clone, Debug, PartialEq, specta::Type)]
+#[cfg_attr(feature = "tauri-app", derive(tauri_specta::Event))]
 pub struct NotificationReceived(pub IslandNotification);
 
 /// Loss repair for the bounded delta queue. One coalesced full ring, never a queue
 /// of snapshots. `rev` is the store boundary, including closes absent from items.
-#[derive(Serialize, Clone, Debug, PartialEq, specta::Type, tauri_specta::Event)]
+#[derive(Serialize, Clone, Debug, PartialEq, specta::Type)]
+#[cfg_attr(feature = "tauri-app", derive(tauri_specta::Event))]
 #[serde(rename_all = "camelCase")]
 pub struct NotificationSnapshot {
     pub rev: u32,
@@ -65,7 +67,8 @@ pub enum CloseReason {
     ServerClosed,
 }
 
-#[derive(Serialize, Clone, Debug, PartialEq, specta::Type, tauri_specta::Event)]
+#[derive(Serialize, Clone, Debug, PartialEq, specta::Type)]
+#[cfg_attr(feature = "tauri-app", derive(tauri_specta::Event))]
 #[serde(rename_all = "camelCase")]
 pub struct NotificationClosed {
     pub rev: u32,

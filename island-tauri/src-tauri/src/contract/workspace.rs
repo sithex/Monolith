@@ -24,7 +24,8 @@ pub struct LauncherItem {
     pub view: Option<IslandView>,
 }
 
-#[derive(Clone, Debug, PartialEq, Serialize, specta::Type, tauri_specta::Event)]
+#[derive(Clone, Debug, PartialEq, Serialize, specta::Type)]
+#[cfg_attr(feature = "tauri-app", derive(tauri_specta::Event))]
 #[serde(rename_all = "camelCase")]
 pub struct LauncherChanged {
     pub rev: u32,
@@ -141,7 +142,8 @@ pub struct LayoutModel {
     pub buttons: Vec<LayoutButton>,
 }
 
-#[derive(Clone, Debug, PartialEq, Serialize, specta::Type, tauri_specta::Event)]
+#[derive(Clone, Debug, PartialEq, Serialize, specta::Type)]
+#[cfg_attr(feature = "tauri-app", derive(tauri_specta::Event))]
 #[serde(rename_all = "camelCase")]
 pub struct LayoutChanged {
     pub rev: u32,

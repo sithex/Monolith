@@ -28,7 +28,7 @@ pub struct ControlActor<T: State, Op: Send + 'static> {
     current: Mutex<T>,
     commands: mpsc::Sender<Request<T, Op>>,
     pub stop: watch::Sender<bool>,
-    task: Mutex<Option<tauri::async_runtime::JoinHandle<()>>>,
+    task: Mutex<Option<crate::runtime::JoinHandle<()>>>,
 }
 impl<T: State, Op: Send + 'static> ControlActor<T, Op> {
     pub fn new(initial: T) -> (Arc<Self>, mpsc::Receiver<Request<T, Op>>) {
@@ -46,7 +46,7 @@ impl<T: State, Op: Send + 'static> ControlActor<T, Op> {
             rx,
         )
     }
-    pub fn own(&self, task: tauri::async_runtime::JoinHandle<()>) {
+    pub fn own(&self, task: crate::runtime::JoinHandle<()>) {
         match self.task.lock() {
             Ok(mut slot) => *slot = Some(task),
             Err(_) => task.abort(),

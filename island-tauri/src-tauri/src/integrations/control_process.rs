@@ -266,10 +266,10 @@ pub fn argv(parts: &[&str]) -> Vec<String> {
 pub fn fixture_from_env() -> Option<PathBuf> {
     std::env::var_os("HERMES_ISLAND_CONTROLS_FIXTURE").map(PathBuf::from)
 }
-pub fn join(task: Option<tauri::async_runtime::JoinHandle<()>>) -> Result<(), IslandError> {
+pub fn join(task: Option<crate::runtime::JoinHandle<()>>) -> Result<(), IslandError> {
     if let Some(mut task) = task {
         std::thread::spawn(move || {
-            tauri::async_runtime::block_on(async {
+            crate::runtime::block_on(async {
                 match tokio::time::timeout(Duration::from_secs(8), &mut task).await {
                     Ok(result) => {
                         result.map_err(|_| IslandError::internal("Controls worker panicked"))

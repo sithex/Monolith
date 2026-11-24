@@ -1,4 +1,6 @@
+#[cfg(feature = "tauri-app")]
 use super::{hub::Notifications, popups::NotificationPopups};
+#[cfg(feature = "tauri-app")]
 use crate::error::IslandError;
 
 #[derive(Clone, serde::Deserialize, specta::Type)]
@@ -15,6 +17,7 @@ pub enum PopupOp {
     Reply { id: String, text: String },
 }
 /// Popup dismissal is presentation-only. History dismissal remains a separate command.
+#[cfg(feature = "tauri-app")]
 #[tauri::command]
 #[specta::specta]
 pub async fn notification_popup(

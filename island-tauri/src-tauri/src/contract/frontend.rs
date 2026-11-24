@@ -92,7 +92,8 @@ mod appearance_ids {
     }
 }
 
-#[derive(Serialize, Clone, Debug, PartialEq, specta::Type, tauri_specta::Event)]
+#[derive(Serialize, Clone, Debug, PartialEq, specta::Type)]
+#[cfg_attr(feature = "tauri-app", derive(tauri_specta::Event))]
 #[serde(rename_all = "camelCase")]
 pub struct VisualChanged {
     pub rev: u32,

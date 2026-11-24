@@ -54,7 +54,7 @@ impl HotkeyHost {
         let (want, want_rx) = watch::channel(None);
         let (stop, stop_rx) = watch::channel(false);
         let (done_tx, done) = std::sync::mpsc::channel();
-        tauri::async_runtime::spawn(async move {
+        crate::runtime::spawn(async move {
             run(action, want_rx, stop_rx, on_key, on_status).await;
             let _ = done_tx.send(());
         });

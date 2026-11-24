@@ -3,16 +3,26 @@
 //! availability report; this type starts them, forwards their topics to the webview and stops
 //! them. Battery alerts become `NotificationStore` system alerts (SPEC §3.5).
 
+#[cfg(feature = "tauri-app")]
+use crate::contract::events::{PowerChanged, WeatherChanged};
+#[cfg(feature = "tauri-app")]
+use crate::window::ISLAND_LABEL;
 use crate::{
     bus::COALESCE,
     contract::{
-        events::{PowerChanged, WeatherChanged},
+        apps::*,
+        controls::*,
         settings::Settings,
-        system::{BluetoothChanged, EqualizerChanged, LyricsChanged, MediaChanged, ServiceStatus},
+        system::{
+            BluetoothChanged, EqualizerChanged, LyricsChanged, MediaChanged, PowerState,
+            ServiceStatus, WeatherState,
+        },
+        tiles::TilesChanged,
     },
     error::IslandError,
     integrations::{
         bluetooth::BluetoothService,
+        clipboard::Clipboard,
         media::{
             equalizer::{EqConfig, EqualizerService, MIN_EMIT_GAP},
             lyrics::{LyricsConfig, LyricsService},
@@ -22,10 +32,73 @@ use crate::{
         power::{model::AlertKind, AlertSettings, PowerService},
         weather::{WeatherConfig, WeatherService, WeatherSettings},
     },
-    window::ISLAND_LABEL,
+    services::settings::SettingsService,
+    state::actor::Handle,
 };
 use std::{path::Path, sync::Arc};
+#[cfg(feature = "tauri-app")]
 use tauri_specta::Event;
+
+/// Outbound system/app event emitted by [`SystemServices`] and [`super::apps::AppServices`].
+#[derive(Debug, Clone)]
+pub enum SystemEvent {
+    Power(PowerState),
+    Weather(WeatherState),
+    Bluetooth(BluetoothChanged),
+    Media(MediaChanged),
+    Lyrics(LyricsChanged),
+    Equalizer(EqualizerChanged),
+    ServiceStatus(ServiceStatus),
+    Timer(TimerChanged),
+    Scratchpad(ScratchpadChanged),
+    Downloads(DownloadsChanged),
+    Transfers(TransfersChanged),
+    Shelf(ShelfChanged),
+    Autoclicker(AutoclickerChanged),
+    Calendar(CalendarChanged),
+    Brightness(BrightnessChanged),
+    Agents(AgentsChanged),
+    Mixer(MixerChanged),
+    Toggles(TogglesChanged),
+    Updates(UpdatesChanged),
+    Tiles(Box<TilesChanged>),
+}
+
+/// Host sink for [`SystemServices`] and [`super::apps::AppServices`] events.
+pub trait SystemOutlet: Send + Sync + 'static {
+    fn send(&self, event: SystemEvent);
+}
+
+#[cfg(feature = "tauri-app")]
+impl SystemOutlet for tauri::AppHandle {
+    fn send(&self, event: SystemEvent) {
+        let res = match event {
+            SystemEvent::Power(s) => PowerChanged(s).emit_to(self, ISLAND_LABEL),
+            SystemEvent::Weather(s) => WeatherChanged(s).emit_to(self, ISLAND_LABEL),
+            SystemEvent::Bluetooth(s) => s.emit_to(self, ISLAND_LABEL),
+            SystemEvent::Media(s) => s.emit_to(self, ISLAND_LABEL),
+            SystemEvent::Lyrics(s) => s.emit_to(self, ISLAND_LABEL),
+            SystemEvent::Equalizer(s) => s.emit_to(self, ISLAND_LABEL),
+            SystemEvent::ServiceStatus(s) => s.emit_to(self, ISLAND_LABEL),
+            SystemEvent::Timer(s) => s.emit_to(self, ISLAND_LABEL),
+            SystemEvent::Scratchpad(s) => s.emit_to(self, ISLAND_LABEL),
+            SystemEvent::Downloads(s) => s.emit_to(self, ISLAND_LABEL),
+            SystemEvent::Transfers(s) => s.emit_to(self, ISLAND_LABEL),
+            SystemEvent::Shelf(s) => s.emit_to(self, ISLAND_LABEL),
+            SystemEvent::Autoclicker(s) => s.emit_to(self, ISLAND_LABEL),
+            SystemEvent::Calendar(s) => s.emit_to(self, ISLAND_LABEL),
+            SystemEvent::Brightness(s) => s.emit_to(self, ISLAND_LABEL),
+            SystemEvent::Agents(s) => s.emit_to(self, ISLAND_LABEL),
+            SystemEvent::Mixer(s) => s.emit_to(self, ISLAND_LABEL),
+            SystemEvent::Toggles(s) => s.emit_to(self, ISLAND_LABEL),
+            SystemEvent::Updates(s) => s.emit_to(self, ISLAND_LABEL),
+            SystemEvent::Tiles(s) => (*s).emit_to(self, ISLAND_LABEL),
+        };
+        if let Err(error) = res {
+            tracing::warn!(%error, "System event emit failed");
+        }
+    }
+}
 
 pub const DEFAULT_SYSTEM_BUS: &str = "unix:path=/run/dbus/system_bus_socket";
 
@@ -104,7 +177,7 @@ pub fn battery_alert(kind: AlertKind, percent: Option<f64>) -> NotificationInput
 
 pub struct SystemServices {
     game_pause: super::plasma::game_effects::PollPause,
-    game_watcher: tauri::async_runtime::JoinHandle<()>,
+    game_watcher: crate::runtime::JoinHandle<()>,
     game_actor: crate::state::actor::Handle,
     pub apps: super::apps::AppServices,
     pub power: Arc<PowerService>,
@@ -116,6 +189,7 @@ pub struct SystemServices {
 }
 
 impl SystemServices {
+    #[cfg(feature = "tauri-app")]
     pub fn start(
         app: &tauri::AppHandle,
         settings: &Settings,
@@ -123,12 +197,39 @@ impl SystemServices {
         hub: Arc<Hub>,
         data_dir: &Path,
     ) -> Result<Self, IslandError> {
-        use super::plasma::game_effects::{GameEffects, PollPause};
         use tauri::Manager;
         let game_actor = app
             .state::<crate::state::host::IslandActor>()
             .handle
             .clone();
+        let settings_svc = Arc::clone(&app.state::<crate::services::Services>().settings);
+        let clipboard = app
+            .try_state::<Arc<Clipboard>>()
+            .map(|c| c.inner().clone());
+        Self::start_with(
+            Arc::new(app.clone()),
+            game_actor,
+            settings_svc,
+            clipboard,
+            settings,
+            test_instance,
+            hub,
+            data_dir,
+        )
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub fn start_with(
+        out: Arc<dyn SystemOutlet>,
+        game_actor: Handle,
+        settings_svc: Arc<SettingsService>,
+        clipboard: Option<Arc<Clipboard>>,
+        settings: &Settings,
+        test_instance: bool,
+        hub: Arc<Hub>,
+        data_dir: &Path,
+    ) -> Result<Self, IslandError> {
+        use super::plasma::game_effects::{GameEffects, PollPause};
         let game_pause = PollPause::default();
         game_pause.set(GameEffects::plan(game_actor.state().game_mode, settings).pause_pollers);
         let bus = system_bus_address(test_instance, std::env::var("DBUS_SYSTEM_BUS_ADDRESS").ok());
@@ -162,13 +263,15 @@ impl SystemServices {
             settings.equalizer_enabled,
             settings.equalizer_bands as usize,
         );
-        Self::forward(app, &power, &weather, &bluetooth);
-        Self::forward_music(app, &media, &lyrics, &equalizer);
-        let apps = super::apps::AppServices::new_gated(
-            app,
+        Self::forward(&out, &power, &weather, &bluetooth);
+        Self::forward_music(&out, &media, &lyrics, &equalizer);
+        let apps = super::apps::AppServices::new_with(
+            out,
             data_dir,
             test_instance,
             hub,
+            game_actor.clone(),
+            clipboard,
             power.clone(),
             game_pause.clone(),
         );
@@ -185,11 +288,11 @@ impl SystemServices {
         lyrics.start(Arc::clone(&media));
         equalizer.start();
         let mut states = game_actor.watch();
-        let (handle, pause) = (app.clone(), game_pause.clone());
-        let game_watcher = tauri::async_runtime::spawn(async move {
+        let pause = game_pause.clone();
+        let game_watcher = crate::runtime::spawn(async move {
             loop {
                 let game = states.borrow_and_update().game_mode;
-                match handle.state::<crate::services::Services>().settings.get() {
+                match settings_svc.get() {
                     Ok(settings) => pause.set(GameEffects::plan(game, &settings).pause_pollers),
                     Err(error) => tracing::warn!(%error, "Game polling policy unavailable"),
                 }
@@ -212,54 +315,46 @@ impl SystemServices {
         })
     }
 
-    /// Media, lyrics and equalizer topics → the webview, and the playing player → the
+    /// Media, lyrics and equalizer topics → the host outlet, and the playing player → the
     /// equalizer (capture follows playback).
     fn forward_music(
-        app: &tauri::AppHandle,
+        out: &Arc<dyn SystemOutlet>,
         media: &Arc<MediaService>,
         lyrics: &Arc<LyricsService>,
         equalizer: &Arc<EqualizerService>,
     ) {
-        let handle = app.clone();
-        tauri::async_runtime::spawn(media.topic.forwarder(COALESCE, move |state: MediaChanged| {
-            if let Err(error) = state.emit_to(&handle, ISLAND_LABEL) {
-                tracing::warn!(%error, "MediaChanged emit failed");
-            }
+        let sink = Arc::clone(out);
+        crate::runtime::spawn(media.topic.forwarder(COALESCE, move |state: MediaChanged| {
+            sink.send(SystemEvent::Media(state));
         }));
-        let handle = app.clone();
-        tauri::async_runtime::spawn(lyrics.topic.forwarder(
+        let sink = Arc::clone(out);
+        crate::runtime::spawn(lyrics.topic.forwarder(
             COALESCE,
             move |state: LyricsChanged| {
-                if let Err(error) = state.emit_to(&handle, ISLAND_LABEL) {
-                    tracing::warn!(%error, "LyricsChanged emit failed");
-                }
+                sink.send(SystemEvent::Lyrics(state));
             },
         ));
         // ≤ 30 Hz: the forwarder sleeps one gap after every emit.
-        let handle = app.clone();
-        tauri::async_runtime::spawn(equalizer.topic.forwarder(
+        let sink = Arc::clone(out);
+        crate::runtime::spawn(equalizer.topic.forwarder(
             MIN_EMIT_GAP,
             move |state: EqualizerChanged| {
-                if let Err(error) = state.emit_to(&handle, ISLAND_LABEL) {
-                    tracing::warn!(%error, "EqualizerChanged emit failed");
-                }
+                sink.send(SystemEvent::Equalizer(state));
             },
         ));
-        for (name, topic) in [
+        for (_name, topic) in [
             ("media", &media.status.topic),
             ("lyrics", &lyrics.status.topic),
             ("equalizer", &equalizer.status.topic),
         ] {
-            let handle = app.clone();
-            tauri::async_runtime::spawn(topic.forwarder(COALESCE, move |status: ServiceStatus| {
-                if let Err(error) = status.emit_to(&handle, ISLAND_LABEL) {
-                    tracing::warn!(%error, service = name, "ServiceStatus emit failed");
-                }
+            let sink = Arc::clone(out);
+            crate::runtime::spawn(topic.forwarder(COALESCE, move |status: ServiceStatus| {
+                sink.send(SystemEvent::ServiceStatus(status));
             }));
         }
         let mut changes = media.topic.subscribe();
         let (media, equalizer) = (Arc::clone(media), Arc::clone(equalizer));
-        tauri::async_runtime::spawn(async move {
+        crate::runtime::spawn(async move {
             equalizer.set_source(media.playing_hint());
             while changes.changed().await.is_ok() {
                 changes.borrow_and_update();
@@ -269,42 +364,34 @@ impl SystemServices {
     }
 
     fn forward(
-        app: &tauri::AppHandle,
+        out: &Arc<dyn SystemOutlet>,
         power: &Arc<PowerService>,
         weather: &Arc<WeatherService>,
         bluetooth: &Arc<BluetoothService>,
     ) {
-        let handle = app.clone();
-        tauri::async_runtime::spawn(power.topic.forwarder(COALESCE, move |state| {
-            if let Err(error) = PowerChanged(state).emit_to(&handle, ISLAND_LABEL) {
-                tracing::warn!(%error, "PowerChanged emit failed");
-            }
+        let sink = Arc::clone(out);
+        crate::runtime::spawn(power.topic.forwarder(COALESCE, move |state| {
+            sink.send(SystemEvent::Power(state));
         }));
-        let handle = app.clone();
-        tauri::async_runtime::spawn(weather.topic.forwarder(COALESCE, move |state| {
-            if let Err(error) = WeatherChanged(state).emit_to(&handle, ISLAND_LABEL) {
-                tracing::warn!(%error, "WeatherChanged emit failed");
-            }
+        let sink = Arc::clone(out);
+        crate::runtime::spawn(weather.topic.forwarder(COALESCE, move |state| {
+            sink.send(SystemEvent::Weather(state));
         }));
-        let handle = app.clone();
-        tauri::async_runtime::spawn(bluetooth.topic.forwarder(
+        let sink = Arc::clone(out);
+        crate::runtime::spawn(bluetooth.topic.forwarder(
             COALESCE,
             move |devices: BluetoothChanged| {
-                if let Err(error) = devices.emit_to(&handle, ISLAND_LABEL) {
-                    tracing::warn!(%error, "BluetoothChanged emit failed");
-                }
+                sink.send(SystemEvent::Bluetooth(devices));
             },
         ));
-        for (name, topic) in [
+        for (_name, topic) in [
             ("power", &power.status.topic),
             ("weather", &weather.status.topic),
             ("bluetooth", &bluetooth.status.topic),
         ] {
-            let handle = app.clone();
-            tauri::async_runtime::spawn(topic.forwarder(COALESCE, move |status: ServiceStatus| {
-                if let Err(error) = status.emit_to(&handle, ISLAND_LABEL) {
-                    tracing::warn!(%error, service = name, "ServiceStatus emit failed");
-                }
+            let sink = Arc::clone(out);
+            crate::runtime::spawn(topic.forwarder(COALESCE, move |status: ServiceStatus| {
+                sink.send(SystemEvent::ServiceStatus(status));
             }));
         }
     }

@@ -90,7 +90,8 @@ pub struct BtDevice {
 }
 
 /// Latest-value topic (`BluetoothChanged`); SPEC §3.1 requires a revision on every payload.
-#[derive(Serialize, Clone, Debug, PartialEq, Eq, specta::Type, tauri_specta::Event)]
+#[derive(Serialize, Clone, Debug, PartialEq, Eq, specta::Type)]
+#[cfg_attr(feature = "tauri-app", derive(tauri_specta::Event))]
 #[serde(rename_all = "camelCase")]
 pub struct BluetoothChanged {
     pub rev: u32,
@@ -99,7 +100,8 @@ pub struct BluetoothChanged {
 
 /// SPEC §4.5 `ServiceStatus` (latest-value): availability of one OS-integration service with
 /// a reason. `connects` counts successful (re)connections to the daemon/endpoint.
-#[derive(Serialize, Clone, Debug, Default, PartialEq, Eq, specta::Type, tauri_specta::Event)]
+#[derive(Serialize, Clone, Debug, Default, PartialEq, Eq, specta::Type)]
+#[cfg_attr(feature = "tauri-app", derive(tauri_specta::Event))]
 #[serde(rename_all = "camelCase")]
 pub struct ServiceStatus {
     pub rev: u32,
@@ -143,7 +145,8 @@ pub struct NowPlaying {
 }
 
 /// Latest-value topic (`MediaChanged`). `nowPlaying: null` = no player (cleared, never stale).
-#[derive(Serialize, Clone, Debug, PartialEq, specta::Type, tauri_specta::Event)]
+#[derive(Serialize, Clone, Debug, PartialEq, specta::Type)]
+#[cfg_attr(feature = "tauri-app", derive(tauri_specta::Event))]
 #[serde(rename_all = "camelCase")]
 pub struct MediaChanged {
     pub rev: u32,
@@ -197,7 +200,8 @@ pub struct LyricLine {
 }
 
 /// Latest-value topic (`LyricsChanged`). `activeIndex` follows the MPRIS position.
-#[derive(Serialize, Clone, Debug, PartialEq, specta::Type, tauri_specta::Event)]
+#[derive(Serialize, Clone, Debug, PartialEq, specta::Type)]
+#[cfg_attr(feature = "tauri-app", derive(tauri_specta::Event))]
 #[serde(rename_all = "camelCase")]
 pub struct LyricsChanged {
     pub rev: u32,
@@ -211,7 +215,8 @@ pub struct LyricsChanged {
 
 /// Latest-value topic (`EqualizerChanged`), emitted at most 30 times per second and only while
 /// the equalizer is capturing. `active: false` = capture stopped (bands empty).
-#[derive(Serialize, Clone, Debug, PartialEq, specta::Type, tauri_specta::Event)]
+#[derive(Serialize, Clone, Debug, PartialEq, specta::Type)]
+#[cfg_attr(feature = "tauri-app", derive(tauri_specta::Event))]
 #[serde(rename_all = "camelCase")]
 pub struct EqualizerChanged {
     pub rev: u32,

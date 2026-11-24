@@ -4,6 +4,8 @@ use super::{
     ingest::IngestSession,
     *,
 };
+#[cfg(feature = "tauri-app")]
+use crate::window::ISLAND_LABEL;
 use crate::{
     bus::COALESCE,
     contract::{notify as wire, system::ServiceStatus},
@@ -14,7 +16,6 @@ use crate::{
     },
     services::settings::SettingsService,
     state::{actor::Handle, machine::Intent},
-    window::ISLAND_LABEL,
 };
 use std::{
     collections::VecDeque,
@@ -25,6 +26,7 @@ use std::{
     },
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
+#[cfg(feature = "tauri-app")]
 use tauri_specta::Event;
 use tokio::sync::{watch, Notify};
 
@@ -583,6 +585,7 @@ pub enum Outbound {
 pub trait HubOutlet: Send + Sync + 'static {
     fn send(&self, event: Outbound) -> Result<(), IslandError>;
 }
+#[cfg(feature = "tauri-app")]
 impl HubOutlet for tauri::AppHandle {
     fn send(&self, event: Outbound) -> Result<(), IslandError> {
         let sent = match event {
@@ -624,13 +627,14 @@ pub struct Notifications {
     /// socket could be opened (desktop notifications work without it).
     pub status: Arc<Reporter>,
     stop: watch::Sender<bool>,
-    task: Mutex<Option<tauri::async_runtime::JoinHandle<Result<(), IslandError>>>>,
+    task: Mutex<Option<crate::runtime::JoinHandle<Result<(), IslandError>>>>,
     ingest: Mutex<Option<IngestServer>>,
-    monitor_task: Mutex<Option<tauri::async_runtime::JoinHandle<Result<(), IslandError>>>>,
+    monitor_task: Mutex<Option<crate::runtime::JoinHandle<Result<(), IslandError>>>>,
     #[cfg(target_os = "linux")]
-    takeover_task: Mutex<Option<tauri::async_runtime::JoinHandle<Result<(), IslandError>>>>,
+    takeover_task: Mutex<Option<crate::runtime::JoinHandle<Result<(), IslandError>>>>,
 }
 impl Notifications {
+    #[cfg(feature = "tauri-app")]
     pub fn start(
         app: tauri::AppHandle,
         actor: Handle,
@@ -675,7 +679,7 @@ impl Notifications {
             tracing::warn!(%error, "Notification policy not applied at start");
         }
         let forward = out.clone();
-        tauri::async_runtime::spawn(status.topic.forwarder(
+        crate::runtime::spawn(status.topic.forwarder(
             COALESCE,
             move |value: ServiceStatus| {
                 if let Err(error) = forward.send(Outbound::Status(value)) {
@@ -683,7 +687,7 @@ impl Notifications {
                 }
             },
         ));
-        let monitor_task = tauri::async_runtime::spawn(hub.monitor.clone().run(
+        let monitor_task = crate::runtime::spawn(hub.monitor.clone().run(
             hub.clone(),
             bus.clone(),
             hub.mirror_enabled.subscribe(),
@@ -691,7 +695,7 @@ impl Notifications {
         ));
         let (pump_hub, pump_stop, report) = (hub.clone(), stopped.clone(), status.clone());
         let mut restarted = false;
-        let task = tauri::async_runtime::spawn(async move {
+        let task = crate::runtime::spawn(async move {
             supervise(
                 "notifications",
                 policy,
@@ -711,7 +715,7 @@ impl Notifications {
             Ok(())
         });
         #[cfg(target_os = "linux")]
-        let takeover_task = tauri::async_runtime::spawn(takeover::run(
+        let takeover_task = crate::runtime::spawn(takeover::run(
             hub.clone(),
             bus,
             hub.takeover_enabled.subscribe(),
@@ -751,7 +755,7 @@ impl Notifications {
             .lock()
             .map_err(|_| IslandError::internal("Inhibitor slot poisoned"))?
             .take();
-        tauri::async_runtime::block_on(async move {
+        crate::runtime::block_on(async move {
             #[cfg(target_os = "linux")]
             if let Some(task) = takeover_task {
                 tokio::time::timeout(Duration::from_secs(3), task)

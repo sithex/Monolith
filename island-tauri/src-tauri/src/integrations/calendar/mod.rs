@@ -133,7 +133,7 @@ pub struct CalendarService {
     state: Mutex<State>,
     pub topic: Latest<CalendarChanged>,
     stop: watch::Sender<bool>,
-    worker: Mutex<Option<tauri::async_runtime::JoinHandle<()>>>,
+    worker: Mutex<Option<crate::runtime::JoinHandle<()>>>,
     gate: tokio::sync::Mutex<()>,
 }
 fn epoch_ms() -> f64 {
@@ -527,7 +527,7 @@ impl CalendarService {
         }
         let _gate = self.gate.lock().await;
         let service = Arc::clone(self);
-        let secret = tauri::async_runtime::spawn_blocking(move || service.secret())
+        let secret = crate::runtime::spawn_blocking(move || service.secret())
             .await
             .map_err(|_| IslandError::internal("Calendar file worker failed"))?;
         let result = match secret {
@@ -549,14 +549,14 @@ impl CalendarService {
                     s.detail = "not-configured".into();
                 }
                 let service = Arc::clone(self);
-                return tauri::async_runtime::spawn_blocking(move || service.publish())
+                return crate::runtime::spawn_blocking(move || service.publish())
                     .await
                     .map_err(|_| IslandError::internal("Calendar file worker failed"))?;
             }
             Err(e) => Err(e),
         };
         let service = Arc::clone(self);
-        tauri::async_runtime::spawn_blocking(move || service.finish_refresh(now, result))
+        crate::runtime::spawn_blocking(move || service.finish_refresh(now, result))
             .await
             .map_err(|_| IslandError::internal("Calendar file worker failed"))?
     }
@@ -655,7 +655,7 @@ impl CalendarService {
         }
         let service = Arc::clone(self);
         let mut stop = self.stop.subscribe();
-        *slot = Some(tauri::async_runtime::spawn(async move {
+        *slot = Some(crate::runtime::spawn(async move {
             let mut pause = service.game_pause.subscribe();
             loop {
                 if *stop.borrow() {
@@ -690,7 +690,7 @@ impl CalendarService {
             .map_err(|_| IslandError::internal("Calendar worker poisoned"))?
             .take();
         if let Some(task) = task {
-            tauri::async_runtime::block_on(async {
+            crate::runtime::block_on(async {
                 tokio::time::timeout(Duration::from_secs(2), task)
                     .await
                     .map_err(|_| IslandError::timeout("Calendar shutdown"))?

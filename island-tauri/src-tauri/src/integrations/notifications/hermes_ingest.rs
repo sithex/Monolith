@@ -8,7 +8,7 @@ use std::{
     sync::Arc,
     time::{Duration, Instant},
 };
-use tauri::async_runtime::JoinHandle;
+use crate::runtime::JoinHandle;
 use tokio::{
     io::{AsyncReadExt, AsyncWriteExt},
     net::{UnixListener, UnixStream},
@@ -49,7 +49,7 @@ impl IngestServer {
         }
         let (stop, stopped) = watch::channel(false);
         let uid = unsafe { libc::geteuid() };
-        let task = tauri::async_runtime::spawn(async move {
+        let task = crate::runtime::spawn(async move {
             let listener = UnixListener::from_std(listener)
                 .map_err(|_| IslandError::io("Cannot register ingest listener"))?;
             serve(listener, uid, handler, stopped).await

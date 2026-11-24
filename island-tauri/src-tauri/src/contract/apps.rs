@@ -81,7 +81,8 @@ pub enum TimerCompletion {
     Countdown,
     Pomodoro,
 }
-#[derive(Serialize, Clone, Debug, PartialEq, specta::Type, tauri_specta::Event)]
+#[derive(Serialize, Clone, Debug, PartialEq, specta::Type)]
+#[cfg_attr(feature = "tauri-app", derive(tauri_specta::Event))]
 #[serde(rename_all = "camelCase")]
 pub struct TimerChanged {
     pub rev: u32,
@@ -123,7 +124,8 @@ pub struct AppNote {
     pub updated_ms: f64,
     pub pinned: bool,
 }
-#[derive(Serialize, Clone, Debug, PartialEq, specta::Type, tauri_specta::Event)]
+#[derive(Serialize, Clone, Debug, PartialEq, specta::Type)]
+#[cfg_attr(feature = "tauri-app", derive(tauri_specta::Event))]
 #[serde(rename_all = "camelCase")]
 pub struct ScratchpadChanged {
     pub rev: u32,
@@ -142,7 +144,8 @@ pub struct DownloadRow {
     pub kind: String,
     pub state: String,
 }
-#[derive(Serialize, Clone, Debug, PartialEq, specta::Type, tauri_specta::Event)]
+#[derive(Serialize, Clone, Debug, PartialEq, specta::Type)]
+#[cfg_attr(feature = "tauri-app", derive(tauri_specta::Event))]
 #[serde(rename_all = "camelCase")]
 pub struct DownloadsChanged {
     pub rev: u32,
@@ -171,7 +174,8 @@ pub struct TransferRow {
     /// Local destination folder shown on the card ("" = not a local path).
     pub destination: String,
 }
-#[derive(Serialize, Clone, Debug, PartialEq, specta::Type, tauri_specta::Event)]
+#[derive(Serialize, Clone, Debug, PartialEq, specta::Type)]
+#[cfg_attr(feature = "tauri-app", derive(tauri_specta::Event))]
 #[serde(rename_all = "camelCase")]
 pub struct TransfersChanged {
     pub rev: u32,
@@ -196,7 +200,8 @@ pub struct ShelfRow {
     /// Unix time in ms.
     pub added_ms: f64,
 }
-#[derive(Serialize, Clone, Debug, PartialEq, specta::Type, tauri_specta::Event)]
+#[derive(Serialize, Clone, Debug, PartialEq, specta::Type)]
+#[cfg_attr(feature = "tauri-app", derive(tauri_specta::Event))]
 #[serde(rename_all = "camelCase")]
 pub struct ShelfChanged {
     pub rev: u32,
@@ -260,7 +265,8 @@ pub struct AgendaRow {
     pub source: CalendarSource,
     pub read_only: bool,
 }
-#[derive(Serialize, Clone, Debug, PartialEq, specta::Type, tauri_specta::Event)]
+#[derive(Serialize, Clone, Debug, PartialEq, specta::Type)]
+#[cfg_attr(feature = "tauri-app", derive(tauri_specta::Event))]
 #[serde(rename_all = "camelCase")]
 pub struct CalendarChanged {
     pub rev: u32,
@@ -336,7 +342,8 @@ pub struct AutoclickerConfig {
     /// Always stops clicking; registered with KDE only while clicking. `""` = none.
     pub stop_hotkey: String,
 }
-#[derive(Serialize, Clone, Debug, PartialEq, specta::Type, tauri_specta::Event)]
+#[derive(Serialize, Clone, Debug, PartialEq, specta::Type)]
+#[cfg_attr(feature = "tauri-app", derive(tauri_specta::Event))]
 #[serde(rename_all = "camelCase")]
 pub struct AutoclickerChanged {
     pub rev: u32,

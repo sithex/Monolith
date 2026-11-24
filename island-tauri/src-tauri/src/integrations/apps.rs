@@ -1,13 +1,14 @@
 //! Phase 6b1 lifecycle/wiring. No legacy view changes. Each app follows moduleRegistry enablement.
 use crate::{
     bus::{Latest, COALESCE},
-    contract::{apps::*, settings::Settings},
+    contract::{apps::*, controls::*, settings::Settings, tiles::TilesChanged},
     error::IslandError,
     integrations::{
         agents::{AgentConfig, AgentHubSink, AgentService},
         autoclicker::Autoclicker,
         brightness::BrightnessService,
         calendar::{CalendarConfig, CalendarService, TzConfig},
+        clipboard::Clipboard,
         control_process::{fixture_from_env, Runner},
         downloads::{DesktopOpener, DownloadsService, Opener},
         jobs::TransfersService,
@@ -16,6 +17,7 @@ use crate::{
         power::PowerService,
         scratchpad::ScratchpadService,
         shelf::ShelfStore,
+        system_services::{SystemEvent, SystemOutlet},
         tiles::TilesService,
         timer::{
             alarm::{AlarmPlayer, Chime},
@@ -29,7 +31,6 @@ use crate::{
         actor::{Handle, MonotonicClock},
         machine::{Activity, Intent},
     },
-    window::ISLAND_LABEL,
 };
 use std::{
     ffi::OsString,
@@ -37,8 +38,6 @@ use std::{
     sync::{Arc, Mutex},
     time::Duration,
 };
-use tauri::Manager;
-use tauri_specta::Event as _;
 use tokio::sync::watch;
 
 #[derive(Default)]
@@ -67,7 +66,8 @@ pub struct AppServices {
     /// so a layout change can re-run `configure`.
     side_needs: Mutex<Vec<&'static str>>,
     last_settings: Mutex<Option<Settings>>,
-    app: tauri::AppHandle,
+    out: Arc<dyn SystemOutlet>,
+    clipboard: Option<Arc<Clipboard>>,
     data: PathBuf,
     test_instance: bool,
     hub: Arc<Hub>,
@@ -274,6 +274,75 @@ pub fn download_directory(test: bool, env: impl Fn(&str) -> Option<String>) -> O
     }
     Some(home.join("Downloads"))
 }
+trait IntoSystemEvent {
+    fn into_event(self) -> SystemEvent;
+}
+impl IntoSystemEvent for TimerChanged {
+    fn into_event(self) -> SystemEvent {
+        SystemEvent::Timer(self)
+    }
+}
+impl IntoSystemEvent for ScratchpadChanged {
+    fn into_event(self) -> SystemEvent {
+        SystemEvent::Scratchpad(self)
+    }
+}
+impl IntoSystemEvent for DownloadsChanged {
+    fn into_event(self) -> SystemEvent {
+        SystemEvent::Downloads(self)
+    }
+}
+impl IntoSystemEvent for TransfersChanged {
+    fn into_event(self) -> SystemEvent {
+        SystemEvent::Transfers(self)
+    }
+}
+impl IntoSystemEvent for ShelfChanged {
+    fn into_event(self) -> SystemEvent {
+        SystemEvent::Shelf(self)
+    }
+}
+impl IntoSystemEvent for AutoclickerChanged {
+    fn into_event(self) -> SystemEvent {
+        SystemEvent::Autoclicker(self)
+    }
+}
+impl IntoSystemEvent for CalendarChanged {
+    fn into_event(self) -> SystemEvent {
+        SystemEvent::Calendar(self)
+    }
+}
+impl IntoSystemEvent for BrightnessChanged {
+    fn into_event(self) -> SystemEvent {
+        SystemEvent::Brightness(self)
+    }
+}
+impl IntoSystemEvent for AgentsChanged {
+    fn into_event(self) -> SystemEvent {
+        SystemEvent::Agents(self)
+    }
+}
+impl IntoSystemEvent for MixerChanged {
+    fn into_event(self) -> SystemEvent {
+        SystemEvent::Mixer(self)
+    }
+}
+impl IntoSystemEvent for TogglesChanged {
+    fn into_event(self) -> SystemEvent {
+        SystemEvent::Toggles(self)
+    }
+}
+impl IntoSystemEvent for UpdatesChanged {
+    fn into_event(self) -> SystemEvent {
+        SystemEvent::Updates(self)
+    }
+}
+impl IntoSystemEvent for TilesChanged {
+    fn into_event(self) -> SystemEvent {
+        SystemEvent::Tiles(Box::new(self))
+    }
+}
+
 impl AppServices {
     pub fn snapshot(&self) -> Result<AppsSnapshot, IslandError> {
         let s = self.lock()?;
@@ -299,6 +368,7 @@ impl AppServices {
                 .and_then(|c| c.topic.subscribe().borrow().clone()),
         })
     }
+    #[cfg(feature = "tauri-app")]
     pub fn new(
         app: &tauri::AppHandle,
         data: &Path,
@@ -308,11 +378,42 @@ impl AppServices {
     ) -> Self {
         Self::new_gated(app, data, test_instance, hub, power, Default::default())
     }
+    #[cfg(feature = "tauri-app")]
     pub fn new_gated(
         app: &tauri::AppHandle,
         data: &Path,
         test_instance: bool,
         hub: Arc<Hub>,
+        power: Arc<PowerService>,
+        game_pause: super::plasma::game_effects::PollPause,
+    ) -> Self {
+        use tauri::Manager;
+        let actor = app
+            .state::<crate::state::host::IslandActor>()
+            .handle
+            .clone();
+        let clipboard = app
+            .try_state::<Arc<Clipboard>>()
+            .map(|c| c.inner().clone());
+        Self::new_with(
+            Arc::new(app.clone()),
+            data,
+            test_instance,
+            hub,
+            actor,
+            clipboard,
+            power,
+            game_pause,
+        )
+    }
+    #[allow(clippy::too_many_arguments)]
+    pub fn new_with(
+        out: Arc<dyn SystemOutlet>,
+        data: &Path,
+        test_instance: bool,
+        hub: Arc<Hub>,
+        actor: Handle,
+        clipboard: Option<Arc<Clipboard>>,
         power: Arc<PowerService>,
         game_pause: super::plasma::game_effects::PollPause,
     ) -> Self {
@@ -332,23 +433,17 @@ impl AppServices {
             false,
             opener,
         );
-        let app_handle = app.clone();
-        tauri::async_runtime::spawn(transfers.topic.forwarder(COALESCE, move |v| {
-            if v.emit_to(&app_handle, ISLAND_LABEL).is_err() {
-                tracing::warn!("App event delivery failed");
-            }
+        let sink = Arc::clone(&out);
+        crate::runtime::spawn(transfers.topic.forwarder(COALESCE, move |v| {
+            sink.send(SystemEvent::Transfers(v));
         }));
-        let app_handle = app.clone();
-        tauri::async_runtime::spawn(shelf.topic.forwarder(COALESCE, move |v| {
-            if v.emit_to(&app_handle, ISLAND_LABEL).is_err() {
-                tracing::warn!("App event delivery failed");
-            }
+        let sink = Arc::clone(&out);
+        crate::runtime::spawn(shelf.topic.forwarder(COALESCE, move |v| {
+            sink.send(SystemEvent::Shelf(v));
         }));
-        let app_handle = app.clone();
-        tauri::async_runtime::spawn(autoclicker.topic.forwarder(COALESCE, move |v| {
-            if v.emit_to(&app_handle, ISLAND_LABEL).is_err() {
-                tracing::warn!("App event delivery failed");
-            }
+        let sink = Arc::clone(&out);
+        crate::runtime::spawn(autoclicker.topic.forwarder(COALESCE, move |v| {
+            sink.send(SystemEvent::Autoclicker(v));
         }));
         Self {
             game_pause,
@@ -359,14 +454,12 @@ impl AppServices {
             slots: Mutex::new(Slots::default()),
             side_needs: Mutex::new(Vec::new()),
             last_settings: Mutex::new(None),
-            app: app.clone(),
+            out,
+            clipboard,
             data: data.into(),
             test_instance,
             hub,
-            actor: app
-                .state::<crate::state::host::IslandActor>()
-                .handle
-                .clone(),
+            actor,
         }
     }
     fn lock(&self) -> Result<std::sync::MutexGuard<'_, Slots>, IslandError> {
@@ -374,15 +467,10 @@ impl AppServices {
             .lock()
             .map_err(|_| IslandError::internal("App services poisoned"))
     }
-    fn forward<T: Clone + Send + Sync + tauri_specta::Event + serde::Serialize + 'static>(
-        &self,
-        topic: &Latest<T>,
-    ) {
-        let app = self.app.clone();
-        tauri::async_runtime::spawn(topic.forwarder(COALESCE, move |v| {
-            if v.emit_to(&app, ISLAND_LABEL).is_err() {
-                tracing::warn!("App event delivery failed");
-            }
+    fn forward<T: Clone + Send + Sync + IntoSystemEvent + 'static>(&self, topic: &Latest<T>) {
+        let sink = Arc::clone(&self.out);
+        crate::runtime::spawn(topic.forwarder(COALESCE, move |v| {
+            sink.send(v.into_event());
         }));
     }
     /// The side buttons changed: start (or stop) the modules their quick actions need.
@@ -511,16 +599,16 @@ impl AppServices {
                     )
                 };
                 // The clipboard stand-in is always managed; only a failed stand-in is missing.
-                match self.app.try_state::<Arc<super::clipboard::Clipboard>>() {
+                match &self.clipboard {
                     Some(clipboard) => {
                         let service = TilesService::start(
                             Runner::for_instance(self.test_instance, fixture_from_env()),
                             session,
                             system,
-                            clipboard.inner().clone(),
+                            clipboard.clone(),
                         );
                         self.forward(&service.topic);
-                        tauri::async_runtime::spawn(announce_colours(
+                        crate::runtime::spawn(announce_colours(
                             service.topic.subscribe(),
                             self.hub.clone(),
                         ));

@@ -708,10 +708,12 @@ impl Worker {
 }
 
 /// Managed Tauri state holding the live worker (absent in test instances / when unavailable).
+#[cfg(feature = "tauri-app")]
 pub struct GameModeSlot(pub std::sync::Mutex<Option<GameModeHost>>);
 
 /// Starts the worker for the product island: never in a test instance or a non-overlay run,
 /// so tests never load KWin scripts or register real global shortcuts.
+#[cfg(feature = "tauri-app")]
 pub fn start_for_app(app: &tauri::AppHandle) {
     use crate::{services::Services, state::host::IslandActor, state::machine::Intent};
     use tauri::Manager;
@@ -728,7 +730,7 @@ pub fn start_for_app(app: &tauri::AppHandle) {
     };
     let (tx, rx) = watch::channel(initial);
     let mut topic = services.settings_topic.subscribe();
-    tauri::async_runtime::spawn(async move {
+    crate::runtime::spawn(async move {
         while topic.changed().await.is_ok() {
             let Some(settings) = topic.borrow_and_update().clone() else {
                 continue;
@@ -746,7 +748,7 @@ pub fn start_for_app(app: &tauri::AppHandle) {
     let sink: Arc<dyn Fn(Event) + Send + Sync> = Arc::new(move |event| {
         if event == Event::Palette {
             let (actor, app) = (actor.clone(), palette_app.clone());
-            tauri::async_runtime::spawn(async move {
+            crate::runtime::spawn(async move {
                 use tauri::Emitter;
                 if let Err(error) = actor.dispatch(Intent::Pin).await {
                     tracing::warn!(%error, "Palette open refused");
@@ -770,7 +772,7 @@ pub fn start_for_app(app: &tauri::AppHandle) {
         }
     });
     let host = runtime_script_dir()
-        .and_then(|dir| tauri::async_runtime::block_on(GameModeHost::start(None, dir, rx, sink)));
+        .and_then(|dir| crate::runtime::block_on(GameModeHost::start(None, dir, rx, sink)));
     match host {
         Ok(host) => {
             app.manage(GameModeSlot(std::sync::Mutex::new(Some(host))));
@@ -782,6 +784,7 @@ pub fn start_for_app(app: &tauri::AppHandle) {
 }
 
 /// Bounded cleanup at exit: unloads the KWin script and deactivates the shortcut.
+#[cfg(feature = "tauri-app")]
 pub fn shutdown_for_app(app: &tauri::AppHandle) {
     use tauri::Manager;
     let Some(slot) = app.try_state::<GameModeSlot>() else {
@@ -789,7 +792,7 @@ pub fn shutdown_for_app(app: &tauri::AppHandle) {
     };
     let host = slot.0.lock().ok().and_then(|mut h| h.take());
     if let Some(host) = host {
-        tauri::async_runtime::block_on(host.shutdown());
+        crate::runtime::block_on(host.shutdown());
     }
 }
 

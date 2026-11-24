@@ -15,11 +15,12 @@ mod unsupported;
 #[cfg(test)]
 mod writer_tests;
 
+#[cfg(feature = "tauri-app")]
+use crate::window::ISLAND_LABEL;
 use crate::{
     contract::{clipboard as wire, settings::Settings},
     error::{ErrorCode, IslandError},
     integrations::pump::{pause, supervise, Backoff, PumpHealth, RestartPolicy},
-    window::ISLAND_LABEL,
 };
 use history::{ClipInput, ClipPayload, HistoryConfig, HistoryStore, OfferOutcome, SkipReason};
 #[cfg(target_os = "linux")]
@@ -33,12 +34,13 @@ use std::{
     },
     time::{SystemTime, UNIX_EPOCH},
 };
+#[cfg(feature = "tauri-app")]
 use tauri_specta::Event;
 use tokio::sync::{watch, Notify};
 #[cfg(not(target_os = "linux"))]
 use unsupported as platform;
 
-type EventTask = tauri::async_runtime::JoinHandle<()>;
+type EventTask = crate::runtime::JoinHandle<()>;
 struct Inner {
     store: HistoryStore,
     config: HistoryConfig,
@@ -333,6 +335,7 @@ impl Clipboard {
         }
         Ok(())
     }
+    #[cfg(feature = "tauri-app")]
     pub fn start_events(self: &Arc<Self>, app: tauri::AppHandle) -> Result<(), IslandError> {
         self.start_events_with(Arc::new(app), RestartPolicy::standard())
     }
@@ -361,7 +364,7 @@ impl Clipboard {
         // One status revision across pump restarts, so the page never ignores a newer one.
         let revision = Arc::new(AtomicU32::new(0));
         let (tell, tell_rev) = (out.clone(), revision.clone());
-        *task = Some(tauri::async_runtime::spawn(async move {
+        *task = Some(crate::runtime::spawn(async move {
             supervise(
                 "clipboard",
                 policy,
@@ -435,6 +438,7 @@ pub trait ClipOutlet: Send + Sync + 'static {
     fn added(&self, item: &wire::ClipSummary) -> Result<(), IslandError>;
     fn status(&self, status: &wire::ClipboardStatusChanged) -> Result<(), IslandError>;
 }
+#[cfg(feature = "tauri-app")]
 impl ClipOutlet for tauri::AppHandle {
     fn added(&self, item: &wire::ClipSummary) -> Result<(), IslandError> {
         wire::ClipboardAdded(item.clone())

@@ -4,29 +4,36 @@
 //! hooks and its initial (empty) input region while hidden, and is shown last, so there is never
 //! a frame where an 1180×820 transparent rectangle eats clicks or steals focus.
 
-#[cfg(target_os = "linux")]
+#[cfg(all(target_os = "linux", feature = "tauri-app"))]
 pub mod crossing;
+#[cfg(feature = "tauri-app")]
 pub mod focus;
-#[cfg(target_os = "linux")]
+#[cfg(all(target_os = "linux", feature = "tauri-app"))]
 pub mod frame_clock;
+#[cfg(feature = "tauri-app")]
 pub mod input_region;
+#[cfg(feature = "tauri-app")]
 pub mod navigation;
 pub mod placement;
 pub mod shape;
 pub mod spike;
-#[cfg(target_os = "linux")]
+#[cfg(all(target_os = "linux", feature = "tauri-app"))]
 pub mod wayland;
-#[cfg(target_os = "linux")]
+#[cfg(all(target_os = "linux", feature = "tauri-app"))]
 pub mod zoom_guard;
 
+#[cfg(feature = "tauri-app")]
 use crate::{
     cli::Cli,
     contract::island::{GeometryReport, IslandMode, RoundedRect, UiKind},
     error::IslandError,
     identity,
 };
+#[cfg(feature = "tauri-app")]
 use input_region::{InputRegionController, PlatformBackend};
+#[cfg(feature = "tauri-app")]
 use std::sync::{Arc, Mutex};
+#[cfg(feature = "tauri-app")]
 use tauri::{Manager, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
 
 pub const ISLAND_LABEL: &str = "island";
@@ -39,6 +46,7 @@ pub const ISLAND_OVERLAY_WIDTH: u32 = 1960;
 pub const ISLAND_OVERLAY_HEIGHT: u32 = 1360;
 
 /// Managed state shared with the IPC commands.
+#[cfg(feature = "tauri-app")]
 pub struct IslandRuntime {
     pub region: Arc<Mutex<InputRegionController<PlatformBackend>>>,
     /// SPEC §8 Phase 3: geometry reports must carry the actor's CURRENT `rev` and mode. True for
@@ -64,7 +72,7 @@ pub struct IslandRuntime {
 /// renderer to re-measure. Shared by relocation and the page-load re-apply.
 /// Window-local y of the placement's top edge: the Wayland layer surface starts
 /// `wayland::TOP_BLEED` px above it (see there). Main thread only (asks GDK).
-#[cfg(target_os = "linux")]
+#[cfg(all(target_os = "linux", feature = "tauri-app"))]
 fn top_bleed() -> f64 {
     use gtk::prelude::*;
     if gdk::Display::default().is_some_and(|display| display.backend().is_wayland()) {
@@ -73,11 +81,12 @@ fn top_bleed() -> f64 {
         0.
     }
 }
-#[cfg(not(target_os = "linux"))]
+#[cfg(all(not(target_os = "linux"), feature = "tauri-app"))]
 fn top_bleed() -> f64 {
     0.
 }
 /// JS statement that publishes the notch's output name as `<html data-native-pill-output>`.
+#[cfg(feature = "tauri-app")]
 fn native_output_js(output: Option<&str>) -> String {
     match output {
         Some(name) => format!(
@@ -91,6 +100,7 @@ fn native_output_js(output: Option<&str>) -> String {
 /// window's new logical size when this relocation also resizes the window: the page then holds
 /// the new rect until its viewport reports that size (500 ms fallback), so the shell moves in
 /// the same frame as the window instead of one frame early or late. Send it before the resize.
+#[cfg(feature = "tauri-app")]
 pub fn native_pill_script(
     pill: &RoundedRect,
     output: Option<&str>,
@@ -111,6 +121,7 @@ pub const LEGACY_PAGE: &str = "legacy.html";
 /// The preview (`--ui legacy` without `--overlay`) never receives geometry reports from the
 /// legacy renderer (it only calls `layout` when it is the overlay), so the whole window is
 /// made interactive once, like island-rust's preview.
+#[cfg(feature = "tauri-app")]
 pub fn preview_report() -> GeometryReport {
     GeometryReport {
         state_rev: 0,
@@ -127,6 +138,7 @@ pub fn preview_report() -> GeometryReport {
     }
 }
 
+#[cfg(feature = "tauri-app")]
 pub fn window_title(cli: &Cli) -> &'static str {
     if cli.overlay {
         identity::TITLE_OVERLAY
@@ -135,7 +147,7 @@ pub fn window_title(cli: &Cli) -> &'static str {
     }
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(all(target_os = "linux", feature = "tauri-app"))]
 fn apply_platform_hooks(
     window: &WebviewWindow,
     spike: Option<&spike::SpikeConfig>,
@@ -195,7 +207,7 @@ fn apply_platform_hooks(
     Ok(())
 }
 
-#[cfg(not(target_os = "linux"))]
+#[cfg(all(not(target_os = "linux"), feature = "tauri-app"))]
 fn apply_platform_hooks(
     _window: &WebviewWindow,
     _spike: Option<&spike::SpikeConfig>,
@@ -211,7 +223,7 @@ fn apply_platform_hooks(
 /// probe calls it). The resource cache model stays the default: `DocumentViewer` measured no
 /// PSS gain (W1) and would drop decoded icons/artwork between views. Hardware acceleration,
 /// WebAudio (click sounds) and media stay as they are.
-#[cfg(target_os = "linux")]
+#[cfg(all(target_os = "linux", feature = "tauri-app"))]
 fn tune_webkit(window: &WebviewWindow, disable_webgl: bool) {
     let applied = window.with_webview(move |webview| {
         use webkit2gtk::{SettingsExt, WebViewExt};
@@ -228,6 +240,7 @@ fn tune_webkit(window: &WebviewWindow, disable_webgl: bool) {
     }
 }
 
+#[cfg(feature = "tauri-app")]
 pub fn create_island_window(
     app: &tauri::AppHandle,
     cli: &Cli,
@@ -402,7 +415,7 @@ pub fn create_island_window(
     Ok(window)
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "tauri-app"))]
 mod tests {
     use super::*;
 

@@ -173,7 +173,7 @@ impl UpdatesService {
         };
         let (service, rx) = Self::new(initial);
         let owned = service.clone();
-        service.own(tauri::async_runtime::spawn(async move {
+        service.own(crate::runtime::spawn(async move {
             if let Backend::Unsupported(_) = backend {
                 idle(owned, rx).await
             } else {

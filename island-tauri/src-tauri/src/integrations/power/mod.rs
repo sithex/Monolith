@@ -59,7 +59,7 @@ pub struct PowerService {
     shared: Mutex<Shared>,
     sink: AlertSink,
     stop: watch::Sender<bool>,
-    task: Mutex<Option<tauri::async_runtime::JoinHandle<()>>>,
+    task: Mutex<Option<crate::runtime::JoinHandle<()>>>,
 }
 
 fn engine_for(settings: AlertSettings) -> AlertEngine {
@@ -212,7 +212,7 @@ impl PowerService {
     pub fn start(self: &Arc<Self>, address: Option<String>) {
         let service = Arc::clone(self);
         let stopped = self.stop.subscribe();
-        let task = tauri::async_runtime::spawn(async move {
+        let task = crate::runtime::spawn(async move {
             #[cfg(target_os = "linux")]
             upower::run(service, address, stopped).await;
             #[cfg(not(target_os = "linux"))]
@@ -230,7 +230,7 @@ impl PowerService {
         self.stop.send_replace(true);
         let task = self.task.lock().ok().and_then(|mut slot| slot.take());
         if let Some(task) = task {
-            let _ = tauri::async_runtime::block_on(async {
+            let _ = crate::runtime::block_on(async {
                 tokio::time::timeout(std::time::Duration::from_secs(3), task).await
             });
         }

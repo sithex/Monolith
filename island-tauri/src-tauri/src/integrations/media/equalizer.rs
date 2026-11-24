@@ -268,7 +268,7 @@ pub struct EqualizerService {
     want: watch::Sender<Want>,
     shared: Mutex<Shared>,
     stop: watch::Sender<bool>,
-    task: Mutex<Option<tauri::async_runtime::JoinHandle<()>>>,
+    task: Mutex<Option<crate::runtime::JoinHandle<()>>>,
 }
 
 impl EqualizerService {
@@ -363,7 +363,7 @@ impl EqualizerService {
         let service = Arc::clone(self);
         let stopped = self.stop.subscribe();
         let want = self.want.subscribe();
-        let task = tauri::async_runtime::spawn(service.supervisor(want, stopped));
+        let task = crate::runtime::spawn(service.supervisor(want, stopped));
         if let Ok(mut slot) = self.task.lock() {
             *slot = Some(task);
         }
@@ -402,7 +402,7 @@ impl EqualizerService {
                 let service = Arc::clone(&self);
                 // Killing joins a thread: do it off the async worker.
                 let _joined =
-                    tauri::async_runtime::spawn_blocking(move || service.stop_capture()).await;
+                    crate::runtime::spawn_blocking(move || service.stop_capture()).await;
             }
             if !wanted.capturing() {
                 self.status.unavailable(wanted.reason());
@@ -429,7 +429,7 @@ impl EqualizerService {
                         let current = self.lock().capture.as_ref().map(|c| c.pid);
                         if current == Some(pid) {
                             let service = Arc::clone(&self);
-                            let _joined = tauri::async_runtime::spawn_blocking(move || service.stop_capture()).await;
+                            let _joined = crate::runtime::spawn_blocking(move || service.stop_capture()).await;
                             self.status.unavailable("capture-ended");
                             retry_at = Some(tokio::time::Instant::now() + RETRY_AFTER_EXIT);
                         }
@@ -444,7 +444,7 @@ impl EqualizerService {
             }
         }
         let service = Arc::clone(&self);
-        let _joined = tauri::async_runtime::spawn_blocking(move || service.stop_capture()).await;
+        let _joined = crate::runtime::spawn_blocking(move || service.stop_capture()).await;
         self.status.unavailable("stopped");
     }
 
@@ -460,7 +460,7 @@ impl EqualizerService {
         let config = self.config.clone();
         let bands = wanted.bands;
         let spawn_hint = hint.clone();
-        tauri::async_runtime::spawn_blocking(move || {
+        crate::runtime::spawn_blocking(move || {
             let target = resolve_target(&config, &spawn_hint)?;
             service.spawn_capture(&config, &target, spawn_hint, bands, ended)
         })
@@ -569,7 +569,7 @@ impl EqualizerService {
         self.stop.send_replace(true);
         let task = self.task.lock().ok().and_then(|mut slot| slot.take());
         if let Some(task) = task {
-            let _ = tauri::async_runtime::block_on(async {
+            let _ = crate::runtime::block_on(async {
                 tokio::time::timeout(Duration::from_secs(5), task).await
             });
         }

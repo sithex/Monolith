@@ -224,7 +224,7 @@ pub struct LyricsService {
     state: Mutex<State>,
     enabled: watch::Sender<bool>,
     stop: watch::Sender<bool>,
-    task: Mutex<Option<tauri::async_runtime::JoinHandle<()>>>,
+    task: Mutex<Option<crate::runtime::JoinHandle<()>>>,
     retry_until: Mutex<Option<Instant>>,
 }
 
@@ -439,7 +439,7 @@ impl LyricsService {
         let service = Arc::clone(self);
         let stop = self.stop.subscribe();
         let enabled = self.enabled.subscribe();
-        let task = tauri::async_runtime::spawn(service.worker(media, enabled, stop));
+        let task = crate::runtime::spawn(service.worker(media, enabled, stop));
         if let Ok(mut slot) = self.task.lock() {
             *slot = Some(task);
         }
@@ -541,7 +541,7 @@ impl LyricsService {
         self.stop.send_replace(true);
         let task = self.task.lock().ok().and_then(|mut slot| slot.take());
         if let Some(task) = task {
-            let _ = tauri::async_runtime::block_on(async {
+            let _ = crate::runtime::block_on(async {
                 tokio::time::timeout(Duration::from_secs(3), task).await
             });
         }

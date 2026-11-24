@@ -357,11 +357,13 @@ fn eval(
 }
 
 /// Production host: the island webview of a running app.
+#[cfg(feature = "tauri-app")]
 pub struct AppProbeHost {
     pub app: tauri::AppHandle,
     pub terminal: Arc<crate::services::terminal::Terminal>,
 }
 
+#[cfg(feature = "tauri-app")]
 impl ProbeHost for AppProbeHost {
     fn eval(&self, script: &str) -> Result<(), IslandError> {
         use tauri::Manager;

@@ -43,7 +43,7 @@ pub struct TransfersService {
     enabled: watch::Sender<bool>,
     stop: watch::Sender<bool>,
     shared: Mutex<Shared>,
-    task: Mutex<Option<tauri::async_runtime::JoinHandle<()>>>,
+    task: Mutex<Option<crate::runtime::JoinHandle<()>>>,
     opener: Arc<dyn Opener>,
 }
 
@@ -129,7 +129,7 @@ impl TransfersService {
             return service;
         };
         let worker = Arc::clone(&service);
-        let task = tauri::async_runtime::spawn(async move { worker.run(address).await });
+        let task = crate::runtime::spawn(async move { worker.run(address).await });
         if let Ok(mut slot) = service.task.lock() {
             *slot = Some(task);
         }

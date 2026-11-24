@@ -322,16 +322,24 @@ fn distance(section: &HashMap<String, String>) -> Option<u32> {
 }
 fn encode(bytes: Vec<u8>, ext: &str) -> Option<String> {
     let png = if ext == "svg" {
-        use gtk::gdk_pixbuf::{prelude::PixbufLoaderExt, PixbufLoader};
-        // Loading bytes (not a filename) gives librsvg no base URI: external file
-        // references cannot resolve. Only the rasterized PNG crosses IPC/CSP.
-        let loader = PixbufLoader::with_type("svg").ok()?;
-        loader.set_size(48, 48);
-        let written = loader.write(&bytes);
-        let closed = loader.close();
-        written.ok()?;
-        closed.ok()?;
-        loader.pixbuf()?.save_to_bufferv("png", &[]).ok()?
+        #[cfg(feature = "tauri-app")]
+        {
+            use gtk::gdk_pixbuf::{prelude::PixbufLoaderExt, PixbufLoader};
+            // Loading bytes (not a filename) gives librsvg no base URI: external file
+            // references cannot resolve. Only the rasterized PNG crosses IPC/CSP.
+            let loader = PixbufLoader::with_type("svg").ok()?;
+            loader.set_size(48, 48);
+            let written = loader.write(&bytes);
+            let closed = loader.close();
+            written.ok()?;
+            closed.ok()?;
+            loader.pixbuf()?.save_to_bufferv("png", &[]).ok()?
+        }
+        #[cfg(not(feature = "tauri-app"))]
+        {
+            let _ = bytes;
+            return None;
+        }
     } else {
         let mut reader =
             image::ImageReader::with_format(Cursor::new(bytes), image::ImageFormat::Png);

@@ -87,8 +87,8 @@ pub struct MediaService {
     #[cfg(target_os = "linux")]
     link: Mutex<Option<zbus::Connection>>,
     stop: watch::Sender<bool>,
-    task: Mutex<Option<tauri::async_runtime::JoinHandle<()>>>,
-    art_task: Mutex<Option<tauri::async_runtime::JoinHandle<()>>>,
+    task: Mutex<Option<crate::runtime::JoinHandle<()>>>,
+    art_task: Mutex<Option<crate::runtime::JoinHandle<()>>>,
     art_changes: watch::Sender<()>,
 }
 
@@ -561,14 +561,14 @@ impl MediaService {
     pub fn start(self: &Arc<Self>, address: Option<String>) {
         #[cfg(target_os = "linux")]
         if let Ok(mut slot) = self.art_task.lock() {
-            *slot = Some(tauri::async_runtime::spawn(artwork::worker(
+            *slot = Some(crate::runtime::spawn(artwork::worker(
                 Arc::clone(self),
                 self.stop.subscribe(),
             )));
         }
         let service = Arc::clone(self);
         let stopped = self.stop.subscribe();
-        let task = tauri::async_runtime::spawn(async move {
+        let task = crate::runtime::spawn(async move {
             #[cfg(target_os = "linux")]
             mpris::run(service, address, stopped).await;
             #[cfg(not(target_os = "linux"))]
@@ -589,7 +589,7 @@ impl MediaService {
         }
         let task = self.task.lock().ok().and_then(|mut slot| slot.take());
         if let Some(task) = task {
-            let _ = tauri::async_runtime::block_on(async {
+            let _ = crate::runtime::block_on(async {
                 tokio::time::timeout(Duration::from_secs(3), task).await
             });
         }

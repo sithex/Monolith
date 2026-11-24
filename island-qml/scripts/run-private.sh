@@ -64,6 +64,7 @@ PRIV_ENV=(env -i
   XDG_RUNTIME_DIR="$RUN/run"
   DBUS_SESSION_BUS_ADDRESS="unix:path=$RUN/sysbus"
   LANG=C.UTF-8
+  QT_FORCE_STDERR_LOGGING=1
   TMPDIR="$RUN"
 )
 

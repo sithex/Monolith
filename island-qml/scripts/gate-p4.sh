@@ -83,6 +83,7 @@ EOF
     XDG_RUNTIME_DIR="$run/run"
     DBUS_SESSION_BUS_ADDRESS="unix:path=$run/sysbus"
     LANG=C.UTF-8
+    QT_FORCE_STDERR_LOGGING=1
     TMPDIR="$run"
     QML2_IMPORT_PATH="/usr/lib/qt6/qml"
   )

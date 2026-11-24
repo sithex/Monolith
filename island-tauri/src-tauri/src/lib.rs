@@ -3,7 +3,6 @@
 pub mod bus;
 pub mod cli;
 pub mod cli_notify;
-#[cfg(feature = "tauri-app")]
 pub mod commands;
 pub mod contract;
 pub mod data_dirs;

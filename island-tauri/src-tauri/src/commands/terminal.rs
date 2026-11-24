@@ -1,14 +1,18 @@
 use super::blocking;
+use crate::error::IslandError;
+#[cfg(feature = "tauri-app")]
 use crate::{
     contract::terminal::{TerminalEvent, TerminalSnapshot},
-    error::IslandError,
     services::{terminal::TerminalSink, Services},
 };
+#[cfg(feature = "tauri-app")]
 use std::sync::Arc;
+#[cfg(feature = "tauri-app")]
 use tauri::ipc::Channel;
 
 /// Spawn the PTY on first call; later calls only replace the output channel (idempotent).
 /// Returns the snapshot (replay + `seq`); the channel then carries only newer chunks.
+#[cfg(feature = "tauri-app")]
 #[tauri::command]
 #[specta::specta]
 pub async fn terminal_attach(
@@ -21,6 +25,7 @@ pub async fn terminal_attach(
     blocking(move || terminal.attach(sink)).await
 }
 
+#[cfg(feature = "tauri-app")]
 #[tauri::command]
 #[specta::specta]
 pub async fn terminal_input(
@@ -31,6 +36,7 @@ pub async fn terminal_input(
     blocking(move || terminal.input(&data)).await
 }
 
+#[cfg(feature = "tauri-app")]
 #[tauri::command]
 #[specta::specta]
 pub async fn terminal_resize(
@@ -44,6 +50,7 @@ pub async fn terminal_resize(
 
 /// Explicit user-initiated copy, independent of clipboard-history capture and
 /// WebKit's native Copy accelerator. GTK owns the clipboard on the main thread.
+#[cfg(feature = "tauri-app")]
 #[tauri::command]
 #[specta::specta]
 pub async fn terminal_copy(text: String, window: tauri::WebviewWindow) -> Result<(), IslandError> {
@@ -74,6 +81,7 @@ pub async fn terminal_copy(text: String, window: tauri::WebviewWindow) -> Result
     }
 }
 
+#[cfg(feature = "tauri-app")]
 #[tauri::command]
 #[specta::specta]
 pub async fn terminal_restart(
@@ -85,6 +93,7 @@ pub async fn terminal_restart(
 
 /// The renderer has parsed everything up to `seq`: grant flow-control credit. Unknown or stale
 /// sequence numbers are ignored, not errors.
+#[cfg(feature = "tauri-app")]
 #[tauri::command]
 #[specta::specta]
 pub async fn terminal_ack(
@@ -133,11 +142,8 @@ fn spawn_link_with<T>(
     .or_else(|_| spawn(&["xdg-open", uri]))
 }
 
-/// Override xterm's blocking confirm/window.open for OSC 8 links. Launch in a separate user
-/// scope (or a detached child if systemd-run is absent), without waiting for the browser.
-#[tauri::command]
-#[specta::specta]
-pub async fn terminal_open_link(uri: String) -> Result<(), IslandError> {
+/// Validate and launch an OSC 8 http(s) link in a separate user scope without waiting.
+pub async fn open_link(uri: String) -> Result<(), IslandError> {
     blocking(move || {
         let uri = checked_link(&uri)?;
         let mut child = spawn_link_with(uri, |argv| {
@@ -175,6 +181,15 @@ pub async fn terminal_open_link(uri: String) -> Result<(), IslandError> {
         Ok(())
     })
     .await
+}
+
+/// Override xterm's blocking confirm/window.open for OSC 8 links. Launch in a separate user
+/// scope (or a detached child if systemd-run is absent), without waiting for the browser.
+#[cfg(feature = "tauri-app")]
+#[tauri::command]
+#[specta::specta]
+pub async fn terminal_open_link(uri: String) -> Result<(), IslandError> {
+    open_link(uri).await
 }
 
 #[cfg(test)]

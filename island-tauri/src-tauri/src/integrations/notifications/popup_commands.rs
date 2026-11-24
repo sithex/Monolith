@@ -1,7 +1,8 @@
+use super::{hub::Hub, popups::NotificationPopups};
 #[cfg(feature = "tauri-app")]
-use super::{hub::Notifications, popups::NotificationPopups};
-#[cfg(feature = "tauri-app")]
+use super::hub::Notifications;
 use crate::error::IslandError;
+use std::sync::Arc;
 
 #[derive(Clone, serde::Deserialize, specta::Type)]
 #[serde(
@@ -16,15 +17,8 @@ pub enum PopupOp {
     Invoke { id: String, key: String },
     Reply { id: String, text: String },
 }
-/// Popup dismissal is presentation-only. History dismissal remains a separate command.
-#[cfg(feature = "tauri-app")]
-#[tauri::command]
-#[specta::specta]
-pub async fn notification_popup(
-    op: PopupOp,
-    notifications: crate::commands::managed::Managed<'_, Notifications>,
-) -> Result<NotificationPopups, IslandError> {
-    let hub = notifications.hub.clone();
+
+pub async fn execute_popup_op(op: PopupOp, hub: Arc<Hub>) -> Result<NotificationPopups, IslandError> {
     match op {
         PopupOp::List => {}
         PopupOp::Dismiss { id } => hub.popup_change(&id, None)?,
@@ -63,4 +57,15 @@ pub async fn notification_popup(
         }
     }
     hub.popup_snapshot()
+}
+
+/// Popup dismissal is presentation-only. History dismissal remains a separate command.
+#[cfg(feature = "tauri-app")]
+#[tauri::command]
+#[specta::specta]
+pub async fn notification_popup(
+    op: PopupOp,
+    notifications: crate::commands::managed::Managed<'_, Notifications>,
+) -> Result<NotificationPopups, IslandError> {
+    execute_popup_op(op, notifications.hub.clone()).await
 }

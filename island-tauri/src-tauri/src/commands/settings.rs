@@ -1,4 +1,6 @@
+#[cfg(feature = "tauri-app")]
 use super::blocking;
+#[cfg(feature = "tauri-app")]
 use crate::{
     contract::{
         palette::Palette,
@@ -9,9 +11,14 @@ use crate::{
     state::host::IslandActor,
     window::ISLAND_LABEL,
 };
+#[cfg(not(feature = "tauri-app"))]
+use crate::error::IslandError;
+#[cfg(feature = "tauri-app")]
 use std::sync::Arc;
+#[cfg(feature = "tauri-app")]
 use tauri::Manager;
 
+#[cfg(feature = "tauri-app")]
 #[tauri::command]
 #[specta::specta]
 pub async fn settings_get(services: tauri::State<'_, Services>) -> Result<Settings, IslandError> {
@@ -22,6 +29,7 @@ pub async fn settings_get(services: tauri::State<'_, Services>) -> Result<Settin
 /// Atomic: any invalid key rejects the whole patch. Side effects after success:
 /// the taskbar flag is applied to the live window (overlay only) and `SettingsChanged` is
 /// published (coalesced, ≤ 100 ms).
+#[cfg(feature = "tauri-app")]
 #[tauri::command]
 #[specta::specta]
 pub async fn settings_patch(
@@ -70,6 +78,7 @@ pub async fn settings_patch(
 }
 
 /// Host-side settings change (tray): the exact `settings_patch` path, side effects included.
+#[cfg(feature = "tauri-app")]
 pub async fn patch_from_host(
     app: &tauri::AppHandle,
     patch: SettingsPatch,
@@ -84,20 +93,18 @@ pub async fn patch_from_host(
 }
 
 /// Nov 5: the schema defaults, so the UI's per-section Reset never duplicates them.
+#[cfg(feature = "tauri-app")]
 #[tauri::command]
 #[specta::specta]
 pub async fn settings_defaults() -> Result<Settings, IslandError> {
     Ok(Settings::default())
 }
 
-/// Nov 5: connected, enabled output names (`kscreen-doctor -j`) for the notch monitor
-/// checklist. Read-only, bounded (3 s, 1 MiB); empty when KScreen is unavailable.
-#[tauri::command]
-#[specta::specta]
-pub async fn display_outputs() -> Result<Vec<String>, IslandError> {
+/// Connected, enabled output names (`kscreen-doctor -j`) for the notch monitor checklist.
+pub async fn query_display_outputs() -> Result<Vec<String>, IslandError> {
     #[cfg(target_os = "linux")]
     {
-        blocking(|| {
+        super::blocking(|| {
             let mut command = std::process::Command::new("kscreen-doctor");
             command.arg("-j");
             let raw = crate::services::process::run_bounded(
@@ -114,6 +121,15 @@ pub async fn display_outputs() -> Result<Vec<String>, IslandError> {
     }
     #[cfg(not(target_os = "linux"))]
     Ok(Vec::new())
+}
+
+/// Nov 5: connected, enabled output names (`kscreen-doctor -j`) for the notch monitor
+/// checklist. Read-only, bounded (3 s, 1 MiB); empty when KScreen is unavailable.
+#[cfg(feature = "tauri-app")]
+#[tauri::command]
+#[specta::specta]
+pub async fn display_outputs() -> Result<Vec<String>, IslandError> {
+    query_display_outputs().await
 }
 
 /// Names of connected, enabled outputs that pass the settings' output-name rule, deduped,
@@ -157,6 +173,7 @@ mod tests {
 }
 
 /// Last known palette; computed (bounded) only when nothing is cached yet.
+#[cfg(feature = "tauri-app")]
 #[tauri::command]
 #[specta::specta]
 pub async fn palette_get(services: tauri::State<'_, Services>) -> Result<Palette, IslandError> {
@@ -166,6 +183,7 @@ pub async fn palette_get(services: tauri::State<'_, Services>) -> Result<Palette
 
 /// Nov 2: mirror the island colour scheme into the Hermes skin (`Some`), or restore the skin
 /// that was active before (`None`). Returns the active skin name.
+#[cfg(feature = "tauri-app")]
 #[tauri::command]
 #[specta::specta]
 pub async fn hermes_theme_sync(
@@ -178,6 +196,7 @@ pub async fn hermes_theme_sync(
 
 /// Nov 2: the island's active colour-scheme roles for the native notch (`None` = follow the
 /// Hermes skin). Not persisted: the island page re-sends it on every load.
+#[cfg(feature = "tauri-app")]
 #[tauri::command]
 #[specta::specta]
 pub async fn notch_scheme_set(

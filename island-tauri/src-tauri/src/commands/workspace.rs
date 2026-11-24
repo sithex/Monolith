@@ -1,13 +1,19 @@
 //! Thin IPC adapters. Launcher commit reuses the existing settings_patch side effects.
+#[cfg(feature = "tauri-app")]
 use super::blocking;
+#[cfg(feature = "tauri-app")]
 use crate::{
     contract::{settings::ObjectOnly, workspace::*},
     error::IslandError,
     services::{workspace::WorkspaceService, Services},
     window::ISLAND_LABEL,
 };
-use std::{future::Future, sync::Arc};
+use std::future::Future;
+#[cfg(feature = "tauri-app")]
+use std::sync::Arc;
+#[cfg(feature = "tauri-app")]
 use tauri::Manager;
+#[cfg(feature = "tauri-app")]
 use tauri_specta::Event;
 
 static SETTINGS_GATE: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
@@ -15,7 +21,7 @@ tokio::task_local! { static SETTINGS_TRANSACTION: (); }
 
 /// settings_patch takes this guard too. The only re-entry is its direct call from a scoped
 /// launcher transaction, on the same task. Spawned tasks never inherit the scope.
-pub(crate) async fn settings_guard() -> Option<tokio::sync::MutexGuard<'static, ()>> {
+pub async fn settings_guard() -> Option<tokio::sync::MutexGuard<'static, ()>> {
     if SETTINGS_TRANSACTION.try_with(|()| ()).is_ok() {
         None
     } else {
@@ -27,6 +33,7 @@ pub async fn serialized_settings<F: Future>(future: F) -> F::Output {
     SETTINGS_TRANSACTION.scope((), future).await
 }
 
+#[cfg(feature = "tauri-app")]
 #[tauri::command]
 #[specta::specta]
 pub async fn launcher_get(app: tauri::AppHandle) -> Result<LauncherChanged, IslandError> {
@@ -38,6 +45,7 @@ pub async fn launcher_get(app: tauri::AppHandle) -> Result<LauncherChanged, Isla
     .await
 }
 
+#[cfg(feature = "tauri-app")]
 #[tauri::command]
 #[specta::specta]
 pub async fn launcher_command(
@@ -98,6 +106,7 @@ pub async fn launcher_command(
     .await
 }
 
+#[cfg(feature = "tauri-app")]
 #[tauri::command]
 #[specta::specta]
 pub async fn layout_get(
@@ -107,6 +116,7 @@ pub async fn layout_get(
     blocking(move || workspace.layout_get()).await
 }
 
+#[cfg(feature = "tauri-app")]
 #[tauri::command]
 #[specta::specta]
 pub async fn layout_command(
@@ -129,6 +139,7 @@ pub async fn layout_command(
     Ok(snapshot)
 }
 
+#[cfg(feature = "tauri-app")]
 #[tauri::command]
 #[specta::specta]
 pub async fn layout_geometry(
@@ -141,6 +152,7 @@ pub async fn layout_geometry(
 
 /// External registry changes invalidate the edit draft and publish a fresh authoritative value.
 /// Delayed settings wakeups sample current state rather than replaying an obsolete registry.
+#[cfg(feature = "tauri-app")]
 pub fn publish(app: &tauri::AppHandle) {
     if app.state::<Services>().runtime.ui != crate::contract::island::UiKind::Island {
         return;

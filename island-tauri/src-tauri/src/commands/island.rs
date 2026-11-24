@@ -1,19 +1,19 @@
+#[cfg(feature = "tauri-app")]
 use super::blocking;
+#[cfg(feature = "tauri-app")]
 use crate::{
-    contract::{
-        island::{BootstrapSnapshot, GeometryAck, GeometryReport, IslandState, UiIntent},
-        system::ServiceCapabilities,
-    },
-    error::IslandError,
+    contract::island::{BootstrapSnapshot, GeometryAck, GeometryReport, IslandState, UiIntent},
     services::Services,
     state::host::IslandActor,
     window::IslandRuntime,
 };
+use crate::{contract::system::ServiceCapabilities, error::IslandError};
 use std::sync::Arc;
 
 /// Full snapshot on connect (SPEC §5.3). `state` is the state actor's current value (the
 /// single authority); a palette failure is an explicit error, not a silently incomplete
 /// successful bootstrap.
+#[cfg(feature = "tauri-app")]
 #[tauri::command]
 #[specta::specta]
 pub async fn island_bootstrap(
@@ -167,6 +167,7 @@ pub fn optional_parts(
 
 /// Frontend intent → state actor (SPEC §4.3). The reply is the state after the intent; the
 /// store still only advances from `IslandStateChanged`, so the reply is informational.
+#[cfg(feature = "tauri-app")]
 #[tauri::command]
 #[specta::specta]
 pub async fn island_dispatch(
@@ -184,6 +185,7 @@ pub async fn island_dispatch(
 /// That strict rule applies to the product page (`--ui legacy`); the earlier-phase harness and
 /// spike fixture pages simulate their own state and keep the controller-only checks.
 /// Several reports per revision are legal (the controller re-animates layout-only changes).
+#[cfg(feature = "tauri-app")]
 #[tauri::command]
 #[specta::specta]
 pub async fn island_report_geometry(

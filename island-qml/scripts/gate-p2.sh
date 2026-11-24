@@ -27,7 +27,20 @@ run_limited() {
 echo "[gate-p2] 1/7 cargo fmt --check (island-qml)"
 (cd "$QML_DIR" && cargo fmt --check)
 
-echo "[gate-p2] 2/7 qmllint (island-qml)"
+echo "[gate-p2] 2/7 cargo tree check (zero tauri/webkit/gtk crates in island-qml)"
+FORBIDDEN="$(cd "$QML_DIR" && cargo tree --locked --prefix none | awk '{print $1}' | sort -u | grep -iE '^(tauri|webkit|gtk|gdk|glib|cairo|tao|wry|x11rb)' || true)"
+if [[ -n "$FORBIDDEN" ]]; then
+  echo "FAIL: forbidden crates in island-qml dependency tree:" >&2
+  echo "$FORBIDDEN" >&2
+  exit 1
+fi
+
+echo "[gate-p2] 3/7 cargo clippy, bin build & test (island-qml)"
+(cd "$QML_DIR" && run_limited cargo clippy --locked --all-targets -- -D warnings)
+(cd "$QML_DIR" && run_limited cargo build --locked --bin monolith-qml-island)
+(cd "$QML_DIR" && run_limited cargo test --locked)
+
+echo "[gate-p2] 4/7 qmllint (island-qml)"
 QMLLINT="/usr/lib/qt6/bin/qmllint"
 if [[ ! -x "$QMLLINT" ]]; then
   echo "FAIL: $QMLLINT not found" >&2
@@ -38,20 +51,7 @@ if [[ ${#QML_FILES[@]} -eq 0 ]]; then
   echo "FAIL: no QML files found under $QML_DIR/qml" >&2
   exit 1
 fi
-"$QMLLINT" -W 0 "${QML_FILES[@]}"
-
-echo "[gate-p2] 3/7 cargo tree check (zero tauri/webkit/gtk crates in island-qml)"
-FORBIDDEN="$(cd "$QML_DIR" && cargo tree --locked --prefix none | awk '{print $1}' | sort -u | grep -iE '^(tauri|webkit|gtk|gdk|glib|cairo|tao|wry|x11rb)' || true)"
-if [[ -n "$FORBIDDEN" ]]; then
-  echo "FAIL: forbidden crates in island-qml dependency tree:" >&2
-  echo "$FORBIDDEN" >&2
-  exit 1
-fi
-
-echo "[gate-p2] 4/7 cargo clippy, bin build & test (island-qml)"
-(cd "$QML_DIR" && run_limited cargo clippy --locked --all-targets -- -D warnings)
-(cd "$QML_DIR" && run_limited cargo build --locked --bin monolith-qml-island)
-(cd "$QML_DIR" && run_limited cargo test --locked)
+"$QMLLINT" -W 0 -I "$QML_DIR/target/cxxqt/qml_modules" "${QML_FILES[@]}"
 
 echo "[gate-p2] 5/7 core clippy without tauri-app feature (island-tauri/src-tauri)"
 (cd "$TAURI_DIR" && run_limited cargo clippy --locked --no-default-features --lib -- -D warnings)

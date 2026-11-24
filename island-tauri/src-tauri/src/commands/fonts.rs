@@ -24,9 +24,7 @@ const MAX_FAMILIES: usize = 4096;
 
 static CACHE: Mutex<Option<Arc<Vec<FontFamily>>>> = Mutex::new(None);
 
-#[tauri::command]
-#[specta::specta]
-pub async fn font_families() -> Result<Vec<FontFamily>, IslandError> {
+pub async fn load_font_families() -> Result<Vec<FontFamily>, IslandError> {
     if let Some(cached) = CACHE
         .lock()
         .map_err(|_| IslandError::internal("font cache poisoned"))?
@@ -51,6 +49,13 @@ pub async fn font_families() -> Result<Vec<FontFamily>, IslandError> {
         *cache = Some(Arc::clone(&list));
     }
     Ok(list.as_ref().clone())
+}
+
+#[cfg(feature = "tauri-app")]
+#[tauri::command]
+#[specta::specta]
+pub async fn font_families() -> Result<Vec<FontFamily>, IslandError> {
+    load_font_families().await
 }
 
 /// `family\tspacing` lines → deduped families sorted case-insensitively. A family is

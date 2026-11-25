@@ -47,6 +47,7 @@ static QT_THREAD: Mutex<Option<cxx_qt::CxxQtThread<qobject::Backend>>> = Mutex::
 static THEME_THREAD: Mutex<Option<cxx_qt::CxxQtThread<qobject::Theme>>> = Mutex::new(None);
 static SHELL_THREAD: Mutex<Option<cxx_qt::CxxQtThread<qobject::Shell>>> = Mutex::new(None);
 static NEXT_REQ_ID: AtomicI32 = AtomicI32::new(1);
+static ALBUM_ROLES: Mutex<Option<crate::schemes::SchemeRoles>> = Mutex::new(None);
 
 #[derive(Clone)]
 pub struct InitialShellConfig {
@@ -396,6 +397,10 @@ pub mod qobject {
 
         #[qinvokable]
         fn select_scheme(self: Pin<&mut Theme>, scheme_id: QString);
+
+        /// P6: artwork seed colour (`#rrggbb`, or empty for none) for the Album scheme.
+        #[qinvokable]
+        fn set_album_seed(self: Pin<&mut Theme>, seed: QString);
     }
 
     extern "RustQt" {
@@ -452,6 +457,14 @@ pub mod qobject {
 
         #[qinvokable]
         fn set_pointer_inside(self: Pin<&mut Shell>, inside: bool);
+
+        /// P6: hover-notice surface size (approval / notification popup).
+        #[qinvokable]
+        fn report_hover_size(self: Pin<&mut Shell>, w: f64, h: f64);
+
+        /// P6: command palette visibility (grows the fit floor like the Tauri app).
+        #[qinvokable]
+        fn report_palette_open(self: Pin<&mut Shell>, open: bool);
 
         #[qinvokable]
         fn open_home(self: Pin<&mut Shell>);
@@ -728,7 +741,8 @@ fn sync_theme_properties(
     settings: &Settings,
     native_output: &str,
 ) {
-    let resolved = resolve_theme(visual.appearance, settings, &visual.palette, None);
+    let album = ALBUM_ROLES.lock().ok().and_then(|g| g.clone());
+    let resolved = resolve_theme(visual.appearance, settings, &visual.palette, album.as_ref());
     let eff = &resolved.effective;
     let label = crate::schemes::scheme_by_id(visual.appearance).name;
     let glass = settings.translucent;
@@ -1145,6 +1159,33 @@ impl cxx_qt::Initialize for qobject::Theme {
 }
 
 impl qobject::Theme {
+    pub fn set_album_seed(self: Pin<&mut Self>, seed: QString) {
+        let seed = seed.to_string();
+        let roles = (!seed.is_empty()).then(|| crate::views::album::album_palette(&seed));
+        if let Ok(mut slot) = ALBUM_ROLES.lock() {
+            if slot.as_ref().map(|r| (&r.background, &r.accent))
+                == roles.as_ref().map(|r| (&r.background, &r.accent))
+            {
+                return;
+            }
+            *slot = roles;
+        }
+        let Some(host) = INSTALLED_HOST.get() else {
+            return;
+        };
+        if let (Ok(vis), Ok(settings)) = (
+            host.visual.snapshot(&host.services, None),
+            host.services.settings.get(),
+        ) {
+            let out = INITIAL_SHELL_CONFIG
+                .lock()
+                .ok()
+                .and_then(|c| c.as_ref().map(|x| x.native_output.clone()))
+                .unwrap_or_default();
+            sync_theme_properties(self, &vis, &settings, &out);
+        }
+    }
+
     pub fn select_scheme(self: Pin<&mut Self>, scheme_id: QString) {
         let Some(host) = INSTALLED_HOST.get().cloned() else {
             return;
@@ -1287,6 +1328,36 @@ impl qobject::Shell {
         }
     }
 
+    pub fn report_hover_size(mut self: Pin<&mut Self>, w: f64, h: f64) {
+        let mut rep_to_send = None;
+        if let Ok(mut slot) = SHELL_ANIMATOR.lock() {
+            if let Some(anim) = slot.as_mut() {
+                anim.set_hover_size(w, h);
+                let frame = anim.step(0.0);
+                rep_to_send = frame.geometry_report.clone();
+                sync_shell_properties(self.as_mut(), anim, &frame);
+            }
+        }
+        if let (Some(rep), Some(host)) = (rep_to_send, INSTALLED_HOST.get().cloned()) {
+            schedule_geometry_drain(host, rep);
+        }
+    }
+
+    pub fn report_palette_open(mut self: Pin<&mut Self>, open: bool) {
+        let mut rep_to_send = None;
+        if let Ok(mut slot) = SHELL_ANIMATOR.lock() {
+            if let Some(anim) = slot.as_mut() {
+                anim.set_palette(open);
+                let frame = anim.step(0.0);
+                rep_to_send = frame.geometry_report.clone();
+                sync_shell_properties(self.as_mut(), anim, &frame);
+            }
+        }
+        if let (Some(rep), Some(host)) = (rep_to_send, INSTALLED_HOST.get().cloned()) {
+            schedule_geometry_drain(host, rep);
+        }
+    }
+
     pub fn set_pointer_inside(self: Pin<&mut Self>, inside: bool) {
         if inside {
             let suppress = SHELL_ANIMATOR.lock().ok().is_some_and(|slot| {
@@ -1355,7 +1426,7 @@ impl qobject::Shell {
         dispatch_actor_intent(UiIntent::SelectView { view: target });
     }
 
-    pub fn run_side_action(self: Pin<&mut Self>, action_json: QString) {
+    pub fn run_side_action(mut self: Pin<&mut Self>, action_json: QString) {
         let Ok(action) = serde_json::from_str::<LayoutAction>(&action_json.to_string()) else {
             return;
         };
@@ -1408,6 +1479,10 @@ impl qobject::Shell {
                     };
                     let _ = shared::settings_patch(cmd_host, patch).await;
                 });
+            }
+            LayoutAction::CommandPalette {} => {
+                // The QML CommandPalette watches `Shell.palette_open` and opens on the rising edge.
+                self.as_mut().report_palette_open(true);
             }
             other => {
                 // Remaining quick actions (media, screenshot, launcher desktop, etc.) route through core commands.

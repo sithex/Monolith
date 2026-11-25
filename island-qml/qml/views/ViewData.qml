@@ -1,0 +1,240 @@
+pragma ComponentBehavior: Bound
+import QtQuick
+import com.monolith.island 1.0
+
+// P6 shared view state: latest-value topics from Backend events plus a tiny request/reply helper.
+// One instance lives in IslandSurface; views receive it through ViewPager's `viewData`.
+Item {
+    id: root
+
+    property var media: null
+    property var lyrics: null
+    property var launcher: ({ items: [], editing: false })
+    property var approval: null
+    property var popups: []
+    property var notifications: []
+    property var timer: null
+    property var scratchpad: null
+    property var clipboardStatus: null
+    property var mixer: null
+    property var brightness: null
+    property var downloads: null
+    property var transfers: null
+    property var shelf: null
+    property var autoclicker: null
+    property var toggles: null
+    property var tiles: null
+    property string autoclickerTab: "basic"
+    // Real settings (settings_get at start, then settings-changed events). Read-only here: P7 owns the Settings UI.
+    property var settings: ({})
+    property bool islandDnd: false
+    property bool gameMode: false
+    readonly property bool lyricsEnabled: !!settings.lyricsEnabled
+    readonly property bool popupsEnabled: settings.notificationsEnabled !== false && !islandDnd && !settings.dnd && !gameMode
+    // Popups visible right now: notifications-model's filter (master switch, DND, game mode, per-app rules with popup off).
+    readonly property var shownPopups: {
+        if (!popupsEnabled)
+            return [];
+        const rules = settings.notificationAppRules || [];
+        const off = {};
+        for (const r of rules) {
+            if (r.popup === false)
+                off[r.app] = true;
+        }
+        return popups.filter(p => !off[p.notification.appName]);
+    }
+    property bool ready: false
+    property int stateRev: 0
+
+    property var pending: ({})
+
+    function call(command, args, cb) {
+        const id = Backend.invoke(command, JSON.stringify(args || {}));
+        if (cb)
+            pending[id] = cb;
+        return id;
+    }
+    // Send `command` { op } and store the reply (the new topic snapshot) in property `prop`.
+    // With a `key`, commands for the same key are latest-wins: one in flight, only the newest waits
+    // (a dragged slider sends at most one command at a time and always ends on its final value).
+    property var lanes: ({})
+    // `sticky` ops (a slider's final value, a release) are never replaced by later ones.
+    function applyOp(command, opObj, prop, key, sticky) {
+        const send = function () {
+            call(command, { op: opObj }, function (ok, r) {
+                if (ok && r)
+                    root[prop] = r;
+                if (key) {
+                    const lane = root.lanes[key];
+                    const next = lane && lane.queue.length > 0 ? lane.queue.shift() : null;
+                    if (next)
+                        next.send();
+                    else
+                        delete root.lanes[key];
+                }
+            });
+        };
+        if (!key)
+            return send();
+        const lane = lanes[key];
+        if (!lane) {
+            lanes[key] = { queue: [] };
+            return send();
+        }
+        const q = lane.queue;
+        if (q.length > 0 && !q[q.length - 1].sticky)
+            q.pop();
+        q.push({ send: send, sticky: !!sticky });
+    }
+    function op(command, opObj, cb) {
+        return call(command, { op: opObj }, cb);
+    }
+
+    function applyEvent(name, p) {
+        switch (name) {
+        case "media-changed":
+            media = p.nowPlaying;
+            break;
+        case "lyrics-changed":
+            lyrics = p;
+            break;
+        case "launcher-changed":
+            launcher = p;
+            break;
+        case "approval-changed":
+            approval = p;
+            break;
+        case "notification-popups":
+            popups = p.items || [];
+            break;
+        case "notification-snapshot":
+            notifications = p.items || [];
+            break;
+        case "notification-received":
+            notifications = [p].concat(notifications.filter(n => n.id !== p.id));
+            break;
+        case "notification-closed":
+            notifications = notifications.filter(n => n.id !== p.id);
+            break;
+        case "island-state-changed":
+            if (p.rev !== undefined)
+                stateRev = p.rev;
+            if (p.dnd !== undefined)
+                islandDnd = !!p.dnd;
+            if (p.gameMode !== undefined)
+                gameMode = !!p.gameMode;
+            break;
+        case "settings-changed":
+            settings = p;
+            break;
+        case "mixer-changed":
+            mixer = p;
+            break;
+        case "brightness-changed":
+            brightness = p;
+            break;
+        case "downloads-changed":
+            downloads = p;
+            break;
+        case "transfers-changed":
+            transfers = p;
+            break;
+        case "shelf-changed":
+            shelf = p;
+            break;
+        case "autoclicker-changed":
+            autoclicker = p;
+            break;
+        case "toggles-changed":
+            toggles = p;
+            break;
+        case "tiles-changed":
+            tiles = p;
+            break;
+        case "timer-changed":
+            timer = p;
+            break;
+        case "scratchpad-changed":
+            scratchpad = p;
+            break;
+        default:
+            break;
+        }
+    }
+
+    Connections {
+        target: Backend
+
+        function onResult(requestId, ok, payloadJson) {
+            const cb = root.pending[requestId];
+            if (!cb)
+                return;
+            delete root.pending[requestId];
+            let parsed = null;
+            try {
+                parsed = JSON.parse(payloadJson);
+            } catch (e) {
+                parsed = null;
+            }
+            cb(ok, parsed);
+        }
+
+        function onEvent(name, payloadJson) {
+            try {
+                root.applyEvent(name, JSON.parse(payloadJson));
+            } catch (e) {
+                console.warn("ViewData: bad event " + name + ": " + e);
+            }
+        }
+    }
+
+    Component.onCompleted: {
+        // Other harness modes (p3-bridge) count every request id themselves; stay out of their way.
+        if (Backend.test_mode !== "" && Backend.test_mode !== "p6-render")
+            return;
+        call("island_bootstrap", {}, function (ok, snap) {
+            if (!ok || !snap)
+                return;
+            media = snap.media;
+            lyrics = snap.lyrics;
+            if (snap.state && snap.state.rev !== undefined)
+                stateRev = snap.state.rev;
+            notifications = snap.notifications || [];
+            if (snap.settings)
+                settings = snap.settings;
+            if (snap.state && snap.state.dnd !== undefined)
+                islandDnd = !!snap.state.dnd;
+            if (snap.state && snap.state.gameMode !== undefined)
+                gameMode = !!snap.state.gameMode;
+            if (snap.apps) {
+                timer = snap.apps.timer;
+                scratchpad = snap.apps.scratchpad;
+                mixer = snap.apps.mixer;
+                brightness = snap.apps.brightness;
+                downloads = snap.apps.downloads;
+                transfers = snap.apps.transfers;
+                shelf = snap.apps.shelf;
+                autoclicker = snap.apps.autoclicker;
+                toggles = snap.apps.toggles;
+                tiles = snap.apps.tiles;
+            }
+            ready = true;
+        });
+        call("settings_get", {}, function (ok, st) {
+            if (ok && st)
+                settings = st;
+        });
+        call("launcher_get", {}, function (ok, l) {
+            if (ok && l)
+                launcher = l;
+        });
+        call("approval_get", {}, function (ok, a) {
+            if (ok)
+                approval = a;
+        });
+        call("notification_popup", { op: { type: "list" } }, function (ok, r) {
+            if (ok && r && r.items)
+                popups = r.items;
+        });
+    }
+}

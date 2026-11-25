@@ -1,9 +1,7 @@
 pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Layouts
-import "views" as P8
 import com.monolith.island 1.0
-import "views" as TerminalViews
 import "./views"
 
 Item {
@@ -158,31 +156,31 @@ Item {
                 }
             }
 
-            TerminalViews.TerminalView {
+            TerminalView {
                 anchors.fill: parent
                 visible: Shell.view === "terminal" && Shell.mode === "large"
             }
 
-            P8.MonitorView {
+            MonitorView {
                 anchors.fill: parent
                 visible: Shell.view === "monitor"
                 active: visible && !Shell.game_mode && (Backend.test_mode === "" || Backend.test_mode === "p8-render")
             }
 
-            P8.UpdatesView {
+            UpdatesView {
                 anchors.fill: parent
                 visible: Shell.view === "updates"
                 active: visible && (Backend.test_mode === "" || Backend.test_mode === "p8-render")
             }
 
-            P8.P8AiStats {
+            P8AiStats {
                 anchors.fill: parent
                 visible: Shell.view === "ai"
                 active: visible && !Shell.game_mode && (Backend.test_mode === "" || Backend.test_mode === "p8-render")
                 onFailure: message => root.p8Notices?.fail(message)
             }
 
-            P8.P8AgentRuns {
+            P8AgentRuns {
                 anchors.fill: parent
                 visible: Shell.view === "agents"
                 active: visible && Backend.test_mode === ""

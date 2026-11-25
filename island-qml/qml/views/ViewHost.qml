@@ -14,7 +14,13 @@ Item {
         notifications: "NotificationsView.qml",
         timer: "TimerView.qml",
         scratchpad: "ScratchpadView.qml",
-        clipboard: "ClipboardView.qml"
+        clipboard: "ClipboardView.qml",
+        mixer: "MixerView.qml",
+        brightness: "BrightnessView.qml",
+        downloads: "DownloadsView.qml",
+        shelf: "ShelfView.qml",
+        controls: "ControlsView.qml",
+        autoclicker: "AutoclickerView.qml"
     })
     readonly property bool handled: pages[Shell.view] !== undefined
     // Chrome around the page: topline 42 + title row 36 + gap 8 + bottom 10 + card padding 2 * 12.

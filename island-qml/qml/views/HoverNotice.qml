@@ -13,7 +13,7 @@ Item {
     readonly property var approval: root.viewData.approval
     readonly property var prompt: approval && approval.prompt ? approval.prompt : null
     readonly property bool waiting: !prompt && approval && approval.waitingUnknown
-    readonly property var popup: root.viewData.popups.length > 0 ? root.viewData.popups[0] : null
+    readonly property var popup: root.viewData.shownPopups.length > 0 ? root.viewData.shownPopups[0] : null
     readonly property bool active: prompt !== null || waiting || popup !== null
 
     // approval-model.ts constants

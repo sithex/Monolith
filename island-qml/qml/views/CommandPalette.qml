@@ -13,6 +13,7 @@ Item {
     property int selection: 0
     property string notice: ""
     property var clips: []
+    readonly property bool fieldFocused: field.activeFocus
     visible: open && Shell.mode === "large"
     z: 80
 

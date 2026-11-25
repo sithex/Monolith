@@ -3,7 +3,8 @@ import QtQuick
 import com.monolith.island 1.0
 
 // Launcher tile grid (Launcher.tsx): 100x86 tiles, 8px gaps, per-app glyph tint, Edit apps / Cancel / Done.
-// Drag-reorder is not ported yet; edit mode offers hide/show badges and move-earlier/later arrows.
+// Edit mode: drag a tile within the grid to reorder, onto Hidden to hide it (and back to show it);
+// the hide/show badges and move-earlier/later arrows stay as the keyboard / no-drag fallback.
 Item {
     id: root
     required property var viewData
@@ -50,6 +51,53 @@ Item {
     }
 
     implicitHeight: col.implicitHeight + 8
+
+    // Drag state: the tile being dragged, its ghost position (in root coordinates), and the zone under it.
+    property var dragItem: null
+    property string dragZone: ""
+    property point dragPos
+    property string dropZone: ""
+    // The Tauri look in light tones: faint tile fill (text 3.5%), 8% border, glyph tints kept but
+    // darkened so pale ones (yellow, cyan) stay readable on a light surface.
+    readonly property color tileFill: Theme.is_light ? Qt.alpha(Theme.text, 0.035) : Theme.v_fill
+    readonly property color tileBorder: Theme.is_light ? Qt.alpha(Theme.text, 0.08) : Theme.v_stroke
+    function ink(view) {
+        const t = tints[view];
+        if (!t)
+            return view === "terminal" ? Theme.accent : (Theme.is_light ? Qt.alpha(Theme.text, 0.85) : Qt.alpha("#ffffff", 0.85));
+        return Theme.is_light ? Qt.darker(t, 1.45) : t;
+    }
+    function gridIndex(grid, p, n) {
+        const cols = Math.max(1, Math.floor((grid.width + 8) / 108));
+        const c = Math.max(0, Math.min(cols - 1, Math.floor(p.x / 108)));
+        const r = Math.max(0, Math.floor(p.y / 94));
+        return Math.max(0, Math.min(n - 1, r * cols + c));
+    }
+    function dragMove(tile, mx, my, zone) {
+        dragItem = tile.item;
+        dragZone = zone;
+        dragPos = tile.mapToItem(root, mx, my);
+        const h = hiddenArea.mapFromItem(root, dragPos.x, dragPos.y);
+        const g = shownGrid.mapFromItem(root, dragPos.x, dragPos.y);
+        const inHidden = hiddenArea.visible && h.x >= 0 && h.x <= hiddenArea.width && h.y >= -30 && h.y <= hiddenArea.height + 30;
+        const inShown = g.y >= -20 && g.y <= shownGrid.height + 20 && g.x >= -20 && g.x <= shownGrid.width + 20;
+        dropZone = inHidden ? "hidden" : (inShown ? "shown" : "");
+    }
+    function dragEnd() {
+        const it = dragItem, from = dragZone, to = dropZone, p = dragPos;
+        dragItem = null;
+        dropZone = "";
+        if (!it)
+            return;
+        if (to === "hidden" && from === "shown") {
+            send({ type: "disable", id: it.id });
+        } else if (to === "shown") {
+            if (from === "hidden")
+                send({ type: "enable", id: it.id });
+            else
+                send({ type: "move", id: it.id, to: gridIndex(shownGrid, shownGrid.mapFromItem(root, p.x, p.y), Math.max(1, shown.length)) });
+        }
+    }
 
     Column {
         id: col
@@ -119,18 +167,62 @@ Item {
                 font.weight: Font.DemiBold
                 font.letterSpacing: 0.4
             }
-            Flow {
-                width: Math.min(parent.width, root.columns(root.hidden.length, parent.width) * 108 - 8)
-                anchors.horizontalCenter: parent.horizontalCenter
-                spacing: 8
-                Repeater {
-                    model: root.hidden
-                    delegate: AppTile {
-                        required property var modelData
-                        item: modelData
-                        zone: "hidden"
+            Rectangle {
+                id: hiddenArea
+                width: parent.width
+                height: Math.max(40, hiddenGrid.height + 12)
+                radius: 12
+                color: root.dropZone === "hidden" ? Qt.alpha(Theme.text, 0.06) : (Theme.is_light ? Qt.alpha(Theme.text, 0.025) : "transparent")
+                border.width: root.dropZone === "hidden" ? 1 : 0
+                border.color: Qt.alpha(Theme.text, 0.35)
+                Flow {
+                    id: hiddenGrid
+                    y: 6
+                    width: Math.min(parent.width, root.columns(root.hidden.length, parent.width) * 108 - 8)
+                    anchors.horizontalCenter: parent.horizontalCenter
+                    spacing: 8
+                    Repeater {
+                        model: root.hidden
+                        delegate: AppTile {
+                            required property var modelData
+                            item: modelData
+                            zone: "hidden"
+                        }
                     }
                 }
+            }
+        }
+    }
+
+    // Ghost under the pointer while dragging.
+    Rectangle {
+        visible: root.dragItem !== null
+        z: 10
+        x: root.dragPos.x - 50
+        y: root.dragPos.y - 43
+        width: 100
+        height: 86
+        radius: 12
+        color: Qt.alpha(Theme.background, 0.9)
+        border.width: 1
+        border.color: root.dropZone === "" ? Theme.v_stroke_hi : Theme.accent
+        Column {
+            anchors.centerIn: parent
+            spacing: 10
+            IslandIcon {
+                anchors.horizontalCenter: parent.horizontalCenter
+                name: root.dragItem ? (root.icons[root.viewOf(root.dragItem)] || "grid") : "grid"
+                size: 24
+                tintColor: root.dragItem ? root.ink(root.viewOf(root.dragItem)) : Theme.text
+            }
+            Text {
+                width: 92
+                horizontalAlignment: Text.AlignHCenter
+                elide: Text.ElideRight
+                text: root.dragItem ? root.nameOf(root.dragItem) : ""
+                color: Theme.text
+                font.family: Theme.font_family
+                font.pixelSize: 11
             }
         }
     }
@@ -178,10 +270,10 @@ Item {
             id: face
             anchors.fill: parent
             radius: 12
-            color: tileMouse.containsMouse && !tile.disabled ? Theme.v_hover : Theme.v_fill
+            color: tileMouse.containsMouse && !tile.disabled ? Theme.v_fill : root.tileFill
             border.width: 1
-            border.color: Theme.v_stroke
-            opacity: tile.zone === "hidden" ? 0.55 : 1.0
+            border.color: root.tileBorder
+            opacity: root.dragItem && root.dragItem.id === tile.item.id ? 0.3 : (tile.zone === "hidden" ? 0.55 : 1.0)
 
             Column {
                 anchors.centerIn: parent
@@ -190,7 +282,7 @@ Item {
                     anchors.horizontalCenter: parent.horizontalCenter
                     name: root.icons[tile.view] || "grid"
                     size: 24
-                    tintColor: root.tints[tile.view] || (tile.view === "terminal" ? Theme.accent : Theme.text)
+                    tintColor: root.ink(tile.view)
                 }
                 Text {
                     width: 92
@@ -208,6 +300,29 @@ Item {
                 anchors.fill: parent
                 hoverEnabled: true
                 cursorShape: tile.disabled ? Qt.ArrowCursor : Qt.PointingHandCursor
+                property point origin
+                property bool dragging: false
+                onPressed: m => {
+                    origin = Qt.point(m.x, m.y);
+                    dragging = false;
+                }
+                onPositionChanged: m => {
+                    if (!pressed || !root.editing || tile.item.locked || tile.zone === "extra")
+                        return;
+                    if (!dragging && Math.abs(m.x - origin.x) + Math.abs(m.y - origin.y) > 8)
+                        dragging = true;
+                    if (dragging)
+                        root.dragMove(tile, m.x, m.y, tile.zone);
+                }
+                onReleased: {
+                    if (dragging)
+                        root.dragEnd();
+                }
+                onCanceled: {
+                    dragging = false;
+                    root.dragItem = null;
+                    root.dropZone = "";
+                }
                 onClicked: {
                     if (root.editing || tile.disabled)
                         return;

@@ -29,6 +29,7 @@ echo "[gate-p6] 1/5 fmt, clippy, unit tests (album palette parity vs TypeScript)
 (cd "$QML_DIR" && run_limited cargo clippy --locked --all-targets -- -D warnings)
 (cd "$QML_DIR" && run_limited cargo test --locked --all-targets)
 (cd "$QML_DIR" && run_limited cargo build --locked --bin monolith-qml-island)
+(cd "$QML_DIR" && run_limited cargo build --manifest-path probe/Cargo.toml --offline)
 
 echo "[gate-p6] 2/5 qmllint (zero warnings)"
 mapfile -t QML_FILES < <(find "$QML_DIR/qml" -name '*.qml' | sort)
@@ -64,14 +65,29 @@ hermes-wait file "$run/sysbus" 15 >/dev/null
 kwin_pid=$!
 hermes-wait file "$run/run/$sock" 30 >/dev/null
 rc=0
+probe_bin="$QML_DIR/probe/target/debug/monolith-qml-probe"
+printf 'p6-seat-token' > "$run/runtime/seat-token"
+app_env=("${priv_env[@]}" WAYLAND_DISPLAY="$sock" QT_QPA_PLATFORM=wayland HERMES_ISLAND_TEST=1
+  MONOLITH_DATA_DIR="$run/data" MONOLITH_CONFIG_DIR="$run/config" MONOLITH_RUNTIME_DIR="$run/runtime"
+  MONOLITH_REPO_ROOT="$WT_DIR" MONOLITH_TEST_MODE=p6-render)
 (
   cd "$run/shots"
-  "${priv_env[@]}" WAYLAND_DISPLAY="$sock" QT_QPA_PLATFORM=wayland HERMES_ISLAND_TEST=1 \
-    MONOLITH_DATA_DIR="$run/data" MONOLITH_CONFIG_DIR="$run/config" MONOLITH_RUNTIME_DIR="$run/runtime" \
-    MONOLITH_REPO_ROOT="$WT_DIR" MONOLITH_TEST_MODE=p6-render \
-    timeout 120 nice -n 15 ionice -c3 "$BIN" --test-instance --data-dir "$run/data" --fixture-pty --ui island --test-mode p6-render \
+  "${app_env[@]}" timeout 150 nice -n 15 ionice -c3 "$BIN" --test-instance --data-dir "$run/data" --fixture-pty --ui island --test-mode p6-render \
     > "$run/app.log" 2>&1
-) || rc=$?
+) &
+app_pid=$!
+# Real compositor keys: when the harness reports the palette focused (P6_KEYS_READY <step>), inject the
+# step's key codes through the private KWin's fake_input (probe). Steps and codes mirror P6Test.qml `keys`.
+inject() {
+  local name="$1" codes="$2"
+  hermes-wait log "$run/app.log" "P6_KEYS_READY .*\"name\":\"$name\"" 100 >/dev/null || { echo "FAIL: $name never became ready" >&2; return 1; }
+  "${priv_env[@]}" WAYLAND_DISPLAY="$sock" MONOLITH_PRIVATE_RUNTIME="$run/runtime" MONOLITH_SCRATCH="$run" \
+    MONOLITH_SEAT_TOKEN=p6-seat-token "$probe_bin" --key-inject "$codes" > "$run/inject-$name.log" 2>&1
+}
+inject keys-type "50;23;45;108;103;28" || rc=1
+inject keys-down "108;108" || rc=1
+inject keys-esc "1" || rc=1
+wait "$app_pid" || rc=$?
 for p in "$kwin_pid" "$bus_pid"; do
   kill "$p" 2>/dev/null || true
   wait "$p" 2>/dev/null || true

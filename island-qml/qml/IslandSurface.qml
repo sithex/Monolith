@@ -13,6 +13,7 @@ Item {
     }
     P6Test {
         viewData: p6Data
+        commandPalette: p6Palette
     }
 
     x: Shell.panel_x
@@ -211,6 +212,7 @@ Item {
 
             // P6 (lane B): command palette overlay
             CommandPalette {
+                id: p6Palette
                 anchors.fill: parent
                 viewData: p6Data
             }

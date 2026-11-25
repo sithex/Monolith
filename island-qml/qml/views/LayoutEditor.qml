@@ -187,6 +187,7 @@ ColumnLayout {
 
     // ── CARD 1: SIDE BUTTONS ─────────────────────────────────────────────
     Rectangle {
+        objectName: "sideButtonsCard"
         Layout.fillWidth: true
         implicitHeight: sideCol.implicitHeight + 24
         radius: 16
@@ -220,10 +221,10 @@ ColumnLayout {
                 id: stageHost
                 Layout.fillWidth: true
                 Layout.preferredHeight: Math.max(150, Math.round(stageBox.stageH * stageBox.stageScale))
-                radius: 10
-                color: Theme.v_fill
-                border.width: 1
-                border.color: Theme.v_stroke
+                radius: 16
+                color: Qt.rgba(0, 0, 0, 0.25)
+                border.width: 0.5
+                border.color: Theme.v_stroke_hi
                 clip: true
 
                 onWidthChanged: root.refreshGeometry()
@@ -734,6 +735,7 @@ ColumnLayout {
 
     // ── CARD 2: SIZE PRESETS & CUSTOM SLIDERS ────────────────────────────
     Rectangle {
+        objectName: "islandSizeCard"
         Layout.fillWidth: true
         implicitHeight: sizeCol.implicitHeight + 24
         radius: 16

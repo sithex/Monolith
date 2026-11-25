@@ -34,6 +34,10 @@ Item {
     property string fontError: ""
     property var notificationsList: []
     property string highlightRowId: ""
+    property string pendingScrollRow: ""
+    property int scrollAttempts: 0
+    property real lastScrollContentH: -1
+    property real lastScrollTargetH: -1
     property bool rulesOpen: false
     property bool deniedOpen: false
     property string deniedDraft: ""
@@ -73,20 +77,101 @@ Item {
     function selectTab(tabId) {
         currentTab = tabId;
         query = "";
+        pendingScrollRow = "";
+        scrollSettleTimer.stop();
         disarmReset();
         loadAuxForTab(tabId);
         contentScroll.contentY = 0;
     }
 
-    function jumpToSetting(rowId) {
+    function findSettingItem(rootItem, rowId, cardId) {
+        if (!rootItem) return null;
+        const stack = [rootItem];
+        let cardFallback = null;
+        while (stack.length) {
+            const it = stack.pop();
+            if (!it) continue;
+            if (it.rId === rowId) return it;
+            if (it.modelData && it.modelData.id === cardId && it.item) {
+                if (cardId === "layoutEditor") {
+                    const kids = [];
+                    const rawKids = it.item.children || [];
+                    for (let k = 0; k < rawKids.length; ++k) {
+                        if (rawKids[k] && rawKids[k].visible && rawKids[k].implicitHeight > 0)
+                            kids.push(rawKids[k]);
+                    }
+                    if (rowId === "islandSize" && kids.length > 1) return kids[1];
+                    if (kids.length > 0) return kids[0];
+                }
+                cardFallback = it.item;
+            }
+            const ch = it.children || [];
+            for (let i = ch.length - 1; i >= 0; --i)
+                stack.push(ch[i]);
+        }
+        return cardFallback;
+    }
+
+    function applyPendingScroll() {
+        if (!pendingScrollRow) {
+            scrollSettleTimer.stop();
+            return;
+        }
+        const loc = modelHelper.settingLocation(pendingScrollRow);
+        if (!loc || currentTab !== loc.card.tab) {
+            pendingScrollRow = "";
+            scrollSettleTimer.stop();
+            return;
+        }
+        const target = findSettingItem(activeCardsHost, pendingScrollRow, loc.card.id);
+        if (target && contentScroll.height > 0 && contentScroll.contentHeight > 0 && target.height > 0) {
+            const pos = target.mapToItem(contentCol, 0, 0);
+            const maxY = Math.max(0, contentScroll.contentHeight - contentScroll.height);
+            const desired = Math.max(0, Math.min(maxY, pos.y - Math.max(0, (contentScroll.height - target.height) / 2)));
+            contentScroll.contentY = desired;
+            const layoutWaiting = loc.card.id === "layoutEditor" && (!target.parent || !target.parent.geometry || target.height < 280);
+            if (!layoutWaiting
+                    && Math.abs(contentScroll.contentHeight - lastScrollContentH) < 0.5
+                    && Math.abs(target.height - lastScrollTargetH) < 0.5
+                    && scrollAttempts >= 8) {
+                pendingScrollRow = "";
+                scrollSettleTimer.stop();
+                return;
+            }
+            lastScrollContentH = contentScroll.contentHeight;
+            lastScrollTargetH = target.height;
+        }
+        scrollAttempts += 1;
+        if (scrollAttempts >= 24) {
+            pendingScrollRow = "";
+            scrollSettleTimer.stop();
+        }
+    }
+
+    function scrollToSetting(rowId, highlight) {
         let loc = modelHelper.settingLocation(rowId);
         if (!loc) return;
         currentTab = loc.card.tab;
         query = "";
         disarmReset();
         loadAuxForTab(loc.card.tab);
-        highlightRowId = rowId;
-        highlightClearTimer.restart();
+        if (highlight) {
+            highlightRowId = rowId;
+            highlightClearTimer.restart();
+        } else {
+            highlightRowId = "";
+            highlightClearTimer.stop();
+        }
+        pendingScrollRow = rowId;
+        scrollAttempts = 0;
+        lastScrollContentH = -1;
+        lastScrollTargetH = -1;
+        Qt.callLater(applyPendingScroll);
+        scrollSettleTimer.restart();
+    }
+
+    function jumpToSetting(rowId) {
+        scrollToSetting(rowId, String(Backend.test_mode || "") !== "p8-render");
     }
 
     function disarmReset() {
@@ -279,6 +364,13 @@ Item {
         interval: 1200
         repeat: false
         onTriggered: root.highlightRowId = ""
+    }
+
+    Timer {
+        id: scrollSettleTimer
+        interval: 25
+        repeat: true
+        onTriggered: root.applyPendingScroll()
     }
 
     Component.onCompleted: {
@@ -1245,6 +1337,7 @@ Item {
 
                     // ── ACTIVE SECTION VIEW ──────────────────────────────
                     ColumnLayout {
+                        id: activeCardsHost
                         visible: !contentCol.searching
                         Layout.fillWidth: true
                         spacing: 14

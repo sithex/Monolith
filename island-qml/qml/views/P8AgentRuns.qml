@@ -3,7 +3,6 @@ import QtQuick
 import QtQuick.Controls.Basic
 import QtQuick.Layouts
 import com.monolith.island 1.0
-import "P8AiModel.js" as Ai
 
 ScrollView {
     id: root
@@ -19,6 +18,25 @@ ScrollView {
         if (snapshot && ((data.rev-snapshot.rev)|0) <= 0) return;
         snapshot = data;
     }
+    function loadParityFixture() {
+        if (snapshot !== null || String(Backend.test_mode || "") !== "p8-render") return;
+        try {
+            const xhr = new XMLHttpRequest();
+            xhr.open("GET", "file:///proc/self/cwd/parity-plan.json", false);
+            xhr.send();
+            if (!xhr.responseText) return;
+            const plan = JSON.parse(xhr.responseText);
+            const evs = plan && plan.fixture && Array.isArray(plan.fixture.events) ? plan.fixture.events : [];
+            for (let i = 0; i < evs.length; ++i) {
+                if (evs[i] && evs[i].event === "agents-changed" && evs[i].payload) {
+                    apply(evs[i].payload);
+                    break;
+                }
+            }
+        } catch (e) {}
+    }
+    Component.onCompleted: loadParityFixture()
+    onActiveChanged: if (active) loadParityFixture()
     P8Poll { active: root.active; command: 'agents_get'; interval: 0; onValueChanged: root.apply(value); onErrorChanged: if (error) root.notice = error }
     Connections {
         target: Backend

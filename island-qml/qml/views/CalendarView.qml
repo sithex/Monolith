@@ -253,13 +253,15 @@ Item {
 
                 SettingsButton {
                     text: "Month"
-                    variant: root.viewMode === "month" ? "secondary" : "quiet"
+                    variant: "secondary"
+                    pressedHighlight: root.viewMode === "month"
                     onClicked: root.viewMode = "month"
                 }
 
                 SettingsButton {
                     text: "Agenda"
-                    variant: root.viewMode === "agenda" ? "secondary" : "quiet"
+                    variant: "secondary"
+                    pressedHighlight: root.viewMode === "agenda"
                     onClicked: root.viewMode = "agenda"
                 }
             }
@@ -473,6 +475,7 @@ Item {
                             }
 
                             SettingsButton {
+                                Layout.preferredHeight: 34
                                 text: root.subBusy ? "Connecting…" : "Connect"
                                 variant: "primary"
                                 controlEnabled: !(root.subBusy || root.subUrlDraft.trim() === "")
@@ -543,8 +546,8 @@ Item {
                 Layout.fillWidth: true
                 implicitHeight: monthGrid.implicitHeight
                 radius: 16
-                color: Theme.v_fill_soft
-                border.width: 0.5
+                color: "transparent"
+                border.width: 1
                 border.color: Theme.v_stroke_hi
                 clip: true
 
@@ -564,8 +567,8 @@ Item {
                             required property string modelData
                             Layout.fillWidth: true
                             Layout.preferredWidth: 1
-                            height: 29
-                            color: Theme.v_fill
+                            height: 31
+                            color: Theme.surface
 
                             Text {
                                 anchors.centerIn: parent
@@ -573,7 +576,7 @@ Item {
                                 color: Theme.text_hint
                                 font.family: Theme.font_family
                                 font.pixelSize: 11
-                                font.weight: Font.DemiBold
+                                font.weight: Font.Normal
                             }
                         }
                     }
@@ -591,7 +594,7 @@ Item {
 
                             Layout.fillWidth: true
                             Layout.preferredWidth: 1
-                            implicitHeight: Math.max(88, dayCol.implicitHeight + 12)
+                            implicitHeight: Math.max(88, dayCol.implicitHeight + 8)
                             color: modelData.today ? Qt.alpha(Theme.accent, 0.08) : "transparent"
 
                             Rectangle {
@@ -602,29 +605,21 @@ Item {
                                 color: Theme.v_stroke
                             }
 
-                            Rectangle {
-                                visible: (dayCell.index % 7) > 0
-                                anchors.top: parent.top
-                                anchors.bottom: parent.bottom
-                                anchors.left: parent.left
-                                width: 1
-                                color: Theme.v_stroke
-                            }
-
                             ColumnLayout {
                                 id: dayCol
                                 anchors.left: parent.left
                                 anchors.right: parent.right
                                 anchors.top: parent.top
-                                anchors.margins: 6
-                                spacing: 3
+                                anchors.margins: 4
+                                spacing: 4
 
                                 Text {
+                                    Layout.leftMargin: 4
                                     text: dayCell.modelData.label
                                     color: dayCell.modelData.today ? Theme.accent : (dayCell.modelData.inMonth ? Theme.text : Theme.text_hint)
                                     font.family: Theme.font_family
                                     font.pixelSize: 11
-                                    font.weight: dayCell.modelData.today ? Font.Bold : Font.Medium
+                                    font.weight: dayCell.modelData.today ? Font.DemiBold : Font.Normal
                                 }
 
                                 Repeater {

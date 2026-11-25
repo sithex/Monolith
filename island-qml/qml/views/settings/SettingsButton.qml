@@ -18,6 +18,7 @@ Rectangle {
     implicitHeight: 28
     radius: 6
     opacity: controlEnabled ? 1.0 : 0.4
+    layer.enabled: !controlEnabled
     scale: btnMouse.pressed && controlEnabled && !Theme.reduce_motion ? 0.97 : 1.0
 
     color: {

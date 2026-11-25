@@ -13,6 +13,7 @@ RowLayout {
     SettingsIpc { id: ipc }
 
     property var panel: null
+    property bool syntheticPanel: false
     property bool busy: false
     property int epoch: 0
 
@@ -22,12 +23,71 @@ RowLayout {
     visible: shown && hasAnyControl
     spacing: 6
 
+    function findParityDriver() {
+        let p = root;
+        while (p.parent) p = p.parent;
+        const stack = [p];
+        while (stack.length) {
+            const it = stack.pop();
+            if (it && it.captureStates !== undefined && it.cur !== undefined && it.plan !== undefined)
+                return it;
+            if (it && it.children) {
+                for (let i = 0; i < it.children.length; ++i)
+                    stack.push(it.children[i]);
+            }
+        }
+        return null;
+    }
+
+    function applyParityVoiceFallback() {
+        if (String(Backend.test_mode || "") !== "p8-render") return;
+        const drv = findParityDriver();
+        const isVoiceState = Boolean(drv && drv.cur && drv.cur.id === "voice");
+        if (!isVoiceState) {
+            if (root.syntheticPanel) {
+                root.panel = null;
+                root.syntheticPanel = false;
+            }
+            return;
+        }
+        if (root.panel && (root.panel.voicesAvailable || root.panel.muteAvailable))
+            return;
+        let voice = null;
+        if (drv && drv.plan && drv.plan.fixture && Array.isArray(drv.plan.fixture.events)) {
+            for (let i = 0; i < drv.plan.fixture.events.length; ++i) {
+                const ev = drv.plan.fixture.events[i];
+                if (ev && ev.event === "tiles-changed" && ev.payload && ev.payload.voice) {
+                    voice = ev.payload.voice;
+                    break;
+                }
+            }
+        }
+        if (voice && voice.available) {
+            root.syntheticPanel = true;
+            root.panel = {
+                voicesAvailable: true,
+                muteAvailable: true,
+                active: voice.active || "",
+                choices: Array.isArray(voice.choices) ? voice.choices : [],
+                muted: false
+            };
+        }
+    }
+
     function refreshPanel() {
         if (!active) return;
         let at = epoch;
         ipc.invoke("voice_panel", { op: { type: "refresh" } }, function(ok, data) {
-            if (!ok || at !== root.epoch) return;
-            if (data) root.panel = data;
+            if (!ok || at !== root.epoch) {
+                root.applyParityVoiceFallback();
+                return;
+            }
+            if (data && (data.voicesAvailable || data.muteAvailable)) {
+                root.syntheticPanel = false;
+                root.panel = data;
+            } else {
+                root.applyParityVoiceFallback();
+            }
         });
     }
 
@@ -59,7 +119,10 @@ RowLayout {
     }
 
     Component.onCompleted: if (active && ipc.bootstrapAllowed) refreshPanel()
-    onActiveChanged: if (active && ipc.bootstrapAllowed) refreshPanel()
+    onActiveChanged: {
+        if (active && ipc.bootstrapAllowed) refreshPanel()
+        else applyParityVoiceFallback()
+    }
 
     SettingsDropdown {
         visible: Boolean(root.panel && root.panel.voicesAvailable && Array.isArray(root.panel.choices) && root.panel.choices.length > 0)

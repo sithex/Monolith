@@ -16,7 +16,7 @@ ColumnLayout {
     signal connectProvider(string provider)
     signal selectPeriod(int index)
     spacing: 10
-    function tint(family) { return family === 'claude' ? F.CLAUDE : family === 'codex' ? F.CODEX : Qt.alpha(Theme.text, 0.25); }
+    function tint(family) { return family === 'claude' ? F.CLAUDE : family === 'codex' ? F.CODEX : Qt.alpha(Theme.text, 0.78); }
     function clockStr(s) {
         const sec = Math.max(0, Math.round(s || 0));
         const m = Math.floor(sec / 60);
@@ -266,25 +266,47 @@ ColumnLayout {
                 Item {
                     id: slot
                     required property var modelData
+                    readonly property var partsList: slot.modelData.parts ?? [0, 0, 0]
+                    readonly property real pOther: Math.max(0, partsList[2] ?? 0)
+                    readonly property real pCodex: Math.max(0, partsList[1] ?? 0)
+                    readonly property real pClaude: Math.max(0, partsList[0] ?? 0)
+                    readonly property real partDenom: Math.max(1.0, pOther + pCodex + pClaude)
+                    readonly property int topSegIdx: pOther > 0 ? 0 : (pCodex > 0 ? 1 : (pClaude > 0 ? 2 : -1))
                     Layout.fillWidth: true; Layout.preferredWidth: 1; Layout.fillHeight: true
                     Rectangle {
+                        id: barTrack
                         anchors.bottom: parent.bottom
                         width: parent.width
-                        height: Math.max(2, parent.height*(slot.modelData.cost ?? 0)/trend.peak)
-                        radius: 3
-                        color: Qt.rgba(1, 1, 1, 0.12)
-                        clip: true
-                        ColumnLayout {
+                        height: Math.max(2, parent.height * (slot.modelData.cost ?? 0) / trend.peak)
+                        topLeftRadius: 3
+                        topRightRadius: 3
+                        bottomLeftRadius: 0
+                        bottomRightRadius: 0
+                        color: Theme.is_light ? Qt.alpha(Theme.text, 0.12) : Qt.rgba(1, 1, 1, 0.12)
+                        Column {
+                            anchors.left: parent.left
+                            anchors.right: parent.right
+                            anchors.top: parent.top
                             spacing: 0
-                            anchors.fill: parent
                             Repeater {
-                                model: [{ fam: 'claude', idx: 0 }, { fam: 'codex', idx: 1 }, { fam: 'other', idx: 2 }]
+                                model: [
+                                    { fam: 'other', val: slot.pOther },
+                                    { fam: 'codex', val: slot.pCodex },
+                                    { fam: 'claude', val: slot.pClaude }
+                                ]
                                 Rectangle {
                                     required property var modelData
-                                    readonly property real partVal: slot.modelData.parts?.[modelData.idx] ?? 0
+                                    required property int index
+                                    readonly property bool isTop: index === slot.topSegIdx
+                                    readonly property real segH: barTrack.height * modelData.val / slot.partDenom
+                                    visible: modelData.val > 0
+                                    width: parent.width
+                                    height: segH
                                     color: root.tint(modelData.fam)
-                                    visible: partVal > 0
-                                    Layout.fillWidth: true; Layout.fillHeight: true; Layout.preferredHeight: partVal
+                                    topLeftRadius: isTop ? Math.min(3, segH) : 0
+                                    topRightRadius: isTop ? Math.min(3, segH) : 0
+                                    bottomLeftRadius: 0
+                                    bottomRightRadius: 0
                                 }
                             }
                         }

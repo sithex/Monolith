@@ -1,6 +1,5 @@
 pragma ComponentBehavior: Bound
 import QtQuick
-import QtQuick.Layouts
 import com.monolith.island 1.0
 
 // Command palette (CommandPalette.tsx + command-search.ts). Ctrl+K or the side button (Shell.palette_open rising

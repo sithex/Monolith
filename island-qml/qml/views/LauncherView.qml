@@ -1,6 +1,5 @@
 pragma ComponentBehavior: Bound
 import QtQuick
-import QtQuick.Layouts
 import com.monolith.island 1.0
 
 // Launcher tile grid (Launcher.tsx): 100x86 tiles, 8px gaps, per-app glyph tint, Edit apps / Cancel / Done.

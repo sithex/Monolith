@@ -1,6 +1,5 @@
 pragma ComponentBehavior: Bound
 import QtQuick
-import QtQuick.Layouts
 import com.monolith.island 1.0
 
 // Timer app: countdown with presets, pomodoro status, stopwatch with laps (timer_command ops).

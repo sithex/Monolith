@@ -100,6 +100,9 @@ Item {
     }
 
     Component.onCompleted: {
+        // Other harness modes (p3-bridge) count every request id themselves; stay out of their way.
+        if (Backend.test_mode !== "" && Backend.test_mode !== "p6-render")
+            return;
         call("island_bootstrap", {}, function (ok, snap) {
             if (!ok || !snap)
                 return;

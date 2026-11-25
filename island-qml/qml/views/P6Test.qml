@@ -99,6 +99,8 @@ Item {
             Shell.pin_island();
         if (step.view && Shell.view !== step.view)
             Shell.select_view(step.view);
+        if (step.view === "notifications")
+            reinject.restart();
         if (step.edit)
             viewData.applyEvent("launcher-changed", { rev: 2, editing: true, items: viewData.launcher.items });
         else if (viewData.launcher.editing)
@@ -125,6 +127,12 @@ Item {
         settle.restart();
     }
 
+    Timer {
+        id: reinject
+        interval: 500
+        // The page's own notifications_list reply (empty in the harness) lands first; put the fixture back after it.
+        onTriggered: driver.fixtures()
+    }
     Timer {
         id: settle
         interval: 1300

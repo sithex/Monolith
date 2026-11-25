@@ -548,6 +548,42 @@ pub fn is_light_hex(hex: &str) -> bool {
     is_hex(hex) && luma(hex) > 0.55
 }
 
+fn relative_luminance(hex: &str) -> f64 {
+    let [r, g, b] = parse_rgb(hex).map(|value| {
+        let s = f64::from(value) / 255.0;
+        if s <= 0.04045 {
+            s / 12.92
+        } else {
+            ((s + 0.055) / 1.055).powf(2.4)
+        }
+    });
+    0.2126 * r + 0.7152 * g + 0.0722 * b
+}
+
+/// Limit light glass over the worst-case backdrop (black). `light-tone.css`
+/// uses scheme ink at up to 12% for ordinary/selected fills and black at 64%
+/// for hint text. Allow both that hint and the scheme's main text to remain
+/// legible on the resulting fill, with a little headroom for RGB rounding.
+/// A custom palette with insufficient contrast even when opaque gets no cut.
+pub fn light_glass_strength(bg: &str, text: &str, requested: f64) -> f64 {
+    let mut lo = 0.0;
+    let mut hi = requested.min(0.32);
+    let text_luma = relative_luminance(text);
+    for _ in 0..12 {
+        let cut = (lo + hi) * 0.5;
+        let body = mix_hex(bg, "#000000", cut);
+        let fill = mix_hex(&body, text, 0.12);
+        let fill_luma = relative_luminance(&fill);
+        let hint_luma = relative_luminance(&mix_hex(&fill, "#000000", 0.64));
+        if (fill_luma + 0.05) >= 4.6 * (text_luma.max(hint_luma) + 0.05) {
+            lo = cut;
+        } else {
+            hi = cut;
+        }
+    }
+    lo
+}
+
 pub fn custom_palette(accent: &str, background: &str, text: &str) -> SchemeRoles {
     let pick = |v: &str, fallback: &str| {
         if is_hex(v) {
@@ -772,6 +808,27 @@ mod tests {
         assert!(!is_light_hex(
             scheme_by_id(Appearance::Green).palette.unwrap().background
         ));
+    }
+
+    #[test]
+    fn light_glass_keeps_body_and_hint_ink_readable_on_selected_fill() {
+        for scheme in SCHEMES {
+            let Some(roles) = scheme.palette.filter(|p| is_light_hex(p.background)) else {
+                continue;
+            };
+            let cut = light_glass_strength(roles.background, roles.text, 0.55);
+            assert!((0.0..=0.32).contains(&cut));
+            assert!(cut > 0.0, "{} unnecessarily opaque", scheme.wire_id);
+            let body = mix_hex(roles.background, "#000000", cut);
+            let fill = mix_hex(&body, roles.text, 0.12);
+            let light = relative_luminance(&fill) + 0.05;
+            for ink in [roles.text.to_owned(), mix_hex(&fill, "#000000", 0.64)] {
+                let ratio = light / (relative_luminance(&ink) + 0.05);
+                assert!(ratio >= 4.5, "{}: {ratio}", scheme.wire_id);
+            }
+        }
+        assert_eq!(light_glass_strength("#ffffff", "#000000", 0.0), 0.0);
+        assert_eq!(light_glass_strength("#ffffff", "#cccccc", 0.55), 0.0);
     }
 
     #[test]

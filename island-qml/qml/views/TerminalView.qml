@@ -217,18 +217,6 @@ Item {
             root.resizeRequest = Backend.invoke("terminal_resize", JSON.stringify({cols: lastColumns, rows: lastLines}));
         }
     }
-    // Preserve the glass, but give light terminal ink a legible floor even
-    // over a dark desktop. This backing is local to the terminal viewport.
-    Rectangle {
-        anchors.fill: display
-        visible: root.lightGlass
-        color: {
-            const base = root.terminalBase;
-            const shellAlpha = Math.max(0.05, 1 - Theme.glass_strength * Shell.glass_open);
-            const wash = Math.max(0, (0.68 - shellAlpha) / (1 - shellAlpha || 1));
-            return Qt.rgba(base.r, base.g, base.b, wash);
-        }
-    }
     NativeTerminal.TerminalDisplay {
         id: display
         width: Math.max(1, root.settledSize.width - 8)

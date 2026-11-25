@@ -17,10 +17,6 @@ Item {
         commandPalette: p6Palette
     }
 
-    // Keep dense light-theme data views readable over dark wallpapers and windows.
-    readonly property bool p8LightBody: Theme.is_light && Shell.mode === "large"
-        && ["monitor", "updates", "ai", "agents"].includes(Shell.view)
-
     readonly property alias notices: noticeState
     N.NoticeController {
         id: noticeState
@@ -89,10 +85,38 @@ Item {
             maskSpreadAtMin: 0.0
         }
 
-        // Eased vertical glass gradient ramp (opaque across top strip -> translucent body)
+        // Light glass follows the fixed 26–146 px smoothstep lip in Tauri's
+        // surface.css. Do not stretch the transition down the whole view.
+        Rectangle {
+            id: lightBody
+            width: parent.width
+            height: Math.max(146, parent.height)
+            visible: Theme.is_light && !Shell.is_notching
+            readonly property color base: Qt.color(Theme.background)
+            readonly property real cut: Theme.translucent && Shell.mode !== "still"
+                ? Shell.glass_open * Theme.glass_strength : 0
+            function shade(fraction: real): color {
+                return Qt.rgba(base.r, base.g, base.b, 1 - fraction * cut);
+            }
+            gradient: Gradient {
+                GradientStop { position: 0; color: lightBody.base }
+                GradientStop { position: 26 / lightBody.height; color: lightBody.base }
+                GradientStop { position: 38 / lightBody.height; color: lightBody.shade(0.028) }
+                GradientStop { position: 50 / lightBody.height; color: lightBody.shade(0.104) }
+                GradientStop { position: 62 / lightBody.height; color: lightBody.shade(0.216) }
+                GradientStop { position: 74 / lightBody.height; color: lightBody.shade(0.352) }
+                GradientStop { position: 86 / lightBody.height; color: lightBody.shade(0.5) }
+                GradientStop { position: 98 / lightBody.height; color: lightBody.shade(0.648) }
+                GradientStop { position: 110 / lightBody.height; color: lightBody.shade(0.784) }
+                GradientStop { position: 122 / lightBody.height; color: lightBody.shade(0.896) }
+                GradientStop { position: 134 / lightBody.height; color: lightBody.shade(0.972) }
+                GradientStop { position: 146 / lightBody.height; color: lightBody.shade(1) }
+            }
+        }
+        // Preserve the existing dark-skin rendering.
         Rectangle {
             anchors.fill: parent
-            visible: !Shell.is_notching
+            visible: !Theme.is_light && !Shell.is_notching
             color: "transparent"
 
             gradient: Gradient {
@@ -108,7 +132,7 @@ Item {
                     position: Math.min(0.98, 86.0 / Math.max(100.0, root.height))
                     color: {
                         var bg = Qt.color(Theme.background);
-                        var cut = Theme.translucent && Shell.mode !== "still" && !root.p8LightBody
+                        var cut = Theme.translucent && Shell.mode !== "still"
                             ? Shell.glass_open * Theme.glass_strength * 0.5
                             : 0.0;
                         return Qt.rgba(bg.r, bg.g, bg.b, Math.max(0.05, 1.0 - cut));
@@ -118,7 +142,7 @@ Item {
                     position: 1.0
                     color: {
                         var bg = Qt.color(Theme.background);
-                        var cut = Theme.translucent && Shell.mode !== "still" && !root.p8LightBody
+                        var cut = Theme.translucent && Shell.mode !== "still"
                             ? Shell.glass_open * Theme.glass_strength
                             : 0.0;
                         return Qt.rgba(bg.r, bg.g, bg.b, Math.max(0.05, 1.0 - cut));

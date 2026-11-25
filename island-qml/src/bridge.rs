@@ -826,9 +826,12 @@ fn sync_theme_properties(
     };
     theme.as_mut().set_font_family(QString::from(font_name));
     theme.as_mut().set_translucent(glass);
-    theme
-        .as_mut()
-        .set_glass_strength((settings.glass_strength / 100.0).clamp(0.0, 1.0));
+    let strength = (settings.glass_strength / 100.0).clamp(0.0, 1.0);
+    theme.as_mut().set_glass_strength(if resolved.is_light {
+        crate::schemes::light_glass_strength(&eff.background, &eff.text, strength)
+    } else {
+        strength
+    });
     theme.as_mut().set_reduce_motion(settings.reduce_motion);
     theme.as_mut().set_animation_speed(settings.animation_speed);
     theme.as_mut().set_show_date(settings.show_date);

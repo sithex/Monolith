@@ -526,12 +526,20 @@ class Runner:
         if direction == 'open':
             self.open_view('terminal')
             self.settle(1.2)
-            self.reset_to_pill()
+            start, _ = self.reset_to_pill()
+            expected = 'still'
         else:
+            # In the isolated X11 reference, reopening immediately after the
+            # preceding morph can leave only the terminal cursor painted.
+            self.reset_to_pill()
             self.open_view('terminal')
-            self.settle(1.2)
-            if diff_bbox(self.grab.grab(), self.reference) is None:
-                raise RuntimeError('close morph: island not visible before the collapse intent; refusing to label frames')
+            start, _ = self.settle(1.2)
+            expected = 'large'
+        panel, painted = self.island_rect(), self.view_bbox(start)
+        state = self.shell_state()
+        if (not state or state[0] != expected or not panel or not painted
+                or painted[2] < panel[2] * .8 or painted[3] < panel[3] * .8):
+            raise RuntimeError(f'{direction} morph: invalid start pose: state={state}, panel={panel}, painted={painted}')
         self.ev('''(()=>{
             const root=document.querySelector('.island');
             window.__ft=[]; window.__morphEpoch=null;
@@ -550,7 +558,7 @@ class Runner:
         # The zero sample is the verified start pose. By the time the observer's
         # acknowledgement makes it back across IPC the first animation frame
         # might already be on screen.
-        out = {0: (self.grab.grab(), 0.0)}
+        out = {0: (start, 0.0)}
         self.dispatch({'type': 'pin'} if direction == 'open' else {'type': 'collapse'})
         epoch = self.ev('''new Promise((resolve,reject)=>{
             const limit=performance.now()+1000;

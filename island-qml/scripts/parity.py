@@ -135,6 +135,13 @@ def report(out, groups, skins, names=('Tauri', 'QML')):
                     if any(m.get('blank') for m in metas) or not metric['bbox_left'] or not metric['bbox_right']:
                         row.update(status='EXCLUDED', unverified='blank canvas at grab time')
                         continue
+                    dark_fill = np.max(a, axis=2) > 4
+                    xa, ya, xb, yb = metric['bbox_left']
+                    panel = metas[0].get('bbox')
+                    if (dark_fill[ya:yb, xa:xb].mean() < .28 or
+                            (key in ('monitor', 'quickInfo') and panel and panel[2] > 2 * (xb - xa))):
+                        row.update(status='EXCLUDED', unverified='Tauri X11 grab only painted a fragment of the panel')
+                        continue
                     row.update(metric)
                     row['status'] = 'COMPARED'
                     # Baselines are only comparable when both tools identify the same text run.
@@ -164,6 +171,8 @@ def report(out, groups, skins, names=('Tauri', 'QML')):
     for group in groups:
         md += [f'## Group {group}', '', '| State | Skin | MAE | % > 16 | Status | Images / caveat |', '|---|---|---:|---:|---|---|']
         for r in filter(lambda r: r['group'] == group, rows):
+            # An intentional per-view fit can legitimately differ at identical nominal size.
+            # Keep the panel sizes in metadata and don't rescale them.
             links = f"[pair]({r['pair']}) [diff]({r['diff']})" if 'pair' in r else ''
             metrics = f"{r['mean_abs_rgb']:.3f} | {r['pct_over_threshold']:.2f}" if 'mean_abs_rgb' in r else '— | —'
             md.append(f"| {r['state']} | {r['skin']} | {metrics} | {r['status']} | {links} {r.get('unverified', '').replace('|', '/')} |")

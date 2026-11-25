@@ -32,6 +32,7 @@ if grep -E 'TypeError|ReferenceError|Cannot assign|Unable to assign|QQmlApplicat
     echo 'FAIL: QML runtime errors' >&2
     exit 1
 fi
+grep -q '^QML_TEST_DONE ok=true' "$OUT/app.log"
 grep '^qml: P8_OK' "$OUT/app.log"
 for name in monitor processes updates; do
     test -s "$OUT/p8-$name-dark.png"

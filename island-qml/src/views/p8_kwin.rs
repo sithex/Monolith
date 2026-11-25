@@ -1,0 +1,170 @@
+//! Lifetime of the QML front end's native KWin/Plasma services. The scripts, D-Bus
+//! endpoints, policy, and notch drawing stay shared with the Tauri front end.
+use monolith_qml_island::{
+    core::{
+        contract::settings::Settings,
+        integrations::plasma::{
+            companion::{self, CompanionBus},
+            gamemode::{self, Desired, Event, GameModeHost},
+        },
+        runtime,
+        state::machine::Intent,
+    },
+    host::AppHost,
+};
+use std::sync::Arc;
+use tokio::{sync::watch, task::JoinHandle};
+
+pub struct KWinServices {
+    stop: watch::Sender<bool>,
+    tasks: [JoinHandle<()>; 2],
+}
+
+impl KWinServices {
+    pub fn start(host: Arc<AppHost>) -> Option<Self> {
+        // Private GUI fixtures must never claim these desktop names or load scripts.
+        if host.test_instance || !host.services.overlay {
+            return None;
+        }
+        let initial = match host.services.settings.get() {
+            Ok(initial) => initial,
+            Err(error) => {
+                tracing::warn!(%error, "KWin integration unavailable: settings unreadable");
+                return None;
+            }
+        };
+        let (stop, stopped) = watch::channel(false);
+        let game = runtime::spawn(run_game(host.clone(), initial.clone(), stopped.clone()));
+        let companion = runtime::spawn(run_companion(host, initial, stopped));
+        Some(Self {
+            stop,
+            tasks: [game, companion],
+        })
+    }
+
+    pub fn shutdown(self) {
+        self.stop.send_replace(true);
+        // The shared services bound every D-Bus command. Drain in-flight installs
+        // before unload so an install cannot race application shutdown.
+        runtime::block_on(async {
+            for task in self.tasks {
+                if let Err(error) = task.await {
+                    tracing::warn!(%error, "KWin integration worker failed");
+                }
+            }
+        });
+    }
+}
+
+fn game_desired(settings: &Settings) -> Desired {
+    let mut desired = Desired::from_settings(settings);
+    // The palette's open action belongs to the launcher lane. Don't register
+    // a desktop-wide shortcut for an action the merged frontend hasn't wired yet.
+    desired.palette_shortcut.clear();
+    desired
+}
+
+async fn run_game(host: Arc<AppHost>, initial: Settings, mut stopped: watch::Receiver<bool>) {
+    let mut settings = host.services.settings_topic.subscribe();
+    let initial = settings.borrow_and_update().clone().unwrap_or(initial);
+    let (tx, rx) = watch::channel(game_desired(&initial));
+    let actor = host.actor.handle.clone();
+    let sink = Arc::new(move |event| {
+        let intent = match event {
+            Event::Fullscreen(on) => Intent::Fullscreen(on),
+            Event::Toggle => Intent::PanelPin,
+            Event::Palette => return,
+        };
+        if let Err(error) = actor.try_dispatch(intent) {
+            tracing::warn!(%error, "State actor refused a game mode event");
+        }
+    });
+    let dir = match gamemode::runtime_script_dir() {
+        Ok(dir) => dir.with_file_name("monolith-gamemode-focus"),
+        Err(error) => {
+            tracing::warn!(%error, "Game mode script directory unavailable");
+            return;
+        }
+    };
+    let game = match GameModeHost::start(None, dir, rx, sink).await {
+        Ok(game) => game,
+        Err(error) => {
+            tracing::warn!(%error, "Game mode detection and the toggle shortcut are unavailable");
+            return;
+        }
+    };
+    loop {
+        tokio::select! {
+            biased;
+            _ = stopped.changed() => break,
+            next = settings.changed() => {
+                if next.is_err() {
+                    break;
+                }
+                if let Some(next) = settings.borrow_and_update().as_ref() {
+                    tx.send_if_modified(|current| {
+                        let next = game_desired(next);
+                        if *current == next { return false; }
+                        *current = next;
+                        true
+                    });
+                }
+            }
+        }
+    }
+    game.shutdown().await;
+}
+
+async fn run_companion(host: Arc<AppHost>, initial: Settings, mut stopped: watch::Receiver<bool>) {
+    let mut settings = host.services.settings_topic.subscribe();
+    let shelf = host.system.as_ref().map(|system| system.apps.shelf.clone());
+    let companion = match CompanionBus::start(shelf).await {
+        Ok(companion) => companion,
+        Err(error) => {
+            tracing::warn!(%error, "Notch companion pointer relay unavailable");
+            return;
+        }
+    };
+    if let Some(system) = &host.system {
+        companion.relay_copy_progress(system.apps.transfers.progress());
+        companion.relay_clicking(system.apps.autoclicker.running());
+    }
+    let mut attempted = None;
+    loop {
+        if *stopped.borrow() {
+            break;
+        }
+        let enabled = settings
+            .borrow_and_update()
+            .as_ref()
+            .map_or(initial.companion_enabled, |s| s.companion_enabled);
+        if attempted != Some(enabled) {
+            attempted = Some(enabled);
+            reconcile_companion(enabled).await;
+        }
+        tokio::select! {
+            biased;
+            _ = stopped.changed() => break,
+            next = settings.changed() => if next.is_err() { break; },
+        }
+    }
+    if attempted == Some(true) {
+        reconcile_companion(false).await;
+    }
+    drop(companion);
+}
+
+async fn reconcile_companion(enabled: bool) {
+    let action = if enabled {
+        companion::load_script
+    } else {
+        companion::unload_script
+    };
+    match runtime::spawn_blocking(action).await {
+        Ok(Ok(())) => {}
+        Ok(Err(error)) => {
+            tracing::warn!(%error, enabled, "Notch companion pointer script unavailable")
+        }
+        Err(error) => tracing::warn!(%error, enabled, "Notch companion script worker failed"),
+    }
+}

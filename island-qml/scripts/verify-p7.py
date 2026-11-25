@@ -72,9 +72,32 @@ def main():
     im_dark = Image.open(os.path.join(shots_dir, "p7-settings-dark.png")).convert("RGBA")
     im_light = Image.open(os.path.join(shots_dir, "p7-settings-light.png")).convert("RGBA")
     get_px = lambda im: im.get_flattened_data() if hasattr(im, "get_flattened_data") else im.getdata()
-    diff_px = sum(1 for a, b in zip(get_px(im_dark), get_px(im_light)) if a != b)
+    dark_px = list(get_px(im_dark))
+    light_px = list(get_px(im_light))
+    diff_px = sum(1 for a, b in zip(dark_px, light_px) if a != b)
     print(f"[verify-p7] settings dark vs light diff_px={diff_px}")
     assert diff_px > 20000, f"settings dark vs light did not differ significantly ({diff_px})"
+
+    # Ensure central content region actually rendered controls/text (not just a smooth background gradient)
+    w, h = im_dark.size
+    crop = im_dark.crop((w // 4, h // 4, (3 * w) // 4, (3 * h) // 4))
+    cw, ch = crop.size
+    cpx = crop.load()
+    crop_list = list(get_px(crop))
+    distinct_colors = len(set(crop_list))
+    sharp_edges = sum(
+        1
+        for y in range(ch)
+        for x in range(cw - 1)
+        if abs(cpx[x, y][0] - cpx[x + 1, y][0])
+        + abs(cpx[x, y][1] - cpx[x + 1, y][1])
+        + abs(cpx[x, y][2] - cpx[x + 1, y][2])
+        > 18
+    )
+    print(f"[verify-p7] settings dark center distinct_colors={distinct_colors} sharp_edges={sharp_edges}")
+    assert distinct_colors > 120 and sharp_edges > 250, (
+        f"settings dark center appears blank ({distinct_colors} colors, {sharp_edges} edges)"
+    )
 
     m_light = re.search(r"P7_STATE settings-light (\{.*\})", log_text)
     assert m_light, "missing P7_STATE settings-light"

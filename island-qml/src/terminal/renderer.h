@@ -13,7 +13,8 @@ public:
     Q_INVOKABLE void resetTerminal();
     Q_INVOKABLE void setLook(const QString &family, double pixels, int history,
                              const QString &cursor, bool blink);
-    Q_INVOKABLE void setTheme(const QColor &ink, const QColor &cursor, const QStringList &ansi);
+    Q_INVOKABLE void setTheme(const QColor &ink, const QColor &base, const QColor &cursor,
+                              const QStringList &ansi);
     Q_INVOKABLE void setScroll(int line);
 signals:
     void ptyInput(const QString &data);

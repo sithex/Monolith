@@ -21,6 +21,9 @@ MonolithTerminal::MonolithTerminal(QQuickItem *parent) : TerminalDisplay(parent)
     setScreenWindow(emulation.createWindow());
     setUsesMouse(true); // Upstream's setUsesMouse flag means local mouse selection.
     setOpacity(0); // Background only, not QQuickItem opacity.
+    // The GL paint target can leave an accent-coloured diagonal in the alpha
+    // texture after a live palette change. Rasterize the terminal, not the shell.
+    setUseFBORendering(false);
     setMargin(0);
     setLook(QStringLiteral("DejaVu Sans Mono"), 13, scrollback, QStringLiteral("block"), true);
     filterChain()->addFilter(new UrlFilter);
@@ -79,11 +82,14 @@ void MonolithTerminal::setLook(const QString &family, double pixels, int history
     setBlinkingCursor(blink);
 }
 
-void MonolithTerminal::setTheme(const QColor &ink, const QColor &cursor, const QStringList &ansi) {
+void MonolithTerminal::setTheme(const QColor &ink, const QColor &base, const QColor &cursor,
+                                const QStringList &ansi) {
     ColorEntry table[TABLE_COLORS];
     std::copy_n(base_color_table, TABLE_COLORS, table);
     table[0].color = table[10].color = ink;
-    table[1].color = table[11].color = QColor(Qt::transparent);
+    // Opacity affects the default fill, not the RGB reported to OSC 11 or
+    // drawn as foreground when the terminal application uses reverse video.
+    table[1].color = table[11].color = base;
     for (int i = 0; i < 16 && ansi.size() == 16; ++i) {
         const QColor entry(ansi[i]);
         if (entry.isValid()) table[(i < 8 ? 2 : 4) + i].color = entry;

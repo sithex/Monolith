@@ -4,7 +4,9 @@ pub fn build(manifest: &Path, out: &Path) -> io::Result<()> {
     for path in ["src/terminal", "third_party/qmltermwidget"] {
         println!("cargo:rerun-if-changed={path}");
     }
-    println!("cargo:rerun-if-env-changed=QMAKE");
+    for name in ["QMAKE", "CARGO_TARGET_DIR", "CXX_QT_EXPORT_DIR"] {
+        println!("cargo:rerun-if-env-changed={name}");
+    }
     let build = out.join("terminal");
     fs::create_dir_all(&build)?;
     let export = env::var_os("CXX_QT_EXPORT_DIR").map(std::path::PathBuf::from);

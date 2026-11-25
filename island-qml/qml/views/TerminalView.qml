@@ -32,8 +32,12 @@ Item {
                         look.terminalScrollback ?? 5000, look.terminalCursorStyle ?? "block",
                         look.terminalCursorBlink ?? true);
     }
+    readonly property bool lightGlass: Theme.is_light && Theme.translucent
+    readonly property color terminalInk: lightGlass ? Qt.darker(Theme.text, 1.5) : Qt.color(Theme.text)
+    readonly property color terminalBase: Qt.color(Theme.background)
+    readonly property color terminalCursor: Qt.color(Theme.accent)
     function applyTheme() {
-        display.setTheme(Theme.text, Theme.accent, ansi);
+        display.setTheme(terminalInk, terminalBase, terminalCursor, ansi);
     }
     function settle() {
         if (readyGeometry) {
@@ -85,6 +89,9 @@ Item {
             display.forceActiveFocus(Qt.OtherFocusReason);
     }
     onAnsiChanged: applyTheme()
+    onTerminalInkChanged: applyTheme()
+    onTerminalBaseChanged: applyTheme()
+    onTerminalCursorChanged: applyTheme()
     Component.onCompleted: {
         applyLook();
         applyTheme();
@@ -94,11 +101,6 @@ Item {
         settle();
     }
 
-    Connections {
-        target: Theme
-        function onTextChanged() { root.applyTheme(); }
-        function onAccentChanged() { root.applyTheme(); }
-    }
     Connections {
         target: Backend
         function onEvent(name, payload) {
@@ -188,6 +190,18 @@ Item {
             lastColumns = Math.max(2, Math.min(500, display.columns));
             lastLines = Math.max(2, Math.min(200, display.lines));
             root.resizeRequest = Backend.invoke("terminal_resize", JSON.stringify({cols: lastColumns, rows: lastLines}));
+        }
+    }
+    // Preserve the glass, but give light terminal ink a legible floor even
+    // over a dark desktop. This backing is local to the terminal viewport.
+    Rectangle {
+        anchors.fill: display
+        visible: root.lightGlass
+        color: {
+            const base = root.terminalBase;
+            const shellAlpha = Math.max(0.05, 1 - Theme.glass_strength * Shell.glass_open);
+            const wash = Math.max(0, (0.68 - shellAlpha) / (1 - shellAlpha || 1));
+            return Qt.rgba(base.r, base.g, base.b, wash);
         }
     }
     NativeTerminal.TerminalDisplay {

@@ -22,6 +22,7 @@ Module {
         }
         Method { name: "setTheme";
             Parameter { name: "ink"; type: "QColor" }
+            Parameter { name: "base"; type: "QColor" }
             Parameter { name: "cursor"; type: "QColor" }
             Parameter { name: "ansi"; type: "QStringList" }
         }

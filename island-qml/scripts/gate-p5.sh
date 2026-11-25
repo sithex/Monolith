@@ -137,7 +137,8 @@ if [[ $mode != RUNTIME-ONLY ]]; then
     hit 0 2; link labelled
     hit 1 8; link plain
     hit 2 2 # File URL must not reach the opener.
-    seat_input drag "$x" "$((y + 3 * dy + dy / 2))" "$((x + 6 * dx))" "$((y + 3 * dy + dy / 2))"
+    copy_xy="$((x + 2 * dx + dx / 3)),$((y + 3 * dy + dy / 2))"
+    probe --pointer-inject "copy-first:$copy_xy;copy-second:$copy_xy"
     seat_input chord 29 46 # Ctrl+C
     [[ $(clipboard) == COPYME ]]
     hit 3 10 # Clear selection. No-selection Ctrl+C must leave the clipboard alone.

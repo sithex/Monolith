@@ -88,8 +88,14 @@ Item {
     onWidthChanged: settle()
     onHeightChanged: settle()
     onVisibleChanged: {
-        if (visible)
+        if (visible) {
             display.forceActiveFocus(Qt.OtherFocusReason);
+        } else if (display.activeFocus) {
+            // A hidden terminal must not consume Escape or other shell navigation.
+            display.focus = false;
+            if (Shell.mode === "large")
+                parent.forceActiveFocus(Qt.OtherFocusReason);
+        }
     }
     onAnsiChanged: applyTheme()
     onTerminalInkChanged: applyTheme()

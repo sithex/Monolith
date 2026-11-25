@@ -264,7 +264,7 @@ Item {
                 readonly property real speed: Math.max(50, Math.min(200, Theme.animation_speed)) / 100
                 readonly property bool shouldLoad: Shell.mode !== "still" || root.forceViewPager || String(Backend.test_mode).indexOf("p5-") === 0
                 active: shouldLoad || lingering
-                visible: opened || revealOpacity > 0 || String(Backend.test_mode).indexOf("p5-") === 0
+                visible: opened || revealOpacity > 0
                 enabled: opened
                 opacity: revealOpacity
                 x: (parent.width - width) / 2

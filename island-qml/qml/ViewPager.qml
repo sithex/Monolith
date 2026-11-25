@@ -212,6 +212,10 @@ Item {
                 viewName: "terminal"
                 pinActive: String(Backend.test_mode).indexOf("p5-") === 0
                 visible: Shell.view === "terminal" && Shell.mode === "large"
+                // island.css: padding inside the terminal pane, in addition to the wrap.
+                anchors.leftMargin: 6
+                anchors.rightMargin: 6
+                anchors.bottomMargin: 8
                 sourceComponent: Component {
                     TerminalView {}
                 }

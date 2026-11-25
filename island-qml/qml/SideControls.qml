@@ -123,7 +123,9 @@ Item {
                         active: !!anchorItem.btn.lit
                         size: Math.min(20, parent.width * 0.46)
                         tintColor: anchorItem.btn.lit ? Theme.background
-                            : (anchorItem.hovered && anchorItem.btn.interactive ? Theme.accent : "#e6ffffff")
+                            : (anchorItem.hovered && anchorItem.btn.interactive ? Theme.accent
+                               : Theme.is_light ? Qt.rgba(Qt.color(Theme.text).r, Qt.color(Theme.text).g, Qt.color(Theme.text).b, 0.9)
+                               : "#e6ffffff")
                         scale: anchorItem.pressed ? 0.9 : (anchorItem.hovered && anchorItem.btn.interactive ? 1.08 : 1.0)
 
                         Behavior on scale {

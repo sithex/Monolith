@@ -19,6 +19,8 @@ public:
                               const QStringList &ansi);
     Q_INVOKABLE void setScroll(int line);
     Q_INVOKABLE QSize cellSize() { return {fontWidth(), fontHeight()}; }
+    Q_INVOKABLE QString displayedLine(int row) const;
+    Q_INVOKABLE QString displayedLink(int row, int column) const;
 signals:
     void ptyInput(const QString &data);
     void linkActivated(const QString &uri);

@@ -36,7 +36,7 @@ short=$(mktemp -d "$private_base/p5-qml.XXXXXX")
 cleanup() {
     local rc=$?
     trap - EXIT
-    for pid in "${app:-}" "${kwin:-}" "${bus:-}"; do
+    for pid in "${drag_pid:-}" "${app:-}" "${kwin:-}" "${bus:-}"; do
         [[ -z $pid ]] || { kill "$pid" 2>/dev/null || true; wait "$pid" || true; }
     done
     if [[ $rc != 0 ]]; then /usr/bin/python3 "$scripts/p5-processes.py" "$run" cleanup || true; fi
@@ -124,7 +124,7 @@ if [[ $mode != RUNTIME-ONLY ]]; then
     log 'P5_WIDTHS_OK'
     cells() {
         log "$1 [0-9 ]+"
-        read -r x y dx dy viewport_width viewport_height < <(grep -oE "$1 [0-9 ]+" "$run/app.log" | cut -d' ' -f2-)
+        read -r x y dx dy < <(grep -oE "$1 [0-9 ]+" "$run/app.log" | cut -d' ' -f2-)
         read -r wx wy < <(/usr/bin/python3 -c 'import json,sys; b=json.load(open(sys.argv[1]))["bounds"]; print(b["x"], b["y"])' "$run/pin.json")
         x=$((x + wx + 1)); y=$((y + wy + 1))
     }
@@ -161,9 +161,19 @@ if [[ $mode != RUNTIME-ONLY ]]; then
     log "P5_RESIZE_OK $new_size"
     cells P5_HISTORY_CELLS
     log 'P5_SCROLLBACK [1-9][0-9]{2,}'
-    # Drag the actual QML scrollbar thumb to the top, then activate an old OSC 8 cell.
-    seat_input drag "$((x + viewport_width + 3))" "$((y + viewport_height - 4))" "$((x + viewport_width + 3))" "$((y + 3))"
+    # Drag from the actual thumb geometry; pace the injection by Qt's pressed,
+    # scrolled image and released markers (the KWin roundtrip alone is not enough).
+    read -r thumb_x thumb_y track_top < <(grep -oE 'P5_SCROLL_THUMB [0-9 ]+' "$run/app.log" | cut -d' ' -f2-)
+    coproc DRAG { exec timeout 30 "${seat_env[@]}" "$run/p5-seat" drag-sync \
+        "$((wx + thumb_x))" "$((wy + thumb_y))" "$((wx + thumb_x))" "$((wy + track_top))"; }
+    drag_pid=$DRAG_PID
+    log '^qml: P5_SCROLL_PRESSED$'
+    printf m >&"${DRAG[1]}"
     log 'P5_SCROLL_POS 0 [1-9][0-9]{2,}'
+    printf r >&"${DRAG[1]}"
+    log '^qml: P5_SCROLL_RELEASED$'
+    wait "$drag_pid"
+    drag_pid=
     hit 0 3; link history
     probe --key-inject '35' # h completes the PTY protocol probe.
     log P5_PROTOCOL_OK

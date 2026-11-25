@@ -45,6 +45,7 @@
 #include <QPainter>
 #include <QPixmap>
 #include <QRegularExpression>
+#include <QSignalBlocker>
 #include <QStyle>
 #include <QTimer>
 #include <QtDebug>
@@ -1357,7 +1358,14 @@ void TerminalDisplay::updateImage()
   if (!_hasBlinker && _blinkTimer->isActive()) { _blinkTimer->stop(); _blinking = false; }
   delete[] dirtyMask;
   delete[] disstrU;
+  emit imageUpdated();
+}
 
+const Character* TerminalDisplay::displayedCell(int line, int column) const
+{
+    if (!_image || line < 0 || line >= _usedLines || column < 0 || column >= _usedColumns)
+        return nullptr;
+    return &_image[line * _columns + column];
 }
 
 void TerminalDisplay::showResizeNotification()
@@ -2196,12 +2204,15 @@ void TerminalDisplay::setScroll(int cursor, int slines)
         return;
   }
 
-  disconnect(_scrollBar, SIGNAL(valueChanged(int)), this, SLOT(scrollBarPositionChanged(int)));
-  _scrollBar->setRange(0,maxScrollValue);
-  _scrollBar->setSingleStep(1);
-  _scrollBar->setPageStep(_lines);
-  _scrollBar->setValue(boundedCursor);
-  connect(_scrollBar, SIGNAL(valueChanged(int)), this, SLOT(scrollBarPositionChanged(int)));
+  {
+      const QSignalBlocker block(_scrollBar);
+      _scrollBar->setRange(0,maxScrollValue);
+      _scrollBar->setSingleStep(1);
+      _scrollBar->setPageStep(_lines);
+      _scrollBar->setValue(boundedCursor);
+  }
+  // Both QML properties need a notification, even for a range-only change.
+  emit scrollbarParamsChanged(boundedCursor);
 }
 
 void TerminalDisplay::scrollToEnd()

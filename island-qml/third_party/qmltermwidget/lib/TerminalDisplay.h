@@ -497,6 +497,8 @@ public:
     // maps a point on the widget to the position ( ie. line and column )
     // of the character at that point.
     void getCharacterPosition(const QPointF& widgetPoint,int& line,int& column) const;
+    // Read the display snapshot, not a possibly newer ScreenWindow buffer.
+    const Character* displayedCell(int line, int column) const;
 
     void disableBracketedPasteMode(bool disable) { _disabledBracketedPasteMode = disable; }
     bool bracketedPasteModeIsDisabled() const { return _disabledBracketedPasteMode; }
@@ -669,6 +671,7 @@ signals:
     void sessionChanged();
     void sizeChanged();
     void imagePainted();
+    void imageUpdated();
     void scrollbarValueChanged();
     void scrollbarParamsChanged(int value);
     void vtFontChanged();

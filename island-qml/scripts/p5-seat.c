@@ -60,14 +60,25 @@ int main(int argc, char **argv) {
     if (wl_display_roundtrip(display) < 0 || !input) return 1;
     org_kde_kwin_fake_input_authenticate(input, "monolith-p5-seat", "private terminal gate");
     if (wl_display_roundtrip(display) < 0) return 1;
-    if (argc == 6 && !strcmp(argv[1], "drag")) {
+    const int sync_drag = argc == 6 && !strcmp(argv[1], "drag-sync");
+    if (argc == 6 && (sync_drag || !strcmp(argv[1], "drag"))) {
         move(argv[2], argv[3]);
         if (wl_display_roundtrip(display) < 0) return 1;
         org_kde_kwin_fake_input_button(input, BTN_LEFT, 1);
         if (wl_display_roundtrip(display) < 0) return 1;
-        move(argv[4], argv[5]);
-        if (wl_display_roundtrip(display) < 0) return 1;
+        // A compositor roundtrip does not mean Qt has handled the event.
+        // In synchronized mode the gate acknowledges press and move via stdin.
+        const int moved = !sync_drag || getchar() == 'm';
+        if (moved) {
+            move(argv[4], argv[5]);
+            if (wl_display_roundtrip(display) < 0) return 1;
+        }
+        const int complete = moved && (!sync_drag || getchar() == 'r');
         org_kde_kwin_fake_input_button(input, BTN_LEFT, 0);
+        if (!complete) {
+            wl_display_roundtrip(display);
+            return 1;
+        }
     } else if ((argc == 4 || argc == 5) && !strcmp(argv[1], "chord")) {
         for (int i = 2; i < argc; ++i)
             org_kde_kwin_fake_input_keyboard_key(input, atoi(argv[i]), 1);

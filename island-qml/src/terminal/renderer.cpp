@@ -108,6 +108,20 @@ void MonolithTerminal::setScroll(int line) {
     updateImage();
 }
 
+QString MonolithTerminal::displayedLine(int row) const {
+    QString line;
+    for (int column = 0; const auto *cell = displayedCell(row, column); ++column) {
+        const char32_t code = cell->character;
+        if (code) line += QString::fromUcs4(&code, 1);
+    }
+    return line;
+}
+
+QString MonolithTerminal::displayedLink(int row, int column) const {
+    const auto *cell = displayedCell(row, column);
+    return cell && cell->hyperlink ? hyperlinks.value(cell->hyperlink).toString() : QString();
+}
+
 void MonolithTerminal::writeOutput(const QString &text) {
     // This filter is incremental: a packet boundary can bisect any OSC, including its ST.
     // Only forward unrelated OSC to Konsole, converting ST to the upstream BEL terminator.
@@ -258,14 +272,13 @@ void MonolithTerminal::mouseReleaseEvent(QMouseEvent *event) {
     if (usesMouse() && event->button() == Qt::LeftButton &&
         (event->position() - pressPosition).manhattanLength() < 4) {
         int row, column;
-        auto *window = screenWindow();
         const auto cell = event->position() - QPointF(fontWidth() / 2, 0);
         getCharacterPosition(cell, row, column);
-        const quint32 id = row >= 0 && row < window->windowLines() &&
-                           column >= 0 && column < window->windowColumns()
-            ? window->getImage()[row * window->windowColumns() + column].hyperlink : 0;
-        if (id) {
-            const auto url = hyperlinks.value(id);
+        // Resolve the link in the snapshot being displayed. Input/selection can
+        // invalidate the ScreenWindow buffer before the next display update.
+        const auto *displayed = displayedCell(row, column);
+        if (displayed && displayed->hyperlink) {
+            const auto url = hyperlinks.value(displayed->hyperlink);
             if (isWebLink(url)) emit linkActivated(url.toString());
         } else {
             // Refresh after the latest output/scroll; the vendored display otherwise

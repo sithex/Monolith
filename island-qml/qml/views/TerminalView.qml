@@ -190,6 +190,7 @@ Item {
             scrollback: display.scrollbarMaximum
             scrollPosition: display.scrollbarCurrentValue
             terminal: display
+            scrollControl: scrollbar
             notice: root.notice
             quickExits: root.quickExits
         }

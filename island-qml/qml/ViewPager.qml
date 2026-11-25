@@ -289,11 +289,11 @@ Item {
                 }
             }
 
-            // Content card skeleton for active view (real views arrive in P5-P10)
+            // Fallback only for unknown pages; known pages already own this pane.
             Loader {
                 id: paneCardLoader
                 anchors.fill: parent
-                active: Shell.mode !== "still" && !["terminal", "settings", "calendar", "quickInfo", "monitor", "updates", "ai", "agents"].includes(Shell.view)
+                active: Shell.mode !== "still" && !root.allViews.includes(Shell.view)
                 visible: active
                 sourceComponent: Component {
                     Rectangle {

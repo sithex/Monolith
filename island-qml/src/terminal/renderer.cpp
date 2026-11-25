@@ -3,6 +3,8 @@
 #include "Filter.h"
 #include "History.h"
 #include "ScreenWindow.h"
+#include "Screen.h"
+#include <limits>
 
 #include <QClipboard>
 #include <QFontInfo>
@@ -55,6 +57,7 @@ void MonolithTerminal::setGrid() {
 void MonolithTerminal::resetTerminal() {
     parser = Parser::Text;
     osc.clear();
+    hyperlinks.clear();
     overflow = appSelection = false;
     emulation.reset();
     emulation.clearHistory();
@@ -154,6 +157,11 @@ void MonolithTerminal::writeOutput(const QString &text) {
     if (!output.isEmpty()) emulation.receiveData(output.constData(), output.size());
 }
 
+static bool isWebLink(const QUrl &url) {
+    return url.isValid() && !url.host().isEmpty() &&
+           (url.scheme() == QStringLiteral("http") || url.scheme() == QStringLiteral("https"));
+}
+
 void MonolithTerminal::consumeOsc() {
     const auto separator = osc.indexOf(';');
     const auto code = osc.left(separator);
@@ -166,6 +174,21 @@ void MonolithTerminal::consumeOsc() {
                 .arg(color.green() * 257, 4, 16, QLatin1Char('0'))
                 .arg(color.blue() * 257, 4, 16, QLatin1Char('0')));
         }
+        return;
+    }
+    if (code == "8") {
+        const auto endParams = payload.indexOf(';');
+        quint32 id = 0;
+        if (endParams >= 0 && payload.size() <= 4096) {
+            const auto url = QUrl::fromEncoded(payload.mid(endParams + 1), QUrl::StrictMode);
+            if (isWebLink(url) && nextHyperlink < std::numeric_limits<quint32>::max()) {
+                id = ++nextHyperlink;
+                // Old cells must never acquire the URL of a newer link.
+                if (id > 4096) hyperlinks.remove(id - 4096);
+                hyperlinks.insert(id, url);
+            }
+        }
+        screenWindow()->screen()->setHyperlink(id);
         return;
     }
     if (code == "52") {
@@ -231,12 +254,18 @@ void MonolithTerminal::mouseReleaseEvent(QMouseEvent *event) {
     if (usesMouse() && event->button() == Qt::LeftButton &&
         (event->position() - pressPosition).manhattanLength() < 4) {
         int row, column;
-        getCharacterPosition(event->position(), row, column);
-        auto *link = dynamic_cast<UrlFilter::HotSpot *>(filterChain()->hotSpotAt(row, column));
-        if (link) {
+        auto *window = screenWindow();
+        const auto cell = event->position() - QPointF(fontWidth() / 2, 0);
+        getCharacterPosition(cell, row, column);
+        const quint32 id = row >= 0 && row < window->windowLines() &&
+                           column >= 0 && column < window->windowColumns()
+            ? window->getImage()[row * window->windowColumns() + column].hyperlink : 0;
+        if (id) {
+            const auto url = hyperlinks.value(id);
+            if (isWebLink(url)) emit linkActivated(url.toString());
+        } else if (auto *link = dynamic_cast<UrlFilter::HotSpot *>(filterChain()->hotSpotAt(row, column))) {
             const QUrl url(link->capturedTexts().constFirst());
-            if ((url.scheme() == QStringLiteral("http") || url.scheme() == QStringLiteral("https")) && !url.host().isEmpty())
-                emit linkActivated(url.toString());
+            if (isWebLink(url)) emit linkActivated(url.toString());
         }
     }
     TerminalDisplay::mouseReleaseEvent(event);

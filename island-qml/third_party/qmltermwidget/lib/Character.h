@@ -88,6 +88,9 @@ public:
   /** A combination of RENDITION flags which specify options for drawing the character. */
   quint8  rendition;
 
+  // Monolith: per-cell OSC 8 identity; zero means unlinked.
+  quint32 hyperlink = 0;
+
   /** The foreground color used to draw this character. */
   CharacterColor  foregroundColor;
   /** The color used to draw this character's background. */
@@ -136,6 +139,7 @@ inline bool operator == (const Character& a, const Character& b)
 {
   return a.character == b.character &&
          a.rendition == b.rendition &&
+         a.hyperlink == b.hyperlink &&
          a.foregroundColor == b.foregroundColor &&
          a.backgroundColor == b.backgroundColor;
 }
@@ -144,6 +148,7 @@ inline bool operator != (const Character& a, const Character& b)
 {
   return    a.character != b.character ||
             a.rendition != b.rendition ||
+            a.hyperlink != b.hyperlink ||
             a.foregroundColor != b.foregroundColor ||
             a.backgroundColor != b.backgroundColor;
 }
@@ -161,7 +166,7 @@ inline bool Character::equalsFormat(const Character& other) const
   return
     backgroundColor==other.backgroundColor &&
     foregroundColor==other.foregroundColor &&
-    rendition==other.rendition;
+    rendition==other.rendition && hyperlink==other.hyperlink;
 }
 
 inline ColorEntry::FontWeight Character::fontWeight(const ColorEntry* base) const

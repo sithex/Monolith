@@ -269,20 +269,22 @@ class CharacterFormat
 {
 public:
   bool equalsFormat(const CharacterFormat &other) const {
-    return other.rendition==rendition && other.fgColor==fgColor && other.bgColor==bgColor;
+    return other.rendition==rendition && other.fgColor==fgColor && other.bgColor==bgColor && other.hyperlink==hyperlink;
   }
 
   bool equalsFormat(const Character &c) const {
-    return c.rendition==rendition && c.foregroundColor==fgColor && c.backgroundColor==bgColor;
+    return c.rendition==rendition && c.foregroundColor==fgColor && c.backgroundColor==bgColor && c.hyperlink==hyperlink;
   }
 
   void setFormat(const Character& c) {
+    hyperlink=c.hyperlink;
     rendition=c.rendition;
     fgColor=c.foregroundColor;
     bgColor=c.backgroundColor;
   }
 
   CharacterColor fgColor, bgColor;
+  quint32 hyperlink;
   quint16 startPos;
   quint8 rendition;
 };
@@ -352,7 +354,7 @@ protected:
   CompactHistoryBlockList& blockList;
   CharacterFormat* formatArray;
   quint16 length;
-  quint16* text;
+  quint32* text;
   quint16 formatLength;
   bool wrapped;
 };

@@ -631,7 +631,7 @@ CompactHistoryLine::CompactHistoryLine ( const TextLine& line, CompactHistoryBlo
     //kDebug() << "number of different formats in string: " << formatLength;
     formatArray = (CharacterFormat*) blockList.allocate(sizeof(CharacterFormat)*formatLength);
     Q_ASSERT (formatArray!=nullptr);
-    text = (quint16*) blockList.allocate(sizeof(quint16)*line.size());
+    text = (quint32*) blockList.allocate(sizeof(quint32)*line.size());
     Q_ASSERT (text!=nullptr);
 
     length=line.size();
@@ -685,6 +685,7 @@ void CompactHistoryLine::getCharacter ( int index, Character &r )
     formatPos++;
 
   r.character=text[index];
+  r.hyperlink = formatArray[formatPos].hyperlink;
   r.rendition = formatArray[formatPos].rendition;
   r.foregroundColor = formatArray[formatPos].fgColor;
   r.backgroundColor = formatArray[formatPos].bgColor;

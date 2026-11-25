@@ -312,6 +312,7 @@ public:
      * character's rendition flags back to the default settings.
      */
     void setDefaultRendition();
+    void setHyperlink(quint32 id) { currentHyperlink = id; }
 
     /** Returns the column which the cursor is positioned at. */
     int  getCursorX() const;
@@ -658,6 +659,7 @@ private:
     int cuY;
 
     // cursor color and rendition info
+    quint32 currentHyperlink = 0;
     CharacterColor currentForeground;
     CharacterColor currentBackground;
     quint8 currentRendition;

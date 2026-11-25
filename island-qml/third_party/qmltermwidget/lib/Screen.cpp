@@ -573,6 +573,7 @@ QVector<LineProperty> Screen::getLineProperties( int startLine , int endLine ) c
 
 void Screen::reset(bool clearScreen)
 {
+    currentHyperlink = 0;
     setMode(MODE_Wrap  ); saveMode(MODE_Wrap  );  // wrap at end of margin
     resetMode(MODE_Origin); saveMode(MODE_Origin);  // position refers to [1,1]
     resetMode(MODE_Insert); saveMode(MODE_Insert);  // overstroke
@@ -764,6 +765,7 @@ void Screen::displayCharacter(wchar_t c)
                 // NOTE: This is needed for correct selection.
                 Character& ch = screenLines[cuY][cuX];
                 ch.character = 0;
+                ch.hyperlink = currentChar.hyperlink;
                 ch.foregroundColor = effectiveForeground;
                 ch.backgroundColor = effectiveBackground;
                 ch.rendition = effectiveRendition;
@@ -829,6 +831,7 @@ notcombine:
     Character& currentChar = screenLines[cuY][cuX];
 
     currentChar.character = c;
+    currentChar.hyperlink = currentHyperlink;
     currentChar.foregroundColor = effectiveForeground;
     currentChar.backgroundColor = effectiveBackground;
     currentChar.rendition = effectiveRendition;
@@ -846,6 +849,7 @@ notcombine:
 
         Character& ch = screenLines[cuY][cuX + i];
         ch.character = 0;
+        ch.hyperlink = currentHyperlink;
         ch.foregroundColor = effectiveForeground;
         ch.backgroundColor = effectiveBackground;
         ch.rendition = effectiveRendition;

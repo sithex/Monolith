@@ -2,6 +2,8 @@
 #pragma once
 #include "TerminalDisplay.h"
 #include "Vt102Emulation.h"
+#include <QHash>
+#include <QUrl>
 
 // A QMLTermWidget display without a KSession: Monolith's Rust services own the PTY.
 class MonolithTerminal : public Konsole::TerminalDisplay {
@@ -30,6 +32,8 @@ private:
     void setGrid();
     Konsole::Vt102Emulation emulation;
     QByteArray osc;
+    QHash<quint32, QUrl> hyperlinks;
+    quint32 nextHyperlink = 0;
     enum class Parser { Text, Escape, Osc, OscEscape } parser = Parser::Text;
     bool overflow = false;
     bool appSelection = false;

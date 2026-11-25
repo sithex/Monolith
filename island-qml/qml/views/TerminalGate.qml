@@ -7,6 +7,14 @@ Item {
     id: gate
     required property bool ready
     required property int pid
+    required property size grid
+    required property int scrollback
+    required property int scrollPosition
+    readonly property bool full: Backend.test_mode === "p5-terminal-full"
+    onScrollbackChanged: {
+        if (full && scrollback >= 100)
+            console.log("P5_SCROLLBACK", scrollback, scrollPosition);
+    }
     property int firstPid: 0
     property int openCount: 0
     property string tail: ""
@@ -45,7 +53,7 @@ Item {
             if (name !== "terminal-event")
                 return;
             const event = JSON.parse(payload);
-            if (event.type !== "data")
+            if (event.type !== "data" && !(gate.full && event.type === "snapshot"))
                 return;
             console.log("P5_OUT " + JSON.stringify(event.data));
             gate.tail = (gate.tail + event.data).replace(/\x1b\[\?2004[hl]|\r/g, "").slice(-2048);
@@ -80,7 +88,7 @@ Item {
             } else if (Theme.scheme_id === "catppuccin-latte") {
                 if (!Shell.grab_window_png("p5-light.png"))
                     Backend.finish_test(false, "light capture failed");
-                console.log("P5_CAPTURES");
+                console.log("P5_CAPTURES", gate.grid.height, gate.grid.width);
                 stop();
             }
         }

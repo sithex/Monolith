@@ -146,8 +146,11 @@ Item {
                 } else {
                     root.attachRequest = 0;
                 }
-                if (!ok)
+                if (!ok) {
                     root.notice = JSON.parse(payload).message;
+                    if (root.fullGate)
+                        Backend.finish_test(false, "P5 launch: " + root.notice);
+                }
             } else if (requestId === root.inputRequest) {
                 root.inputRequest = 0;
                 if (ok)
@@ -163,11 +166,15 @@ Item {
         }
     }
 
+    readonly property bool fullGate: Backend.test_mode === "p5-terminal-full"
     Loader {
-        active: Backend.test_mode === "p5-terminal"
+        active: Backend.test_mode === "p5-terminal" || root.fullGate
         sourceComponent: TerminalGate {
             ready: root.readyGeometry
             pid: root.pid
+            grid: Qt.size(display.columns, display.lines)
+            scrollback: display.scrollbarMaximum
+            scrollPosition: display.scrollbarCurrentValue
         }
     }
 

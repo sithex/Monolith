@@ -16,7 +16,7 @@ import com.monolith.island 1.0
 Item {
     id: driver
 
-    required property Item surface
+    required property IslandSurface surface
     required property var noticeController
     required property var win
 
@@ -625,6 +625,7 @@ Item {
         function restart() {
             n = 0;
             issued = false;
+            driver.surface.captureMorphMs = -1;
             driver.win.parityManual = true;
             if (morphTask.kind === "open") {
                 resetOnce();
@@ -642,9 +643,9 @@ Item {
         }
         onTriggered: {
             n += 1;
-            Shell.step(0.016);
             const open = morphTask.kind === "open";
             if (!issued) {
+                Shell.step(0.016);
                 // wait for the start state to settle, then fire the action
                 const settled = open ? (Shell.mode === "still" && !Shell.animating) : (Shell.mode === "large" && !Shell.animating);
                 if (settled && n > 6) {
@@ -686,6 +687,7 @@ Item {
                 Shell.step(stepS);
                 elapsedMs += 5;
             }
+            driver.surface.captureMorphMs = elapsedMs;
             const name = kind + "-" + ("000" + target).slice(-3) + ".png";
             const ok = Shell.grab_window_png(outPath(name));
             files[String(target)] = {
@@ -695,6 +697,7 @@ Item {
             };
         }
         morphTask.out[kind] = files;
+        driver.surface.captureMorphMs = -1;
         // run it out so the next phase starts settled
         for (let i = 0; i < 600 && Shell.animating; ++i)
             Shell.step(0.016);

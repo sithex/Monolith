@@ -522,7 +522,7 @@ class Runner:
 
     # -- morph: open/close frames at nominal times --------------------------------------------------------
     def morph_frames(self, direction):
-        """Frames at NOMINAL_MS after the intent returned. Timing is from time.perf_counter(), recorded per frame."""
+        """Sample X11 at nominal offsets from the webview's morph start, not IPC dispatch."""
         if direction == 'open':
             self.open_view('terminal')
             self.settle(1.2)
@@ -532,11 +532,36 @@ class Runner:
             self.settle(1.2)
             if diff_bbox(self.grab.grab(), self.reference) is None:
                 raise RuntimeError('close morph: island not visible before the collapse intent; refusing to label frames')
-        self.ev('(()=>{window.__ft=[];let l=performance.now();const f=t=>{window.__ft.push(t-l);l=t;if(window.__ft.length<400)requestAnimationFrame(f)};requestAnimationFrame(f);return true})()')
-        t0 = time.perf_counter()
+        self.ev('''(()=>{
+            const root=document.querySelector('.island');
+            window.__ft=[]; window.__morphEpoch=null;
+            const observer=new MutationObserver(()=>{
+                if(root.dataset.morphing!=='true')return;
+                observer.disconnect();
+                window.__morphEpoch=performance.timeOrigin+performance.now();
+                let last=performance.now();
+                const frame=t=>{window.__ft.push(t-last);last=t;if(window.__ft.length<400)requestAnimationFrame(frame)};
+                requestAnimationFrame(frame);
+            });
+            observer.observe(root,{attributes:true,attributeFilter:['data-morphing']});
+            setTimeout(()=>observer.disconnect(),1500);
+            return true;
+        })()''')
+        # The zero sample is the verified start pose. By the time the observer's
+        # acknowledgement makes it back across IPC the first animation frame
+        # might already be on screen.
+        out = {0: (self.grab.grab(), 0.0)}
         self.dispatch({'type': 'pin'} if direction == 'open' else {'type': 'collapse'})
-        out = {}
-        for ms in NOMINAL_MS:
+        epoch = self.ev('''new Promise((resolve,reject)=>{
+            const limit=performance.now()+1000;
+            const check=()=>{
+                if(window.__morphEpoch!==null)resolve(window.__morphEpoch);
+                else if(performance.now()>limit)reject(new Error('no observed morph start'));
+                else requestAnimationFrame(check);
+            };check();
+        })''')
+        t0 = time.perf_counter() - (time.time() - epoch / 1000)
+        for ms in NOMINAL_MS[1:]:
             delay = t0 + ms / 1000 - time.perf_counter()
             if delay > 0:
                 time.sleep(delay)  # one timed frame deadline, not polling
@@ -558,7 +583,7 @@ class Runner:
                 if info[name]['bbox'] is None:
                     info[name]['blank'] = True      # genuinely empty canvas at this instant (window remap during collapse), not a failed grab
             self.settle(0.5)
-        self.meta[sid] = {'frames': sorted(info), 'bbox': info['open-600']['bbox'], 'note': 'open-/close- PNGs; timing = grab time since intent returned'}
+        self.meta[sid] = {'frames': sorted(info), 'bbox': info['open-600']['bbox'], 'note': 'open-/close- PNGs; timing = grab time since observed webview morph start'}
         self.meta.update({k: {'bbox': v['bbox'], 'png': v['png'], 'nominal_ms': v['nominal_ms'], 'actual_ms': v['actual_ms'],
                               'morph': True, **({'blank': True} if v.get('blank') else {})} for k, v in info.items()})
         self.morph_ft = ft_stats(all_ft)

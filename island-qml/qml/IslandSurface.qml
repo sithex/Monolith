@@ -8,6 +8,24 @@ import "notices" as N
 Item {
     id: root
     property bool forceViewPager: false
+    // Only ParityCapture writes this, so both the spring and the reveal can
+    // be sampled at the same fixed time instead of mixing two clocks.
+    property real captureMorphMs: -1
+
+    function revealEase(t: real): real {
+        if (t <= 0 || t >= 1)
+            return Math.max(0, Math.min(1, t));
+        // CSS cubic-bezier(.23, 1, .32, 1): invert x before reading y.
+        let low = 0, high = 1;
+        for (let i = 0; i < 12; ++i) {
+            const p = (low + high) / 2, q = 1 - p;
+            if (3 * q * q * p * .23 + 3 * q * p * p * .32 + p * p * p < t)
+                low = p;
+            else
+                high = p;
+        }
+        return 1 - Math.pow(1 - (low + high) / 2, 3);
+    }
     property var savedSettingsState: ({ currentTab: "general", query: "", contentY: 0, recentColors: [] })
     property var savedCalendarState: ({ contentY: 0 })
     property var savedQuickInfoState: ({ contentY: 0 })
@@ -263,18 +281,25 @@ Item {
                 readonly property bool opened: Shell.mode === "large"
                 readonly property real speed: Math.max(50, Math.min(200, Theme.animation_speed)) / 100
                 readonly property bool shouldLoad: Shell.mode !== "still" || root.forceViewPager || String(Backend.test_mode).indexOf("p5-") === 0
+                readonly property real simulatedProgress: root.captureMorphMs < 0 ? 0
+                    : opened ? (Theme.reduce_motion ? root.captureMorphMs / 120
+                              : (root.captureMorphMs * speed - 75) / 225)
+                             : root.captureMorphMs / (Theme.reduce_motion ? 120 : 140 / speed)
+                readonly property real effectiveScale: root.captureMorphMs < 0 ? revealScale
+                    : opened && !Theme.reduce_motion ? 0.94 + 0.06 * root.revealEase(simulatedProgress) : 1
                 active: shouldLoad || lingering
-                visible: opened || revealOpacity > 0
+                visible: opened || opacity > 0
                 enabled: opened
-                opacity: revealOpacity
+                opacity: root.captureMorphMs < 0 ? revealOpacity
+                    : opened ? root.revealEase(simulatedProgress) : 1 - root.revealEase(simulatedProgress)
                 x: (parent.width - width) / 2
                 y: topline.height + 1
                 width: Math.max(0, opened ? Shell.target_w - 22 : closingWidth)
                 height: Math.max(0, opened ? Shell.target_h - y - 11 : closingHeight)
                 transform: Scale {
                     origin.x: viewPagerLoader.width / 2
-                    xScale: viewPagerLoader.revealScale
-                    yScale: viewPagerLoader.revealScale
+                    xScale: viewPagerLoader.effectiveScale
+                    yScale: viewPagerLoader.effectiveScale
                 }
                 onOpenedChanged: {
                     openReveal.stop();

@@ -24,6 +24,16 @@ ALIASES = {'palette': 'launcher', 'layout-editor': 'settings', 'schemes': 'setti
            'voice': 'terminal', 'processes': 'monitor', 'claude-code': 'agents',
            'error': 'settings', 'side-buttons': 'launcher', 'topline': 'launcher'}
 SKINS = ('skin', 'catppuccin-latte')
+# Comparable pixels are not enough when a fixture or substate differs.
+NON_MATCHING = {
+    'agents': 'Tauri reads agent chips; QML still shows the loading state',
+    'palette': 'the palette is open over different underlying views',
+    'clipboard': 'history is disabled; a common populated list is unverified',
+    'claude-code': 'common live session not verified',
+    'calendar': 'calendar contents and selected substate not verified',
+    'layout-editor': 'editor draft/scroll state not verified',
+    'schemes': 'same skin, but picker scroll state not verified',
+}
 TIMES = (0, 80, 160, 240, 400, 600)
 SIZE = (1280, 800)
 THRESHOLD = 16
@@ -135,15 +145,21 @@ def report(out, groups, skins, names=('Tauri', 'QML')):
                     if any(m.get('blank') for m in metas) or not metric['bbox_left'] or not metric['bbox_right']:
                         row.update(status='EXCLUDED', unverified='blank canvas at grab time')
                         continue
-                    dark_fill = np.max(a, axis=2) > 4
                     xa, ya, xb, yb = metric['bbox_left']
+                    ox, oy, *_ = metric['roi']
+                    ink = np.max(a[ya-oy:yb-oy, xa-ox:xb-ox], axis=2) > 7
                     panel = metas[0].get('bbox')
-                    if (dark_fill[ya:yb, xa:xb].mean() < .28 or
+                    if (ink.mean() < .28 or
                             (key in ('monitor', 'quickInfo') and panel and panel[2] > 2 * (xb - xa))):
                         row.update(status='EXCLUDED', unverified='Tauri X11 grab only painted a fragment of the panel')
                         continue
+                    if 'Malformed app snapshot' in (metas[0].get('content') or ''):
+                        row.update(status='EXCLUDED', unverified='Tauri rejected the synthetic app snapshot')
+                        continue
                     row.update(metric)
-                    row['status'] = 'COMPARED'
+                    row['status'] = 'UNVERIFIED' if sid in NON_MATCHING else 'COMPARED'
+                    if sid in NON_MATCHING:
+                        row['unverified'] = NON_MATCHING[sid]
                     # Baselines are only comparable when both tools identify the same text run.
                     off_a, off_b = (m.get('baseline') for m in metas)
                     row['baseline_offset_px'] = off_b - off_a if (off_a is not None and off_b is not None
@@ -155,7 +171,8 @@ def report(out, groups, skins, names=('Tauri', 'QML')):
                     pair_image(a, b, names).save(pair)
                     Image.fromarray((d * 4).clip(0, 255).astype(np.uint8)).save(diff)
                     row.update(pair=str(pair.relative_to(out)), diff=str(diff.relative_to(out)))
-    rows.sort(key=lambda r: (r['group'], -r.get('mean_abs_rgb', -1), r['state'], r['skin']))
+    rows.sort(key=lambda r: (r['group'], {'COMPARED': 0, 'UNVERIFIED': 1, 'EXCLUDED': 2}[r['status']],
+                             -r.get('mean_abs_rgb', -1), r['state'], r['skin']))
     dump(out / 'summary.json', {'schema': 1, 'threshold': THRESHOLD, 'rows': rows, 'measurements': sizes})
     md = ['# Monolith P9 parity', '', 'Unscaled RGB comparisons on black, centred on the output.',
           'ROI = union of visible pixels; bbox = [left, top, right, bottom), in output pixels.',
@@ -178,7 +195,8 @@ def report(out, groups, skins, names=('Tauri', 'QML')):
             md.append(f"| {r['state']} | {r['skin']} | {metrics} | {r['status']} | {links} {r.get('unverified', '').replace('|', '/')} |")
         md.append('')
     (out / 'summary.md').write_text('\n'.join(md) + '\n')
-    print(f'PARITY {len(rows)} rows; {sum("unverified" in r for r in rows)} missing/blank; report: {out / "summary.md"}', flush=True)
+    print(f'PARITY {len(rows)} rows; {sum(r["status"] == "EXCLUDED" for r in rows)} excluded; '
+          f'{sum(r["status"] == "UNVERIFIED" for r in rows)} unverified; report: {out / "summary.md"}', flush=True)
     return rows
 
 

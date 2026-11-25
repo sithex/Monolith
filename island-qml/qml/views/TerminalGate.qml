@@ -40,13 +40,15 @@ Item {
         if (inputReady && (openCount === 0 || (openCount === 1 && reopening)))
             console.log("P5_OPEN", ++openCount, pid);
     }
-    onClosedChanged: {
-        if (closed && reopenPending) {
-            reopenPending = false;
-            reopening = true;
-            console.log("P5_CLOSED");
-            Qt.callLater(Shell.pin_island);
-        }
+    onClosedChanged: if (closed && reopenPending) Qt.callLater(reopenWhenSettled)
+    function reopenWhenSettled() {
+        // Shell mode and animation are published separately in the same step.
+        if (!closed || !reopenPending)
+            return;
+        reopenPending = false;
+        reopening = true;
+        console.log("P5_CLOSED");
+        Shell.pin_island();
     }
     onPidChanged: {
         if (pid > 0) {
@@ -78,6 +80,7 @@ Item {
     Connections {
         target: gate.terminal
         function onSelectionCopied() { if (gate.full) console.log("P5_COPIED"); }
+        function onLinkActivated(uri) { if (gate.full) console.log("P5_ACTIVATED", uri); }
         function onImageUpdated() { if (gate.full) gate.checkProtocolImage(); }
     }
     Connections {

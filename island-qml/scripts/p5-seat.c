@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// P5 supplement to the P4 probe: modifier chords and selection drags.
+// P5 private seat driver. Keep the fake device alive across the entire gate:
+// KWin drops pointer/touch capabilities on disconnect and a new client can
+// send clicks before Qt has rebound its wl_pointer.
 #define _XOPEN_SOURCE 700
 #include <linux/input-event-codes.h>
 #include <limits.h>
@@ -26,11 +28,6 @@ static void removed(void *unused, struct wl_registry *registry, uint32_t name) {
     (void)name;
 }
 
-static void move(const char *x, const char *y) {
-    org_kde_kwin_fake_input_pointer_motion_absolute(input, wl_fixed_from_int(atoi(x)),
-                                                   wl_fixed_from_int(atoi(y)));
-}
-
 static int private_socket(char path[PATH_MAX]) {
     const char *runtime = getenv("XDG_RUNTIME_DIR"), *display = getenv("WAYLAND_DISPLAY");
     char resolved[PATH_MAX];
@@ -46,7 +43,44 @@ static int private_socket(char path[PATH_MAX]) {
            st.st_uid == geteuid();
 }
 
-int main(int argc, char **argv) {
+static void key(unsigned int code, int down) {
+    org_kde_kwin_fake_input_keyboard_key(input, code, down);
+}
+
+static int inject(char *line) {
+    char *context;
+    const char *action = strtok_r(line, " \n", &context);
+    if (!action) return 0;
+    unsigned int args[64];
+    size_t count = 0;
+    for (const char *arg; (arg = strtok_r(NULL, " ;\n", &context)); ) {
+        char *end;
+        unsigned long value = strtoul(arg, &end, 10);
+        if (*end || value > 4096 || count == sizeof(args) / sizeof(*args)) return 0;
+        args[count++] = (unsigned int)value;
+    }
+    if (!strcmp(action, "move") && count == 2) {
+        org_kde_kwin_fake_input_pointer_motion_absolute(input, wl_fixed_from_int(args[0]),
+                                                       wl_fixed_from_int(args[1]));
+    } else if (!strcmp(action, "press") && count == 0) {
+        org_kde_kwin_fake_input_button(input, BTN_LEFT, 1);
+    } else if (!strcmp(action, "release") && count == 0) {
+        org_kde_kwin_fake_input_button(input, BTN_LEFT, 0);
+    } else if (!strcmp(action, "keys") && count) {
+        for (size_t i = 0; i < count; ++i) {
+            key(args[i], 1);
+            key(args[i], 0);
+        }
+    } else if (!strcmp(action, "chord") && count) {
+        for (size_t i = 0; i < count; ++i) key(args[i], 1);
+        while (count) key(args[--count], 0);
+    } else {
+        return 0;
+    }
+    return 1;
+}
+
+int main(void) {
     char socket[PATH_MAX];
     if (!private_socket(socket)) {
         fputs("p5-seat: refusing a non-fixture compositor\n", stderr);
@@ -60,34 +94,18 @@ int main(int argc, char **argv) {
     if (wl_display_roundtrip(display) < 0 || !input) return 1;
     org_kde_kwin_fake_input_authenticate(input, "monolith-p5-seat", "private terminal gate");
     if (wl_display_roundtrip(display) < 0) return 1;
-    const int sync_drag = argc == 6 && !strcmp(argv[1], "drag-sync");
-    if (argc == 6 && (sync_drag || !strcmp(argv[1], "drag"))) {
-        move(argv[2], argv[3]);
-        if (wl_display_roundtrip(display) < 0) return 1;
-        org_kde_kwin_fake_input_button(input, BTN_LEFT, 1);
-        if (wl_display_roundtrip(display) < 0) return 1;
-        // A compositor roundtrip does not mean Qt has handled the event.
-        // In synchronized mode the gate acknowledges press and move via stdin.
-        const int moved = !sync_drag || getchar() == 'm';
-        if (moved) {
-            move(argv[4], argv[5]);
-            if (wl_display_roundtrip(display) < 0) return 1;
-        }
-        const int complete = moved && (!sync_drag || getchar() == 'r');
-        org_kde_kwin_fake_input_button(input, BTN_LEFT, 0);
-        if (!complete) {
-            wl_display_roundtrip(display);
+
+    puts("P5_SEAT_ACK 0");
+    fflush(stdout);
+    char line[512];
+    unsigned int sequence = 0;
+    while (fgets(line, sizeof(line), stdin)) {
+        if (!strcmp(line, "quit\n")) break;
+        if (!strchr(line, '\n') || !inject(line) || wl_display_roundtrip(display) < 0)
             return 1;
-        }
-    } else if ((argc == 4 || argc == 5) && !strcmp(argv[1], "chord")) {
-        for (int i = 2; i < argc; ++i)
-            org_kde_kwin_fake_input_keyboard_key(input, atoi(argv[i]), 1);
-        for (int i = argc - 1; i >= 2; --i)
-            org_kde_kwin_fake_input_keyboard_key(input, atoi(argv[i]), 0);
-    } else {
-        return 2;
+        printf("P5_SEAT_ACK %u\n", ++sequence);
+        fflush(stdout);
     }
-    if (wl_display_roundtrip(display) < 0) return 1;
     org_kde_kwin_fake_input_destroy(input);
     wl_registry_destroy(registry);
     wl_display_disconnect(display);

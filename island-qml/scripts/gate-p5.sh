@@ -36,7 +36,7 @@ short=$(mktemp -d "$private_base/p5-qml.XXXXXX")
 cleanup() {
     local rc=$?
     trap - EXIT
-    for pid in "${drag_pid:-}" "${app:-}" "${kwin:-}" "${bus:-}"; do
+    for pid in "${app:-}" "${seat_pid:-}" "${kwin:-}" "${bus:-}"; do
         [[ -z $pid ]] || { kill "$pid" 2>/dev/null || true; wait "$pid" || true; }
     done
     if [[ $rc != 0 ]]; then /usr/bin/python3 "$scripts/p5-processes.py" "$run" cleanup || true; fi
@@ -71,12 +71,26 @@ cd "$run/shots"
 app_bin="$qml/target/debug/monolith-qml-island"
 log() { hermes-wait log "$run/app.log" "$1" 12; }
 probe() { "${seat_env[@]}" "$qml/probe/target/debug/monolith-qml-probe" "$@" >> "$run/probe.log" 2>&1; }
-seat_input() { timeout 5 "${seat_env[@]}" "$run/p5-seat" "$@"; }
+seat_sequence=0
+seat_input() {
+    printf '%s\n' "$*" >&"${SEAT[1]}"
+    seat_sequence=$((seat_sequence + 1))
+    hermes-wait log "$run/seat.log" "^P5_SEAT_ACK $seat_sequence\$" 5 >/dev/null
+}
+keys() {
+    if [[ $mode == RUNTIME-ONLY ]]; then probe --key-inject "$1"; else seat_input keys "$1"; fi
+}
+click() { seat_input move "$1" "$2"; seat_input press; seat_input release; }
+drag() { seat_input move "$1" "$2"; seat_input press; seat_input move "$3" "$4"; seat_input release; }
 if [[ $mode != RUNTIME-ONLY ]]; then
     xml=${P5_FAKE_INPUT_XML:-/usr/share/plasma-wayland-protocols/fake-input.xml}
     wayland-scanner client-header "$xml" "$run/fake-input-client.h"
     wayland-scanner private-code "$xml" "$run/fake-input.c"
     cc -Wall -Wextra -Werror -I "$run" "$scripts/p5-seat.c" "$run/fake-input.c" -lwayland-client -o "$run/p5-seat"
+    # Bind the fake device before Qt connects, and retain it for both instances.
+    coproc SEAT { exec "${seat_env[@]}" "$run/p5-seat" > "$run/seat.log"; }
+    seat_pid=$SEAT_PID
+    hermes-wait log "$run/seat.log" '^P5_SEAT_ACK 0$' 5
     # Capture actual backend opener argv, without running a browser (even privately).
     mkdir "$run/bin" "$short/replica" "$short/replica/island"
     cp "$repo/island/anchor-client.py" "$short/replica/island/"
@@ -109,17 +123,17 @@ if [[ $mode != RUNTIME-ONLY ]]; then
 fi
 first=$(grep -oE 'P5_PID [0-9]+' "$run/app.log" | cut -d' ' -f2)
 # Draft "echo p5draft" via actual seat keys, without Return.
-probe --key-inject '18;46;35;24;57;25;6;32;19;30;33;20'
+keys '18;46;35;24;57;25;6;32;19;30;33;20'
 log 'P5_CLOSED'
 log "P5_OPEN 2 $first"
-probe --key-inject '28'
+keys '28'
 log 'P5_CAPTURES'
 if [[ $mode != RUNTIME-ONLY ]]; then
     read -r rows cols < <(grep -oE 'P5_CAPTURES [0-9]+ [0-9]+' "$run/app.log" | cut -d' ' -f2-)
     # stty size, then p5 (both typed on the private seat).
-    probe --key-inject '31;20;20;21;57;31;23;44;18;28'
+    keys '31;20;20;21;57;31;23;44;18;28'
     log "P5_OUT .*${rows} ${cols}\\\\r\\\\n"
-    probe --key-inject '25;6;28'
+    keys '25;6;28'
     log 'P5_COLORS_OK [0-9a-f/]+'
     log 'P5_WIDTHS_OK'
     cells() {
@@ -129,7 +143,7 @@ if [[ $mode != RUNTIME-ONLY ]]; then
         x=$((x + wx + 1)); y=$((y + wy + 1))
     }
     hit() {
-        probe --pointer-inject "cell:$((x + $2 * dx + dx / 3)),$((y + $1 * dy + dy / 2))"
+        click "$((x + $2 * dx + dx / 3))" "$((y + $1 * dy + dy / 2))"
     }
     link() { hermes-wait log "$run/links.log" "^https://example\\.invalid/$1$" 5; }
     clipboard() { timeout 5 "${seat_env[@]}" wl-paste --no-newline; }
@@ -138,7 +152,7 @@ if [[ $mode != RUNTIME-ONLY ]]; then
     hit 1 8; link plain
     hit 2 2 # File URL must not reach the opener.
     copy_y=$((y + 3 * dy + dy / 2))
-    seat_input drag "$x" "$copy_y" "$((x + 6 * dx))" "$copy_y"
+    drag "$x" "$copy_y" "$((x + 6 * dx))" "$copy_y"
     seat_input chord 29 46 # Ctrl+C
     log '^qml: P5_COPIED$'
     [[ $(clipboard) == COPYME ]]
@@ -157,32 +171,29 @@ if [[ $mode != RUNTIME-ONLY ]]; then
     log 'P5_RESIZED_GRID [0-9]+ [0-9]+'
     new_size=$(grep -oE 'P5_RESIZED_GRID [0-9]+ [0-9]+' "$run/app.log" | cut -d' ' -f2-)
     [[ $new_size != "$rows $cols" ]]
-    probe --key-inject '17' # w acknowledges the resize; peer observes SIGWINCH and kernel size.
+    keys '17' # w acknowledges the resize; peer observes SIGWINCH and kernel size.
     log "P5_RESIZE_OK $new_size"
     cells P5_HISTORY_CELLS
     log 'P5_SCROLLBACK [1-9][0-9]{2,}'
     # Drag from the actual thumb geometry; pace the injection by Qt's pressed,
     # scrolled image and released markers (the KWin roundtrip alone is not enough).
     read -r thumb_x thumb_y track_top < <(grep -oE 'P5_SCROLL_THUMB [0-9 ]+' "$run/app.log" | cut -d' ' -f2-)
-    coproc DRAG { exec timeout 30 "${seat_env[@]}" "$run/p5-seat" drag-sync \
-        "$((wx + thumb_x))" "$((wy + thumb_y))" "$((wx + thumb_x))" "$((wy + track_top))"; }
-    drag_pid=$DRAG_PID
+    seat_input move "$((wx + thumb_x))" "$((wy + thumb_y))"
+    seat_input press
     log '^qml: P5_SCROLL_PRESSED$'
-    printf m >&"${DRAG[1]}"
+    seat_input move "$((wx + thumb_x))" "$((wy + track_top))"
     log 'P5_SCROLL_POS 0 [1-9][0-9]{2,}'
-    printf r >&"${DRAG[1]}"
+    seat_input release
     log '^qml: P5_SCROLL_RELEASED$'
-    wait "$drag_pid"
-    drag_pid=
     hit 0 3; link history
-    probe --key-inject '35' # h completes the PTY protocol probe.
+    keys '35' # h completes the PTY protocol probe.
     log P5_PROTOCOL_OK
     diff -u <(printf 'https://example.invalid/%s\n' labelled plain history) "$run/links.log"
     read -r new_rows new_cols <<< "$new_size"
     printf 'P5 native notch, OSC colours, emoji widths, links, clipboard, PTY resize %sx%s -> %sx%s, scrollback: PASS\n' "$cols" "$rows" "$new_cols" "$new_rows"
 fi
 # exit -> delayed respawn -> different PID. Then clean Qt shutdown with a live PTY.
-probe --key-inject '18;45;23;20;28'
+keys '18;45;23;20;28'
 log 'P5_RESPAWN [1-9][0-9]*'
 second=$(grep -oE 'P5_PID [0-9]+' "$run/app.log" | tail -n 1 | cut -d' ' -f2)
 [[ $first != "$second" ]]
@@ -190,7 +201,7 @@ if [[ $mode != RUNTIME-ONLY ]]; then
     log 'P5_CHILD session '"$second"' [1-9][0-9]*'
     log 'P5_CHILD group '"$second"' [1-9][0-9]*'
 fi
-probe --key-inject '18;46;35;24;57;25;6;31;35;22;20;32;24;17;49;28'
+keys '18;46;35;24;57;25;6;31;35;22;20;32;24;17;49;28'
 log 'QML_TEST_DONE ok=true'
 wait "$app"
 app=
@@ -210,14 +221,14 @@ if [[ $mode != RUNTIME-ONLY ]]; then
     log P5_READY
     native_pin
     log 'P5_OPEN 1 [1-9][0-9]*'
-    probe --key-inject '28'
+    keys '28'
     log 'P5_RESPAWN [1-9][0-9]*'
     rapid_pids() { grep -oE '^qml: P5_PID [0-9]+' "$run/app.log" | cut -d' ' -f3; }
     rapid_second=$(rapid_pids | tail -n 1)
-    probe --key-inject '28'
+    keys '28'
     log 'P5_THIRD_RUN [1-9][0-9]*'
     [[ $(rapid_pids | tail -n 1) != "$rapid_second" ]]
-    probe --key-inject '28'
+    keys '28'
     log P5_CUTOFF
     log 'QML_TEST_DONE ok=true'
     wait "$app"
@@ -225,6 +236,9 @@ if [[ $mode != RUNTIME-ONLY ]]; then
     [[ $(rapid_pids | sort -u | wc -l) == 3 ]]
     while read -r pid; do [[ ! -d /proc/$pid ]]; done < <(rapid_pids)
     printf 'P5 stops after three rapid exits: PASS\n'
+    printf 'quit\n' >&"${SEAT[1]}"
+    wait "$seat_pid"
+    seat_pid=
 fi
 findmnt /run/user/1000/doc >/dev/null
 if [[ $mode == FULL ]]; then

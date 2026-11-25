@@ -16,6 +16,9 @@ mod terminal;
 use serde::Deserialize;
 use std::sync::Arc;
 
+#[path = "views/p8_kwin.rs"]
+mod p8_kwin;
+
 const FONT_REGULAR: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/OpenRunde-Regular.ttf"));
 const FONT_MEDIUM: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/OpenRunde-Medium.ttf"));
 const FONT_SEMIBOLD: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/OpenRunde-Semibold.ttf"));
@@ -175,7 +178,11 @@ fn run() -> Result<std::process::ExitCode, String> {
         }
     }
 
+    let kwin_services = p8_kwin::KWinServices::start(host.clone());
     let rc = qobject::exec_qapplication();
+    if let Some(services) = kwin_services {
+        services.shutdown();
+    }
     bridge::shutdown_qt_refs();
     drop(engine);
     host.shutdown();

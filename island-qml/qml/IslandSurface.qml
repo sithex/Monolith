@@ -3,6 +3,7 @@ import QtQuick
 import QtQuick.Effects
 import QtQuick.Shapes
 import com.monolith.island 1.0
+import "notices" as N
 
 Item {
     id: root
@@ -14,6 +15,15 @@ Item {
     P6Test {
         viewData: p6Data
         commandPalette: p6Palette
+    }
+
+    // Keep dense light-theme data views readable over dark wallpapers and windows.
+    readonly property bool p8LightBody: Theme.is_light && Shell.mode === "large"
+        && ["monitor", "updates", "ai", "agents"].includes(Shell.view)
+
+    readonly property alias notices: noticeState
+    N.NoticeController {
+        id: noticeState
     }
 
     x: Shell.panel_x
@@ -98,7 +108,7 @@ Item {
                     position: Math.min(0.98, 86.0 / Math.max(100.0, root.height))
                     color: {
                         var bg = Qt.color(Theme.background);
-                        var cut = Theme.translucent && Shell.mode !== "still"
+                        var cut = Theme.translucent && Shell.mode !== "still" && !root.p8LightBody
                             ? Shell.glass_open * Theme.glass_strength * 0.5
                             : 0.0;
                         return Qt.rgba(bg.r, bg.g, bg.b, Math.max(0.05, 1.0 - cut));
@@ -108,7 +118,7 @@ Item {
                     position: 1.0
                     color: {
                         var bg = Qt.color(Theme.background);
-                        var cut = Theme.translucent && Shell.mode !== "still"
+                        var cut = Theme.translucent && Shell.mode !== "still" && !root.p8LightBody
                             ? Shell.glass_open * Theme.glass_strength
                             : 0.0;
                         return Qt.rgba(bg.r, bg.g, bg.b, Math.max(0.05, 1.0 - cut));
@@ -166,9 +176,22 @@ Item {
                 viewData: p6Data
             }
 
-            // Hover preview card
+            N.PreviewNotice {
+                notices: noticeState
+                visible: Shell.mode === "hover" && noticeState.seeded && !hoverNotice.active
+                anchors.left: parent.left
+                anchors.right: parent.right
+                anchors.top: topline.bottom
+                anchors.leftMargin: 14
+                anchors.rightMargin: 14
+            }
+            N.ErrorNotice {
+                notices: noticeState
+            }
+
+            // Hover preview card (placeholder until the first island state arrives)
             Item {
-                visible: Shell.mode === "hover" && !hoverNotice.active
+                visible: Shell.mode === "hover" && !noticeState.seeded && !hoverNotice.active
                 anchors.left: parent.left
                 anchors.right: parent.right
                 anchors.top: topline.bottom
@@ -200,6 +223,7 @@ Item {
             // Large open ViewPager content
             ViewPager {
                 viewData: p6Data
+                p8Notices: noticeState
                 visible: Shell.mode === "large"
                 anchors.left: parent.left
                 anchors.right: parent.right

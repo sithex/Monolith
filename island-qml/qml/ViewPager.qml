@@ -1,6 +1,7 @@
 pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Layouts
+import "views" as P8
 import com.monolith.island 1.0
 import "views" as TerminalViews
 import "./views"
@@ -8,6 +9,7 @@ import "./views"
 Item {
     id: root
     property var viewData
+    property var p8Notices: null
 
     readonly property var schemes: {
         try {
@@ -161,10 +163,35 @@ Item {
                 visible: Shell.view === "terminal" && Shell.mode === "large"
             }
 
+            P8.MonitorView {
+                anchors.fill: parent
+                visible: Shell.view === "monitor"
+                active: visible && !Shell.game_mode && (Backend.test_mode === "" || Backend.test_mode === "p8-render")
+            }
+
+            P8.UpdatesView {
+                anchors.fill: parent
+                visible: Shell.view === "updates"
+                active: visible && (Backend.test_mode === "" || Backend.test_mode === "p8-render")
+            }
+
+            P8.P8AiStats {
+                anchors.fill: parent
+                visible: Shell.view === "ai"
+                active: visible && !Shell.game_mode && (Backend.test_mode === "" || Backend.test_mode === "p8-render")
+                onFailure: message => root.p8Notices?.fail(message)
+            }
+
+            P8.P8AgentRuns {
+                anchors.fill: parent
+                visible: Shell.view === "agents"
+                active: visible && Backend.test_mode === ""
+            }
+
             // Content card skeleton for active view (real views arrive in P5-P10)
             Rectangle {
                 id: paneCard
-                visible: !["terminal", "settings", "calendar", "quickInfo"].includes(Shell.view)
+                visible: !["terminal", "settings", "calendar", "quickInfo", "monitor", "updates", "ai", "agents"].includes(Shell.view)
                 anchors.fill: parent
                 radius: 16
                 color: Theme.v_fill

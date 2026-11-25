@@ -442,6 +442,39 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         "qml/views/settings/SettingsDesktopAppPicker.qml",
         "qml/views/settings/SettingsCompanionPicker.qml",
         "qml/views/settings/SettingsNotchControls.qml",
+        "qml/views/MonitorView.qml",
+        "qml/views/UpdatesView.qml",
+        "qml/views/ProcessesView.qml",
+        "qml/views/P8Poll.qml",
+        "qml/views/P8Text.qml",
+        "qml/views/P8Button.qml",
+        "qml/views/P8Search.qml",
+        "qml/views/P8Card.qml",
+        "qml/views/P8Gauge.qml",
+        "qml/views/P8ViewTest.qml",
+        "qml/views/P8AgentHistory.qml",
+        "qml/views/P8AgentLive.qml",
+        "qml/views/P8ClaudeCode.qml",
+        "qml/views/P8AiStats.qml",
+        "qml/views/P8AiOverview.qml",
+        "qml/views/P8AiSessions.qml",
+        "qml/views/P8AgentRuns.qml",
+        "qml/views/P8LiveBadge.qml",
+        "qml/views/P8LiveCall.qml",
+        "qml/views/P8LiveCard.qml",
+        "qml/views/P8LiveDot.qml",
+        "qml/views/P8LiveGlyph.qml",
+        "qml/views/P8LiveHeader.qml",
+        "qml/views/P8LiveKv.qml",
+        "qml/views/P8LiveLink.qml",
+        "qml/views/P8LiveMeter.qml",
+        "qml/views/P8LivePoller.qml",
+        "qml/views/P8LiveSpark.qml",
+        "qml/views/P8LiveSteps.qml",
+        "qml/views/P8LiveText.qml",
+        "qml/notices/NoticeController.qml",
+        "qml/notices/PreviewNotice.qml",
+        "qml/notices/ErrorNotice.qml",
     ];
 
     println!("cargo:rerun-if-changed={}", bindings_path.display());
@@ -464,6 +497,17 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             .qt_module("QuickControls2")
             .qt_module("Widgets")
             .file("src/bridge.rs")
+            .qrc_resources([
+                "qml/views/P8Metrics.js",
+                "qml/views/P8AgentLiveModel.js",
+                "qml/views/P8AgentLiveStore.js",
+                "qml/views/P8AiModel.js",
+                "qml/views/P8Fixtures.js",
+                "qml/views/P8ClaudeCodeModel.js",
+                "qml/views/P8ClaudeCodeStore.js",
+                "qml/views/P8LiveFormat.js",
+                "qml/notices/NoticeModel.js",
+            ])
             .cpp_file("src/qt_app.cpp");
 
     unsafe {

@@ -452,6 +452,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         "qml/views/P8Card.qml",
         "qml/views/P8Gauge.qml",
         "qml/views/P8ViewTest.qml",
+        "qml/ParityCapture.qml",
         "qml/views/P8AgentHistory.qml",
         "qml/views/P8AgentLive.qml",
         "qml/views/P8ClaudeCode.qml",

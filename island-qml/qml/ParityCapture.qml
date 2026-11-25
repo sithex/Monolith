@@ -1,0 +1,714 @@
+pragma ComponentBehavior: Bound
+import QtQuick
+import com.monolith.island 1.0
+import "views/P8Fixtures.js" as Fixtures
+
+// `--test-mode parity:<abs plan.json>`: P9a parity capture driver (QML side). Runs only in the private harness.
+//
+// Reads the plan with a synchronous file XHR (needs QML_XHR_ALLOW_FILE_READ=1), then for every plan state:
+//   1. resets the scene, injects fixtures (the P6 / P8 ones, no real helpers are involved), opens the view,
+//   2. waits until the shell is settled and the view reports ready,
+//   3. grabs the window to `<out>/<id>.png`, hides every text item (opacity 0) and grabs `<id>.notext.png`
+//      so the real background behind each text can be reconstructed,
+//   4. prints one `PARITY_META <json>` line (bbox, probes, scheme, ...). scripts/parity-qml.py collects them.
+// Morph (`id: "morph"`) uses manual, fixed-step spring stepping (Main.qml `parityManual`) so the frames are
+// deterministic: open-000.png ... open-600.png, close-000.png ... close-600.png.
+// A failed state prints `{id, error}`; nothing is ever written under the wrong name.
+Item {
+    id: driver
+
+    required property Item surface
+    required property var noticeController
+    required property var win
+
+    property var plan: null
+    property var states: []
+    property int index: -1
+    property string phase: "boot"
+    property int ticks: 0
+    property int stable: 0
+    property int rev: 1000
+    property var cur: null
+    property var recipe: null
+    property var texts: []
+    property var hidden: []
+
+    property var p6: null
+    property var viewData: null
+    property var cmdPalette: null
+    property var monitor: null
+    property var processes: null
+    property var updates: null
+    property var ai: null
+    property var live: null
+    property var history: null
+    property var settingsView: null
+
+    readonly property var morphTimes: [0, 80, 160, 240, 400, 600]
+
+    function find(root, pred) {
+        const stack = [root];
+        while (stack.length) {
+            const it = stack.pop();
+            if (pred(it))
+                return it;
+            for (const c of it.children)
+                stack.push(c);
+        }
+        return null;
+    }
+    function byName(name) {
+        return find(surface, it => it.objectName === name);
+    }
+    function meta(obj) {
+        console.log("PARITY_META " + JSON.stringify(obj));
+    }
+    function fail(message) {
+        console.log("PARITY_FATAL " + message);
+        win.parityManual = false;
+        Backend.finish_test(false, "parity: " + message);
+    }
+    function outPath(name) {
+        return plan.out + "/" + name;
+    }
+    function hex(c) {
+        const h = v => ("0" + Math.round(v * 255).toString(16)).slice(-2);
+        return "#" + h(c.r) + h(c.g) + h(c.b) + (c.a < 1 ? h(c.a) : "");
+    }
+
+    function readPlan() {
+        const mode = String(Backend.test_mode);
+        const path = mode.substring(mode.indexOf(":") + 1);
+        const xhr = new XMLHttpRequest();
+        xhr.open("GET", "file://" + path, false);
+        xhr.send();
+        if (!xhr.responseText)
+            return null;
+        return JSON.parse(xhr.responseText);
+    }
+
+    // ---- scene helpers ----------------------------------------------------------------------------------
+    function bumpRev() {
+        rev += 1;
+        return rev;
+    }
+    function resetScene() {
+        if (viewData) {
+            viewData.popups = [];
+            viewData.applyEvent("approval-changed", { rev: bumpRev(), waitingUnknown: false, prompt: null });
+            if (viewData.launcher && viewData.launcher.editing)
+                viewData.applyEvent("launcher-changed", { rev: bumpRev(), editing: false, items: viewData.launcher.items });
+            viewData.autoclickerTab = "basic";
+        }
+        if (Shell.palette_open)
+            Shell.report_palette_open(false);
+        if (noticeController.errorText)
+            noticeController.clearError();
+        if (monitor && monitor.processes)
+            monitor.processes = false;
+        if (ai && ai.usage)
+            ai.usage = false;
+    }
+
+    function openView(view, opts) {
+        const o = opts || {};
+        return {
+            settle: o.settle || 3,
+            setup: function () {
+                if (Shell.mode !== "large")
+                    Shell.pin_island();
+                if (Shell.view !== view)
+                    Shell.select_view(view);
+                if (o.setup)
+                    o.setup();
+            },
+            ready: function () {
+                return Shell.mode === "large" && Shell.view === view && !Shell.animating && (!o.ready || o.ready());
+            }
+        };
+    }
+    function appsView(view, tab) {
+        return openView(view, {
+            setup: function () {
+                driver.p6.apps();
+                driver.viewData.autoclickerTab = tab || "basic";
+            },
+            ready: function () {
+                return driver.viewData.mixer !== null || view !== "mixer";
+            }
+        });
+    }
+    function settingsJump(row) {
+        return openView("settings", {
+            settle: 6,
+            setup: function () {
+                reinject.row = row;
+                reinject.restart();
+            },
+            ready: function () {
+                return !reinject.running;
+            }
+        });
+    }
+
+    function makeRecipe(st) {
+        const id = st.id;
+        const view = st.view || id;
+        switch (id) {
+        case "pill":
+            return {
+                settle: 6,
+                setup: function () {
+                    Shell.collapse();
+                },
+                ready: function () {
+                    return Shell.mode === "still" && !Shell.animating;
+                }
+            };
+        case "hover":
+            return {
+                settle: 6,
+                setup: function () {
+                    Shell.collapse();
+                    driver.noticeController.dispatch({ type: "pointerEnter" });
+                },
+                ready: function () {
+                    return Shell.mode === "hover" && !Shell.animating && driver.noticeController.target === "terminal";
+                }
+            };
+        case "palette":
+            return openView("launcher", {
+                setup: function () {
+                    Shell.report_palette_open(true);
+                },
+                ready: function () {
+                    return driver.cmdPalette && driver.cmdPalette.open;
+                }
+            });
+        case "side-buttons":
+        case "topline":
+            // side buttons / topline are shell chrome: captured over the launcher page
+            return openView("launcher");
+        case "notifications":
+            return openView("notifications", {
+                settle: 12,
+                setup: function () {
+                    reinject.row = "";
+                    reinject.restart();
+                },
+                ready: function () {
+                    return !reinject.running;
+                }
+            });
+        case "mixer":
+        case "brightness":
+        case "downloads":
+        case "shelf":
+        case "controls":
+            return appsView(id);
+        case "autoclicker":
+            return appsView("autoclicker", st.advanced ? "advanced" : "basic");
+        case "settings":
+            return openView("settings", { settle: 8 });
+        case "layout-editor":
+            return settingsJump("sideButtons");
+        case "schemes":
+            return settingsJump("scheme");
+        case "monitor":
+            return openView("monitor", {
+                ready: function () {
+                    return driver.monitor && driver.monitor.hasSample;
+                }
+            });
+        case "processes":
+            return openView("monitor", {
+                setup: function () {
+                    if (driver.monitor)
+                        driver.monitor.processes = true;
+                },
+                ready: function () {
+                    return driver.monitor && driver.monitor.hasSample && driver.processes && driver.processes.rows.length > 0 && driver.processes.active;
+                }
+            });
+        case "updates":
+            return openView("updates", {
+                setup: function () {
+                    if (!driver.updates)
+                        return;
+                    driver.updates.apply({ rev: 100, backend: "pacman", available: true, error: null, stale: false,
+                        count: 2, repoCount: 1, aurCount: 1, ageSecs: 30, needsReboot: true, items: [
+                            { name: "fixture-repo", oldVersion: "1.2.3", newVersion: "1.3.0", source: "repo", ignored: false, arch: null },
+                            { name: "fixture-aur", oldVersion: "2.0.0", newVersion: "2.0.1", source: "aur", ignored: true, arch: null }
+                        ] });
+                },
+                ready: function () {
+                    return driver.updates && driver.updates.snapshot && driver.updates.snapshot.count === 2;
+                }
+            });
+        case "ai":
+            return openView("ai", {
+                settle: 6,
+                setup: function () {
+                    if (driver.ai)
+                        driver.ai.usage = true;
+                },
+                ready: function () {
+                    return driver.history && driver.history.visible;
+                }
+            });
+        case "agents":
+            return openView("agents", { settle: 6 });
+        case "claude-code":
+            return openView("ai", {
+                settle: 6,
+                setup: function () {
+                    if (driver.ai) {
+                        driver.ai.usage = false;
+                        driver.ai.scrollToEnd();
+                    }
+                },
+                ready: function () {
+                    return driver.live && driver.live.visible && driver.live.hasSession;
+                }
+            });
+        case "error":
+            return openView("launcher", {
+                setup: function () {
+                    driver.noticeController.fail({ message: "Fixture: Could not read the local snapshot" });
+                },
+                ready: function () {
+                    return driver.noticeController.errorText.length > 0;
+                }
+            });
+        case "terminal":
+        case "voice":
+            return openView("terminal", { settle: 30 });
+        default:
+            return openView(view);
+        }
+    }
+
+    // ---- gathering --------------------------------------------------------------------------------------
+    function clipRect(it, r) {
+        // intersect r (scene coords) with every clipping ancestor
+        let p = it.parent;
+        while (p && r.w > 0 && r.h > 0) {
+            if (p.clip === true) {
+                const o = p.mapToItem(null, 0, 0);
+                const x0 = Math.max(r.x, o.x);
+                const y0 = Math.max(r.y, o.y);
+                const x1 = Math.min(r.x + r.w, o.x + p.width);
+                const y1 = Math.min(r.y + r.h, o.y + p.height);
+                r = { x: x0, y: y0, w: Math.max(0, x1 - x0), h: Math.max(0, y1 - y0) };
+            }
+            p = p.parent;
+        }
+        return r;
+    }
+    function effOpacity(it) {
+        let o = 1.0;
+        for (let p = it; p; p = p.parent)
+            o *= p.opacity;
+        return o;
+    }
+    function collectTexts() {
+        const probes = [];
+        const items = [];
+        const stack = [surface];
+        const winW = win.width;
+        const winH = win.height;
+        while (stack.length) {
+            const it = stack.pop();
+            for (const c of it.children)
+                stack.push(c);
+            if (typeof it.contentWidth !== "number" || typeof it.text !== "string" || it.text.length === 0)
+                continue;
+            if (!it.visible || it.width <= 0 || it.height <= 0)
+                continue;
+            const eo = effOpacity(it);
+            if (eo < 0.02)
+                continue;
+            const cw = Math.min(it.contentWidth, it.width);
+            const ch = Math.min(it.contentHeight, it.height);
+            const ha = it.horizontalAlignment;
+            const va = it.verticalAlignment;
+            const dx = ha === 4 ? (it.width - cw) / 2 : (ha === 2 ? it.width - cw : 0);
+            const dy = va === 128 ? (it.height - ch) / 2 : (va === 64 ? it.height - ch : 0);
+            const o = it.mapToItem(null, dx, dy);
+            let r = clipRect(it, { x: o.x, y: o.y, w: cw, h: ch });
+            r = { x: Math.max(0, r.x), y: Math.max(0, r.y), w: Math.min(r.x + r.w, winW) - Math.max(0, r.x), h: Math.min(r.y + r.h, winH) - Math.max(0, r.y) };
+            if (r.w <= 0 || r.h <= 0)
+                continue;
+            const base = it.mapToItem(null, 0, it.baselineOffset);
+            probes.push({
+                x: Math.round(r.x * 10) / 10, y: Math.round(r.y * 10) / 10, w: Math.round(r.w * 10) / 10, h: Math.round(r.h * 10) / 10,
+                baseline: Math.round(base.y * 10) / 10,
+                text: it.text.length > 48 ? it.text.substring(0, 48) : it.text,
+                color: driver.hex(it.color), opacity: Math.round(eo * 1000) / 1000,
+                px: it.font.pixelSize > 0 ? it.font.pixelSize : Math.round(it.font.pointSize * 4 / 3 * 10) / 10,
+                weight: it.font.weight, family: it.font.family,
+                role: it.objectName !== "" ? it.objectName : (it.activeFocus !== undefined && it.readOnly !== undefined ? "input" : "text")
+            });
+            items.push(it);
+            if (probes.length >= 2000)
+                break;
+        }
+        // stable reading order
+        const order = probes.map((p, i) => i).sort((a, b) => (probes[a].y - probes[b].y) || (probes[a].x - probes[b].x));
+        return { probes: order.map(i => probes[i]), items: order.map(i => items[i]) };
+    }
+    function describe(st, fileName, texts) {
+        const frame = Shell.frame_stats_json ? undefined : undefined;
+        const m = {
+            id: st.id,
+            view: Shell.view,
+            mode: Shell.mode,
+            scheme: Theme.scheme_id,
+            file: fileName,
+            notext: st.id + ".notext.png",
+            window: { w: win.width, h: win.height, dpr: win.screen ? win.screen.devicePixelRatio : 1, offset: null },
+            bbox: [Math.round(Shell.panel_x), Math.round(Shell.panel_y), Math.round(Shell.panel_w), Math.round(Shell.panel_h)],
+            panel: { x: Shell.panel_x, y: Shell.panel_y, w: Shell.panel_w, h: Shell.panel_h },
+            probes: texts.probes,
+            textCount: texts.probes.length
+        };
+        if (texts.probes.length)
+            m.baseline = texts.probes[0].baseline;
+        return m;
+    }
+
+    function capture() {
+        const st = cur;
+        const t = collectTexts();
+        const m = describe(st, st.id + ".png", t);
+        if (!Shell.grab_window_png(outPath(st.id + ".png"))) {
+            meta({ id: st.id, error: "grab_window_png failed" });
+            advance();
+            return;
+        }
+        texts = t.items;
+        hidden = texts.map(it => it.opacity);
+        for (const it of texts)
+            it.opacity = 0;
+        capturePending.meta = m;
+        capturePending.restart();
+    }
+    Timer {
+        id: capturePending
+        property var meta: null
+        interval: 120
+        onTriggered: {
+            const ok = Shell.grab_window_png(driver.outPath(driver.cur.id + ".notext.png"));
+            for (let i = 0; i < driver.texts.length; ++i)
+                driver.texts[i].opacity = driver.hidden[i];
+            driver.texts = [];
+            driver.hidden = [];
+            if (!ok)
+                meta.notext = null;
+            driver.meta(meta);
+            driver.advance();
+        }
+    }
+
+    // ---- state machine ----------------------------------------------------------------------------------
+    function advance() {
+        index += 1;
+        if (index >= states.length) {
+            phase = "measure";
+            ticks = 0;
+            measure.begin();
+            return;
+        }
+        cur = states[index];
+        resetScene();
+        if (cur.id === "morph") {
+            phase = "morph-start";
+            ticks = 0;
+            morphTask.begin();
+            return;
+        }
+        recipe = makeRecipe(cur);
+        const missing = recipe.needs;
+        recipe.setup();
+        phase = "wait";
+        ticks = 0;
+        stable = 0;
+    }
+    function bootReady() {
+        p6 = find(surface, it => typeof it.apps === "function" && typeof it.fixtures === "function");
+        viewData = find(surface, it => it.autoclickerTab !== undefined);
+        cmdPalette = find(surface, it => it.fieldFocused !== undefined && typeof it.searchCommands === "function");
+        monitor = byName("monitorView");
+        processes = byName("processesView");
+        updates = byName("updatesView");
+        ai = byName("aiStatsView");
+        live = byName("agentLiveCards");
+        history = byName("agentHistoryCards");
+        settingsView = find(surface, it => typeof it.jumpToSetting === "function");
+        if (!p6 || !viewData)
+            return false;
+        p6.fixtures();
+        p6.apps();
+        if (ai)
+            ai.fixture = Fixtures.ai(Date.now());
+        return true;
+    }
+
+    Timer {
+        id: tick
+        interval: 50
+        repeat: true
+        running: false
+        onTriggered: {
+            driver.ticks += 1;
+            switch (driver.phase) {
+            case "boot":
+                if (driver.ticks === 1) {
+                    if (driver.plan.scheme && Theme.scheme_id !== driver.plan.scheme)
+                        Theme.select_scheme(driver.plan.scheme);
+                }
+                if (driver.ticks < 14)
+                    return;
+                if (Theme.scheme_id !== driver.plan.scheme && driver.ticks < 100)
+                    return;
+                if (!driver.bootReady()) {
+                    driver.fail("shell objects not found (p6/viewData)");
+                    return;
+                }
+                console.log("PARITY_BOOT scheme=" + Theme.scheme_id + " window=" + driver.win.width + "x" + driver.win.height);
+                driver.phase = "idle";
+                driver.advance();
+                break;
+            case "wait":
+                if (driver.recipe.ready() && !Shell.animating)
+                    driver.stable += 1;
+                else
+                    driver.stable = 0;
+                if (driver.stable >= driver.recipe.settle) {
+                    driver.phase = "capture";
+                    driver.capture();
+                    driver.phase = "capturing";
+                } else if (driver.ticks > 140) {
+                    driver.meta({ id: driver.cur.id, error: "not ready after 7s (view=" + Shell.view + " mode=" + Shell.mode + " animating=" + Shell.animating + ")" });
+                    driver.advance();
+                }
+                break;
+            default:
+                break;
+            }
+        }
+    }
+
+    // Row jumps in Settings are applied a beat after the view is open (the page loads its sections first).
+    Timer {
+        id: reinject
+        property string row: ""
+        interval: 700
+        onTriggered: {
+            if (row === "") {
+                driver.p6.fixtures();
+            } else if (driver.settingsView) {
+                driver.settingsView.jumpToSetting(row);
+            }
+        }
+    }
+
+    // ---- morph ------------------------------------------------------------------------------------------
+    QtObject {
+        id: morphTask
+        property string kind: "open"
+        property int waited: 0
+        property var out: ({ open: {}, close: {} })
+        function begin() {
+            kind = "open";
+            out = { open: {}, close: {}, stepMs: 5 };
+            morphStart.restart();
+        }
+    }
+    Timer {
+        // 1) bring the shell to the right start state (manual stepping, no wall clock)
+        id: morphStart
+        interval: 30
+        repeat: true
+        property int n: 0
+        property bool issued: false
+        function restart() {
+            n = 0;
+            issued = false;
+            driver.win.parityManual = true;
+            if (morphTask.kind === "open") {
+                resetOnce();
+                Shell.collapse();
+            } else {
+                if (Shell.mode !== "large")
+                    Shell.pin_island();
+            }
+            start();
+        }
+        function resetOnce() {
+            if (Shell.palette_open)
+                Shell.report_palette_open(false);
+        }
+        onTriggered: {
+            n += 1;
+            Shell.step(0.016);
+            const open = morphTask.kind === "open";
+            if (!issued) {
+                // wait for the start state to settle, then fire the action
+                const settled = open ? (Shell.mode === "still" && !Shell.animating) : (Shell.mode === "large" && !Shell.animating);
+                if (settled && n > 6) {
+                    issued = true;
+                    n = 0;
+                    if (open)
+                        Shell.pin_island();
+                    else
+                        Shell.collapse();
+                }
+                if (n > 400) {
+                    stop();
+                    driver.win.parityManual = false;
+                    driver.meta({ id: "morph", error: "start state never settled (" + morphTask.kind + ")" });
+                    driver.advance();
+                }
+                return;
+            }
+            // action issued: wait until the animator reports it moving
+            if (Shell.animating || n > 60) {
+                stop();
+                if (!Shell.animating) {
+                    driver.win.parityManual = false;
+                    driver.meta({ id: "morph", error: "shell never started animating (" + morphTask.kind + ")" });
+                    driver.advance();
+                    return;
+                }
+                driver.runMorph();
+            }
+        }
+    }
+    function runMorph() {
+        const kind = morphTask.kind;
+        const stepS = 0.005;
+        let elapsedMs = 0;
+        const files = {};
+        for (const target of morphTimes) {
+            while (elapsedMs < target) {
+                Shell.step(stepS);
+                elapsedMs += 5;
+            }
+            const name = kind + "-" + ("000" + target).slice(-3) + ".png";
+            const ok = Shell.grab_window_png(outPath(name));
+            files[String(target)] = {
+                file: ok ? name : null, actualMs: elapsedMs, mode: Shell.mode, view: Shell.view,
+                panel: [Math.round(Shell.panel_x), Math.round(Shell.panel_y), Math.round(Shell.panel_w), Math.round(Shell.panel_h)],
+                animating: Shell.animating
+            };
+        }
+        morphTask.out[kind] = files;
+        // run it out so the next phase starts settled
+        for (let i = 0; i < 600 && Shell.animating; ++i)
+            Shell.step(0.016);
+        if (kind === "open") {
+            morphTask.kind = "close";
+            morphStart.restart();
+            return;
+        }
+        win.parityManual = false;
+        // morph.png: the fully open frame, so the comparator has the id.png convention too
+        const m = {
+            id: "morph", file: "open-600.png", view: Shell.view, mode: Shell.mode, scheme: Theme.scheme_id,
+            window: { w: win.width, h: win.height, dpr: win.screen ? win.screen.devicePixelRatio : 1, offset: null },
+            bbox: morphTask.out.open["600"].panel, times: morphTimes, stepMs: 5, open: morphTask.out.open, close: morphTask.out.close,
+            note: "fixed 5 ms spring steps (manual); frames are deterministic, not wall-clock"
+        };
+        meta(m);
+        advance();
+    }
+
+    // ---- measurements: idle windows are sampled externally by scripts/parity-qml.py (PARITY_IDLE markers) -
+    QtObject {
+        id: measure
+        property int step: 0
+        property var frames: ({})
+        function begin() {
+            step = 0;
+            if (!driver.plan.measure) {
+                driver.finish();
+                return;
+            }
+            driver.win.parityManual = false;
+            Shell.collapse();
+            measureTimer.restart();
+        }
+    }
+    Timer {
+        id: measureTimer
+        interval: 1000
+        repeat: true
+        property int waited: 0
+        property string name: ""
+        onTriggered: {
+            waited += 1;
+            switch (measure.step) {
+            case 0: // closed: wait to settle, then idle window
+                if (Shell.mode === "still" && !Shell.animating && waited >= 2) {
+                    measure.step = 1;
+                    waited = 0;
+                    console.log("PARITY_IDLE begin closed");
+                }
+                break;
+            case 1:
+                if (waited >= driver.plan.measure.idleSec) {
+                    console.log("PARITY_IDLE end closed");
+                    measure.step = 2;
+                    waited = 0;
+                    Shell.reset_frame_stats();
+                    Shell.pin_island();
+                }
+                break;
+            case 2: // realtime open: frame times
+                if (Shell.mode === "large" && !Shell.animating && waited >= 2) {
+                    measure.frames.open = JSON.parse(Shell.frame_stats_json());
+                    measure.step = 3;
+                    waited = 0;
+                    console.log("PARITY_IDLE begin open");
+                }
+                break;
+            case 3:
+                if (waited >= driver.plan.measure.idleSec) {
+                    console.log("PARITY_IDLE end open");
+                    measure.step = 4;
+                    waited = 0;
+                    Shell.reset_frame_stats();
+                    Shell.collapse();
+                }
+                break;
+            case 4: // realtime close: frame times
+                if (Shell.mode === "still" && !Shell.animating && waited >= 2) {
+                    measure.frames.close = JSON.parse(Shell.frame_stats_json());
+                    measure.step = 5;
+                    stop();
+                    driver.finish();
+                }
+                break;
+            default:
+                break;
+            }
+        }
+    }
+    function finish() {
+        const f = measure.frames;
+        const sum = s => s ? { count: s.count, avgMs: s.avgDeltaMs, maxMs: s.maxDeltaMs, deltasMs: s.deltasMs } : null;
+        console.log("PARITY_FRAMES " + JSON.stringify({ open: sum(f.open), close: sum(f.close) }));
+        console.log("PARITY_DONE");
+        Backend.finish_test(true, "parity capture complete");
+    }
+
+    Component.onCompleted: {
+        if (!plan || !plan.out || !plan.states) {
+            fail("plan unreadable (QML_XHR_ALLOW_FILE_READ=1 and parity-plan.json in cwd)");
+            return;
+        }
+        states = plan.states;
+        tick.start();
+    }
+}

@@ -14,6 +14,24 @@ Window {
     color: "transparent"
     flags: Qt.FramelessWindowHint
 
+    // P9a parity capture: `--test-mode p8-render` plus `parity-plan.json` in the app's cwd (read through
+    // /proc/self/cwd, needs QML_XHR_ALLOW_FILE_READ=1) selects ParityCapture instead of P8ViewTest.
+    // Without the file nothing changes. While parityManual, the capture steps the shell with a fixed dt
+    // instead of FrameAnimation.
+    property bool parityManual: false
+    readonly property var parityPlan: {
+        if (Backend.test_mode !== "p8-render")
+            return null;
+        try {
+            const xhr = new XMLHttpRequest();
+            xhr.open("GET", "file:///proc/self/cwd/parity-plan.json", false);
+            xhr.send();
+            return xhr.responseText ? JSON.parse(xhr.responseText) : null;
+        } catch (e) {
+            return null;
+        }
+    }
+
     LayerShell.Window.layer: LayerShell.Window.LayerOverlay
     LayerShell.Window.anchors: LayerShell.Window.AnchorTop
     LayerShell.Window.exclusionZone: -1
@@ -63,7 +81,7 @@ Window {
         }
 
         FrameAnimation {
-            running: !root.isP3Test && Shell.animating
+            running: !root.isP3Test && Shell.animating && !root.parityManual
             onTriggered: Shell.step(frameTime)
         }
 
@@ -76,8 +94,13 @@ Window {
         }
 
         Loader {
-            active: Backend.test_mode === "p8-render"
+            active: Backend.test_mode === "p8-render" && root.parityPlan === null
             Component.onCompleted: if (active) setSource("views/P8ViewTest.qml", {surface: surface, noticeController: surface.notices})
+        }
+
+        Loader {
+            active: Backend.test_mode === "p8-render" && root.parityPlan !== null
+            Component.onCompleted: if (active) setSource("ParityCapture.qml", {surface: surface, noticeController: surface.notices, win: root, plan: root.parityPlan})
         }
 
         ShellTest {

@@ -2,6 +2,7 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Layouts
 import com.monolith.island 1.0
+import "./views"
 
 Item {
     id: root
@@ -104,6 +105,11 @@ Item {
                 }
 
                 Item { Layout.fillWidth: true }
+
+                VoiceControls {
+                    active: Shell.view === "terminal"
+                    anchorRoot: root
+                }
             }
         }
 
@@ -148,10 +154,11 @@ Item {
                 }
             }
 
-            // Content card skeleton for active view (real views arrive in P5-P10)
+            // Content card skeleton for active view (views migrated incrementally P5-P10)
             Rectangle {
                 id: paneCard
                 anchors.fill: parent
+                visible: Shell.view !== "settings" && Shell.view !== "calendar" && Shell.view !== "quickInfo"
                 radius: 16
                 color: Theme.v_fill
                 border.width: 1
@@ -206,55 +213,6 @@ Item {
                         Item { Layout.fillWidth: true }
                     }
 
-                    // Theme switcher preview on Settings view (exercises all 29 schemes live)
-                    Flow {
-                        visible: Shell.view === "settings"
-                        Layout.fillWidth: true
-                        spacing: 6
-
-                        Repeater {
-                            model: root.schemes
-
-                            delegate: Rectangle {
-                                id: schemeChip
-                                required property var modelData
-                                width: schemeLabelText.implicitWidth + 24
-                                height: 26
-                                radius: 13
-                                color: schemeChip.modelData.id === Theme.scheme_id ? Theme.v_fill_hi : Theme.v_fill_soft
-                                border.width: 1
-                                border.color: schemeChip.modelData.id === Theme.scheme_id ? Theme.accent : Theme.v_stroke
-
-                                Row {
-                                    anchors.centerIn: parent
-                                    spacing: 6
-
-                                    Rectangle {
-                                        width: 10
-                                        height: 10
-                                        radius: 5
-                                        anchors.verticalCenter: parent.verticalCenter
-                                        color: schemeChip.modelData.accent
-                                    }
-                                    Text {
-                                        id: schemeLabelText
-                                        text: schemeChip.modelData.label
-                                        color: Theme.text
-                                        font.family: Theme.font_family
-                                        font.pixelSize: 11
-                                        anchors.verticalCenter: parent.verticalCenter
-                                    }
-                                }
-
-                                MouseArea {
-                                    anchors.fill: parent
-                                    cursorShape: Qt.PointingHandCursor
-                                    onClicked: Theme.select_scheme(schemeChip.modelData.id)
-                                }
-                            }
-                        }
-                    }
-
                     // View launcher chips on Apps view
                     Flow {
                         visible: Shell.view === "launcher"
@@ -293,6 +251,32 @@ Item {
                     }
 
                     Item { Layout.fillHeight: true }
+                }
+            }
+
+            SettingsView {
+                id: settingsView
+                anchors.fill: parent
+                visible: Shell.view === "settings"
+                active: visible
+                anchorRoot: root
+            }
+
+            CalendarView {
+                id: calendarView
+                anchors.fill: parent
+                visible: Shell.view === "calendar"
+                active: visible
+            }
+
+            QuickInfoView {
+                id: quickInfoView
+                anchors.fill: parent
+                visible: Shell.view === "quickInfo"
+                active: visible
+                onOpenWeatherLocationSettings: {
+                    Shell.select_view("settings");
+                    settingsView.jumpToSetting("weatherLocation");
                 }
             }
         }

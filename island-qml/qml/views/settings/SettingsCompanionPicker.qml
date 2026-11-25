@@ -1,0 +1,526 @@
+pragma ComponentBehavior: Bound
+import QtQuick
+import QtQuick.Layouts
+import com.monolith.island 1.0
+
+ColumnLayout {
+    id: root
+
+    property string value: "blob"
+    property bool disabled: false
+
+    signal pickCharacter(string id)
+
+    spacing: 10
+    Layout.fillWidth: true
+
+    property string query: ""
+    property string filterGroup: "All"
+
+    readonly property var groupNames: ["Originals", "Games", "Warhammer 40K", "Fantasy"]
+
+    readonly property var characters: [
+        {
+            id: "blob", name: "Blob", group: "Originals", source: "", viewBox: 16,
+            layers: []
+        },
+        {
+            id: "isaac", name: "Isaac", group: "Games", source: "The Binding of Isaac", viewBox: 18,
+            layers: []
+        },
+        {
+            id: "notchmimic", name: "Null", group: "Originals", source: "", viewBox: 20,
+            layers: []
+        },
+        {
+            id: "companioncube", name: "Companion Cube · Portal", group: "Games", source: "Portal", viewBox: 20,
+            layers: [
+                ["#2c2d33", "M3 2h15v1h-15zM3 3h1v1h-1zM17 3h1v1h-1zM3 4h1v1h-1zM17 4h1v1h-1zM3 5h1v1h-1zM17 5h1v1h-1zM3 6h1v1h-1zM17 6h1v1h-1zM3 7h1v1h-1zM17 7h1v1h-1zM3 8h1v1h-1zM17 8h1v1h-1zM3 9h1v1h-1zM17 9h1v1h-1zM3 10h1v1h-1zM17 10h1v1h-1zM3 11h1v1h-1zM17 11h1v1h-1zM3 12h1v1h-1zM17 12h1v1h-1zM3 13h1v1h-1zM17 13h1v1h-1zM3 14h1v1h-1zM17 14h1v1h-1zM3 15h1v1h-1zM17 15h1v1h-1zM3 16h15v1h-15z"],
+                ["#e6e6ea", "M4 3h4v1h-4zM13 3h4v1h-4zM4 4h4v1h-4zM13 4h4v1h-4zM4 5h3v1h-3zM14 5h3v1h-3zM4 6h2v1h-2zM15 6h2v1h-2zM4 12h2v1h-2zM15 12h2v1h-2zM4 13h3v1h-3zM14 13h3v1h-3zM4 14h4v1h-4zM13 14h4v1h-4zM4 15h4v1h-4zM13 15h4v1h-4z"],
+                ["#b9bac1", "M8 3h1v1h-1zM12 3h1v1h-1zM8 4h1v1h-1zM12 4h1v1h-1zM7 5h1v1h-1zM13 5h1v1h-1zM6 6h1v1h-1zM14 6h1v1h-1zM4 7h2v1h-2zM15 7h2v1h-2zM4 11h2v1h-2zM15 11h2v1h-2zM6 12h1v1h-1zM14 12h1v1h-1zM7 13h1v1h-1zM13 13h1v1h-1zM8 14h1v1h-1zM12 14h1v1h-1zM8 15h1v1h-1zM12 15h1v1h-1z"],
+                ["#6b6d76", "M9 3h1v1h-1zM11 3h1v1h-1zM9 4h1v1h-1zM11 4h1v1h-1zM4 8h2v1h-2zM15 8h2v1h-2zM4 10h2v1h-2zM15 10h2v1h-2zM9 14h1v1h-1zM11 14h1v1h-1zM9 15h1v1h-1zM11 15h1v1h-1z"],
+                ["#e58cb6", "M10 3h1v1h-1zM10 4h1v1h-1zM4 9h2v1h-2zM15 9h2v1h-2zM10 14h1v1h-1zM10 15h1v1h-1z"],
+                ["#8a8c95", "M8 5h1v1h-1zM12 5h1v1h-1zM8 13h1v1h-1zM12 13h1v1h-1z"],
+                ["#5a5c66", "M9 5h3v1h-3zM7 6h2v1h-2zM12 6h2v1h-2zM6 7h1v1h-1zM14 7h1v1h-1zM6 8h1v1h-1zM14 8h1v1h-1zM6 9h1v1h-1zM14 9h1v1h-1zM6 10h1v1h-1zM14 10h1v1h-1zM6 11h1v1h-1zM14 11h1v1h-1zM7 12h2v1h-2zM12 12h2v1h-2zM9 13h3v1h-3z"],
+                ["#f3f1f3", "M9 6h3v1h-3zM7 7h1v1h-1zM10 7h1v1h-1zM13 7h1v1h-1zM7 8h1v1h-1zM13 8h1v1h-1zM7 9h1v1h-1zM13 9h1v1h-1zM7 10h2v1h-2zM12 10h2v1h-2zM7 11h3v1h-3zM11 11h3v1h-3zM9 12h3v1h-3z"],
+                ["#ec6aa6", "M8 7h2v1h-2zM11 7h2v1h-2zM9 8h4v1h-4zM8 9h5v1h-5zM9 10h3v1h-3zM10 11h1v1h-1z"],
+                ["#ffb5d6", "M8 8h1v1h-1z"]
+            ]
+        },
+        {
+            id: "nurgling", name: "Nurgling", group: "Warhammer 40K", source: "Chaos", viewBox: 26,
+            layers: [
+                ["#675839", "M18 1h1v1h-1zM16 2h1v1h-1zM18 2h1v1h-1zM15 3h1v1h-1zM12 5h1v1h-1zM15 5h1v1h-1zM14 6h1v1h-1z"],
+                ["#f3dda4", "M17 2h1v1h-1zM16 3h1v1h-1zM14 4h1v1h-1z"],
+                ["#d8bc82", "M17 3h1v1h-1zM15 4h2v1h-2zM13 5h2v1h-2z"],
+                ["#242b1a", "M18 3h1v1h-1zM9 4h5v1h-5zM17 4h1v1h-1zM7 5h2v1h-2zM16 5h3v1h-3zM6 6h1v1h-1zM19 6h1v1h-1zM5 7h1v1h-1zM21 7h1v1h-1zM4 8h1v1h-1zM21 8h1v1h-1zM4 9h1v1h-1zM22 9h1v1h-1zM3 10h1v1h-1zM23 10h1v1h-1zM3 11h1v1h-1zM23 11h1v1h-1zM3 12h1v1h-1zM23 12h1v1h-1zM3 13h1v1h-1zM22 13h1v1h-1zM2 14h1v1h-1zM22 14h1v1h-1zM2 15h1v1h-1zM22 15h1v1h-1zM1 16h1v1h-1zM23 16h2v1h-2zM1 17h1v1h-1zM5 17h1v1h-1zM21 17h1v1h-1zM24 17h1v1h-1zM2 18h1v1h-1zM4 18h2v1h-2zM21 18h1v1h-1zM23 18h2v1h-2zM4 19h1v1h-1zM22 19h2v1h-2zM4 20h1v1h-1zM23 20h1v1h-1zM4 21h1v1h-1zM23 21h1v1h-1zM4 22h1v1h-1zM23 22h1v1h-1zM5 23h1v1h-1zM22 23h1v1h-1zM4 24h1v1h-1zM8 24h1v1h-1zM18 24h1v1h-1zM23 24h1v1h-1zM4 25h5v1h-5zM10 25h7v1h-7zM18 25h6v1h-6z"],
+                ["#ced378", "M9 5h2v1h-2zM7 6h2v1h-2zM10 6h2v1h-2zM6 7h3v1h-3zM13 7h1v1h-1zM5 8h1v1h-1zM5 9h1v1h-1zM12 9h1v1h-1zM11 10h2v1h-2zM5 12h1v1h-1zM5 13h1v1h-1zM5 14h1v1h-1zM3 15h1v1h-1zM3 16h1v1h-1zM2 17h1v1h-1zM7 17h1v1h-1zM19 17h1v1h-1zM23 17h1v1h-1zM7 18h1v1h-1zM9 18h5v1h-5zM6 19h1v1h-1zM8 19h2v1h-2zM12 19h4v1h-4zM6 20h1v1h-1zM8 20h2v1h-2zM13 20h3v1h-3zM7 21h4v1h-4zM13 21h2v1h-2zM8 22h6v1h-6z"],
+                ["#a8b65b", "M11 5h1v1h-1zM12 6h1v1h-1zM15 6h2v1h-2zM9 7h4v1h-4zM14 7h1v1h-1zM18 7h1v1h-1zM6 8h1v1h-1zM10 8h4v1h-4zM10 9h2v1h-2zM13 9h2v1h-2zM4 10h2v1h-2zM10 10h1v1h-1zM13 10h3v1h-3zM18 10h1v1h-1zM4 11h2v1h-2zM9 11h3v1h-3zM14 11h6v1h-6zM4 12h1v1h-1zM7 12h6v1h-6zM14 12h4v1h-4zM4 13h1v1h-1zM9 13h6v1h-6zM4 14h1v1h-1zM4 15h3v1h-3zM4 16h1v1h-1zM6 16h2v1h-2zM18 16h1v1h-1zM21 16h1v1h-1zM4 17h1v1h-1zM6 17h1v1h-1zM8 17h2v1h-2zM17 17h2v1h-2zM22 17h1v1h-1zM6 18h1v1h-1zM14 18h5v1h-5zM5 19h1v1h-1zM16 19h4v1h-4zM5 20h1v1h-1zM16 20h1v1h-1zM18 20h1v1h-1zM6 21h1v1h-1zM15 21h1v1h-1zM21 21h1v1h-1zM6 22h2v1h-2zM14 22h3v1h-3zM20 22h1v1h-1zM8 23h10v1h-10zM6 24h1v1h-1zM20 24h1v1h-1z"],
+                ["#e9e59d", "M9 6h1v1h-1zM8 18h1v1h-1zM7 19h1v1h-1zM7 20h1v1h-1z"],
+                ["#ad9260", "M13 6h1v1h-1z"],
+                ["#768943", "M17 6h2v1h-2zM19 7h2v1h-2zM19 8h1v1h-1zM19 9h1v1h-1zM21 9h1v1h-1zM16 10h2v1h-2zM19 10h2v1h-2zM7 11h2v1h-2zM22 11h1v1h-1zM13 12h1v1h-1zM22 12h1v1h-1zM3 14h1v1h-1zM21 14h1v1h-1zM19 15h1v1h-1zM21 15h1v1h-1zM2 16h1v1h-1zM17 16h1v1h-1zM19 16h1v1h-1zM22 16h1v1h-1zM3 17h1v1h-1zM16 17h1v1h-1zM20 17h1v1h-1zM19 18h1v1h-1zM20 19h1v1h-1zM21 20h1v1h-1zM5 21h1v1h-1zM16 21h1v1h-1zM18 21h1v1h-1zM5 22h1v1h-1zM18 22h2v1h-2zM7 23h1v1h-1zM18 23h2v1h-2zM11 24h4v1h-4zM19 24h1v1h-1zM22 24h1v1h-1z"],
+                ["#48582d", "M15 7h3v1h-3zM7 8h3v1h-3zM14 8h2v1h-2zM18 8h1v1h-1zM20 8h1v1h-1zM6 9h1v1h-1zM9 9h1v1h-1zM15 9h1v1h-1zM18 9h1v1h-1zM6 10h1v1h-1zM9 10h1v1h-1zM21 10h2v1h-2zM12 11h2v1h-2zM21 11h1v1h-1zM21 12h1v1h-1zM21 13h1v1h-1zM20 14h1v1h-1zM20 15h1v1h-1zM5 16h1v1h-1zM20 16h1v1h-1zM20 18h1v1h-1zM21 19h1v1h-1zM17 20h1v1h-1zM22 20h1v1h-1zM22 21h1v1h-1zM17 22h1v1h-1zM21 22h2v1h-2zM6 23h1v1h-1zM20 23h2v1h-2zM9 24h2v1h-2zM15 24h3v1h-3z"],
+                ["#191b12", "M16 8h1v1h-1zM7 9h1v1h-1zM16 9h2v1h-2zM7 10h2v1h-2z"],
+                ["#ffffff", "M17 8h1v1h-1zM8 9h1v1h-1z"],
+                ["#cb6977", "M20 9h1v1h-1zM14 16h1v1h-1zM11 19h1v1h-1zM11 20h1v1h-1zM19 20h2v1h-2z"],
+                ["#8c4352", "M6 11h1v1h-1zM6 14h1v1h-1zM19 14h1v1h-1zM7 15h1v1h-1zM8 16h1v1h-1zM10 16h1v1h-1zM13 16h1v1h-1zM10 17h1v1h-1zM14 17h2v1h-2zM12 20h1v1h-1zM11 21h2v1h-2zM20 21h1v1h-1z"],
+                ["#43212a", "M20 11h1v1h-1zM6 12h1v1h-1zM18 12h1v1h-1zM6 13h1v1h-1zM8 13h1v1h-1zM15 13h2v1h-2zM20 13h1v1h-1zM9 14h1v1h-1zM18 15h1v1h-1zM15 16h2v1h-2zM11 17h3v1h-3z"],
+                ["#201a17", "M19 12h2v1h-2zM7 13h1v1h-1zM19 13h1v1h-1zM7 14h1v1h-1zM12 14h1v1h-1zM15 14h1v1h-1zM17 14h2v1h-2zM8 15h1v1h-1zM10 15h6v1h-6zM17 15h1v1h-1zM9 16h1v1h-1zM17 21h1v1h-1z"],
+                ["#fff0ce", "M17 13h1v1h-1zM8 14h1v1h-1zM10 14h2v1h-2zM13 14h2v1h-2zM16 15h1v1h-1zM12 16h1v1h-1z"],
+                ["#cfb584", "M18 13h1v1h-1zM16 14h1v1h-1zM9 15h1v1h-1zM11 16h1v1h-1zM3 18h1v1h-1zM22 18h1v1h-1zM5 24h1v1h-1zM7 24h1v1h-1zM21 24h1v1h-1z"],
+                ["#f7dd75", "M10 19h1v1h-1zM19 21h1v1h-1z"],
+                ["#ef9c98", "M10 20h1v1h-1z"]
+            ]
+        },
+        {
+            id: "hollowknight", name: "Hollow Knight", group: "Games", source: "Hollow Knight", viewBox: 26,
+            layers: [
+                ["#fffdf8", "M8 1h1v1h-1zM17 1h1v1h-1zM7 2h1v1h-1zM18 2h1v1h-1zM6 3h1v1h-1zM19 3h1v1h-1zM6 4h1v1h-1zM19 4h1v1h-1zM6 5h1v1h-1zM6 6h1v1h-1zM7 7h1v1h-1zM7 8h1v1h-1zM6 9h1v1h-1zM10 9h1v1h-1zM5 10h2v1h-2zM5 11h1v1h-1z"],
+                ["#23232d", "M9 1h1v1h-1zM16 1h1v1h-1zM8 3h1v1h-1zM17 3h1v1h-1zM5 4h1v1h-1zM20 4h1v1h-1zM5 5h1v1h-1zM20 5h1v1h-1zM5 6h1v1h-1zM20 6h1v1h-1zM6 7h1v1h-1zM19 7h1v1h-1zM6 8h1v1h-1zM11 8h4v1h-4zM19 8h1v1h-1zM5 9h1v1h-1zM20 9h1v1h-1zM4 10h1v1h-1zM21 10h1v1h-1zM4 11h1v1h-1zM21 11h1v1h-1zM4 12h1v1h-1zM21 12h1v1h-1zM4 13h1v1h-1zM21 13h1v1h-1zM4 14h1v1h-1zM21 14h1v1h-1zM5 15h1v1h-1zM20 15h1v1h-1zM6 16h1v1h-1zM19 16h1v1h-1zM7 17h1v1h-1zM17 17h1v1h-1zM9 18h7v1h-7z"],
+                ["#f4f1ea", "M8 2h1v1h-1zM17 2h1v1h-1zM7 3h1v1h-1zM18 3h1v1h-1zM7 4h1v1h-1zM18 4h1v1h-1zM7 5h1v1h-1zM18 5h1v1h-1zM7 6h1v1h-1zM17 6h1v1h-1zM8 7h1v1h-1zM16 7h1v1h-1zM8 8h2v1h-2zM15 8h1v1h-1zM7 9h3v1h-3zM11 9h6v1h-6zM7 10h1v1h-1zM11 10h4v1h-4zM6 11h1v1h-1zM12 11h2v1h-2zM5 12h2v1h-2zM12 12h2v1h-2zM5 13h2v1h-2zM12 13h2v1h-2zM6 14h2v1h-2zM11 14h4v1h-4zM18 14h1v1h-1zM7 15h11v1h-11zM9 16h7v1h-7z"],
+                ["#dedbe4", "M19 5h1v1h-1zM8 6h1v1h-1zM19 6h1v1h-1zM18 7h1v1h-1zM16 8h2v1h-2zM17 9h2v1h-2zM18 10h2v1h-2zM19 11h1v1h-1zM19 12h1v1h-1zM19 13h1v1h-1zM5 14h1v1h-1zM19 14h1v1h-1zM6 15h1v1h-1zM18 15h1v1h-1zM7 16h2v1h-2zM16 16h2v1h-2zM10 17h4v1h-4z"],
+                ["#aaa6b7", "M18 6h1v1h-1zM9 7h1v1h-1zM17 7h1v1h-1zM10 8h1v1h-1zM18 8h1v1h-1zM19 9h1v1h-1zM20 10h1v1h-1zM20 11h1v1h-1zM20 12h1v1h-1zM20 13h1v1h-1zM20 14h1v1h-1zM19 15h1v1h-1zM18 16h1v1h-1zM8 17h2v1h-2zM14 17h3v1h-3z"],
+                ["#504d62", "M8 10h1v1h-1zM15 10h1v1h-1zM7 11h1v1h-1zM14 11h1v1h-1z"],
+                ["#07070b", "M9 10h2v1h-2zM16 10h2v1h-2zM9 11h3v1h-3zM16 11h3v1h-3zM7 12h5v1h-5zM14 12h5v1h-5zM7 13h5v1h-5zM14 13h5v1h-5zM8 14h3v1h-3zM15 14h3v1h-3z"],
+                ["#ffffff", "M8 11h1v1h-1zM15 11h1v1h-1z"],
+                ["#1c1e2b", "M7 18h1v1h-1zM18 18h1v1h-1zM7 19h1v1h-1zM19 19h1v1h-1zM6 20h1v1h-1zM18 20h1v1h-1zM6 21h1v1h-1zM9 21h2v1h-2zM14 21h1v1h-1zM17 21h1v1h-1zM7 22h2v1h-2zM11 22h6v1h-6zM9 24h1v1h-1zM14 24h1v1h-1z"],
+                ["#4e5469", "M8 18h1v1h-1zM16 18h1v1h-1zM9 19h2v1h-2zM12 19h1v1h-1zM14 19h2v1h-2zM8 20h2v1h-2zM13 20h2v1h-2zM7 21h2v1h-2zM11 21h2v1h-2zM10 23h1v1h-1zM15 23h1v1h-1z"],
+                ["#343a50", "M17 18h1v1h-1zM11 19h1v1h-1zM16 19h3v1h-3zM10 20h2v1h-2zM15 20h3v1h-3zM13 21h1v1h-1zM15 21h2v1h-2zM9 23h1v1h-1zM14 23h1v1h-1zM10 24h1v1h-1zM15 24h1v1h-1z"],
+                ["#68738d", "M8 19h1v1h-1zM13 19h1v1h-1zM7 20h1v1h-1zM12 20h1v1h-1z"]
+            ]
+        },
+        {
+            id: "frog", name: "Frog", group: "Originals", source: "", viewBox: 20,
+            layers: [
+                ["#173018", "M4 7h3v1h-3zM13 7h3v1h-3zM3 8h1v1h-1zM7 8h1v1h-1zM12 8h1v1h-1zM16 8h1v1h-1zM2 9h1v1h-1zM8 9h4v1h-4zM17 9h1v1h-1zM2 10h1v1h-1zM17 10h1v1h-1zM2 11h1v1h-1zM17 11h1v1h-1zM2 12h1v1h-1zM17 12h1v1h-1zM2 13h1v1h-1zM17 13h1v1h-1zM2 14h1v1h-1zM17 14h1v1h-1zM3 15h1v1h-1zM16 15h1v1h-1zM3 16h1v1h-1zM16 16h1v1h-1zM2 17h1v1h-1zM5 17h1v1h-1zM14 17h1v1h-1zM17 17h1v1h-1zM2 18h1v1h-1zM6 18h1v1h-1zM13 18h1v1h-1zM17 18h1v1h-1zM3 19h14v1h-14z"],
+                ["#f6f6ee", "M4 8h3v1h-3zM13 8h3v1h-3zM3 9h1v1h-1zM6 9h2v1h-2zM12 9h1v1h-1zM15 9h2v1h-2zM3 10h1v1h-1zM6 10h2v1h-2zM12 10h1v1h-1zM15 10h2v1h-2zM4 11h3v1h-3zM13 11h3v1h-3z"],
+                ["#101010", "M4 9h2v1h-2zM13 9h2v1h-2zM4 10h2v1h-2zM13 10h2v1h-2z"],
+                ["#58b648", "M8 10h4v1h-4zM3 11h1v1h-1zM7 11h2v1h-2zM11 11h2v1h-2zM16 11h1v1h-1zM3 12h6v1h-6zM11 12h6v1h-6zM3 13h1v1h-1zM5 13h10v1h-10zM16 13h1v1h-1zM3 14h2v1h-2zM6 14h8v1h-8zM15 14h2v1h-2zM4 15h2v1h-2zM14 15h2v1h-2zM4 16h3v1h-3zM13 16h3v1h-3zM3 17h1v1h-1zM16 17h1v1h-1zM4 18h1v1h-1zM15 18h1v1h-1z"],
+                ["#86d264", "M9 11h2v1h-2zM9 12h2v1h-2z"],
+                ["#2f6e2b", "M4 13h1v1h-1zM15 13h1v1h-1z"],
+                ["#1d3a1c", "M5 14h1v1h-1zM14 14h1v1h-1zM6 15h8v1h-8z"],
+                ["#d8e7a0", "M7 16h6v1h-6zM6 17h8v1h-8zM7 18h6v1h-6z"],
+                ["#3c8a36", "M4 17h1v1h-1zM15 17h1v1h-1zM3 18h1v1h-1zM5 18h1v1h-1zM14 18h1v1h-1zM16 18h1v1h-1z"]
+            ]
+        },
+        {
+            id: "necronwarrior", name: "Necron Warrior", group: "Warhammer 40K", source: "Necrons", viewBox: 20,
+            layers: [
+                ["#121417", "M7 0h6v1h-6zM5 1h2v1h-2zM13 1h2v1h-2zM4 2h1v1h-1zM15 2h1v1h-1zM4 3h1v1h-1zM15 3h1v1h-1zM3 4h1v1h-1zM16 4h1v1h-1zM3 5h1v1h-1zM16 5h1v1h-1zM3 6h1v1h-1zM16 6h1v1h-1zM3 7h1v1h-1zM16 7h1v1h-1zM4 8h1v1h-1zM15 8h1v1h-1zM5 9h1v1h-1zM7 9h1v1h-1zM9 9h1v1h-1zM11 9h1v1h-1zM14 9h1v1h-1zM5 10h1v1h-1zM7 10h1v1h-1zM9 10h1v1h-1zM11 10h1v1h-1zM14 10h1v1h-1zM6 11h8v1h-8zM8 12h1v1h-1zM11 12h1v1h-1zM2 13h6v1h-6zM12 13h6v1h-6zM1 14h1v1h-1zM7 14h1v1h-1zM12 14h1v1h-1zM18 14h1v1h-1zM0 15h1v1h-1zM7 15h1v1h-1zM12 15h1v1h-1zM19 15h1v1h-1zM0 16h1v1h-1zM6 16h1v1h-1zM13 16h1v1h-1zM19 16h1v1h-1zM1 17h6v1h-6zM13 17h6v1h-6zM6 18h1v1h-1zM13 18h1v1h-1zM6 19h1v1h-1zM13 19h1v1h-1z"],
+                ["#eef1f4", "M7 1h1v1h-1zM5 2h1v1h-1zM2 14h1v1h-1zM1 15h1v1h-1z"],
+                ["#c9cdd2", "M8 1h4v1h-4zM6 2h8v1h-8zM5 3h9v1h-9zM4 4h11v1h-11zM4 5h1v1h-1zM9 5h2v1h-2zM4 6h1v1h-1zM9 6h2v1h-2zM9 7h2v1h-2zM6 8h3v1h-3zM11 8h3v1h-3zM8 9h1v1h-1zM10 9h1v1h-1zM12 9h1v1h-1zM8 10h1v1h-1zM10 10h1v1h-1zM12 10h1v1h-1zM3 14h3v1h-3zM14 14h3v1h-3zM2 15h3v1h-3zM15 15h2v1h-2zM1 16h1v1h-1z"],
+                ["#8d939a", "M12 1h1v1h-1zM14 2h1v1h-1zM14 3h1v1h-1zM15 4h1v1h-1zM15 5h1v1h-1zM15 6h1v1h-1zM4 7h1v1h-1zM5 8h1v1h-1zM6 9h1v1h-1zM6 14h1v1h-1zM13 14h1v1h-1zM17 14h1v1h-1zM5 15h1v1h-1zM14 15h1v1h-1zM17 15h1v1h-1zM2 16h3v1h-3zM15 16h3v1h-3z"],
+                ["#0b0d0f", "M5 5h4v1h-4zM11 5h4v1h-4zM5 6h1v1h-1zM8 6h1v1h-1zM11 6h1v1h-1zM14 6h1v1h-1zM5 7h4v1h-4zM11 7h4v1h-4z"],
+                ["#5cff7a", "M6 6h2v1h-2zM12 6h2v1h-2zM9 16h2v1h-2z"],
+                ["#5a6068", "M15 7h1v1h-1zM14 8h1v1h-1zM13 9h1v1h-1zM6 10h1v1h-1zM13 10h1v1h-1zM9 13h2v1h-2zM8 14h1v1h-1zM11 14h1v1h-1zM6 15h1v1h-1zM13 15h1v1h-1zM18 15h1v1h-1zM5 16h1v1h-1zM7 16h1v1h-1zM12 16h1v1h-1zM14 16h1v1h-1zM18 16h1v1h-1zM7 18h1v1h-1zM12 18h1v1h-1z"],
+                ["#2a2e33", "M9 8h2v1h-2zM9 12h2v1h-2zM8 13h1v1h-1zM11 13h1v1h-1zM9 14h2v1h-2zM8 15h1v1h-1zM11 15h1v1h-1zM8 16h1v1h-1zM11 16h1v1h-1zM7 17h1v1h-1zM9 17h2v1h-2zM12 17h1v1h-1zM8 18h1v1h-1zM11 18h1v1h-1zM7 19h1v1h-1zM9 19h2v1h-2zM12 19h1v1h-1z"],
+                ["#3b4046", "M9 15h2v1h-2zM8 17h1v1h-1zM11 17h1v1h-1zM9 18h2v1h-2zM8 19h1v1h-1zM11 19h1v1h-1z"]
+            ]
+        },
+        {
+            id: "necronoverlord", name: "Necron Overlord", group: "Warhammer 40K", source: "Necrons", viewBox: 20,
+            layers: [
+                ["#121417", "M5 0h8v1h-8zM3 1h2v1h-2zM13 1h2v1h-2zM2 2h1v1h-1zM15 2h1v1h-1zM2 3h1v1h-1zM15 3h1v1h-1zM1 4h1v1h-1zM4 4h10v1h-10zM16 4h1v1h-1zM1 5h1v1h-1zM4 5h1v1h-1zM13 5h1v1h-1zM16 5h1v1h-1zM1 6h1v1h-1zM4 6h1v1h-1zM13 6h1v1h-1zM16 6h1v1h-1zM1 7h1v1h-1zM4 7h1v1h-1zM13 7h1v1h-1zM16 7h1v1h-1zM1 8h1v1h-1zM4 8h1v1h-1zM13 8h1v1h-1zM16 8h1v1h-1zM1 9h1v1h-1zM4 9h1v1h-1zM6 9h1v1h-1zM8 9h1v1h-1zM10 9h1v1h-1zM12 9h2v1h-2zM16 9h1v1h-1zM1 10h1v1h-1zM4 10h1v1h-1zM6 10h6v1h-6zM13 10h1v1h-1zM16 10h1v1h-1zM1 11h1v1h-1zM4 11h1v1h-1zM13 11h1v1h-1zM16 11h1v1h-1zM1 12h1v1h-1zM4 12h4v1h-4zM10 12h4v1h-4zM16 12h1v1h-1zM1 13h1v1h-1zM4 13h1v1h-1zM13 13h1v1h-1zM16 13h1v1h-1zM1 14h5v1h-5zM12 14h5v1h-5zM2 15h1v1h-1zM6 15h6v1h-6zM15 15h1v1h-1zM1 16h1v1h-1zM6 16h1v1h-1zM11 16h1v1h-1zM16 16h1v1h-1zM2 17h5v1h-5zM11 17h5v1h-5zM6 18h6v1h-6z"],
+                ["#e8c04a", "M5 1h3v1h-3zM10 1h3v1h-3zM3 2h2v1h-2zM13 2h2v1h-2zM3 3h11v1h-11zM2 5h2v1h-2zM14 5h1v1h-1zM17 5h1v1h-1zM2 7h2v1h-2zM14 7h1v1h-1zM17 7h1v1h-1zM2 9h2v1h-2zM14 9h1v1h-1zM17 9h1v1h-1zM2 11h2v1h-2zM14 11h1v1h-1zM17 11h1v1h-1zM2 13h2v1h-2zM5 13h1v1h-1zM7 13h1v1h-1zM9 13h1v1h-1zM11 13h1v1h-1zM14 13h1v1h-1zM17 13h1v1h-1zM6 14h1v1h-1zM8 14h1v1h-1zM10 14h1v1h-1z"],
+                ["#1fae3e", "M8 1h2v1h-2zM17 2h1v1h-1zM16 3h1v1h-1zM18 3h1v1h-1zM17 4h1v1h-1z"],
+                ["#2f55b8", "M5 2h8v1h-8zM2 4h2v1h-2zM14 4h1v1h-1zM2 6h2v1h-2zM14 6h1v1h-1zM2 8h2v1h-2zM14 8h1v1h-1zM2 10h2v1h-2zM14 10h1v1h-1zM2 12h2v1h-2zM14 12h1v1h-1zM6 13h1v1h-1zM8 13h1v1h-1zM10 13h1v1h-1zM12 13h1v1h-1zM7 14h1v1h-1zM9 14h1v1h-1zM11 14h1v1h-1z"],
+                ["#a8812a", "M14 3h1v1h-1zM15 5h1v1h-1zM17 6h1v1h-1zM15 7h1v1h-1zM17 8h1v1h-1zM15 9h1v1h-1zM17 10h1v1h-1zM15 11h1v1h-1zM17 12h1v1h-1zM15 13h1v1h-1zM17 14h1v1h-1z"],
+                ["#7dffa0", "M17 3h1v1h-1zM6 6h1v1h-1zM11 6h1v1h-1zM8 16h2v1h-2z"],
+                ["#1e3577", "M15 4h1v1h-1zM15 6h1v1h-1zM15 8h1v1h-1zM15 10h1v1h-1zM15 12h1v1h-1z"],
+                ["#c9cdd2", "M5 5h8v1h-8zM8 6h2v1h-2zM8 7h2v1h-2zM6 8h2v1h-2zM10 8h2v1h-2zM7 9h1v1h-1zM9 9h1v1h-1zM11 9h1v1h-1zM3 15h2v1h-2zM13 15h1v1h-1zM2 16h2v1h-2z"],
+                ["#0b1f12", "M5 6h1v1h-1zM7 6h1v1h-1zM10 6h1v1h-1zM12 6h1v1h-1zM5 7h3v1h-3zM10 7h3v1h-3z"],
+                ["#8d939a", "M5 8h1v1h-1zM5 15h1v1h-1zM12 15h1v1h-1zM14 15h1v1h-1zM4 16h1v1h-1zM13 16h2v1h-2z"],
+                ["#2a2e33", "M8 8h2v1h-2zM8 12h2v1h-2zM7 16h1v1h-1zM10 16h1v1h-1zM7 17h1v1h-1zM10 17h1v1h-1z"],
+                ["#5a6068", "M12 8h1v1h-1zM5 9h1v1h-1zM5 16h1v1h-1zM12 16h1v1h-1zM15 16h1v1h-1zM8 17h2v1h-2z"]
+            ]
+        },
+        {
+            id: "canoptekscarab", name: "Canoptek Scarab", group: "Warhammer 40K", source: "Necrons", viewBox: 20,
+            layers: [
+                ["#121417", "M6 4h8v1h-8zM4 5h2v1h-2zM9 5h2v1h-2zM14 5h2v1h-2zM3 6h1v1h-1zM9 6h2v1h-2zM16 6h1v1h-1zM9 7h2v1h-2zM3 8h1v1h-1zM9 8h2v1h-2zM16 8h1v1h-1zM3 9h1v1h-1zM9 9h2v1h-2zM16 9h1v1h-1zM9 10h2v1h-2zM3 11h14v1h-14zM4 13h1v1h-1zM15 13h1v1h-1zM5 14h10v1h-10z"],
+                ["#eef1f4", "M6 5h1v1h-1zM4 6h1v1h-1z"],
+                ["#c9cdd2", "M7 5h2v1h-2zM11 5h2v1h-2zM5 6h2v1h-2zM8 6h1v1h-1zM11 6h1v1h-1zM13 6h2v1h-2zM4 7h5v1h-5zM11 7h5v1h-5zM4 8h2v1h-2zM7 8h2v1h-2zM11 8h2v1h-2zM14 8h2v1h-2zM5 9h4v1h-4zM11 9h4v1h-4zM6 10h1v1h-1zM13 10h1v1h-1z"],
+                ["#8d939a", "M13 5h1v1h-1zM15 6h1v1h-1zM4 9h1v1h-1zM4 10h2v1h-2zM7 10h2v1h-2z"],
+                ["#3fe063", "M7 6h1v1h-1zM12 6h1v1h-1zM6 8h1v1h-1zM13 8h1v1h-1z"],
+                ["#9aa0a7", "M1 7h3v1h-3zM16 7h3v1h-3zM1 10h3v1h-3zM16 10h3v1h-3zM4 12h1v1h-1zM15 12h1v1h-1zM3 13h1v1h-1zM16 13h1v1h-1zM2 14h1v1h-1zM17 14h1v1h-1zM5 15h2v1h-2zM13 15h2v1h-2zM6 16h2v1h-2zM12 16h2v1h-2z"],
+                ["#5a6068", "M15 9h1v1h-1zM11 10h2v1h-2zM14 10h2v1h-2zM5 12h1v1h-1zM13 12h2v1h-2zM5 13h1v1h-1zM13 13h2v1h-2z"],
+                ["#6a7078", "M6 12h1v1h-1zM6 13h1v1h-1z"],
+                ["#0b0d0f", "M7 12h2v1h-2zM11 12h2v1h-2zM7 13h6v1h-6z"],
+                ["#5cff7a", "M9 12h2v1h-2z"]
+            ]
+        },
+        {
+            id: "eyeofsauron", name: "Eye of Sauron", group: "Fantasy", source: "The Lord of the Rings", viewBox: 26,
+            layers: [
+                ["#8c1204", "M10 0h1v1h-1zM15 0h1v1h-1zM12 1h2v1h-2zM7 3h1v1h-1zM19 3h1v1h-1zM7 14h1v1h-1zM19 14h1v1h-1z"],
+                ["#ca2c06", "M7 1h1v1h-1zM18 1h1v1h-1zM6 2h1v1h-1zM9 2h1v1h-1zM16 2h1v1h-1zM19 2h1v1h-1zM6 3h1v1h-1zM9 3h1v1h-1zM17 3h1v1h-1zM20 3h1v1h-1zM6 4h1v1h-1zM19 4h1v1h-1zM5 5h1v1h-1zM20 5h1v1h-1zM4 6h1v1h-1zM21 6h1v1h-1zM3 7h1v1h-1zM22 7h1v1h-1zM2 8h1v1h-1zM22 8h1v1h-1zM2 9h1v1h-1zM22 9h1v1h-1zM3 10h1v1h-1zM22 10h1v1h-1zM4 11h1v1h-1zM21 11h1v1h-1zM5 12h1v1h-1zM20 12h1v1h-1zM6 13h1v1h-1zM19 13h1v1h-1zM6 14h1v1h-1zM9 14h1v1h-1zM17 14h1v1h-1zM20 14h1v1h-1zM6 15h1v1h-1zM9 15h1v1h-1zM16 15h1v1h-1zM19 15h1v1h-1zM7 16h1v1h-1zM18 16h1v1h-1z"],
+                ["#fc5e08", "M10 1h1v1h-1zM15 1h1v1h-1zM7 2h1v1h-1zM10 2h1v1h-1zM15 2h1v1h-1zM18 2h1v1h-1zM10 3h1v1h-1zM16 3h1v1h-1zM7 4h2v1h-2zM17 4h2v1h-2zM6 5h1v1h-1zM19 5h1v1h-1zM5 6h1v1h-1zM20 6h1v1h-1zM4 7h1v1h-1zM21 7h1v1h-1zM3 8h2v1h-2zM21 8h1v1h-1zM3 9h2v1h-2zM21 9h1v1h-1zM4 10h1v1h-1zM21 10h1v1h-1zM5 11h1v1h-1zM20 11h1v1h-1zM6 12h1v1h-1zM19 12h1v1h-1zM7 13h2v1h-2zM17 13h2v1h-2zM10 14h1v1h-1zM16 14h1v1h-1zM7 15h1v1h-1zM10 15h1v1h-1zM15 15h1v1h-1zM18 15h1v1h-1zM10 16h1v1h-1zM15 16h1v1h-1z"],
+                ["#9097ac", "M2 2h1v1h-1zM23 2h1v1h-1z"],
+                ["#ffa812", "M11 2h1v1h-1zM14 2h1v1h-1zM11 3h1v1h-1zM15 3h1v1h-1zM9 4h1v1h-1zM16 4h1v1h-1zM7 5h1v1h-1zM10 5h1v1h-1zM15 5h1v1h-1zM18 5h1v1h-1zM6 6h1v1h-1zM9 6h1v1h-1zM16 6h1v1h-1zM19 6h1v1h-1zM5 7h1v1h-1zM8 7h1v1h-1zM17 7h1v1h-1zM20 7h1v1h-1zM5 8h1v1h-1zM8 8h1v1h-1zM17 8h1v1h-1zM20 8h1v1h-1zM5 9h1v1h-1zM8 9h1v1h-1zM17 9h1v1h-1zM20 9h1v1h-1zM5 10h1v1h-1zM8 10h1v1h-1zM17 10h1v1h-1zM20 10h1v1h-1zM6 11h1v1h-1zM9 11h1v1h-1zM16 11h1v1h-1zM19 11h1v1h-1zM7 12h1v1h-1zM10 12h1v1h-1zM15 12h1v1h-1zM18 12h1v1h-1zM9 13h1v1h-1zM16 13h1v1h-1zM11 14h1v1h-1zM15 14h1v1h-1zM11 15h1v1h-1zM14 15h1v1h-1z"],
+                ["#585e70", "M2 3h1v1h-1zM23 3h1v1h-1zM1 4h1v1h-1zM24 4h1v1h-1zM1 5h1v1h-1zM24 5h1v1h-1zM1 6h1v1h-1zM24 6h1v1h-1zM1 7h1v1h-1zM24 7h1v1h-1zM3 12h1v1h-1zM22 12h1v1h-1zM3 13h1v1h-1zM22 13h1v1h-1zM4 14h1v1h-1zM21 14h1v1h-1zM4 15h1v1h-1zM21 15h1v1h-1zM4 16h1v1h-1zM21 16h1v1h-1zM5 17h1v1h-1zM20 17h1v1h-1zM5 18h1v1h-1zM20 18h1v1h-1zM4 19h2v1h-2zM19 19h2v1h-2zM4 20h1v1h-1zM21 20h1v1h-1zM3 21h2v1h-2zM22 21h2v1h-2zM3 22h1v1h-1zM22 22h1v1h-1zM2 23h2v1h-2zM23 23h2v1h-2zM2 24h1v1h-1zM23 24h1v1h-1zM2 25h1v1h-1zM23 25h1v1h-1z"],
+                ["#74200a", "M3 3h1v1h-1zM22 3h1v1h-1z"],
+                ["#ffd83c", "M12 3h3v1h-3zM10 4h1v1h-1zM15 4h1v1h-1zM8 5h1v1h-1zM11 5h1v1h-1zM14 5h1v1h-1zM17 5h1v1h-1zM7 6h1v1h-1zM10 6h1v1h-1zM15 6h1v1h-1zM18 6h1v1h-1zM6 7h1v1h-1zM9 7h1v1h-1zM16 7h1v1h-1zM19 7h1v1h-1zM6 8h1v1h-1zM19 8h1v1h-1zM6 9h1v1h-1zM19 9h1v1h-1zM6 10h1v1h-1zM9 10h1v1h-1zM16 10h1v1h-1zM19 10h1v1h-1zM7 11h1v1h-1zM10 11h1v1h-1zM15 11h1v1h-1zM18 11h1v1h-1zM8 12h1v1h-1zM11 12h1v1h-1zM14 12h1v1h-1zM17 12h1v1h-1zM10 13h1v1h-1zM15 13h1v1h-1zM12 14h3v1h-3z"],
+                ["#2c2f3b", "M2 4h1v1h-1zM23 4h1v1h-1zM2 5h1v1h-1zM23 5h1v1h-1zM2 6h1v1h-1zM23 6h1v1h-1zM4 13h1v1h-1zM21 13h1v1h-1zM5 14h1v1h-1zM5 15h1v1h-1zM20 15h1v1h-1zM5 16h2v1h-2zM19 16h2v1h-2zM6 17h1v1h-1zM19 17h1v1h-1zM6 18h1v1h-1zM11 18h1v1h-1zM14 18h1v1h-1zM19 18h1v1h-1zM6 19h2v1h-2zM18 19h1v1h-1zM5 20h1v1h-1zM20 20h1v1h-1zM5 21h1v1h-1zM12 21h2v1h-2zM20 21h2v1h-2zM4 22h1v1h-1zM11 22h4v1h-4zM21 22h1v1h-1zM4 23h1v1h-1zM10 23h2v1h-2zM14 23h2v1h-2zM21 23h2v1h-2zM3 24h1v1h-1zM10 24h2v1h-2zM14 24h2v1h-2zM22 24h1v1h-1zM3 25h1v1h-1zM10 25h2v1h-2zM14 25h2v1h-2zM22 25h1v1h-1z"],
+                ["#181a22", "M3 4h1v1h-1zM22 4h1v1h-1zM3 5h1v1h-1zM22 5h1v1h-1zM20 13h1v1h-1zM8 16h1v1h-1zM17 16h1v1h-1zM7 17h3v1h-3zM16 17h3v1h-3zM7 18h3v1h-3zM12 18h2v1h-2zM16 18h3v1h-3zM8 19h2v1h-2zM16 19h2v1h-2zM6 20h3v1h-3zM17 20h3v1h-3zM6 21h3v1h-3zM17 21h3v1h-3zM5 22h3v1h-3zM18 22h3v1h-3zM5 23h3v1h-3zM18 23h3v1h-3zM4 24h3v1h-3zM19 24h3v1h-3zM4 25h3v1h-3zM19 25h3v1h-3z"],
+                ["#b03610", "M4 4h1v1h-1zM21 4h1v1h-1zM18 14h1v1h-1z"],
+                ["#440602", "M5 4h1v1h-1zM4 5h1v1h-1zM21 5h1v1h-1zM3 6h1v1h-1zM22 6h1v1h-1zM2 7h1v1h-1zM23 7h1v1h-1zM1 8h1v1h-1zM23 8h1v1h-1zM1 9h1v1h-1zM23 9h1v1h-1zM2 10h1v1h-1zM23 10h1v1h-1zM3 11h1v1h-1zM22 11h1v1h-1zM4 12h1v1h-1zM21 12h1v1h-1zM5 13h1v1h-1zM12 16h2v1h-2zM10 17h1v1h-1zM15 17h1v1h-1z"],
+                ["#fff698", "M11 4h4v1h-4zM9 5h1v1h-1zM16 5h1v1h-1zM8 6h1v1h-1zM17 6h1v1h-1zM7 7h1v1h-1zM18 7h1v1h-1zM7 8h1v1h-1zM9 8h1v1h-1zM16 8h1v1h-1zM18 8h1v1h-1zM7 9h1v1h-1zM9 9h1v1h-1zM16 9h1v1h-1zM18 9h1v1h-1zM7 10h1v1h-1zM18 10h1v1h-1zM8 11h1v1h-1zM17 11h1v1h-1zM9 12h1v1h-1zM16 12h1v1h-1zM11 13h4v1h-4z"],
+                ["#ffffff", "M12 5h2v1h-2zM11 6h1v1h-1zM14 6h1v1h-1zM10 7h2v1h-2zM14 7h2v1h-2zM10 8h2v1h-2zM14 8h2v1h-2zM10 9h2v1h-2zM14 9h2v1h-2zM10 10h2v1h-2zM14 10h2v1h-2zM11 11h1v1h-1zM14 11h1v1h-1zM12 12h2v1h-2z"],
+                ["#040102", "M12 6h2v1h-2zM12 7h2v1h-2zM12 8h2v1h-2zM12 9h2v1h-2zM12 10h2v1h-2zM12 11h2v1h-2z"],
+                ["#0c0d12", "M10 18h1v1h-1zM15 18h1v1h-1zM10 19h6v1h-6zM9 20h8v1h-8zM9 21h3v1h-3zM14 21h3v1h-3zM8 22h3v1h-3zM15 22h3v1h-3zM8 23h2v1h-2zM12 23h2v1h-2zM16 23h2v1h-2zM7 24h3v1h-3zM12 24h2v1h-2zM16 24h3v1h-3zM7 25h3v1h-3zM12 25h2v1h-2zM16 25h3v1h-3z"]
+            ]
+        },
+        {
+            id: "mushroom", name: "Mushroom", group: "Games", source: "MapleStory", viewBox: 26,
+            layers: [
+                ["#3b1410", "M10 0h6v1h-6zM8 1h2v1h-2zM16 1h2v1h-2zM6 2h2v1h-2zM17 2h2v1h-2zM5 3h1v1h-1zM19 3h1v1h-1zM4 4h1v1h-1zM20 4h1v1h-1zM3 5h1v1h-1zM21 5h1v1h-1zM2 6h1v1h-1zM23 6h1v1h-1zM2 7h1v1h-1zM23 7h1v1h-1zM1 8h1v1h-1zM24 8h1v1h-1zM1 9h1v1h-1zM24 9h1v1h-1zM0 10h1v1h-1zM25 10h1v1h-1zM0 11h1v1h-1zM25 11h1v1h-1zM0 12h1v1h-1zM25 12h1v1h-1zM0 13h1v1h-1zM25 13h1v1h-1zM1 14h1v1h-1zM24 14h1v1h-1zM2 15h2v1h-2zM22 15h2v1h-2zM3 16h1v1h-1zM22 16h1v1h-1zM2 17h1v1h-1zM23 17h1v1h-1zM2 18h1v1h-1zM23 18h1v1h-1zM2 19h1v1h-1zM23 19h1v1h-1zM2 20h1v1h-1zM23 20h1v1h-1zM2 21h1v1h-1zM23 21h1v1h-1zM3 22h1v1h-1zM22 22h1v1h-1zM4 23h2v1h-2zM20 23h2v1h-2zM6 24h14v1h-14z"],
+                ["#ffb48c", "M10 1h4v1h-4zM9 2h3v1h-3zM8 3h2v1h-2zM7 4h2v1h-2z"],
+                ["#ef4b31", "M14 1h2v1h-2zM12 2h2v1h-2zM16 2h1v1h-1zM12 3h2v1h-2zM17 3h2v1h-2zM12 4h3v1h-3zM17 4h3v1h-3zM4 5h1v1h-1zM11 5h10v1h-10zM3 6h2v1h-2zM10 6h8v1h-8zM20 6h3v1h-3zM3 7h14v1h-14zM20 7h3v1h-3zM2 8h2v1h-2zM7 8h11v1h-11zM20 8h4v1h-4zM2 9h1v1h-1zM8 9h15v1h-15zM1 10h2v1h-2zM8 10h13v1h-13zM1 11h3v1h-3zM7 11h10v1h-10zM19 11h2v1h-2zM2 12h14v1h-14zM20 12h3v1h-3zM3 13h14v1h-14zM19 13h3v1h-3zM8 14h12v1h-12z"],
+                ["#ff8a5c", "M8 2h1v1h-1zM6 3h2v1h-2zM10 3h2v1h-2zM5 4h2v1h-2zM9 4h3v1h-3zM5 5h6v1h-6zM5 6h5v1h-5z"],
+                ["#fffaf0", "M14 2h2v1h-2zM14 3h3v1h-3zM15 4h2v1h-2zM18 6h2v1h-2zM17 7h3v1h-3zM18 8h2v1h-2zM21 10h2v1h-2zM21 11h2v1h-2z"],
+                ["#ff9a86", "M4 8h3v1h-3zM3 9h5v1h-5zM3 10h5v1h-5zM4 11h3v1h-3zM17 11h2v1h-2zM16 12h4v1h-4zM17 13h2v1h-2z"],
+                ["#cf3523", "M23 9h1v1h-1zM23 10h2v1h-2zM23 11h2v1h-2zM1 12h1v1h-1zM23 12h2v1h-2zM1 13h2v1h-2zM22 13h3v1h-3zM3 14h5v1h-5zM20 14h3v1h-3z"],
+                ["#a8261b", "M2 14h1v1h-1zM23 14h1v1h-1zM4 15h1v1h-1zM21 15h1v1h-1z"],
+                ["#7e1d14", "M5 15h16v1h-16z"],
+                ["#ffe6c2", "M4 16h1v1h-1zM7 16h14v1h-14zM3 17h1v1h-1zM6 17h1v1h-1zM9 17h8v1h-8zM19 17h2v1h-2zM3 18h1v1h-1zM5 18h2v1h-2zM9 18h8v1h-8zM19 18h1v1h-1zM3 19h4v1h-4zM9 19h8v1h-8zM19 19h1v1h-1zM3 20h8v1h-8zM12 20h1v1h-1zM14 20h1v1h-1zM16 20h4v1h-4zM4 21h8v1h-8zM13 21h1v1h-1zM15 21h4v1h-4zM5 22h12v1h-12z"],
+                ["#fff5e2", "M5 16h2v1h-2zM4 17h2v1h-2zM4 18h1v1h-1z"],
+                ["#ffcc94", "M21 16h1v1h-1zM21 17h1v1h-1zM20 18h2v1h-2zM20 19h2v1h-2zM20 20h2v1h-2zM3 21h1v1h-1zM19 21h2v1h-2zM4 22h1v1h-1zM17 22h3v1h-3zM6 23h12v1h-12z"],
+                ["#1e1414", "M7 17h1v1h-1zM17 17h1v1h-1zM7 18h2v1h-2zM17 18h2v1h-2zM7 19h2v1h-2zM17 19h2v1h-2z"],
+                ["#ffffff", "M8 17h1v1h-1zM18 17h1v1h-1z"],
+                ["#f2a05a", "M22 17h1v1h-1zM22 18h1v1h-1zM22 19h1v1h-1zM22 20h1v1h-1zM21 21h1v1h-1zM20 22h1v1h-1zM18 23h2v1h-2z"],
+                ["#e86a5c", "M11 20h1v1h-1zM13 20h1v1h-1zM15 20h1v1h-1zM12 21h1v1h-1zM14 21h1v1h-1z"],
+                ["#d97c3c", "M22 21h1v1h-1zM21 22h1v1h-1z"]
+            ]
+        },
+        {
+            id: "sonichu", name: "Sonichu", group: "Games", source: "", viewBox: 20,
+            layers: [
+                ["#121218", "M2 1h2v1h-2zM16 1h2v1h-2zM3 2h2v1h-2zM15 2h2v1h-2zM6 8h1v1h-1zM12 8h1v1h-1zM9 12h2v1h-2zM8 14h4v1h-4z"],
+                ["#feda1a", "M3 3h2v1h-2zM15 3h2v1h-2zM3 4h2v1h-2zM9 4h2v1h-2zM15 4h2v1h-2zM2 5h4v1h-4zM8 5h4v1h-4zM14 5h4v1h-4zM3 6h14v1h-14zM2 7h2v1h-2zM16 7h2v1h-2zM1 8h3v1h-3zM16 8h3v1h-3zM2 9h2v1h-2zM16 9h2v1h-2zM3 10h1v1h-1zM16 10h1v1h-1zM5 11h10v1h-10zM5 12h3v1h-3zM12 12h3v1h-3zM5 13h10v1h-10zM7 14h1v1h-1zM12 14h1v1h-1zM9 16h2v1h-2z"],
+                ["#a6780a", "M9 3h2v1h-2zM2 4h1v1h-1zM8 4h1v1h-1zM11 4h1v1h-1zM17 4h1v1h-1zM1 5h1v1h-1zM7 5h1v1h-1zM12 5h1v1h-1zM18 5h1v1h-1zM2 6h1v1h-1zM17 6h1v1h-1zM1 7h1v1h-1zM9 7h2v1h-2zM18 7h1v1h-1zM9 8h2v1h-2zM1 9h1v1h-1zM9 9h2v1h-2zM18 9h1v1h-1zM2 10h1v1h-1zM9 10h2v1h-2zM17 10h1v1h-1zM1 11h1v1h-1zM18 11h1v1h-1zM1 12h1v1h-1zM8 12h1v1h-1zM11 12h1v1h-1zM18 12h1v1h-1zM2 13h1v1h-1zM17 13h1v1h-1zM6 14h1v1h-1zM13 14h1v1h-1zM7 15h1v1h-1zM12 15h1v1h-1zM8 16h1v1h-1zM11 16h1v1h-1zM9 17h2v1h-2z"],
+                ["#f8f8fc", "M5 7h1v1h-1zM8 7h1v1h-1zM11 7h1v1h-1zM14 7h1v1h-1zM5 8h1v1h-1zM8 8h1v1h-1zM11 8h1v1h-1zM14 8h1v1h-1zM5 9h1v1h-1zM8 9h1v1h-1zM11 9h1v1h-1zM14 9h1v1h-1zM5 10h4v1h-4zM11 10h4v1h-4zM8 15h1v1h-1z"],
+                ["#ffffff", "M6 7h1v1h-1zM12 7h1v1h-1z"],
+                ["#34a838", "M7 7h1v1h-1zM13 7h1v1h-1zM6 9h2v1h-2zM12 9h2v1h-2z"],
+                ["#16181e", "M7 8h1v1h-1zM13 8h1v1h-1z"],
+                ["#9c5424", "M18 10h2v1h-2zM19 11h1v1h-1zM16 13h1v1h-1zM15 14h3v1h-3zM16 15h1v1h-1zM15 16h1v1h-1zM15 17h1v1h-1z"],
+                ["#e82828", "M2 11h2v1h-2zM16 11h2v1h-2zM2 12h2v1h-2zM16 12h2v1h-2z"],
+                ["#e64058", "M9 15h3v1h-3z"],
+                ["#6c3412", "M15 15h1v1h-1zM14 16h1v1h-1zM14 17h1v1h-1z"]
+            ]
+        }
+    ]
+
+    function findChar(cid) {
+        for (let i = 0; i < characters.length; ++i) {
+            if (characters[i].id === cid) return characters[i];
+        }
+        return characters[0];
+    }
+
+    function matchesChar(c) {
+        let q = query.trim().toLowerCase();
+        if (!q) return true;
+        return String(c.name).toLowerCase().indexOf(q) >= 0 ||
+               String(c.group).toLowerCase().indexOf(q) >= 0 ||
+               String(c.source || "").toLowerCase().indexOf(q) >= 0;
+    }
+
+    function searchedChars() {
+        let out = [];
+        for (let i = 0; i < characters.length; ++i) {
+            if (matchesChar(characters[i])) out.push(characters[i]);
+        }
+        return out;
+    }
+
+    function filteredChars() {
+        let searched = searchedChars();
+        if (filterGroup === "All") return searched;
+        let out = [];
+        for (let i = 0; i < searched.length; ++i) {
+            if (searched[i].group === filterGroup) out.push(searched[i]);
+        }
+        return out;
+    }
+
+    function groupCount(gName) {
+        let searched = searchedChars();
+        if (gName === "All") return searched.length;
+        let n = 0;
+        for (let i = 0; i < searched.length; ++i) {
+            if (searched[i].group === gName) n += 1;
+        }
+        return n;
+    }
+
+    function paintCharacter(ctx, width, height, charData, tintColor) {
+        ctx.clearRect(0, 0, width, height);
+        if (!charData) return;
+        let vb = charData.viewBox || 20;
+        let scale = Math.max(1, Math.floor(Math.min(width, height) / vb));
+        let ox = Math.floor((width - vb * scale) / 2);
+        let oy = Math.floor((height - vb * scale) / 2);
+        ctx.save();
+        ctx.translate(ox, oy);
+        ctx.scale(scale, scale);
+
+        if (charData.id === "blob") {
+            ctx.fillStyle = tintColor;
+            ctx.beginPath();
+            ctx.arc(8, 8.5, 7, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.fillStyle = "#171717";
+            ctx.fillRect(5.1, 6.5, 1.9, 3.8);
+            ctx.fillRect(9.0, 6.5, 1.9, 3.8);
+        } else if (charData.id === "isaac") {
+            ctx.fillStyle = "#140606";
+            ctx.beginPath();
+            ctx.ellipse(0.7, 1.2, 16.6, 15.2);
+            ctx.fill();
+            ctx.fillStyle = "#cf9c9b";
+            ctx.beginPath();
+            ctx.ellipse(1.4, 1.8, 15.2, 13.8);
+            ctx.fill();
+            ctx.fillStyle = "#e3c6c5";
+            ctx.beginPath();
+            ctx.ellipse(2.0, 2.1, 14.0, 13.0);
+            ctx.fill();
+            ctx.fillStyle = "#9cc8cc";
+            ctx.fillRect(3.6, 11, 2.7, 4.5);
+            ctx.fillRect(11.7, 11, 2.7, 4.5);
+            ctx.fillStyle = "#140606";
+            ctx.fillRect(2.25, 6.9, 4.5, 4.9);
+            ctx.fillRect(11.25, 6.9, 4.5, 4.9);
+            ctx.fillStyle = "#ffffff";
+            ctx.fillRect(3.2, 7.8, 1.5, 1.5);
+            ctx.fillRect(12.2, 7.8, 1.5, 1.5);
+            ctx.fillStyle = "#140606";
+            ctx.fillRect(7, 11.5, 4, 2.9);
+            ctx.fillStyle = "#ffffff";
+            ctx.fillRect(7.75, 12.9, 2.5, 0.8);
+        } else if (charData.id === "notchmimic") {
+            ctx.fillStyle = "#202025";
+            ctx.strokeStyle = "#777780";
+            ctx.lineWidth = 1;
+            ctx.beginPath();
+            ctx.moveTo(2, 3);
+            ctx.quadraticCurveTo(10, 0, 18, 3);
+            ctx.lineTo(18, 16);
+            ctx.lineTo(2, 16);
+            ctx.closePath();
+            ctx.fill();
+            ctx.stroke();
+            ctx.fillStyle = "#f1ede4";
+            ctx.fillRect(6, 7, 3, 4);
+            ctx.fillRect(12, 7, 3, 4);
+            ctx.fillStyle = "#b7b2a7";
+            ctx.fillRect(0, 14, 2, 4);
+            ctx.fillRect(18, 14, 2, 4);
+        } else if (Array.isArray(charData.layers)) {
+            let re = /M(\d+)\s+(\d+)h(\d+)v(\d+)/g;
+            for (let li = 0; li < charData.layers.length; ++li) {
+                let layer = charData.layers[li];
+                ctx.fillStyle = layer[0];
+                let d = layer[1];
+                re.lastIndex = 0;
+                let m;
+                while ((m = re.exec(d)) !== null) {
+                    ctx.fillRect(parseInt(m[1], 10), parseInt(m[2], 10), parseInt(m[3], 10), parseInt(m[4], 10));
+                }
+            }
+        }
+        ctx.restore();
+    }
+
+    readonly property var selectedChar: findChar(value)
+
+    // Current selected companion hero
+    Rectangle {
+        Layout.fillWidth: true
+        Layout.preferredHeight: 64
+        radius: 12
+        color: Theme.v_fill_soft
+        border.width: 1
+        border.color: Theme.border
+
+        RowLayout {
+            anchors.fill: parent
+            anchors.margins: 10
+            spacing: 12
+
+            Canvas {
+                id: heroCanvas
+                Layout.preferredWidth: 44
+                Layout.preferredHeight: 44
+                property var charObj: root.selectedChar
+                property color tint: Theme.text
+                onCharObjChanged: requestPaint()
+                onTintChanged: requestPaint()
+                onPaint: root.paintCharacter(getContext("2d"), width, height, charObj, tint)
+            }
+
+            ColumnLayout {
+                Layout.fillWidth: true
+                spacing: 2
+
+                Text {
+                    text: root.selectedChar.name
+                    color: Theme.text
+                    font.family: Theme.font_family
+                    font.pixelSize: 13
+                    font.weight: Font.DemiBold
+                }
+
+                Text {
+                    text: root.selectedChar.source ? (root.selectedChar.group + " · " + root.selectedChar.source) : root.selectedChar.group
+                    color: Theme.text_secondary
+                    font.family: Theme.font_family
+                    font.pixelSize: 11
+                }
+            }
+        }
+    }
+
+    // Search + Filter chips
+    RowLayout {
+        Layout.fillWidth: true
+        spacing: 8
+
+        Rectangle {
+            Layout.preferredWidth: 160
+            Layout.preferredHeight: 28
+            radius: 8
+            color: Theme.surface
+            border.width: 1
+            border.color: compSearch.activeFocus ? Theme.primary : Theme.border
+
+            TextInput {
+                id: compSearch
+                anchors.fill: parent
+                anchors.leftMargin: 8
+                anchors.rightMargin: 8
+                verticalAlignment: TextInput.AlignVCenter
+                enabled: !root.disabled
+                text: root.query
+                color: Theme.text
+                font.family: Theme.font_family
+                font.pixelSize: 12
+                onTextEdited: root.query = text
+
+                Text {
+                    visible: compSearch.text === ""
+                    text: "Search companions"
+                    color: Theme.text_hint
+                    font: compSearch.font
+                    anchors.verticalCenter: parent.verticalCenter
+                }
+            }
+        }
+
+        Flow {
+            Layout.fillWidth: true
+            spacing: 4
+
+            Repeater {
+                model: ["All"].concat(root.groupNames)
+                Rectangle {
+                    id: chipItem
+                    required property string modelData
+                    readonly property bool activeChip: root.filterGroup === modelData
+                    height: 24
+                    width: chipLabel.implicitWidth + 14
+                    radius: 12
+                    color: activeChip ? Theme.primary : Theme.v_fill_soft
+                    border.width: 1
+                    border.color: activeChip ? Theme.primary : Theme.border
+                    opacity: root.disabled ? 0.45 : 1.0
+
+                    Text {
+                        id: chipLabel
+                        anchors.centerIn: parent
+                        text: chipItem.modelData + " " + root.groupCount(chipItem.modelData)
+                        color: chipItem.activeChip ? Theme.background : Theme.text_secondary
+                        font.family: Theme.font_family
+                        font.pixelSize: 10
+                        font.weight: Font.Medium
+                    }
+
+                    MouseArea {
+                        anchors.fill: parent
+                        enabled: !root.disabled
+                        cursorShape: enabled ? Qt.PointingHandCursor : Qt.ArrowCursor
+                        onClicked: root.filterGroup = chipItem.modelData
+                    }
+                }
+            }
+        }
+    }
+
+    Text {
+        visible: root.filteredChars().length === 0
+        text: "No companions match"
+        color: Theme.text_secondary
+        font.family: Theme.font_family
+        font.pixelSize: 12
+    }
+
+    GridLayout {
+        Layout.fillWidth: true
+        columns: 3
+        columnSpacing: 8
+        rowSpacing: 8
+        visible: root.filteredChars().length > 0
+
+        Repeater {
+            model: root.filteredChars()
+            Rectangle {
+                id: tile
+                required property var modelData
+                readonly property bool chosen: root.value === modelData.id
+                Layout.fillWidth: true
+                height: 68
+                radius: 10
+                color: chosen ? Theme.v_fill : (tileArea.containsMouse ? Theme.v_hover : Theme.v_fill_soft)
+                border.width: chosen ? 1.5 : 1
+                border.color: chosen ? Theme.primary : Theme.border
+                opacity: root.disabled ? 0.45 : 1.0
+
+                ColumnLayout {
+                    anchors.centerIn: parent
+                    spacing: 4
+
+                    Canvas {
+                        Layout.alignment: Qt.AlignHCenter
+                        Layout.preferredWidth: 34
+                        Layout.preferredHeight: 34
+                        property var charObj: tile.modelData
+                        property color tint: Theme.text
+                        onCharObjChanged: requestPaint()
+                        onTintChanged: requestPaint()
+                        onPaint: root.paintCharacter(getContext("2d"), width, height, charObj, tint)
+                    }
+
+                    Text {
+                        Layout.alignment: Qt.AlignHCenter
+                        Layout.maximumWidth: tile.width - 10
+                        text: tile.modelData.name
+                        color: tile.chosen ? Theme.text : Theme.text_secondary
+                        font.family: Theme.font_family
+                        font.pixelSize: 10
+                        font.weight: tile.chosen ? Font.DemiBold : Font.Normal
+                        elide: Text.ElideRight
+                    }
+                }
+
+                MouseArea {
+                    id: tileArea
+                    anchors.fill: parent
+                    hoverEnabled: true
+                    enabled: !root.disabled
+                    cursorShape: enabled ? Qt.PointingHandCursor : Qt.ArrowCursor
+                    onClicked: root.pickCharacter(tile.modelData.id)
+                }
+            }
+        }
+    }
+}

@@ -79,5 +79,11 @@ Window {
             id: shellTest
             visible: String(Backend.test_mode).indexOf("p4-") === 0
         }
+
+        Loader {
+            id: p7TestLoader
+            active: String(Backend.test_mode).indexOf("p7-") === 0
+            source: "views/P7Test.qml"
+        }
     }
 }

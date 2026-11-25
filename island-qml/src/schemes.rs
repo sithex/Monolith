@@ -662,6 +662,10 @@ pub fn resolve_theme(
 struct SchemeCatalogItem {
     id: &'static str,
     label: &'static str,
+    family: &'static str,
+    group: &'static str,
+    note: &'static str,
+    dots: [&'static str; 3],
     light: bool,
     background: &'static str,
     accent: &'static str,
@@ -671,6 +675,16 @@ struct SchemeCatalogItem {
 }
 
 pub fn schemes_catalog_json() -> String {
+    let community = [
+        "catppuccin",
+        "dracula",
+        "nord",
+        "gruvbox",
+        "tokyonight",
+        "rosepine",
+        "onedark",
+        "solarized",
+    ];
     let items: Vec<SchemeCatalogItem> = SCHEMES
         .iter()
         .map(|s| {
@@ -681,6 +695,14 @@ pub fn schemes_catalog_json() -> String {
             SchemeCatalogItem {
                 id: s.wire_id,
                 label: s.name,
+                family: s.family,
+                group: if community.contains(&s.family) {
+                    "community"
+                } else {
+                    "monolith"
+                },
+                note: s.note,
+                dots: s.dots,
                 light: is_light_hex(bg),
                 background: bg,
                 accent: ac,

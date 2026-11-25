@@ -1,0 +1,1456 @@
+pragma ComponentBehavior: Bound
+import QtQuick
+import QtQuick.Controls
+import QtQuick.Layouts
+import com.monolith.island 1.0
+import "./settings"
+
+Item {
+    id: root
+
+    property bool active: true
+    property string currentTab: "general"
+    property var recentColors: []
+    property Item anchorRoot: root
+
+    signal offsetPreviewChanged(var previewObj, var currentObj)
+
+    SettingsIpc { id: ipc }
+    SettingsModel { id: modelHelper }
+
+    property var settings: ({})
+    property string appearance: Theme.scheme_id
+    property string query: ""
+    property string errorText: ""
+    property var outputs: null
+    property var fonts: null
+    property string fontError: ""
+    property var notificationsList: []
+    property string highlightRowId: ""
+    property bool rulesOpen: false
+    property bool deniedOpen: false
+    property string deniedDraft: ""
+    property bool importOpen: false
+    property string importDraft: ""
+    property string backupStatus: ""
+    property string backupError: ""
+    property string termCmdDraft: ""
+    property string termCmdNotice: ""
+    property string termCmdError: ""
+    property string clipPatternsDraft: ""
+    property string clipPatternsError: ""
+
+    // Two-tap section reset guard state (600ms arm delay, 4000ms auto-expire)
+    property bool resetArmed: false
+    property bool resetReady: false
+    property bool resetBusy: false
+
+    readonly property var flagKeys: ({
+        swipeNavigation: "swipeNavigation", stealth: "stealth", clickSounds: "clickSounds",
+        autostart: "autostart", showInTaskbar: "showInTaskbar", showDate: "showDate",
+        notificationsEnabled: "notificationsEnabled", dnd: "dnd",
+        systemNotificationMirror: "systemNotificationMirror", silenceKdePopups: "silenceKdePopups",
+        notificationSound: "notificationSound", approvalsInNotch: "approvalsInNotch",
+        redactBodies: "redactBodies", gameModeAuto: "gameModeAuto", gameMode: "gameMode",
+        gameModeDnd: "gameModeDnd", gameModeFreezeCompanion: "gameModeFreezeCompanion",
+        gameModePausePollers: "gameModePausePollers", hermesThemeSync: "hermesThemeSync",
+        translucent: "translucent", borderEnabled: "borderEnabled", reduceMotion: "reduceMotion",
+        hardwareMonitor: "hardwareMonitor", clipboardHistory: "clipboardHistory",
+        clipboardPersist: "clipboardPersist", weatherEnabled: "weatherEnabled",
+        batteryAlerts: "batteryAlerts", lyricsEnabled: "lyricsEnabled",
+        equalizerEnabled: "equalizerEnabled", terminalCursorBlink: "terminalCursorBlink"
+    })
+
+    readonly property var stepperKeys: ["terminalScrollback", "clipboardHistorySize", "equalizerBands"]
+
+    function selectTab(tabId) {
+        currentTab = tabId;
+        query = "";
+        disarmReset();
+        loadAuxForTab(tabId);
+        contentScroll.contentY = 0;
+    }
+
+    function jumpToSetting(rowId) {
+        let loc = modelHelper.settingLocation(rowId);
+        if (!loc) return;
+        currentTab = loc.card.tab;
+        query = "";
+        disarmReset();
+        loadAuxForTab(loc.card.tab);
+        highlightRowId = rowId;
+        highlightClearTimer.restart();
+    }
+
+    function disarmReset() {
+        resetArmed = false;
+        resetReady = false;
+        resetArmTimer.stop();
+        resetExpireTimer.stop();
+    }
+
+    function armReset() {
+        resetArmed = true;
+        resetReady = false;
+        resetArmTimer.restart();
+        resetExpireTimer.restart();
+    }
+
+    function confirmSectionReset() {
+        if (!resetArmed || !resetReady || resetBusy) return;
+        resetBusy = true;
+        disarmReset();
+        ipc.invoke("settings_defaults", {}, function(ok, defaults) {
+            if (!ok || !defaults) {
+                root.resetBusy = false;
+                root.errorText = typeof defaults === "string" ? defaults : "Failed to load defaults";
+                return;
+            }
+            let patchObj = modelHelper.sectionResetPatch(root.currentTab, defaults);
+            ipc.invoke("settings_patch", { patch: patchObj }, function(ok2, saved) {
+                root.resetBusy = false;
+                if (!ok2) {
+                    root.errorText = typeof saved === "string" ? saved : "Failed to reset settings";
+                    return;
+                }
+                if (saved) root.syncLocalFromSettings(saved);
+                if (modelHelper.sectionResetsAppearance(root.currentTab) && root.appearance !== "skin") {
+                    Theme.select_scheme("skin");
+                    ipc.invoke("appearance_set", { appearance: "skin" }, function(_a, _b) {});
+                }
+            });
+        });
+    }
+
+    function syncLocalFromSettings(next) {
+        let prevTerm = settings && settings.terminalCommand ? settings.terminalCommand : "";
+        let prevClip = settings && Array.isArray(settings.clipboardDenyPatterns) ? settings.clipboardDenyPatterns.join("\n") : "";
+        settings = next || {};
+        let nextTerm = settings.terminalCommand || "";
+        if (termCmdDraft === prevTerm || termCmdDraft === "") termCmdDraft = nextTerm;
+        let nextClip = Array.isArray(settings.clipboardDenyPatterns) ? settings.clipboardDenyPatterns.join("\n") : "";
+        if (clipPatternsDraft === prevClip || clipPatternsDraft === "") clipPatternsDraft = nextClip;
+    }
+
+    function patchSetting(patchObj, onDone) {
+        errorText = "";
+        ipc.invoke("settings_patch", { patch: patchObj }, function(ok, data) {
+            if (!ok) {
+                root.errorText = typeof data === "string" ? data : "Failed to save setting";
+                if (onDone) onDone(false, data);
+                return;
+            }
+            if (data) root.syncLocalFromSettings(data);
+            if (onDone) onDone(true, data);
+        });
+    }
+
+    function loadAuxForTab(tabId) {
+        if ((tabId === "notch" || tabId === "companion" || tabId === "advanced") && outputs === null) {
+            ipc.invoke("display_outputs", {}, function(ok, data) {
+                root.outputs = (ok && Array.isArray(data)) ? data : [];
+            });
+        }
+        if (tabId === "terminal" && fonts === null) {
+            ipc.invoke("font_families", {}, function(ok, data) {
+                root.fonts = (ok && Array.isArray(data)) ? data : [];
+            });
+        }
+        if (tabId === "notifications") {
+            ipc.invoke("notifications_list", {}, function(ok, data) {
+                if (ok && Array.isArray(data)) root.notificationsList = data;
+            });
+        }
+    }
+
+    function refreshAll() {
+        ipc.invoke("settings_get", {}, function(ok, data) {
+            if (ok && data) root.syncLocalFromSettings(data);
+        });
+        ipc.invoke("visual_get", {}, function(ok, data) {
+            if (ok && data && data.appearance) root.appearance = data.appearance;
+        });
+        loadAuxForTab(currentTab);
+    }
+
+    function seenAppNames() {
+        let out = [];
+        let list = Array.isArray(notificationsList) ? notificationsList : [];
+        for (let i = 0; i < list.length; ++i) {
+            if (list[i] && list[i].appName) out.push(list[i].appName);
+        }
+        let denied = settings && Array.isArray(settings.notificationDeniedApps) ? settings.notificationDeniedApps : [];
+        for (let j = 0; j < denied.length; ++j) out.push(denied[j]);
+        return out;
+    }
+
+    function mutedRulesList() {
+        let rules = settings && Array.isArray(settings.notificationAppRules) ? settings.notificationAppRules : [];
+        let out = [];
+        for (let i = 0; i < rules.length; ++i) {
+            if (rules[i] && !rules[i].popup && !rules[i].sound) out.push(rules[i]);
+        }
+        return out;
+    }
+
+    function unmuteApp(appName) {
+        let rules = settings && Array.isArray(settings.notificationAppRules) ? settings.notificationAppRules : [];
+        let next = [];
+        for (let i = 0; i < rules.length; ++i) {
+            let r = rules[i];
+            if (r.app === appName) {
+                if (r.urgency !== "app" || (r.soundId && r.soundId !== "")) {
+                    next.push({ app: r.app, popup: true, sound: true, soundId: r.soundId || "", urgency: r.urgency || "app" });
+                }
+            } else {
+                next.push(r);
+            }
+        }
+        patchSetting({ notificationAppRules: next });
+    }
+
+    function displayChoices() {
+        let opts = [{ value: "", label: "Default display" }];
+        let seen = { "": true };
+        let outs = Array.isArray(outputs) ? outputs : [];
+        for (let i = 0; i < outs.length; ++i) {
+            if (!seen[outs[i]]) {
+                seen[outs[i]] = true;
+                opts.push({ value: outs[i], label: outs[i] });
+            }
+        }
+        let saved = settings && settings.displayId ? settings.displayId : "";
+        if (saved && !seen[saved]) opts.push({ value: saved, label: saved });
+        return opts;
+    }
+
+    function addRecentColor(hex) {
+        let n = String(hex || "").toUpperCase();
+        if (!/^#[0-9A-F]{6}$/.test(n)) return;
+        let next = [n];
+        for (let i = 0; i < recentColors.length; ++i) {
+            if (recentColors[i] !== n && next.length < 6) next.push(recentColors[i]);
+        }
+        recentColors = next;
+    }
+
+    Connections {
+        target: Backend
+        function onEvent(name, payloadJson) {
+            if (name === "settings-changed") {
+                try {
+                    root.syncLocalFromSettings(JSON.parse(payloadJson));
+                } catch (e) {}
+            } else if (name === "visual-changed") {
+                try {
+                    let vis = JSON.parse(payloadJson);
+                    if (vis && vis.appearance) root.appearance = vis.appearance;
+                } catch (e2) {}
+            }
+        }
+    }
+
+    Timer {
+        id: resetArmTimer
+        interval: 600
+        repeat: false
+        onTriggered: root.resetReady = true
+    }
+
+    Timer {
+        id: resetExpireTimer
+        interval: 4000
+        repeat: false
+        onTriggered: {
+            root.resetArmed = false;
+            root.resetReady = false;
+        }
+    }
+
+    Timer {
+        id: highlightClearTimer
+        interval: 1200
+        repeat: false
+        onTriggered: root.highlightRowId = ""
+    }
+
+    Component.onCompleted: refreshAll()
+    onActiveChanged: if (active) refreshAll()
+
+    // Helper component to render a single Settings row
+    component SettingsRowItem: ColumnLayout {
+        id: rowItem
+        required property var rowSpec
+        property bool rowDisabled: false
+
+        readonly property string rId: rowSpec.id
+        readonly property bool isHighlighted: root.highlightRowId === rId
+        readonly property string primaryKey: (rowSpec.keys && rowSpec.keys.length > 0) ? rowSpec.keys[0] : ""
+        readonly property bool isFlag: root.flagKeys[rId] !== undefined
+        readonly property var rangeTuple: primaryKey && modelHelper.ranges[primaryKey] ? modelHelper.ranges[primaryKey] : null
+        readonly property bool isStepper: root.stepperKeys.indexOf(primaryKey) >= 0
+
+        Layout.fillWidth: true
+        spacing: 6
+        opacity: rowDisabled ? 0.45 : 1.0
+        enabled: !rowDisabled
+
+        Rectangle {
+            Layout.fillWidth: true
+            implicitHeight: innerCol.implicitHeight + (rowItem.isHighlighted ? 8 : 0)
+            radius: 8
+            color: rowItem.isHighlighted ? Theme.v_fill : "transparent"
+            border.width: rowItem.isHighlighted ? 1 : 0
+            border.color: rowItem.isHighlighted ? Theme.primary : "transparent"
+
+            ColumnLayout {
+                id: innerCol
+                anchors.left: parent.left
+                anchors.right: parent.right
+                anchors.top: parent.top
+                anchors.margins: rowItem.isHighlighted ? 4 : 0
+                spacing: 6
+
+                // Main row line
+                RowLayout {
+                    visible: rowItem.rId !== "scheme" && rowItem.rId !== "terminalCommand"
+                    Layout.fillWidth: true
+                    spacing: 12
+
+                    ColumnLayout {
+                        Layout.fillWidth: true
+                        spacing: 2
+
+                        Text {
+                            text: rowItem.rowSpec.label
+                            color: Theme.text
+                            font.family: Theme.font_family
+                            font.pixelSize: 12
+                            font.weight: Font.Medium
+                            Layout.fillWidth: true
+                            wrapMode: Text.WordWrap
+                        }
+
+                        Text {
+                            visible: Boolean(rowItem.rowSpec.hint) || rowItem.rId === "terminalFontFamily" && root.fontError !== ""
+                            text: rowItem.rId === "terminalFontFamily" && root.fontError !== ""
+                                ? root.fontError
+                                : (rowItem.rowSpec.hint || "")
+                            color: (rowItem.rId === "terminalFontFamily" && root.fontError !== "") ? Theme.error : Theme.text_secondary
+                            font.family: Theme.font_family
+                            font.pixelSize: 11
+                            Layout.fillWidth: true
+                            wrapMode: Text.WordWrap
+                        }
+                    }
+
+                    // 1. Boolean flags
+                    SettingsSwitch {
+                        visible: rowItem.isFlag
+                        checked: rowItem.isFlag ? (root.settings[root.flagKeys[rowItem.rId]] === true) : false
+                        controlEnabled: !rowItem.rowDisabled
+                        onToggled: function(val) {
+                            let p = {};
+                            p[root.flagKeys[rowItem.rId]] = val;
+                            root.patchSetting(p);
+                        }
+                    }
+
+                    // 2. Steppers
+                    SettingsStepper {
+                        visible: Boolean(rowItem.rangeTuple) && rowItem.isStepper
+                        minimumValue: rowItem.rangeTuple ? rowItem.rangeTuple[0] : 0
+                        maximumValue: rowItem.rangeTuple ? rowItem.rangeTuple[1] : 100
+                        stepSize: rowItem.rangeTuple ? rowItem.rangeTuple[2] : 1
+                        unit: rowItem.rangeTuple ? rowItem.rangeTuple[3] : ""
+                        controlEnabled: !rowItem.rowDisabled
+                        value: (rowItem.primaryKey && root.settings[rowItem.primaryKey] !== undefined)
+                            ? Number(root.settings[rowItem.primaryKey])
+                            : (rowItem.rangeTuple ? rowItem.rangeTuple[0] : 0)
+                        onCommitted: function(val, isFinal) {
+                            if (isFinal) {
+                                let p = {};
+                                p[rowItem.primaryKey] = val;
+                                root.patchSetting(p);
+                            }
+                        }
+                    }
+
+                    // 3. Ranges
+                    SettingsRange {
+                        visible: Boolean(rowItem.rangeTuple) && !rowItem.isStepper
+                        Layout.preferredWidth: 164
+                        minimumValue: rowItem.rangeTuple ? rowItem.rangeTuple[0] : 0
+                        maximumValue: rowItem.rangeTuple ? rowItem.rangeTuple[1] : 100
+                        stepSize: rowItem.rangeTuple ? rowItem.rangeTuple[2] : 1
+                        unit: rowItem.rangeTuple ? rowItem.rangeTuple[3] : ""
+                        live: rowItem.primaryKey !== "offsetX" && rowItem.primaryKey !== "offsetY"
+                        controlEnabled: !rowItem.rowDisabled
+                        value: (rowItem.primaryKey && root.settings[rowItem.primaryKey] !== undefined)
+                            ? Number(root.settings[rowItem.primaryKey])
+                            : (rowItem.rangeTuple ? rowItem.rangeTuple[0] : 0)
+                        onDrafted: function(v) {
+                            if (rowItem.primaryKey === "offsetX" || rowItem.primaryKey === "offsetY") {
+                                if (v === null) {
+                                    root.offsetPreviewChanged(null, null);
+                                } else {
+                                    let cx = Number(root.settings.offsetX || 0);
+                                    let cy = Number(root.settings.offsetY || 0);
+                                    root.offsetPreviewChanged(
+                                        { x: rowItem.primaryKey === "offsetX" ? v : cx, y: rowItem.primaryKey === "offsetY" ? v : cy },
+                                        { x: cx, y: cy }
+                                    );
+                                }
+                            }
+                        }
+                        onCommitted: function(val, isFinal) {
+                            if (isFinal) {
+                                let p = {};
+                                p[rowItem.primaryKey] = val;
+                                root.patchSetting(p);
+                            }
+                        }
+                    }
+
+                    // 4. Segmented controls
+                    SettingsSegmented {
+                        visible: rowItem.rId === "hourFormat" || rowItem.rId === "weatherUnit" || rowItem.rId === "uiFont" || rowItem.rId === "terminalCursorStyle" || rowItem.rId === "displayBackend"
+                        value: String((rowItem.primaryKey && root.settings[rowItem.primaryKey]) || "")
+                        options: {
+                            if (rowItem.rId === "hourFormat") return [{ value: "h12", label: "12 hour" }, { value: "h24", label: "24 hour" }];
+                            if (rowItem.rId === "weatherUnit") return [{ value: "fahrenheit", label: "Fahrenheit" }, { value: "celsius", label: "Celsius" }];
+                            if (rowItem.rId === "uiFont") return [{ value: "system", label: "System" }, { value: "openrunde", label: "OpenRunde" }];
+                            if (rowItem.rId === "terminalCursorStyle") return [{ value: "block", label: "Block" }, { value: "bar", label: "Bar" }, { value: "underline", label: "Underline" }];
+                            if (rowItem.rId === "displayBackend") return [{ value: "wayland", label: "Wayland" }, { value: "x11", label: "X11" }];
+                            return [];
+                        }
+                        onSelected: function(v) {
+                            let p = {};
+                            p[rowItem.primaryKey] = v;
+                            root.patchSetting(p);
+                        }
+                    }
+
+                    // 5. Display choice dropdown
+                    SettingsDropdown {
+                        visible: rowItem.rId === "displayId"
+                        Layout.preferredWidth: 168
+                        value: (root.settings && root.settings.displayId) ? root.settings.displayId : ""
+                        options: root.displayChoices()
+                        onSelected: function(val) {
+                            root.patchSetting({ displayId: val === "" ? null : val });
+                        }
+                    }
+
+                    // 6. Shortcut recorders
+                    SettingsShortcutRecorder {
+                        visible: rowItem.rId === "openShortcut" || rowItem.rId === "paletteShortcut"
+                        Layout.preferredWidth: 230
+                        label: rowItem.rowSpec.label
+                        value: (rowItem.rId === "openShortcut" ? root.settings.openShortcut : root.settings.paletteShortcut) || ""
+                        anchorRoot: root.anchorRoot
+                        onSaveShortcut: function(sc) {
+                            let p = {};
+                            p[rowItem.rId] = sc;
+                            root.patchSetting(p);
+                        }
+                    }
+
+                    // 7. Terminal font picker
+                    SettingsFontPicker {
+                        visible: rowItem.rId === "terminalFontFamily"
+                        Layout.preferredWidth: 210
+                        label: rowItem.rowSpec.label
+                        value: root.settings.terminalFontFamily || ""
+                        fonts: root.fonts
+                        errorText: root.fontError
+                        anchorRoot: root.anchorRoot
+                        onChangeFont: function(fam) {
+                            root.fontError = "";
+                            root.patchSetting({ terminalFontFamily: fam }, function(ok, msg) {
+                                if (!ok) root.fontError = typeof msg === "string" ? msg : "Invalid font family";
+                            });
+                        }
+                    }
+
+                    // 8. Sound picker
+                    SettingsSoundPicker {
+                        visible: rowItem.rId === "notificationSoundId"
+                        label: rowItem.rowSpec.label
+                        value: root.settings.notificationSoundId || ""
+                        emptyLabel: "Each app's own (default)"
+                        anchorRoot: root.anchorRoot
+                        onChangeSound: function(sid) { root.patchSetting({ notificationSoundId: sid }); }
+                    }
+
+                    // 9. Action links
+                    SettingsButton {
+                        visible: rowItem.rId === "overrides"
+                        text: "Clear overrides"
+                        variant: "quiet"
+                        onClicked: root.patchSetting({ accent: "", background: "", borderColor: "", panelClockColor: "" })
+                    }
+
+                    SettingsButton {
+                        visible: rowItem.rId === "arrangeApps"
+                        text: "Open Apps"
+                        variant: "quiet"
+                        onClicked: Shell.select_view("launcher")
+                    }
+
+                    SettingsButton {
+                        visible: rowItem.rId === "deniedApps"
+                        text: root.deniedOpen ? "Close" : "Edit"
+                        variant: "quiet"
+                        onClicked: {
+                            if (!root.deniedOpen) {
+                                root.deniedDraft = Array.isArray(root.settings.notificationDeniedApps)
+                                    ? root.settings.notificationDeniedApps.join("\n")
+                                    : "";
+                            }
+                            root.deniedOpen = !root.deniedOpen;
+                        }
+                    }
+
+                    SettingsButton {
+                        visible: rowItem.rId === "appRules"
+                        text: root.rulesOpen ? "Close" : "Edit"
+                        variant: "quiet"
+                        onClicked: root.rulesOpen = !root.rulesOpen
+                    }
+
+                    // Muted apps count / inline status
+                    Text {
+                        visible: rowItem.rId === "mutedApps" && root.mutedRulesList().length === 0
+                        text: "No muted apps"
+                        color: Theme.text_hint
+                        font.family: Theme.font_family
+                        font.pixelSize: 11
+                    }
+                }
+
+                // Multi-line or rich inline editors attached under the row line:
+                // 10. Colour scheme picker
+                SchemePicker {
+                    visible: rowItem.rId === "scheme"
+                    Layout.fillWidth: true
+                    value: root.appearance
+                    settings: root.settings
+                    recentColors: root.recentColors
+                    anchorRoot: root.anchorRoot
+                    onPickScheme: function(id) { root.appearance = id; }
+                    onPatchSetting: function(p) { root.patchSetting(p); }
+                    onRecentAdded: function(h) { root.addRecentColor(h); }
+                }
+
+                // 11. Terminal command settings
+                ColumnLayout {
+                    visible: rowItem.rId === "terminalCommand"
+                    Layout.fillWidth: true
+                    spacing: 6
+
+                    Text {
+                        text: "Hermes launch command"
+                        color: Theme.text
+                        font.family: Theme.font_family
+                        font.pixelSize: 12
+                        font.weight: Font.Medium
+                    }
+
+                    Rectangle {
+                        Layout.fillWidth: true
+                        Layout.preferredHeight: 28
+                        radius: 8
+                        color: Theme.surface
+                        border.width: 1
+                        border.color: termCmdInput.activeFocus ? Theme.primary : Theme.border
+
+                        TextInput {
+                            id: termCmdInput
+                            anchors.fill: parent
+                            anchors.leftMargin: 8
+                            anchors.rightMargin: 8
+                            verticalAlignment: TextInput.AlignVCenter
+                            text: root.termCmdDraft
+                            color: Theme.text
+                            font.family: Theme.mono_family
+                            font.pixelSize: 12
+                            onTextEdited: {
+                                root.termCmdDraft = text;
+                                root.termCmdError = "";
+                                root.termCmdNotice = "";
+                            }
+
+                            Text {
+                                visible: termCmdInput.text === ""
+                                text: "Built-in Hermes TUI launcher"
+                                color: Theme.text_hint
+                                font: termCmdInput.font
+                                anchors.verticalCenter: parent.verticalCenter
+                            }
+                        }
+                    }
+
+                    Flow {
+                        Layout.fillWidth: true
+                        spacing: 6
+                        Repeater {
+                            model: ["hermes", "hermes --tui", "hermes --cli", "hermes-local"]
+                            SettingsButton {
+                                required property string modelData
+                                text: modelData
+                                variant: "secondary"
+                                onClicked: {
+                                    root.termCmdDraft = modelData;
+                                    root.termCmdError = "";
+                                    root.termCmdNotice = "";
+                                }
+                            }
+                        }
+                    }
+
+                    Text {
+                        text: "Leave blank for the built-in launcher. Applies to the next terminal session."
+                        color: Theme.text_secondary
+                        font.family: Theme.font_family
+                        font.pixelSize: 11
+                        wrapMode: Text.WordWrap
+                        Layout.fillWidth: true
+                    }
+
+                    RowLayout {
+                        Layout.fillWidth: true
+                        spacing: 8
+                        SettingsButton {
+                            text: "Save command"
+                            variant: "primary"
+                            controlEnabled: !(root.termCmdDraft === (root.settings.terminalCommand || ""))
+                            onClicked: {
+                                root.termCmdError = "";
+                                root.termCmdNotice = "";
+                                root.patchSetting({ terminalCommand: root.termCmdDraft }, function(ok, msg) {
+                                    if (ok) root.termCmdNotice = "Saved. Applies to the next terminal session.";
+                                    else root.termCmdError = typeof msg === "string" ? msg : "Failed to save command";
+                                });
+                            }
+                        }
+                        SettingsButton {
+                            text: "Reset to built-in"
+                            variant: "quiet"
+                            controlEnabled: !((root.settings.terminalCommand || "") === "" && root.termCmdDraft === "")
+                            onClicked: {
+                                root.termCmdDraft = "";
+                                root.patchSetting({ terminalCommand: "" }, function(ok, _m) {
+                                    if (ok) root.termCmdNotice = "Reset to built-in launcher.";
+                                });
+                            }
+                        }
+                        Text {
+                            visible: root.termCmdNotice !== ""
+                            text: root.termCmdNotice
+                            color: Theme.text_secondary
+                            font.family: Theme.font_family
+                            font.pixelSize: 11
+                        }
+                    }
+
+                    Text {
+                        visible: root.termCmdError !== ""
+                        text: root.termCmdError
+                        color: Theme.error
+                        font.family: Theme.font_family
+                        font.pixelSize: 11
+                    }
+                }
+
+                // 12. Denied notification apps inline editor
+                ColumnLayout {
+                    visible: rowItem.rId === "deniedApps" && root.deniedOpen
+                    Layout.fillWidth: true
+                    spacing: 6
+
+                    Rectangle {
+                        Layout.fillWidth: true
+                        Layout.preferredHeight: 82
+                        radius: 8
+                        color: Theme.surface
+                        border.width: 1
+                        border.color: deniedArea.activeFocus ? Theme.primary : Theme.border
+
+                        Flickable {
+                            anchors.fill: parent
+                            anchors.margins: 6
+                            contentWidth: width
+                            contentHeight: deniedArea.contentHeight
+                            clip: true
+
+                            TextEdit {
+                                id: deniedArea
+                                width: parent.width
+                                height: Math.max(70, contentHeight)
+                                text: root.deniedDraft
+                                color: Theme.text
+                                font.family: Theme.mono_family
+                                font.pixelSize: 11
+                                onTextChanged: root.deniedDraft = text
+                            }
+                        }
+                    }
+
+                    RowLayout {
+                        Layout.fillWidth: true
+                        Text { text: "Exact names, one per line"; color: Theme.text_hint; font.family: Theme.font_family; font.pixelSize: 11; Layout.fillWidth: true }
+                        SettingsButton {
+                            text: "Save"
+                            variant: "primary"
+                            onClicked: {
+                                let list = root.deniedDraft === "" ? [] : root.deniedDraft.split("\n").filter(function(l) { return l !== ""; });
+                                root.patchSetting({ notificationDeniedApps: list });
+                                root.deniedOpen = false;
+                            }
+                        }
+                    }
+                }
+
+                // 13. Muted apps quick-unmute list
+                Flow {
+                    visible: rowItem.rId === "mutedApps" && root.mutedRulesList().length > 0
+                    Layout.fillWidth: true
+                    spacing: 6
+
+                    Repeater {
+                        model: root.mutedRulesList()
+                        Rectangle {
+                            id: mutedPill
+                            required property var modelData
+                            height: 26
+                            width: mutedRow.implicitWidth + 14
+                            radius: 13
+                            color: Theme.surface
+                            border.width: 1
+                            border.color: Theme.border
+
+                            Row {
+                                id: mutedRow
+                                anchors.centerIn: parent
+                                spacing: 6
+                                Text {
+                                    text: mutedPill.modelData.app
+                                    color: Theme.text
+                                    font.family: Theme.font_family
+                                    font.pixelSize: 11
+                                    anchors.verticalCenter: parent.verticalCenter
+                                }
+                                SettingsButton {
+                                    text: "Unmute"
+                                    variant: "quiet"
+                                    onClicked: root.unmuteApp(mutedPill.modelData.app)
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // 14. Per-app notification rules editor
+                SettingsAppRulesEditor {
+                    visible: rowItem.rId === "appRules" && root.rulesOpen
+                    Layout.fillWidth: true
+                    rules: Array.isArray(root.settings.notificationAppRules) ? root.settings.notificationAppRules : []
+                    seenApps: root.seenAppNames()
+                    globalSound: root.settings.notificationSoundId || ""
+                    anchorRoot: root.anchorRoot
+                    onSaveRules: function(nextRules) { root.patchSetting({ notificationAppRules: nextRules }); }
+                }
+
+                // 15. Clipboard deny patterns
+                ColumnLayout {
+                    visible: rowItem.rId === "clipboardDenyPatterns"
+                    Layout.fillWidth: true
+                    spacing: 6
+
+                    Rectangle {
+                        Layout.fillWidth: true
+                        Layout.preferredHeight: 68
+                        radius: 8
+                        color: Theme.surface
+                        border.width: 1
+                        border.color: clipEdit.activeFocus ? Theme.primary : Theme.border
+
+                        Flickable {
+                            anchors.fill: parent
+                            anchors.margins: 6
+                            contentWidth: width
+                            contentHeight: clipEdit.contentHeight
+                            clip: true
+
+                            TextEdit {
+                                id: clipEdit
+                                width: parent.width
+                                height: Math.max(54, contentHeight)
+                                text: root.clipPatternsDraft
+                                color: Theme.text
+                                font.family: Theme.mono_family
+                                font.pixelSize: 11
+                                onTextChanged: {
+                                    root.clipPatternsDraft = text;
+                                    root.clipPatternsError = "";
+                                }
+                            }
+                        }
+                    }
+
+                    RowLayout {
+                        Layout.fillWidth: true
+                        Text {
+                            visible: root.clipPatternsError !== ""
+                            text: root.clipPatternsError
+                            color: Theme.error
+                            font.family: Theme.font_family
+                            font.pixelSize: 11
+                            Layout.fillWidth: true
+                        }
+                        Item { visible: root.clipPatternsError === ""; Layout.fillWidth: true }
+                        SettingsButton {
+                            text: "Save patterns"
+                            variant: "secondary"
+                            onClicked: {
+                                let list = root.clipPatternsDraft === "" ? [] : root.clipPatternsDraft.split("\n");
+                                root.patchSetting({ clipboardDenyPatterns: list }, function(ok, msg) {
+                                    if (!ok) root.clipPatternsError = typeof msg === "string" ? msg : "Invalid pattern";
+                                });
+                            }
+                        }
+                    }
+                }
+
+                // 16. Weather location picker
+                SettingsWeatherLocation {
+                    visible: rowItem.rId === "weatherLocation"
+                    Layout.fillWidth: true
+                    value: root.settings.weatherLocation || null
+                    onSavePlace: function(place) { root.patchSetting({ weatherLocation: place }); }
+                }
+            }
+        }
+    }
+
+    ColumnLayout {
+        anchors.fill: parent
+        spacing: 10
+
+        // Search input bar
+        Rectangle {
+            Layout.fillWidth: true
+            Layout.preferredHeight: 32
+            radius: 10
+            color: Theme.v_fill_soft
+            border.width: 1
+            border.color: searchInput.activeFocus ? Theme.primary : Theme.border
+
+            RowLayout {
+                anchors.fill: parent
+                anchors.leftMargin: 10
+                anchors.rightMargin: 8
+                spacing: 6
+
+                IslandIcon { name: "search"; size: 13; tintColor: Theme.text_hint }
+
+                TextInput {
+                    id: searchInput
+                    Layout.fillWidth: true
+                    text: root.query
+                    color: Theme.text
+                    font.family: Theme.font_family
+                    font.pixelSize: 12
+                    verticalAlignment: TextInput.AlignVCenter
+                    onTextEdited: root.query = text
+                    Keys.onEscapePressed: function(event) {
+                        if (root.query !== "") {
+                            root.query = "";
+                            event.accepted = true;
+                        }
+                    }
+
+                    Text {
+                        visible: searchInput.text === ""
+                        text: "Search all settings"
+                        color: Theme.text_hint
+                        font: searchInput.font
+                        anchors.verticalCenter: parent.verticalCenter
+                    }
+                }
+
+                SettingsButton {
+                    visible: root.query !== ""
+                    text: "✕"
+                    variant: "quiet"
+                    onClicked: root.query = ""
+                }
+            }
+        }
+
+        Text {
+            visible: root.errorText !== ""
+            text: root.errorText
+            color: Theme.error
+            font.family: Theme.font_family
+            font.pixelSize: 11
+            wrapMode: Text.WordWrap
+            Layout.fillWidth: true
+        }
+
+        // Narrow horizontal section strip when panel width <= 420
+        Flow {
+            visible: root.width <= 420
+            Layout.fillWidth: true
+            spacing: 4
+
+            Repeater {
+                model: modelHelper.sections
+                Rectangle {
+                    id: compactTab
+                    required property var modelData
+                    readonly property bool selected: root.currentTab === modelData.id && root.query.trim() === ""
+                    height: 26
+                    width: compactRow.implicitWidth + 14
+                    radius: 8
+                    color: selected ? Theme.v_fill : Theme.v_fill_soft
+                    border.width: 1
+                    border.color: selected ? Theme.primary : Theme.border
+
+                    Row {
+                        id: compactRow
+                        anchors.centerIn: parent
+                        spacing: 4
+                        SettingsSectionIcon {
+                            section: compactTab.modelData.id
+                            size: 12
+                            tintColor: compactTab.selected ? Theme.primary : Theme.text_secondary
+                            anchors.verticalCenter: parent.verticalCenter
+                        }
+                        Text {
+                            text: compactTab.modelData.name
+                            color: compactTab.selected ? Theme.text : Theme.text_secondary
+                            font.family: Theme.font_family
+                            font.pixelSize: 11
+                            anchors.verticalCenter: parent.verticalCenter
+                        }
+                    }
+
+                    MouseArea {
+                        anchors.fill: parent
+                        cursorShape: Qt.PointingHandCursor
+                        onClicked: root.selectTab(compactTab.modelData.id)
+                    }
+                }
+            }
+        }
+
+        // Main two-column split: labeled rail + scrollable content
+        RowLayout {
+            Layout.fillWidth: true
+            Layout.fillHeight: true
+            spacing: 12
+
+            // 144px fixed-width labeled section rail
+            ColumnLayout {
+                visible: root.width > 420
+                Layout.preferredWidth: 144
+                Layout.minimumWidth: 144
+                Layout.maximumWidth: 144
+                Layout.fillWidth: false
+                Layout.alignment: Qt.AlignTop
+                spacing: 3
+
+                Repeater {
+                    model: modelHelper.sections
+                    Rectangle {
+                        id: railBtn
+                        required property var modelData
+                        readonly property bool selected: root.currentTab === modelData.id && root.query.trim() === ""
+                        Layout.fillWidth: true
+                        height: 30
+                        radius: 8
+                        color: selected ? Theme.v_fill : (railArea.containsMouse ? Theme.v_hover : "transparent")
+                        border.width: selected ? 1 : 0
+                        border.color: selected ? Theme.v_stroke : "transparent"
+
+                        RowLayout {
+                            anchors.fill: parent
+                            anchors.leftMargin: 9
+                            anchors.rightMargin: 9
+                            spacing: 8
+
+                            SettingsSectionIcon {
+                                section: railBtn.modelData.id
+                                size: 14
+                                tintColor: railBtn.selected ? Theme.primary : Theme.text_secondary
+                            }
+
+                            Text {
+                                text: railBtn.modelData.name
+                                color: railBtn.selected ? Theme.text : Theme.text_secondary
+                                font.family: Theme.font_family
+                                font.pixelSize: 12
+                                font.weight: railBtn.selected ? Font.DemiBold : Font.Medium
+                                elide: Text.ElideRight
+                                Layout.fillWidth: true
+                            }
+                        }
+
+                        MouseArea {
+                            id: railArea
+                            anchors.fill: parent
+                            hoverEnabled: true
+                            cursorShape: Qt.PointingHandCursor
+                            onClicked: root.selectTab(railBtn.modelData.id)
+                        }
+                    }
+                }
+            }
+
+            // Right scrollable content pane
+            Flickable {
+                id: contentScroll
+                Layout.fillWidth: true
+                Layout.minimumWidth: 120
+                Layout.preferredWidth: 420
+                Layout.fillHeight: true
+                clip: true
+                contentWidth: width
+                contentHeight: contentCol.implicitHeight + 12
+
+                ScrollBar.vertical: ScrollBar {
+                    policy: ScrollBar.AsNeeded
+                }
+
+                ColumnLayout {
+                    id: contentCol
+                    width: contentScroll.width - 6
+                    spacing: 10
+
+                    readonly property bool searching: modelHelper.normalizeText(root.query) !== ""
+                    readonly property var searchResults: searching ? modelHelper.searchRows(root.query) : []
+
+                    // ── SEARCH RESULTS VIEW ──────────────────────────────
+                    ColumnLayout {
+                        visible: contentCol.searching
+                        Layout.fillWidth: true
+                        spacing: 10
+
+                        Text {
+                            visible: contentCol.searchResults.length === 0
+                            text: "No settings match “" + root.query.trim() + "”"
+                            color: Theme.text_secondary
+                            font.family: Theme.font_family
+                            font.pixelSize: 12
+                        }
+
+                        Repeater {
+                            model: contentCol.searchResults
+                            Rectangle {
+                                id: resGroup
+                                required property var modelData
+                                Layout.fillWidth: true
+                                implicitHeight: resCol.implicitHeight + 20
+                                radius: 14
+                                color: Theme.v_fill_soft
+                                border.width: 1
+                                border.color: Theme.border
+
+                                ColumnLayout {
+                                    id: resCol
+                                    anchors.fill: parent
+                                    anchors.margins: 10
+                                    spacing: 6
+
+                                    Text {
+                                        text: modelHelper.sectionName(resGroup.modelData.card.tab) + " · " + resGroup.modelData.card.title
+                                        color: Theme.text_hint
+                                        font.family: Theme.font_family
+                                        font.pixelSize: 10
+                                        font.weight: Font.DemiBold
+                                    }
+
+                                    Repeater {
+                                        model: resGroup.modelData.rows
+                                        Rectangle {
+                                            id: resRow
+                                            required property var modelData
+                                            Layout.fillWidth: true
+                                            implicitHeight: rrCol.implicitHeight + 10
+                                            radius: 8
+                                            color: rrArea.containsMouse ? Theme.v_hover : Theme.surface
+
+                                            ColumnLayout {
+                                                id: rrCol
+                                                anchors.fill: parent
+                                                anchors.margins: 6
+                                                spacing: 2
+
+                                                Text {
+                                                    text: resRow.modelData.label
+                                                    color: Theme.text
+                                                    font.family: Theme.font_family
+                                                    font.pixelSize: 12
+                                                    font.weight: Font.Medium
+                                                }
+                                                Text {
+                                                    visible: Boolean(resRow.modelData.hint)
+                                                    text: resRow.modelData.hint || ""
+                                                    color: Theme.text_secondary
+                                                    font.family: Theme.font_family
+                                                    font.pixelSize: 11
+                                                    wrapMode: Text.WordWrap
+                                                    Layout.fillWidth: true
+                                                }
+                                            }
+
+                                            MouseArea {
+                                                id: rrArea
+                                                anchors.fill: parent
+                                                hoverEnabled: true
+                                                cursorShape: Qt.PointingHandCursor
+                                                onClicked: root.jumpToSetting(resRow.modelData.id)
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    // ── ACTIVE SECTION VIEW ──────────────────────────────
+                    ColumnLayout {
+                        visible: !contentCol.searching
+                        Layout.fillWidth: true
+                        spacing: 10
+
+                        // Section header + two-tap SectionReset
+                        RowLayout {
+                            Layout.fillWidth: true
+                            spacing: 8
+
+                            Text {
+                                text: modelHelper.sectionName(root.currentTab)
+                                color: Theme.text
+                                font.family: Theme.font_family
+                                font.pixelSize: 14
+                                font.weight: Font.DemiBold
+                                Layout.fillWidth: true
+                            }
+
+                            RowLayout {
+                                visible: modelHelper.sectionKeys(root.currentTab).length > 0
+                                spacing: 6
+
+                                Text {
+                                    visible: root.resetArmed
+                                    text: "Reset all " + modelHelper.sectionName(root.currentTab) + " settings?"
+                                    color: Theme.error
+                                    font.family: Theme.font_family
+                                    font.pixelSize: 11
+                                }
+
+                                SettingsButton {
+                                    visible: root.resetArmed
+                                    text: root.resetBusy ? "Resetting…" : "Confirm"
+                                    variant: "danger"
+                                    controlEnabled: !(root.resetBusy || !root.resetReady)
+                                    onClicked: root.confirmSectionReset()
+                                }
+
+                                SettingsButton {
+                                    visible: root.resetArmed
+                                    text: "Cancel"
+                                    variant: "quiet"
+                                    onClicked: root.disarmReset()
+                                }
+
+                                SettingsButton {
+                                    visible: !root.resetArmed
+                                    text: "Reset section"
+                                    variant: "quiet"
+                                    controlEnabled: !root.resetBusy
+                                    onClicked: root.armReset()
+                                }
+                            }
+                        }
+
+                        // Cards of the active section
+                        Repeater {
+                            model: modelHelper.cards.filter(function(c) { return c.tab === root.currentTab; })
+
+                            Item {
+                                id: cardHolder
+                                required property var modelData
+                                Layout.fillWidth: true
+                                implicitHeight: {
+                                    if (modelData.id === "notch" || modelData.id === "companion") return notchComp.implicitHeight;
+                                    if (modelData.id === "layoutEditor") return layoutComp.implicitHeight;
+                                    return stdCard.implicitHeight;
+                                }
+
+                                SettingsNotchControls {
+                                    id: notchComp
+                                    visible: cardHolder.modelData.id === "notch" || cardHolder.modelData.id === "companion"
+                                    width: parent.width
+                                    cardId: cardHolder.modelData.id
+                                    label: cardHolder.modelData.title
+                                    showNote: cardHolder.modelData.id === "notch"
+                                    settings: root.settings
+                                    outputs: root.outputs
+                                    recentColors: root.recentColors
+                                    anchorRoot: root.anchorRoot
+                                    highlightRowId: root.highlightRowId
+                                    onPatchSetting: function(p) { root.patchSetting(p); }
+                                    onRecentAdded: function(h) { root.addRecentColor(h); }
+                                }
+
+                                LayoutEditor {
+                                    id: layoutComp
+                                    visible: cardHolder.modelData.id === "layoutEditor"
+                                    width: parent.width
+                                    anchorRoot: root.anchorRoot
+                                }
+
+                                Rectangle {
+                                    id: stdCard
+                                    visible: cardHolder.modelData.id !== "notch" && cardHolder.modelData.id !== "companion" && cardHolder.modelData.id !== "layoutEditor"
+                                    width: parent.width
+                                    implicitHeight: stdCol.implicitHeight + 24
+                                    radius: 14
+                                    color: Theme.v_fill_soft
+                                    border.width: 1
+                                    border.color: Theme.border
+
+                                    ColumnLayout {
+                                        id: stdCol
+                                        anchors.left: parent.left
+                                        anchors.right: parent.right
+                                        anchors.top: parent.top
+                                        anchors.margins: 12
+                                        spacing: 10
+
+                                        Text {
+                                            visible: !modelHelper.titleRepeats(cardHolder.modelData)
+                                            text: cardHolder.modelData.title
+                                            color: Theme.text
+                                            font.family: Theme.font_family
+                                            font.pixelSize: 13
+                                            font.weight: Font.DemiBold
+                                            Layout.fillWidth: true
+                                        }
+
+                                        // Backup card specialized content
+                                        ColumnLayout {
+                                            visible: cardHolder.modelData.id === "backup"
+                                            Layout.fillWidth: true
+                                            spacing: 8
+
+                                            RowLayout {
+                                                Layout.fillWidth: true
+                                                spacing: 12
+                                                ColumnLayout {
+                                                    Layout.fillWidth: true
+                                                    spacing: 2
+                                                    Text { text: "Export settings"; color: Theme.text; font.family: Theme.font_family; font.pixelSize: 12; font.weight: Font.Medium }
+                                                    Text {
+                                                        text: root.backupStatus || "Copies your settings as JSON to the clipboard"
+                                                        color: root.backupStatus ? Theme.primary : Theme.text_secondary
+                                                        font.family: Theme.font_family
+                                                        font.pixelSize: 11
+                                                    }
+                                                }
+                                                SettingsButton {
+                                                    text: "Copy JSON"
+                                                    variant: "quiet"
+                                                    onClicked: {
+                                                        root.backupError = "";
+                                                        root.backupStatus = "";
+                                                        let jsonText = modelHelper.exportSettingsJson(root.settings, root.appearance);
+                                                        ipc.invoke("terminal_copy", { text: jsonText }, function(ok, msg) {
+                                                            if (ok) root.backupStatus = "Copied settings JSON to the clipboard";
+                                                            else root.backupError = typeof msg === "string" ? msg : "Copy failed";
+                                                        });
+                                                    }
+                                                }
+                                            }
+
+                                            RowLayout {
+                                                Layout.fillWidth: true
+                                                spacing: 12
+                                                ColumnLayout {
+                                                    Layout.fillWidth: true
+                                                    spacing: 2
+                                                    Text { text: "Import settings"; color: Theme.text; font.family: Theme.font_family; font.pixelSize: 12; font.weight: Font.Medium }
+                                                    Text { text: "Paste exported JSON; applied all at once or not at all"; color: Theme.text_secondary; font.family: Theme.font_family; font.pixelSize: 11 }
+                                                }
+                                                SettingsButton {
+                                                    text: root.importOpen ? "Close" : "Paste…"
+                                                    variant: "quiet"
+                                                    onClicked: {
+                                                        root.importOpen = !root.importOpen;
+                                                        root.backupError = "";
+                                                    }
+                                                }
+                                            }
+
+                                            ColumnLayout {
+                                                visible: root.importOpen
+                                                Layout.fillWidth: true
+                                                spacing: 6
+
+                                                Rectangle {
+                                                    Layout.fillWidth: true
+                                                    Layout.preferredHeight: 110
+                                                    radius: 8
+                                                    color: Theme.surface
+                                                    border.width: 1
+                                                    border.color: importEdit.activeFocus ? Theme.primary : Theme.border
+
+                                                    Flickable {
+                                                        anchors.fill: parent
+                                                        anchors.margins: 6
+                                                        contentWidth: width
+                                                        contentHeight: importEdit.contentHeight
+                                                        clip: true
+
+                                                        TextEdit {
+                                                            id: importEdit
+                                                            width: parent.width
+                                                            height: Math.max(96, contentHeight)
+                                                            text: root.importDraft
+                                                            color: Theme.text
+                                                            font.family: Theme.mono_family
+                                                            font.pixelSize: 11
+                                                            onTextChanged: {
+                                                                root.importDraft = text;
+                                                                root.backupError = "";
+                                                            }
+                                                        }
+                                                    }
+                                                }
+
+                                                RowLayout {
+                                                    Layout.fillWidth: true
+                                                    Text {
+                                                        text: "Replaces the listed settings; apps and their layout are kept"
+                                                        color: Theme.text_hint
+                                                        font.family: Theme.font_family
+                                                        font.pixelSize: 11
+                                                        Layout.fillWidth: true
+                                                    }
+                                                    SettingsButton {
+                                                        text: "Import"
+                                                        variant: "primary"
+                                                        controlEnabled: !(root.importDraft.trim() === "")
+                                                        onClicked: {
+                                                            root.backupError = "";
+                                                            root.backupStatus = "";
+                                                            try {
+                                                                let cat = JSON.parse(Theme.schemes_json || "[]");
+                                                                let ids = cat.map(function(c) { return c.id; });
+                                                                let parsed = modelHelper.parseImportJson(root.importDraft, ids);
+                                                                let patchCount = Object.keys(parsed.patch).length;
+                                                                root.patchSetting(parsed.patch, function(ok, msg) {
+                                                                    if (!ok) {
+                                                                        root.backupError = typeof msg === "string" ? msg : "Import rejected";
+                                                                        return;
+                                                                    }
+                                                                    if (parsed.appearance && parsed.appearance !== root.appearance) {
+                                                                        Theme.select_scheme(parsed.appearance);
+                                                                        ipc.invoke("appearance_set", { appearance: parsed.appearance }, function(_a, _b) {});
+                                                                    }
+                                                                    root.backupStatus = "Imported " + patchCount + " settings";
+                                                                    root.importOpen = false;
+                                                                    root.importDraft = "";
+                                                                });
+                                                            } catch (err) {
+                                                                root.backupError = String(err.message || err);
+                                                            }
+                                                        }
+                                                    }
+                                                }
+                                            }
+
+                                            Text {
+                                                visible: root.backupError !== ""
+                                                text: root.backupError
+                                                color: Theme.error
+                                                font.family: Theme.font_family
+                                                font.pixelSize: 11
+                                                wrapMode: Text.WordWrap
+                                                Layout.fillWidth: true
+                                            }
+                                        }
+
+                                        // Regular & grouped rows
+                                        ColumnLayout {
+                                            visible: cardHolder.modelData.id !== "backup"
+                                            Layout.fillWidth: true
+                                            spacing: 10
+
+                                            Repeater {
+                                                model: modelHelper.cardSegments(cardHolder.modelData)
+
+                                                ColumnLayout {
+                                                    id: segCol
+                                                    required property var modelData
+                                                    Layout.fillWidth: true
+                                                    spacing: 8
+
+                                                    SettingsRowItem {
+                                                        visible: !segCol.modelData.isGroup
+                                                        rowSpec: segCol.modelData.row || { id: "", label: "", keys: [] }
+                                                    }
+
+                                                    // Group parents
+                                                    Repeater {
+                                                        model: segCol.modelData.isGroup ? segCol.modelData.parents : []
+                                                        SettingsRowItem {
+                                                            required property var modelData
+                                                            rowSpec: modelData
+                                                        }
+                                                    }
+
+                                                    // Group indented dependent rows
+                                                    Rectangle {
+                                                        id: grpCard
+                                                        visible: segCol.modelData.isGroup
+                                                        Layout.fillWidth: true
+                                                        Layout.leftMargin: 12
+                                                        implicitHeight: grpChildrenCol.implicitHeight + 12
+                                                        radius: 10
+                                                        color: Theme.surface
+                                                        readonly property bool grpActive: segCol.modelData.isGroup ? modelHelper.groupEnabled(segCol.modelData.group.id, root.settings) : true
+
+                                                        ColumnLayout {
+                                                            id: grpChildrenCol
+                                                            anchors.fill: parent
+                                                            anchors.margins: 8
+                                                            spacing: 8
+
+                                                            Repeater {
+                                                                model: segCol.modelData.isGroup ? segCol.modelData.children : []
+                                                                SettingsRowItem {
+                                                                    required property var modelData
+                                                                    rowSpec: modelData
+                                                                    rowDisabled: !grpCard.grpActive
+                                                                }
+                                                            }
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

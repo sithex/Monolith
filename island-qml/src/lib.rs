@@ -9,6 +9,7 @@ pub mod schemes;
 pub mod shell;
 pub mod spring;
 pub mod tray;
+pub mod views;
 pub mod window_region;
 
 pub use hermes_island_lib as core;

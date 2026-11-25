@@ -110,7 +110,10 @@ def save_png(frame, path):
 def diff_bbox(frame, ref):
     """Bounding box [x,y,w,h] of pixels that differ between two frames, or None."""
     from PIL import ImageChops
-    box = ImageChops.difference(to_image(frame), to_image(ref)).getbbox()
+    # X11 and WebKit can round the same flat grey a channel or two apart.
+    # Ignore that mismatch, not genuinely visible geometry on the grey canvas.
+    delta = ImageChops.difference(to_image(frame), to_image(ref))
+    box = delta.point(lambda value: 0 if value <= 3 else value).getbbox()
     return None if box is None else [box[0], box[1], box[2] - box[0], box[3] - box[1]]
 
 
@@ -284,6 +287,11 @@ class Runner:
         out, args = self.out, self.args
         # Use the same epoch as the synthetic data and QML instead of a fixed unrelated date.
         self.verify_isolation()
+        backdrop = self.plan.get('backdrop', '#000000')
+        if backdrop != '#000000':
+            # Xvfb has no compositor. Paint the same flat RGB behind the
+            # island in WebKit and on the root so alpha blends in both areas.
+            self.ev(f'document.documentElement.style.backgroundColor = {esc(backdrop)}')
         if any(s['id'] not in ('settings', 'layout-editor', 'schemes') for s in self.plan['states']):
             self.inject()
         frame, _ = self.settle(1.5)
@@ -540,41 +548,39 @@ class Runner:
         if (not state or state[0] != expected or not panel or not painted
                 or painted[2] < panel[2] * .8 or painted[3] < panel[3] * .8):
             raise RuntimeError(f'{direction} morph: invalid start pose: state={state}, panel={panel}, painted={painted}')
-        self.ev('''(()=>{
+        intent = {'type': 'pin' if direction == 'open' else 'collapse'}
+        # Resolve the epoch from the mutation itself in the same eval that
+        # dispatches the action. Waiting for IPC completion first can miss
+        # several frames (especially when X11 is changing its input region).
+        epoch = self.ev('''new Promise((resolve,reject)=>{
             const root=document.querySelector('.island');
-            window.__ft=[]; window.__morphEpoch=null;
+            window.__ft=[];
             const observer=new MutationObserver(()=>{
                 if(root.dataset.morphing!=='true')return;
                 observer.disconnect();
-                window.__morphEpoch=performance.timeOrigin+performance.now();
+                clearTimeout(timeout);
                 let last=performance.now();
+                resolve(performance.timeOrigin+last);
                 const frame=t=>{window.__ft.push(t-last);last=t;if(window.__ft.length<400)requestAnimationFrame(frame)};
                 requestAnimationFrame(frame);
             });
             observer.observe(root,{attributes:true,attributeFilter:['data-morphing']});
-            setTimeout(()=>observer.disconnect(),1500);
-            return true;
-        })()''')
+            const timeout=setTimeout(()=>{observer.disconnect();reject(new Error('no observed morph start'))},1500);
+            window.__TAURI_INTERNALS__.invoke('island_dispatch',{intent:%s}).catch(reject);
+        })''' % esc(intent))
         # The zero sample is the verified start pose. By the time the observer's
         # acknowledgement makes it back across IPC the first animation frame
         # might already be on screen.
         out = {0: (start, 0.0)}
-        self.dispatch({'type': 'pin'} if direction == 'open' else {'type': 'collapse'})
-        epoch = self.ev('''new Promise((resolve,reject)=>{
-            const limit=performance.now()+1000;
-            const check=()=>{
-                if(window.__morphEpoch!==null)resolve(window.__morphEpoch);
-                else if(performance.now()>limit)reject(new Error('no observed morph start'));
-                else requestAnimationFrame(check);
-            };check();
-        })''')
         t0 = time.perf_counter() - (time.time() - epoch / 1000)
         for ms in NOMINAL_MS[1:]:
             delay = t0 + ms / 1000 - time.perf_counter()
             if delay > 0:
                 time.sleep(delay)  # one timed frame deadline, not polling
+            grab_start = time.perf_counter()
             fr = self.grab.grab()
-            out[ms] = (fr, round((time.perf_counter() - t0) * 1000, 1))
+            sample_time = (grab_start + time.perf_counter()) / 2
+            out[ms] = (fr, round((sample_time - t0) * 1000, 1))
         ft = self.ev('window.__ft') or []
         return out, ft
 
@@ -743,6 +749,11 @@ def main():
         (xr / 'SENTINEL').write_text('private parity runtime dir\n')
         helpers, display, bus = start_helpers(root)
         os.environ['DISPLAY'] = display      # the private one; `import` / Xlib in this process use it
+        backdrop = plan.get('backdrop', '#000000')
+        if not re.fullmatch(r'#[0-9a-fA-F]{6}', backdrop):
+            raise ValueError(f'invalid backdrop: {backdrop!r}')
+        if backdrop != '#000000':
+            subprocess.run(['xsetroot', '-solid', backdrop], env=dict(clean_env(), DISPLAY=display), check=True)
         isolation_env = {
             'DISPLAY': display, 'DBUS_SESSION_BUS_ADDRESS': bus,
             'DBUS_SYSTEM_BUS_ADDRESS': f'unix:path={root}/no-system-bus',

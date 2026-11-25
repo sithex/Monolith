@@ -682,8 +682,13 @@ Item {
         const stepS = 0.005;
         let elapsedMs = 0;
         const files = {};
-        for (const target of morphTimes) {
-            while (elapsedMs < target) {
+        const referenceTimes = driver.plan.morphTimes?.[kind] || ({});
+        const ordered = morphTimes.map(target => ({ target: target,
+            ms: Math.max(0, Math.round((referenceTimes[String(target)] ?? target) / 5) * 5) }));
+        ordered.sort((a, b) => a.ms - b.ms);
+        for (const sample of ordered) {
+            const target = sample.target;
+            while (elapsedMs < sample.ms) {
                 Shell.step(stepS);
                 elapsedMs += 5;
             }

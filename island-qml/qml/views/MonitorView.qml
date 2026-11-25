@@ -10,6 +10,8 @@ ColumnLayout {
     objectName: "monitorView"
     required property bool active
     readonly property bool hasSample: system.value !== null && cost.value !== null
+    readonly property bool samplingRates: system.samples < 2 && system.error === ""
+    readonly property bool hasRates: !samplingRates
     property bool processes: false
     spacing: 10
     RowLayout {
@@ -47,6 +49,7 @@ ColumnLayout {
                     Layout.preferredWidth: 1
                     Layout.fillHeight: true
                     title: "CPU"
+                    loading: root.samplingRates
                     percent: system.value?.cpu ?? null
                     hint: system.value?.uptime == null ? "Uptime unavailable" : "Uptime " + Math.floor(system.value.uptime / 3600) + "h " + Math.floor(system.value.uptime / 60) % 60 + "m"
                 }
@@ -71,7 +74,7 @@ ColumnLayout {
                 P8Text { text: system.value?.loadAverage?.map(n => n.toFixed(2)).join(" / ") ?? "Unavailable" }
                 P8Text { text: "Network · receive / send"; font.weight: Font.DemiBold }
                 P8Text {
-                    text: system.value?.network ? "↓ " + Metrics.bytes(system.value.network.rxBytesPerSecond) + "/s · ↑ " + Metrics.bytes(system.value.network.txBytesPerSecond) + "/s" : "Unavailable"
+                    text: system.value?.network ? "↓ " + Metrics.bytes(system.value.network.rxBytesPerSecond) + "/s · ↑ " + Metrics.bytes(system.value.network.txBytesPerSecond) + "/s" : root.samplingRates ? "Sampling…" : "Unavailable"
                 }
                 P8Text { text: "All non-loopback interfaces, including virtual adapters."; muted: true; Layout.fillWidth: true; wrapMode: Text.Wrap }
             }

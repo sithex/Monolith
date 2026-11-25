@@ -10,6 +10,7 @@ Item {
     property int interval: 2000
     property var args: ({})
     property var value: null
+    property int samples: 0
     property string error: ""
     readonly property bool busy: requestId !== 0
     property int requestId: 0
@@ -44,7 +45,10 @@ Item {
                 return;
             }
             const data = JSON.parse(payloadJson);
-            if (ok) root.value = data;
+            if (ok) {
+                root.samples++;
+                root.value = data;
+            }
             root.error = ok ? "" : (data.message || "Request failed");
             if (root.interval > 0) tick.restart();
         }

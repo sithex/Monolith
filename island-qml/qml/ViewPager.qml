@@ -6,6 +6,7 @@ import com.monolith.island 1.0
 
 Item {
     id: root
+    property var p8Notices: null
 
     readonly property var schemes: {
         try {
@@ -161,11 +162,24 @@ Item {
                 active: visible && (Backend.test_mode === "" || Backend.test_mode === "p8-render")
             }
 
+            P8.P8AiStats {
+                anchors.fill: parent
+                visible: Shell.view === "ai"
+                active: visible && !Shell.game_mode && (Backend.test_mode === "" || Backend.test_mode === "p8-render")
+                onFailure: message => root.p8Notices?.fail(message)
+            }
+
+            P8.P8AgentRuns {
+                anchors.fill: parent
+                visible: Shell.view === "agents"
+                active: visible && Backend.test_mode === ""
+            }
+
             // Content card skeleton for active view (real views arrive in P5-P10)
             Rectangle {
                 id: paneCard
                 anchors.fill: parent
-                visible: Shell.view !== "monitor" && Shell.view !== "updates"
+                visible: !["monitor", "updates", "ai", "agents"].includes(Shell.view)
                 radius: 16
                 color: Theme.v_fill
                 border.width: 1

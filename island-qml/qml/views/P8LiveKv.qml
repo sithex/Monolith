@@ -1,0 +1,36 @@
+import QtQuick
+import QtQuick.Layouts
+import com.monolith.island 1.0
+import "P8LiveFormat.js" as F
+
+// .al-kv: two-column key/value grid. rows = [[key, value, tip?], ...]
+GridLayout {
+    id: root
+    property var entries: []
+    columns: 2
+    columnSpacing: 10
+    rowSpacing: 0
+    Layout.fillWidth: true
+    Layout.topMargin: 4
+    Repeater {
+        model: root.entries
+        delegate: RowLayout {
+            id: entry
+            required property var modelData
+            Layout.fillWidth: true
+            Layout.preferredWidth: 1
+            Layout.preferredHeight: 15
+            spacing: 4
+            P8Text { text: entry.modelData[0]; muted: true; color: Theme.text_hint; font.pixelSize: 11 }
+            Item { Layout.fillWidth: true }
+            P8Text {
+                text: String(entry.modelData[1])
+                font.pixelSize: 11
+                color: entry.modelData[1] === F.DASH ? Theme.text_hint : Theme.text
+                elide: Text.ElideRight
+                horizontalAlignment: Text.AlignRight
+                Layout.maximumWidth: 120
+            }
+        }
+    }
+}

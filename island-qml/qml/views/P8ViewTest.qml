@@ -1,18 +1,24 @@
 import QtQuick
 import com.monolith.island 1.0
 import "P8Metrics.js" as Metrics
+import "P8Fixtures.js" as Fixtures
 
 // Runs only in the private Wayland harness. Never sends a signal or installs packages.
 Item {
     id: driver
     required property Item surface
+    required property var noticeController
     property int phase: 0
     property int frames: 0
     property var monitor: null
     property var processes: null
     property var updates: null
+    property var ai: null
+    property var live: null
+    property var history: null
+    property var notices: null
     property bool done: false
-    property var darkScheme: Theme.scheme_id
+    readonly property string darkScheme: 'catppuccin-mocha'
 
     function child(item, name) {
         if (item.objectName === name) return item;
@@ -52,7 +58,12 @@ Item {
         monitor = child(surface, "monitorView");
         processes = child(surface, "processesView");
         updates = child(surface, "updatesView");
-        if (!monitor || !processes || !updates) { fail("views missing from shell"); return; }
+        ai = child(surface, 'aiStatsView');
+        live = child(surface, 'agentLiveCards');
+        history = child(surface, 'agentHistoryCards');
+        notices = noticeController;
+        if (!monitor || !processes || !updates || !ai || !live || !history || !notices) { fail("views missing from shell"); return; }
+        ai.fixture = Fixtures.ai(Date.now());
         Shell.select_view("monitor");
     }
     Timer { interval: 30000; running: !driver.done; onTriggered: driver.fail("timed out at phase " + driver.phase) }
@@ -61,11 +72,12 @@ Item {
         onTriggered: driver.advance()
     }
     function advance() {
-        if (!monitor || !processes || !updates || Shell.mode !== "large" || Shell.animating) return;
+        if (!monitor || !processes || !updates || Shell.animating) return;
+        if (phase < 15 && Shell.mode !== "large") return;
         switch (phase) {
         case 0:
             if (!monitor.hasSample) return;
-            if (frames === 0 && !verifyGroups()) return;
+            if (frames === 0 && (!verifyGroups() || !monitor.samplingRates)) { if (!done) fail('first rate sample must be pending'); return; }
             if (Shell.view === "monitor") grab("monitor-dark", 1);
             if (phase === 1) monitor.processes = true;
             break;
@@ -108,10 +120,89 @@ Item {
             if (!monitor.hasSample) return;
             grab("monitor-light", 7);
             if (phase === 7) {
-                done = true;
                 console.log("P8_OK Monitor overview and Processes sampled through Backend");
-                Backend.finish_test(true, "P8 Monitor and Updates render checks");
+                Theme.select_scheme(darkScheme);
+                Shell.select_view("ai");
             }
+            break;
+        case 7:
+            if (Shell.view !== "ai" || Theme.scheme_id !== darkScheme) return;
+            if (!live.visible || history.visible || ai.usagePolling || !live.hasSession) { fail('AI Live tab or fixture'); return; }
+            grab('agent-live-dark', 8);
+            if (phase === 8) ai.scrollToEnd();
+            break;
+        case 8:
+            grab('claude-dark', 9);
+            if (phase === 9) Theme.select_scheme('catppuccin-latte');
+            break;
+        case 9:
+            if (Theme.scheme_id !== 'catppuccin-latte') return;
+            grab('claude-light', 10);
+            if (phase === 10) ai.scrollToStart();
+            break;
+        case 10:
+            grab('agent-live-light', 11);
+            if (phase === 11) ai.usage = true;
+            break;
+        case 11:
+            if (!history.visible || live.active || ai.dashboard.cost !== 2.44 || ai.insights.cache !== '82%') { fail('AI usage projection, account tabs or visibility'); return; }
+            grab('ai-overview-light', 12);
+            if (phase === 12) Theme.select_scheme(darkScheme);
+            break;
+        case 12:
+            if (Theme.scheme_id !== darkScheme) return;
+            grab('ai-overview-dark', 13);
+            if (phase === 13) { ai.sessions = true; ai.periodIndex = 1; }
+            break;
+        case 13:
+            if (ai.dashboard.cost !== 9.05 || ai.insights.used !== 12) { fail('AI sessions or period selection'); return; }
+            grab('ai-sessions-dark', 14);
+            if (phase === 14) Theme.select_scheme('catppuccin-latte');
+            break;
+        case 14:
+            if (Theme.scheme_id !== 'catppuccin-latte') return;
+            grab('ai-sessions-light', 15);
+            if (phase === 15) {
+                console.log('P8_OK AI Live, Claude, Usage projection, period switching and hidden-tab gate');
+                notices.fail({message:'Fixture: Could not read the local snapshot'});
+            }
+            break;
+        case 15:
+            if (!notices.errorText.includes('Could not read')) { fail('error text'); return; }
+            grab('error-light', 16);
+            if (phase === 16) Theme.select_scheme(darkScheme);
+            break;
+        case 16:
+            if (Theme.scheme_id !== darkScheme) return;
+            grab('error-dark', 17);
+            if (phase === 17) {
+                notices.clearError();
+                Shell.collapse();
+            }
+            break;
+        case 17:
+            if (Shell.mode !== 'still') return;
+            if (live.active || history.active || notices.errorText) { fail('close did not stop polling or clear error'); return; }
+            notices.dispatch({type:'pointerEnter'});
+            phase = 18;
+            break;
+        case 18:
+            if (Shell.mode !== 'hover' || notices.islandState?.mode !== 'hover') return;
+            if (notices.target !== 'terminal') { fail('terminal preview target'); return; }
+            grab('preview-dark', 19);
+            if (phase === 19) Theme.select_scheme('catppuccin-latte');
+            break;
+        case 19:
+            if (Theme.scheme_id !== 'catppuccin-latte') return;
+            grab('preview-light', 20);
+            if (phase === 20) notices.dismissPreview();
+            break;
+        case 20:
+            if (Shell.mode === 'hover' || notices.inflight) return;
+            if (notices.errorText || notices.islandState?.mode === 'hover') { fail('revisioned preview dismissal'); return; }
+            console.log('P8_OK terminal hover preview, revisioned dismissal and error dismissal');
+            done = true;
+            Backend.finish_test(true, 'P8 view projections and private rendering');
             break;
         }
     }

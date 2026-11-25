@@ -77,7 +77,7 @@ Window {
 
         Loader {
             active: Backend.test_mode === "p8-render"
-            Component.onCompleted: if (active) setSource("views/P8ViewTest.qml", {surface: surface})
+            Component.onCompleted: if (active) setSource("views/P8ViewTest.qml", {surface: surface, noticeController: surface.notices})
         }
 
         ShellTest {

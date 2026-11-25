@@ -1,0 +1,103 @@
+pragma ComponentBehavior: Bound
+import QtQuick
+import QtQuick.Layouts
+import com.monolith.island 1.0
+import "P8AiModel.js" as Ai
+
+ColumnLayout {
+    id: root
+    required property var projection
+    required property string periodLabel
+    spacing: 10
+    component Block: P8Card {
+        id: block
+        property string title
+        property string value: ''
+        property string caption: ''
+        property var rows: []
+        Layout.fillWidth: true; Layout.fillHeight: true; Layout.preferredWidth: 1
+        P8LiveHeader {
+            Layout.fillWidth: true
+            title: block.title; kind: 'spend'
+            P8Text { text: block.caption; muted: true; elide: Text.ElideRight; Layout.maximumWidth: 110 }
+        }
+        P8Text { text: block.value; visible: text !== ''; font.pixelSize: 27; font.weight: Font.DemiBold }
+        P8LiveKv { Layout.fillWidth: true; entries: block.rows }
+    }
+    P8Text { visible: !!root.projection.reason; text: root.projection.reason ?? ''; muted: true; Layout.fillWidth: true; wrapMode: Text.Wrap }
+    ColumnLayout {
+        visible: !root.projection.reason
+        Layout.fillWidth: true
+        spacing: 10
+        RowLayout {
+            Layout.fillWidth: true; spacing: 10
+            Block { title: 'Per session'; caption: 'Average'; value: root.projection.average ?? ''; rows: root.projection.per ?? [] }
+            Block {
+                title: 'Prompt cache'; caption: (root.projection.prompt ?? '—') + ' prompt'; value: root.projection.cache ?? ''
+                rows: ['Cache read','Cache write','Uncached input'].map((label,i) => [label,Ai.tokens(root.projection.parts?.[i])])
+                RowLayout {
+                    Layout.fillWidth: true; Layout.preferredHeight: 6; spacing: 2
+                    Repeater {
+                        model: root.projection.parts ?? []
+                        Rectangle {
+                            required property var modelData
+                            required property int index
+                            visible: modelData > 0
+                            radius: 2
+                            Layout.fillWidth: true; Layout.fillHeight: true; Layout.preferredWidth: modelData ?? 0
+                            color: [Theme.accent, Theme.error, Theme.text_secondary][index]
+                        }
+                    }
+                }
+            }
+        }
+        RowLayout {
+            Layout.fillWidth: true; spacing: 10
+            Block { title: 'Sessions'; caption: root.periodLabel; value: String(root.projection.used ?? '—') + ' with calls'; rows: root.projection.session ?? [] }
+            Block { title: 'Workload'; caption: root.periodLabel; rows: root.projection.workload ?? [] }
+        }
+        P8Card {
+            id: prices
+            Layout.fillWidth: true
+            readonly property var rows: root.projection.top ?? []
+            readonly property real peak: Math.max(.001, ...rows.map(r => r.cost ?? 0))
+            P8LiveHeader { title: 'Priciest sessions'; kind: 'spend' }
+            P8Text { text: 'No priced sessions'; muted: true; visible: prices.rows.length === 0 }
+            Repeater {
+                model: prices.rows
+                ColumnLayout {
+                    id: price
+                    required property var modelData
+                    Layout.fillWidth: true
+                    RowLayout {
+                        Layout.fillWidth: true
+                        P8Text { text: price.modelData.title; Layout.fillWidth: true; elide: Text.ElideRight; font.weight: Font.DemiBold }
+                        P8Text { text: Ai.money(price.modelData.cost) }
+                    }
+                    P8LiveMeter { Layout.fillWidth: true; barHeight: 3; value: 100*(price.modelData.cost ?? 0)/prices.peak; tint: price.modelData.family === 'claude' ? Theme.error : Theme.accent }
+                    P8Text { text: price.modelData.detail; muted: true; Layout.fillWidth: true; elide: Text.ElideRight }
+                }
+            }
+        }
+        P8Card {
+            id: sources
+            Layout.fillWidth: true
+            readonly property var rows: root.projection.sources ?? []
+            readonly property real peak: Math.max(1, ...rows.map(r => r.sessions))
+            P8LiveHeader { title: 'Where sessions run'; kind: 'project' }
+            P8Text { text: 'No recorded activity'; muted: true; visible: sources.rows.length === 0 }
+            Repeater {
+                model: sources.rows
+                RowLayout {
+                    id: source
+                    required property var modelData
+                    Layout.fillWidth: true
+                    P8Text { text: source.modelData.name; Layout.fillWidth: true; elide: Text.ElideRight }
+                    P8LiveMeter { Layout.preferredWidth: 44; barHeight: 4; value: 100*source.modelData.sessions/sources.peak }
+                    P8Text { text: source.modelData.sessions + ' sessions · ' + Ai.money(source.modelData.cost); muted: true }
+                }
+            }
+        }
+        P8Text { Layout.fillWidth: true; wrapMode: Text.Wrap; muted: true; text: 'Averages use sessions with an API-value price. Prompt = uncached input + cache reads + cache writes. Session-start cohorts.' }
+    }
+}

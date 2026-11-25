@@ -75,7 +75,12 @@ Item {
                     1.0
                 );
             }
-            strokeColor: Theme.notch_border_enabled ? Theme.notch_border_color : "transparent"
+            strokeColor: {
+                const ink = Qt.color(Theme.notch_border_color);
+                return Theme.notch_border_enabled
+                    ? Qt.rgba(ink.r, ink.g, ink.b, Theme.notch_border_opacity * Shell.notch_progress)
+                    : "transparent";
+            }
             strokeWidth: Theme.notch_border_enabled ? Theme.notch_border_width : 0
             PathSvg {
                 path: Shell.notch_path || ""
@@ -95,13 +100,13 @@ Item {
             maskSpreadAtMin: 0.0
         }
 
-        // Light glass follows the fixed 26–146 px smoothstep lip in Tauri's
-        // surface.css. Do not stretch the transition down the whole view.
+        // surface.css: a border-box ramp from 26 to 146 px on both skins.
+        // The mask crops short surfaces; never compress the gradient to fit.
         Rectangle {
-            id: lightBody
+            id: glassBody
             width: parent.width
             height: Math.max(146, parent.height)
-            visible: Theme.is_light && !Shell.is_notching
+            visible: !Shell.is_notching
             readonly property color base: Qt.color(Theme.background)
             readonly property real cut: Theme.translucent && Shell.mode !== "still"
                 ? Shell.glass_open * Theme.glass_strength : 0
@@ -109,55 +114,19 @@ Item {
                 return Qt.rgba(base.r, base.g, base.b, 1 - fraction * cut);
             }
             gradient: Gradient {
-                GradientStop { position: 0; color: lightBody.base }
-                GradientStop { position: 26 / lightBody.height; color: lightBody.base }
-                GradientStop { position: 38 / lightBody.height; color: lightBody.shade(0.028) }
-                GradientStop { position: 50 / lightBody.height; color: lightBody.shade(0.104) }
-                GradientStop { position: 62 / lightBody.height; color: lightBody.shade(0.216) }
-                GradientStop { position: 74 / lightBody.height; color: lightBody.shade(0.352) }
-                GradientStop { position: 86 / lightBody.height; color: lightBody.shade(0.5) }
-                GradientStop { position: 98 / lightBody.height; color: lightBody.shade(0.648) }
-                GradientStop { position: 110 / lightBody.height; color: lightBody.shade(0.784) }
-                GradientStop { position: 122 / lightBody.height; color: lightBody.shade(0.896) }
-                GradientStop { position: 134 / lightBody.height; color: lightBody.shade(0.972) }
-                GradientStop { position: 146 / lightBody.height; color: lightBody.shade(1) }
-            }
-        }
-        // Preserve the existing dark-skin rendering.
-        Rectangle {
-            anchors.fill: parent
-            visible: !Theme.is_light && !Shell.is_notching
-            color: "transparent"
-
-            gradient: Gradient {
-                GradientStop {
-                    position: 0.0
-                    color: Theme.background
-                }
-                GradientStop {
-                    position: Math.min(0.95, 26.0 / Math.max(42.0, root.height))
-                    color: Theme.background
-                }
-                GradientStop {
-                    position: Math.min(0.98, 86.0 / Math.max(100.0, root.height))
-                    color: {
-                        var bg = Qt.color(Theme.background);
-                        var cut = Theme.translucent && Shell.mode !== "still"
-                            ? Shell.glass_open * Theme.glass_strength * 0.5
-                            : 0.0;
-                        return Qt.rgba(bg.r, bg.g, bg.b, Math.max(0.05, 1.0 - cut));
-                    }
-                }
-                GradientStop {
-                    position: 1.0
-                    color: {
-                        var bg = Qt.color(Theme.background);
-                        var cut = Theme.translucent && Shell.mode !== "still"
-                            ? Shell.glass_open * Theme.glass_strength
-                            : 0.0;
-                        return Qt.rgba(bg.r, bg.g, bg.b, Math.max(0.05, 1.0 - cut));
-                    }
-                }
+                GradientStop { position: 0; color: glassBody.base }
+                GradientStop { position: 26 / glassBody.height; color: glassBody.base }
+                GradientStop { position: 38 / glassBody.height; color: glassBody.shade(0.028) }
+                GradientStop { position: 50 / glassBody.height; color: glassBody.shade(0.104) }
+                GradientStop { position: 62 / glassBody.height; color: glassBody.shade(0.216) }
+                GradientStop { position: 74 / glassBody.height; color: glassBody.shade(0.352) }
+                GradientStop { position: 86 / glassBody.height; color: glassBody.shade(0.5) }
+                GradientStop { position: 98 / glassBody.height; color: glassBody.shade(0.648) }
+                GradientStop { position: 110 / glassBody.height; color: glassBody.shade(0.784) }
+                GradientStop { position: 122 / glassBody.height; color: glassBody.shade(0.896) }
+                GradientStop { position: 134 / glassBody.height; color: glassBody.shade(0.972) }
+                GradientStop { position: 146 / glassBody.height; color: glassBody.shade(1) }
+                GradientStop { position: 1; color: glassBody.shade(1) }
             }
         }
 
@@ -201,6 +170,13 @@ Item {
             }
 
             readonly property bool hoverNoticeActive: Boolean((p6Data.approval && (p6Data.approval.prompt || p6Data.approval.waitingUnknown)) || p6Data.shownPopups.length > 0)
+            function reportPlainHover(): void {
+                // approval-model.ts: the ordinary preview is 360 × (42 + 64 + 10).
+                if (!hoverNoticeActive)
+                    Shell.report_hover_size(360, 116);
+            }
+            Component.onCompleted: Qt.callLater(reportPlainHover)
+            onHoverNoticeActiveChanged: Qt.callLater(reportPlainHover)
 
             // P6 (lane B): approval notice / notification popup in the hover surface (lazy)
             Loader {
@@ -275,21 +251,77 @@ Item {
             }
 
             // Large open ViewPager content (loaded on open/hover, unloaded after 4s idle closed)
+            // Keep page coordinates stable as the mask grows. The wrap is laid
+            // out at its destination, as in island.css's morphing rule.
             Loader {
                 id: viewPagerLoader
                 property bool lingering: false
+                property real revealOpacity: 0
+                property real revealScale: 1
+                property real closingWidth: 0
+                property real closingHeight: 0
+                readonly property bool opened: Shell.mode === "large"
+                readonly property real speed: Math.max(50, Math.min(200, Theme.animation_speed)) / 100
                 readonly property bool shouldLoad: Shell.mode !== "still" || root.forceViewPager || String(Backend.test_mode).indexOf("p5-") === 0
                 active: shouldLoad || lingering
-                visible: Shell.mode === "large"
-                anchors.left: parent.left
-                anchors.right: parent.right
-                anchors.top: topline.bottom
-                anchors.bottom: parent.bottom
-                anchors.leftMargin: 10
-                anchors.rightMargin: 10
-                anchors.bottomMargin: 10
+                visible: opened || revealOpacity > 0 || String(Backend.test_mode).indexOf("p5-") === 0
+                enabled: opened
+                opacity: revealOpacity
+                x: (parent.width - width) / 2
+                y: topline.height + 1
+                width: Math.max(0, opened ? Shell.target_w - 22 : closingWidth)
+                height: Math.max(0, opened ? Shell.target_h - y - 11 : closingHeight)
+                transform: Scale {
+                    origin.x: viewPagerLoader.width / 2
+                    xScale: viewPagerLoader.revealScale
+                    yScale: viewPagerLoader.revealScale
+                }
+                onOpenedChanged: {
+                    openReveal.stop();
+                    closeReveal.stop();
+                    if (opened) {
+                        revealOpacity = 0;
+                        revealScale = Theme.reduce_motion ? 1 : 0.94;
+                        openReveal.start();
+                    } else {
+                        revealScale = 1;
+                        closeReveal.start();
+                    }
+                }
+                onWidthChanged: if (opened) closingWidth = width
+                onHeightChanged: if (opened) closingHeight = height
                 Component.onCompleted: {
                     if (shouldLoad) lingering = true;
+                    if (opened) {
+                        closingWidth = width;
+                        closingHeight = height;
+                        revealOpacity = 1;
+                    }
+                }
+                SequentialAnimation {
+                    id: openReveal
+                    PauseAnimation { duration: Theme.reduce_motion ? 0 : Math.round(75 / viewPagerLoader.speed) }
+                    ParallelAnimation {
+                        NumberAnimation {
+                            target: viewPagerLoader; property: "revealOpacity"; to: 1
+                            duration: Theme.reduce_motion ? 120 : Math.round(225 / viewPagerLoader.speed)
+                            easing.type: Easing.BezierSpline
+                            easing.bezierCurve: [0.23, 1, 0.32, 1, 1, 1]
+                        }
+                        NumberAnimation {
+                            target: viewPagerLoader; property: "revealScale"; to: 1
+                            duration: Theme.reduce_motion ? 0 : Math.round(225 / viewPagerLoader.speed)
+                            easing.type: Easing.BezierSpline
+                            easing.bezierCurve: [0.23, 1, 0.32, 1, 1, 1]
+                        }
+                    }
+                }
+                NumberAnimation {
+                    id: closeReveal
+                    target: viewPagerLoader; property: "revealOpacity"; to: 0
+                    duration: Theme.reduce_motion ? 120 : Math.round(140 / viewPagerLoader.speed)
+                    easing.type: Easing.BezierSpline
+                    easing.bezierCurve: [0.23, 1, 0.32, 1, 1, 1]
                 }
                 onShouldLoadChanged: {
                     if (shouldLoad) {

@@ -66,22 +66,33 @@ Item {
                 x: anchorItem.btn.poseX || 0
                 y: anchorItem.btn.poseY || 0
                 opacity: anchorItem.btn.opacity || 0
-                scale: (anchorItem.btn.scale || 1) * (anchorItem.pressed ? 0.97 : (anchorItem.hovered && anchorItem.btn.interactive ? 1.04 : 1.0))
-
-                Behavior on scale {
-                    enabled: !Theme.reduce_motion
-                    NumberAnimation { duration: 150; easing.type: Easing.OutCubic }
-                }
+                // The physical emergence poses come from the shell; only the
+                // pointer feedback is animated locally. Never ease the pose twice.
+                scale: anchorItem.btn.scale || 1
 
                 Rectangle {
+                    scale: anchorItem.pressed ? 0.97 : (anchorItem.hovered && anchorItem.btn.interactive ? 1.04 : 1.0)
+                    Behavior on scale {
+                        enabled: !Theme.reduce_motion
+                        NumberAnimation {
+                            duration: Math.round(20000 / Math.max(50, Math.min(200, Theme.animation_speed)))
+                            easing.type: Easing.BezierSpline
+                            easing.bezierCurve: [0.23, 1, 0.32, 1, 1, 1]
+                        }
+                    }
                     anchors.fill: parent
                     radius: width / 2
                     color: {
+                        if (anchorItem.btn.lit) {
+                            if (anchorItem.pressed) return Qt.tint(Theme.accent, "#2e000000");
+                            if (anchorItem.hovered && anchorItem.btn.interactive) return Qt.tint(Theme.accent, "#29ffffff");
+                            return Theme.accent;
+                        }
                         if (anchorItem.pressed) {
                             return Qt.tint(Theme.background, Qt.rgba(Qt.color(Theme.accent).r, Qt.color(Theme.accent).g, Qt.color(Theme.accent).b, 0.22));
                         }
                         if (anchorItem.hovered && anchorItem.btn.interactive) {
-                            return Qt.tint(Theme.background, Qt.rgba(1, 1, 1, 0.14));
+                            return Qt.tint(Theme.background, Qt.rgba(1, 1, 1, 0.18));
                         }
                         const bg = Qt.color(Theme.background);
                         const alpha = Theme.translucent ? (1.0 - Theme.glass_strength) : 1.0;
@@ -89,12 +100,21 @@ Item {
                     }
                     border.width: 1
                     border.color: {
-                        if (anchorItem.pressed || anchorItem.btn.lit) return Theme.accent;
+                        if (anchorItem.btn.lit) return "transparent";
+                        if (anchorItem.pressed) return Theme.accent;
                         if (anchorItem.hovered && anchorItem.btn.interactive) {
                             const ac = Qt.color(Theme.accent);
                             return Qt.rgba(ac.r, ac.g, ac.b, 0.55);
                         }
-                        return Theme.island_border === "transparent" ? Theme.v_stroke_hi : Theme.island_border;
+                        return Theme.v_stroke_hi;
+                    }
+                    Behavior on color {
+                        enabled: !Theme.reduce_motion
+                        ColorAnimation { duration: anchorItem.pressed ? 60 : 200; easing.type: Easing.InOutQuad }
+                    }
+                    Behavior on border.color {
+                        enabled: !Theme.reduce_motion
+                        ColorAnimation { duration: anchorItem.pressed ? 60 : 200; easing.type: Easing.InOutQuad }
                     }
 
                     IslandIcon {
@@ -102,7 +122,8 @@ Item {
                         name: anchorItem.btn.icon || "spark"
                         active: !!anchorItem.btn.lit
                         size: Math.min(20, parent.width * 0.46)
-                        tintColor: anchorItem.btn.lit ? Theme.accent : (Theme.is_light ? Theme.text : "#e6ffffff")
+                        tintColor: anchorItem.btn.lit ? Theme.background
+                            : (anchorItem.hovered && anchorItem.btn.interactive ? Theme.accent : "#e6ffffff")
                         scale: anchorItem.pressed ? 0.9 : (anchorItem.hovered && anchorItem.btn.interactive ? 1.08 : 1.0)
 
                         Behavior on scale {

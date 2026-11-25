@@ -120,7 +120,7 @@ Item {
                         IslandIcon {
                             anchors.centerIn: parent
                             name: Shell.is_home ? "terminal" : "back"
-                            size: 18
+                            size: 15 // controls.css:36–37
                             tintColor: homeButton.containsMouse ? Theme.text : Theme.text_secondary
                         }
                     }
@@ -159,6 +159,33 @@ Item {
 
                 Item { Layout.fillWidth: true }
 
+                // Launcher.tsx:86–92: edit mode starts from the title bar.
+                Rectangle {
+                    visible: Shell.view === "launcher" && !!root.viewData && !root.viewData.launcher.editing
+                    Layout.preferredWidth: editLabel.implicitWidth + 26
+                    Layout.preferredHeight: 26
+                    radius: 6
+                    color: editMouse.containsMouse ? Theme.v_hover : Theme.v_fill_hi
+                    Accessible.role: Accessible.Button
+                    Accessible.name: "Edit apps"
+                    Accessible.onPressAction: root.viewData?.op("launcher_command", { type: "begin" })
+
+                    Text {
+                        id: editLabel
+                        anchors.centerIn: parent
+                        text: "Edit"
+                        font.family: Theme.font_family
+                        font.pixelSize: 13
+                        color: Theme.text
+                    }
+                    MouseArea {
+                        id: editMouse
+                        anchors.fill: parent
+                        cursorShape: Qt.PointingHandCursor
+                        hoverEnabled: true
+                        onClicked: root.viewData?.op("launcher_command", { type: "begin" })
+                    }
+                }
                 VoiceControls {
                     active: Shell.view === "terminal" && Shell.mode === "large"
                     anchorRoot: root

@@ -204,7 +204,11 @@ Item {
                 anchors.left: parent.left
                 anchors.right: parent.right
                 anchors.top: topline.bottom
-                anchors.margins: 12
+                // preview-notice.css: 14 px inline plus the island's 1 px border.
+                // island.css:43 gives the buttons a 20 px top margin inside the 64 px row.
+                anchors.leftMargin: 15
+                anchors.rightMargin: 15
+                anchors.topMargin: 11
                 sourceComponent: Component {
                     HoverNotice {
                         viewData: p6Data

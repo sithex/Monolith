@@ -9,6 +9,7 @@ Item {
     id: root
 
     property bool active: true
+    property var persistedState: null
     readonly property int preferredContentHeight: contentCol.implicitHeight + 12
 
     signal openWeatherLocationSettings()
@@ -121,7 +122,14 @@ Item {
         }
     }
 
-    Component.onCompleted: if (ipc.bootstrapAllowed) loadBootstrap()
+    Component.onCompleted: {
+        if (persistedState && persistedState.contentY > 0)
+            Qt.callLater(() => { qiScroll.contentY = persistedState.contentY; });
+        if (ipc.bootstrapAllowed) loadBootstrap();
+    }
+    Component.onDestruction: {
+        if (persistedState) persistedState.contentY = qiScroll.contentY;
+    }
     onActiveChanged: if (active && ipc.bootstrapAllowed) loadBootstrap()
 
     Flickable {

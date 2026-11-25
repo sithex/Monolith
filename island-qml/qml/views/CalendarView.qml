@@ -9,6 +9,7 @@ Item {
     id: root
 
     property bool active: true
+    property var persistedState: null
 
     SettingsIpc { id: ipc }
 
@@ -189,7 +190,14 @@ Item {
         }
     }
 
-    Component.onCompleted: if (ipc.bootstrapAllowed) queryCalendar()
+    Component.onCompleted: {
+        if (persistedState && persistedState.contentY > 0)
+            Qt.callLater(() => { calScroll.contentY = persistedState.contentY; });
+        if (ipc.bootstrapAllowed) queryCalendar();
+    }
+    Component.onDestruction: {
+        if (persistedState) persistedState.contentY = calScroll.contentY;
+    }
     onActiveChanged: if (active && ipc.bootstrapAllowed) queryCalendar()
     onDisplayMonthChanged: {
         eventSelection = "";

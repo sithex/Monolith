@@ -32,5 +32,6 @@ rust::Vec<int64_t> get_frame_timestamps_ns();
 void clear_frame_timestamps();
 rust::String get_press_positions();
 void clear_press_positions();
+void release_memory_caches();
 
 } // namespace monolith

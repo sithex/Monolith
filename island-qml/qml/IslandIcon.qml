@@ -2,6 +2,7 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Shapes
 import com.monolith.island 1.0
+import "ThemeCache.js" as ThemeCache
 
 Item {
     id: root
@@ -13,26 +14,7 @@ Item {
     width: size
     height: size
 
-    readonly property var glyphMap: {
-        try {
-            return JSON.parse(Theme.glyphs_json || "{}");
-        } catch (e) {
-            return {};
-        }
-    }
-    readonly property var activeGlyphMap: {
-        try {
-            return JSON.parse(Theme.active_glyphs_json || "{}");
-        } catch (e) {
-            return {};
-        }
-    }
-    readonly property var paths: {
-        if (root.active && root.activeGlyphMap[root.name]) {
-            return root.activeGlyphMap[root.name];
-        }
-        return root.glyphMap[root.name] || root.glyphMap["spark"] || [];
-    }
+    readonly property var paths: ThemeCache.glyphPaths(root.name, root.active, Theme)
 
     Item {
         id: viewBox

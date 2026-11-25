@@ -35,6 +35,10 @@ struct ScreenGeo {
 
 fn run() -> Result<std::process::ExitCode, String> {
     core::memory::limit_malloc_arenas();
+    #[cfg(all(target_os = "linux", target_env = "gnu"))]
+    unsafe {
+        libc::mallopt(libc::M_ARENA_MAX, 1);
+    }
     core::memory::install_async_runtime();
 
     let opts = LaunchOptions::from_env_and_args(std::env::args().skip(1))

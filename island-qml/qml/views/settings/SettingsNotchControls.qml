@@ -87,9 +87,17 @@ Rectangle {
             Layout.fillWidth: true
         }
 
+        Loader {
+            Layout.fillWidth: true
+            sourceComponent: root.isNotchCard ? notchCardComp : companionCardComp
+        }
+    }
+
+    Component {
+        id: notchCardComp
+
         // ── NOTCH CARD ROWS ──────────────────────────────────────────────
         ColumnLayout {
-            visible: root.isNotchCard
             Layout.fillWidth: true
             spacing: 10
 
@@ -410,10 +418,13 @@ Rectangle {
                 }
             }
         }
+    }
+
+    Component {
+        id: companionCardComp
 
         // ── COMPANION CARD ROWS ──────────────────────────────────────────
         ColumnLayout {
-            visible: !root.isNotchCard
             Layout.fillWidth: true
             spacing: 10
 

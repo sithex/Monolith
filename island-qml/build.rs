@@ -499,6 +499,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             .qt_module("Widgets")
             .file("src/bridge.rs")
             .qrc_resources([
+                "qml/ThemeCache.js",
                 "qml/views/P8Metrics.js",
                 "qml/views/P8AgentLiveModel.js",
                 "qml/views/P8AgentLiveStore.js",

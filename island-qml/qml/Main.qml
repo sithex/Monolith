@@ -43,6 +43,17 @@ Window {
         }
     }
 
+    Timer {
+        id: startupTrimTimer
+        interval: 1500
+        repeat: false
+        running: !root.isP3Test && Shell.mode === "still"
+        onTriggered: {
+            if (Shell.mode === "still")
+                Shell.release_caches();
+        }
+    }
+
     onWidthChanged: if (!isP3Test) Shell.report_viewport(root.width, root.height, Screen.devicePixelRatio)
     onHeightChanged: if (!isP3Test) Shell.report_viewport(root.width, root.height, Screen.devicePixelRatio)
 
@@ -91,6 +102,7 @@ Window {
 
         IslandSurface {
             id: surface
+            forceViewPager: Backend.test_mode === "p8-render" && root.parityPlan === null
         }
 
         Loader {
@@ -103,9 +115,10 @@ Window {
             Component.onCompleted: if (active) setSource("ParityCapture.qml", {surface: surface, noticeController: surface.notices, win: root, plan: root.parityPlan})
         }
 
-        ShellTest {
-            id: shellTest
-            visible: String(Backend.test_mode).indexOf("p4-") === 0
+        Loader {
+            id: shellTestLoader
+            active: String(Backend.test_mode).indexOf("p4-") === 0
+            source: "ShellTest.qml"
         }
 
         Loader {

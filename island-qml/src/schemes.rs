@@ -3,6 +3,49 @@ include!(concat!(env!("OUT_DIR"), "/icon_glyphs_generated.rs"));
 
 use crate::core::contract::{frontend::Appearance, palette::Palette, settings::Settings};
 use serde::Serialize;
+use std::collections::HashMap;
+use std::sync::OnceLock;
+
+static GLYPH_PATHS: OnceLock<HashMap<String, String>> = OnceLock::new();
+static ACTIVE_GLYPH_PATHS: OnceLock<HashMap<String, String>> = OnceLock::new();
+
+fn build_glyph_lookup(raw: &str) -> HashMap<String, String> {
+    let Ok(serde_json::Value::Object(map)) = serde_json::from_str::<serde_json::Value>(raw) else {
+        return HashMap::new();
+    };
+    map.into_iter()
+        .map(|(k, v)| {
+            (
+                k,
+                serde_json::to_string(&v).unwrap_or_else(|_| "[]".to_owned()),
+            )
+        })
+        .collect()
+}
+
+pub fn glyph_paths_json(name: &str, active: bool) -> &'static str {
+    let base = GLYPH_PATHS.get_or_init(|| build_glyph_lookup(ICON_GLYPHS_JSON));
+    if active {
+        let act = ACTIVE_GLYPH_PATHS.get_or_init(|| build_glyph_lookup(ACTIVE_ICON_GLYPHS_JSON));
+        if let Some(found) = act.get(name) {
+            return found.as_str();
+        }
+    }
+    if let Some(found) = base.get(name) {
+        return found.as_str();
+    }
+    base.get("spark").map(String::as_str).unwrap_or("[]")
+}
+
+pub fn scheme_ansi16_json(scheme_id: &str) -> String {
+    let Some(s) = SCHEMES.iter().find(|s| s.wire_id == scheme_id) else {
+        return "[]".to_owned();
+    };
+    match s.ansi16 {
+        Some(arr) => serde_json::to_string(&arr).unwrap_or_else(|_| "[]".to_owned()),
+        None => "[]".to_owned(),
+    }
+}
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]

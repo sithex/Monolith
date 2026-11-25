@@ -1,6 +1,7 @@
 pragma ComponentBehavior: Bound
 import QtQuick
 import com.monolith.island 1.0
+import "../ThemeCache.js" as ThemeCache
 
 // Command palette (CommandPalette.tsx + command-search.ts). Ctrl+K or the side button (Shell.palette_open rising
 // edge) opens it. Items: Pages (enabled launcher entries), Quick actions, Clipboard history. Settings rows and
@@ -67,13 +68,7 @@ Item {
         return (index + (key === "Up" ? -1 : 1) + count) % count;
     }
 
-    readonly property var labels: {
-        try {
-            return JSON.parse(Shell.view_labels_json || "{}");
-        } catch (e) {
-            return {};
-        }
-    }
+    readonly property var labels: ThemeCache.viewLabels(Shell)
     readonly property var items: {
         const out = [];
         const lau = viewData.launcher.items || [];
@@ -151,10 +146,9 @@ Item {
             }
         }
     }
-    Shortcut {
-        sequence: "Ctrl+K"
-        context: Qt.WindowShortcut
-        onActivated: root.open ? root.close() : root.show()
+    Component.onCompleted: {
+        if (Shell.palette_open && !root.open)
+            Qt.callLater(root.show);
     }
 
     // Shade

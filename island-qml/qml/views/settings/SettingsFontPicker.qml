@@ -175,10 +175,7 @@ Item {
             return Math.max(8, pos.y - trigger.height - height - 8);
         }
 
-        onOpened: {
-            root.menuOpen = true;
-            searchInput.forceActiveFocus();
-        }
+        onOpened: root.menuOpen = true
         onClosed: root.menuOpen = false
 
         background: Rectangle {
@@ -188,8 +185,18 @@ Item {
             border.color: Theme.border
         }
 
-        contentItem: ColumnLayout {
-            spacing: 6
+        contentItem: Loader {
+            active: pickerPopup.visible
+            sourceComponent: fontPopupBodyComp
+        }
+
+        Component {
+            id: fontPopupBodyComp
+
+            ColumnLayout {
+                spacing: 6
+
+                Component.onCompleted: searchInput.forceActiveFocus()
 
             RowLayout {
                 Layout.fillWidth: true
@@ -293,6 +300,7 @@ Item {
                     font.pixelSize: 12
                 }
             }
+        }
         }
     }
 }

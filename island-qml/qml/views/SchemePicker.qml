@@ -3,6 +3,7 @@ import QtQuick
 import QtQuick.Layouts
 import com.monolith.island 1.0
 import "./settings"
+import "../ThemeCache.js" as ThemeCache
 
 ColumnLayout {
     id: root
@@ -21,14 +22,7 @@ ColumnLayout {
 
     SettingsIpc { id: ipc }
 
-    readonly property var catalog: {
-        try {
-            const list = JSON.parse(Theme.schemes_json || "[]");
-            return Array.isArray(list) ? list : [];
-        } catch (e) {
-            return [];
-        }
-    }
+    readonly property var catalog: ThemeCache.schemes(Theme)
 
     readonly property var monolithSchemes: catalog.filter(function(s) { return s.group !== "community"; })
     readonly property var communitySchemes: catalog.filter(function(s) { return s.group === "community"; })

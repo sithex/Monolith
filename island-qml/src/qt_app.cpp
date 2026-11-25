@@ -17,8 +17,11 @@
 #include <QMouseEvent>
 #include <QObject>
 #include <QPixmap>
+#include <QPixmapCache>
 #include <QPointer>
 #include <QQmlApplicationEngine>
+#include <QQmlContext>
+#include <QQmlEngine>
 #include <QQuickWindow>
 #include <QRegion>
 #include <QScreen>
@@ -28,6 +31,7 @@
 #include <QTimer>
 
 #include <chrono>
+#include <malloc.h>
 #include <memory>
 #include <mutex>
 #include <utility>
@@ -178,6 +182,7 @@ bool create_qapplication() {
     QApplication::setApplicationName(QStringLiteral("hermes-island"));
     QApplication::setDesktopFileName(QStringLiteral("hermes-island"));
     QGuiApplication::setQuitOnLastWindowClosed(false);
+    QPixmapCache::setCacheLimit(1024);
     return true;
 }
 
@@ -200,8 +205,8 @@ bool register_font_bytes(rust::Slice<const uint8_t> data) {
     if (data.empty()) {
         return false;
     }
-    const QByteArray bytes(reinterpret_cast<const char *>(data.data()),
-                           static_cast<qsizetype>(data.size()));
+    const QByteArray bytes = QByteArray::fromRawData(
+        reinterpret_cast<const char *>(data.data()), static_cast<qsizetype>(data.size()));
     return QFontDatabase::addApplicationFontFromData(bytes) >= 0;
 }
 
@@ -539,6 +544,22 @@ void clear_press_positions() {
     if (g_observer) {
         g_observer->clearPresses();
     }
+}
+
+void release_memory_caches() {
+    QPixmapCache::clear();
+    if (g_window) {
+        if (QQmlContext *ctx = QQmlEngine::contextForObject(g_window)) {
+            if (QQmlEngine *engine = ctx->engine()) {
+                engine->collectGarbage();
+                engine->clearComponentCache();
+                engine->collectGarbage();
+            }
+        }
+        g_window->releaseResources();
+    }
+    malloc_trim(0);
+    QTimer::singleShot(250, []() { malloc_trim(0); });
 }
 
 } // namespace monolith

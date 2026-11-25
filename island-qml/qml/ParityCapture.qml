@@ -32,7 +32,6 @@ Item {
     property var texts: []
     property var hidden: []
 
-    property var p6: null
     property var viewData: null
     property var cmdPalette: null
     property var monitor: null
@@ -42,10 +41,29 @@ Item {
     property var live: null
     property var history: null
     property var settingsView: null
+    property var syncedSettingsRef: null
     property var loadedSettings: null
     property var loadedLayout: null
 
+    function refreshRefs() {
+        cmdPalette = find(surface, it => it.fieldFocused !== undefined && typeof it.searchCommands === "function");
+        monitor = byName("monitorView");
+        processes = byName("processesView");
+        updates = byName("updatesView");
+        ai = byName("aiStatsView");
+        live = byName("agentLiveCards");
+        history = byName("agentHistoryCards");
+        settingsView = find(surface, it => typeof it.jumpToSetting === "function");
+        if (ai && plan.fixture && !ai.fixture)
+            ai.fixture = plan.fixture.pull.ai_usage;
+        if (settingsView && loadedSettings && syncedSettingsRef !== settingsView) {
+            syncedSettingsRef = settingsView;
+            settingsView.syncLocalFromSettings(loadedSettings);
+        }
+    }
+
     function inject() {
+        refreshRefs();
         if (!plan.fixture)
             return;
         for (const e of plan.fixture.events) {
@@ -136,18 +154,35 @@ Item {
 
     function openView(view, opts) {
         const o = opts || {};
+        let applied = false;
         return {
             settle: o.settle || 3,
             setup: function () {
+                applied = false;
                 if (Shell.mode !== "large")
                     Shell.pin_island();
                 if (Shell.view !== view)
                     Shell.select_view(view);
-                if (o.setup)
-                    o.setup();
+                driver.refreshRefs();
+                if (Shell.view === view && (!o.needsRef || o.needsRef())) {
+                    applied = true;
+                    driver.inject();
+                    if (o.setup)
+                        o.setup();
+                }
             },
             ready: function () {
-                return Shell.mode === "large" && Shell.view === view && !Shell.animating && (!o.ready || o.ready());
+                if (Shell.mode !== "large" || Shell.view !== view || Shell.animating)
+                    return false;
+                if (!applied) {
+                    if (o.needsRef && !o.needsRef())
+                        return false;
+                    applied = true;
+                    driver.inject();
+                    if (o.setup)
+                        o.setup();
+                }
+                return !o.ready || o.ready();
             }
         };
     }
@@ -165,6 +200,9 @@ Item {
     function settingsJump(row) {
         return openView("settings", {
             settle: 6,
+            needsRef: function () {
+                return Boolean(driver.settingsView);
+            },
             setup: function () {
                 reinject.row = row;
                 reinject.restart();
@@ -202,6 +240,10 @@ Item {
             };
         case "palette":
             return openView("launcher", {
+                needsRef: function () {
+                    Shell.report_palette_open(true);
+                    return Boolean(driver.cmdPalette);
+                },
                 setup: function () {
                     Shell.report_palette_open(true);
                 },
@@ -240,12 +282,18 @@ Item {
             return settingsJump("scheme");
         case "monitor":
             return openView("monitor", {
+                needsRef: function () {
+                    return Boolean(driver.monitor);
+                },
                 ready: function () {
                     return driver.monitor && driver.monitor.hasSample;
                 }
             });
         case "processes":
             return openView("monitor", {
+                needsRef: function () {
+                    return Boolean(driver.monitor);
+                },
                 setup: function () {
                     if (driver.monitor)
                         driver.monitor.processes = true;
@@ -256,6 +304,9 @@ Item {
             });
         case "updates":
             return openView("updates", {
+                needsRef: function () {
+                    return Boolean(driver.updates);
+                },
                 setup: function () {
                     if (!driver.updates)
                         return;
@@ -272,6 +323,9 @@ Item {
         case "ai":
             return openView("ai", {
                 settle: 6,
+                needsRef: function () {
+                    return Boolean(driver.ai);
+                },
                 setup: function () {
                     if (driver.ai)
                         driver.ai.usage = true;
@@ -285,6 +339,9 @@ Item {
         case "claude-code":
             return openView("ai", {
                 settle: 6,
+                needsRef: function () {
+                    return Boolean(driver.ai);
+                },
                 setup: function () {
                     if (driver.ai) {
                         driver.ai.usage = false;
@@ -460,17 +517,9 @@ Item {
         stable = 0;
     }
     function bootReady() {
-        p6 = find(surface, it => typeof it.apps === "function" && typeof it.fixtures === "function");
         viewData = find(surface, it => it.autoclickerTab !== undefined);
-        cmdPalette = find(surface, it => it.fieldFocused !== undefined && typeof it.searchCommands === "function");
-        monitor = byName("monitorView");
-        processes = byName("processesView");
-        updates = byName("updatesView");
-        ai = byName("aiStatsView");
-        live = byName("agentLiveCards");
-        history = byName("agentHistoryCards");
-        settingsView = find(surface, it => typeof it.jumpToSetting === "function");
-        if (!p6 || !viewData)
+        refreshRefs();
+        if (!viewData)
             return false;
         viewData.call("settings_get", {}, function(ok, data) {
             if (ok) driver.loadedSettings = data;
@@ -502,7 +551,7 @@ Item {
                 if (Theme.scheme_id !== driver.plan.scheme && driver.ticks < 100)
                     return;
                 if (!driver.viewData && !driver.bootReady()) {
-                    driver.fail("shell objects not found (p6/viewData)");
+                    driver.fail("shell objects not found (viewData)");
                     return;
                 }
                 if (!driver.loadedSettings || !driver.loadedLayout) {
@@ -517,6 +566,7 @@ Item {
                 driver.advance();
                 break;
             case "wait":
+                driver.refreshRefs();
                 if (driver.recipe.ready() && !Shell.animating)
                     driver.stable += 1;
                 else
@@ -542,10 +592,13 @@ Item {
         property string row: ""
         interval: 700
         onTriggered: {
+            driver.refreshRefs();
             if (row === "") {
                 driver.inject();
             } else if (driver.settingsView) {
                 driver.settingsView.jumpToSetting(row);
+            } else {
+                restart();
             }
         }
     }
@@ -669,6 +722,25 @@ Item {
         property var frames: ({})
         function begin() {
             step = 0;
+            if (driver.plan) {
+                driver.plan.fixture = null;
+                driver.plan.states = [];
+            }
+            driver.monitor = null;
+            driver.processes = null;
+            driver.updates = null;
+            driver.ai = null;
+            driver.live = null;
+            driver.history = null;
+            driver.settingsView = null;
+            driver.syncedSettingsRef = null;
+            driver.cmdPalette = null;
+            driver.recipe = null;
+            driver.cur = null;
+            driver.texts = [];
+            driver.hidden = [];
+            driver.loadedSettings = null;
+            driver.loadedLayout = null;
             if (!driver.plan.measure) {
                 driver.finish();
                 return;
@@ -687,11 +759,15 @@ Item {
         onTriggered: {
             waited += 1;
             switch (measure.step) {
-            case 0: // closed: wait to settle, then idle window
-                if (Shell.mode === "still" && !Shell.animating && waited >= 2) {
-                    measure.step = 1;
-                    waited = 0;
-                    console.log("PARITY_IDLE begin closed");
+            case 0: // closed: wait to settle (10s after view tour so delayed release completes), then idle window
+                if (Shell.mode === "still" && !Shell.animating) {
+                    if (waited === 1 || (driver.captureStates.length > 0 && waited === 6))
+                        Shell.release_caches();
+                    if (waited >= (driver.captureStates.length > 0 ? 10 : 3)) {
+                        measure.step = 1;
+                        waited = 0;
+                        console.log("PARITY_IDLE begin closed");
+                    }
                 }
                 break;
             case 1:

@@ -101,7 +101,7 @@ Item {
         return colors;
     }
 
-    readonly property var gridColors: gridPaletteColors()
+    readonly property var gridColors: pickerPopup.visible ? gridPaletteColors() : []
 
     function openPicker() {
         if (disabled) return;
@@ -208,8 +208,17 @@ Item {
             border.color: Theme.border
         }
 
-        contentItem: ColumnLayout {
-            spacing: 10
+        contentItem: Loader {
+            id: popupBodyLoader
+            active: pickerPopup.visible
+            sourceComponent: popupBodyComp
+        }
+
+        Component {
+            id: popupBodyComp
+
+            ColumnLayout {
+                spacing: 10
 
             // Top bar: label + Follow skin + Done
             RowLayout {
@@ -540,6 +549,7 @@ Item {
                     }
                 }
             }
+        }
         }
     }
 }

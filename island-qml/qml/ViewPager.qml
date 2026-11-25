@@ -3,19 +3,14 @@ import QtQuick
 import QtQuick.Layouts
 import com.monolith.island 1.0
 import "./views"
+import "ThemeCache.js" as ThemeCache
 
 Item {
     id: root
     property var viewData
     property var p8Notices: null
 
-    readonly property var schemes: {
-        try {
-            return JSON.parse(Theme.schemes_json || "[]");
-        } catch (e) {
-            return [];
-        }
-    }
+    readonly property var schemes: ThemeCache.schemes(Theme)
 
     readonly property var allViews: [
         "terminal", "launcher", "settings", "monitor", "ai", "agents",
@@ -24,11 +19,65 @@ Item {
         "quickInfo", "shelf", "controls", "autoclicker"
     ]
 
-    readonly property var labelsMap: {
-        try {
-            return JSON.parse(Shell.view_labels_json || "{}");
-        } catch (e) {
-            return {};
+    readonly property var labelsMap: ThemeCache.viewLabels(Shell)
+
+    property var savedSettingsState: ({ currentTab: "general", query: "", contentY: 0, recentColors: [] })
+    property var savedCalendarState: ({ contentY: 0 })
+    property var savedQuickInfoState: ({ contentY: 0 })
+
+    Timer {
+        id: cacheTrimTimer
+        interval: 250
+        repeat: false
+        onTriggered: Shell.release_caches()
+    }
+    function scheduleCacheTrim() {
+        cacheTrimTimer.restart();
+    }
+    function cancelCacheTrim() {
+        cacheTrimTimer.stop();
+    }
+
+    component ViewSlot: Loader {
+        id: slot
+        required property string viewName
+        property bool pinActive: false
+        property bool lingering: false
+        property double _t0: 0
+        readonly property bool shouldShow: (Shell.mode !== "still" && Shell.view === viewName) || pinActive
+        anchors.fill: parent
+        visible: Shell.view === viewName
+        asynchronous: Shell.mode === "hover" && !pinActive
+        active: shouldShow || lingering
+        Component.onCompleted: {
+            if (shouldShow)
+                lingering = true;
+        }
+        onShouldShowChanged: {
+            if (shouldShow) {
+                if (status !== Loader.Ready && Backend.test_mode !== "")
+                    _t0 = Date.now();
+                lingering = true;
+                releaseTimer.stop();
+                root.cancelCacheTrim();
+            } else if (active) {
+                releaseTimer.restart();
+            }
+        }
+        onLoaded: {
+            if (_t0 > 0) {
+                console.log("VIEW_LOAD_MS " + viewName + " " + (Date.now() - _t0));
+                _t0 = 0;
+            }
+        }
+        Timer {
+            id: releaseTimer
+            interval: 4000
+            repeat: false
+            onTriggered: {
+                slot.lingering = false;
+                root.scheduleCacheTrim();
+            }
         }
     }
 
@@ -109,7 +158,7 @@ Item {
                 Item { Layout.fillWidth: true }
 
                 VoiceControls {
-                    active: Shell.view === "terminal"
+                    active: Shell.view === "terminal" && Shell.mode === "large"
                     anchorRoot: root
                 }
             }
@@ -156,96 +205,123 @@ Item {
                 }
             }
 
-            TerminalView {
-                anchors.fill: parent
+            ViewSlot {
+                id: terminalSlot
+                viewName: "terminal"
+                pinActive: String(Backend.test_mode).indexOf("p5-") === 0
                 visible: Shell.view === "terminal" && Shell.mode === "large"
+                sourceComponent: Component {
+                    TerminalView {}
+                }
             }
 
-            MonitorView {
-                anchors.fill: parent
-                visible: Shell.view === "monitor"
-                active: visible && !Shell.game_mode && (Backend.test_mode === "" || Backend.test_mode === "p8-render")
+            ViewSlot {
+                id: monitorSlot
+                viewName: "monitor"
+                sourceComponent: Component {
+                    MonitorView {
+                        active: Shell.view === "monitor" && Shell.mode !== "still" && !Shell.game_mode && (Backend.test_mode === "" || Backend.test_mode === "p8-render")
+                    }
+                }
             }
 
-            UpdatesView {
-                anchors.fill: parent
-                visible: Shell.view === "updates"
-                active: visible && (Backend.test_mode === "" || Backend.test_mode === "p8-render")
+            ViewSlot {
+                id: updatesSlot
+                viewName: "updates"
+                sourceComponent: Component {
+                    UpdatesView {
+                        active: Shell.view === "updates" && Shell.mode !== "still" && (Backend.test_mode === "" || Backend.test_mode === "p8-render")
+                    }
+                }
             }
 
-            P8AiStats {
-                anchors.fill: parent
-                visible: Shell.view === "ai"
-                active: visible && !Shell.game_mode && (Backend.test_mode === "" || Backend.test_mode === "p8-render")
-                onFailure: message => root.p8Notices?.fail(message)
+            ViewSlot {
+                id: aiSlot
+                viewName: "ai"
+                sourceComponent: Component {
+                    P8AiStats {
+                        active: Shell.view === "ai" && Shell.mode !== "still" && !Shell.game_mode && (Backend.test_mode === "" || Backend.test_mode === "p8-render")
+                        onFailure: message => root.p8Notices?.fail(message)
+                    }
+                }
             }
 
-            P8AgentRuns {
-                anchors.fill: parent
-                visible: Shell.view === "agents"
-                active: visible && Backend.test_mode === ""
+            ViewSlot {
+                id: agentsSlot
+                viewName: "agents"
+                sourceComponent: Component {
+                    P8AgentRuns {
+                        active: Shell.view === "agents" && Shell.mode !== "still" && Backend.test_mode === ""
+                    }
+                }
             }
 
             // Content card skeleton for active view (real views arrive in P5-P10)
-            Rectangle {
-                id: paneCard
-                visible: !["terminal", "settings", "calendar", "quickInfo", "monitor", "updates", "ai", "agents"].includes(Shell.view)
+            Loader {
+                id: paneCardLoader
                 anchors.fill: parent
-                radius: 16
-                color: Theme.v_fill
-                border.width: 1
-                border.color: Theme.v_stroke
-
-                ColumnLayout {
-                    anchors.fill: parent
-                    anchors.margins: 16
-                    spacing: 12
-
-                    RowLayout {
-                        Layout.fillWidth: true
-                        spacing: 10
-
-                        Rectangle {
-                            Layout.preferredWidth: 34
-                            Layout.preferredHeight: 34
-                            radius: 10
-                            color: Theme.v_fill_hi
-                            border.width: 1
-                            border.color: Theme.v_stroke
-
-                            IslandIcon {
-                                anchors.centerIn: parent
-                                name: Shell.view_icon || "spark"
-                                size: 18
-                                tintColor: Theme.accent
-                            }
-                        }
+                active: Shell.mode !== "still" && !["terminal", "settings", "calendar", "quickInfo", "monitor", "updates", "ai", "agents"].includes(Shell.view)
+                visible: active
+                sourceComponent: Component {
+                    Rectangle {
+                        id: paneCard
+                        radius: 16
+                        color: Theme.v_fill
+                        border.width: 1
+                        border.color: Theme.v_stroke
 
                         ColumnLayout {
-                            spacing: 2
-                            Text {
-                                text: Shell.view_label
-                                color: Theme.text
-                                font.family: Theme.font_family
-                                font.pixelSize: 15
-                                font.weight: Font.DemiBold
+                            anchors.fill: parent
+                            anchors.margins: 16
+                            spacing: 12
+
+                            RowLayout {
+                                Layout.fillWidth: true
+                                spacing: 10
+
+                                Rectangle {
+                                    Layout.preferredWidth: 34
+                                    Layout.preferredHeight: 34
+                                    radius: 10
+                                    color: Theme.v_fill_hi
+                                    border.width: 1
+                                    border.color: Theme.v_stroke
+
+                                    IslandIcon {
+                                        anchors.centerIn: parent
+                                        name: Shell.view_icon || "spark"
+                                        size: 18
+                                        tintColor: Theme.accent
+                                    }
+                                }
+
+                                ColumnLayout {
+                                    spacing: 2
+                                    Text {
+                                        text: Shell.view_label
+                                        color: Theme.text
+                                        font.family: Theme.font_family
+                                        font.pixelSize: 15
+                                        font.weight: Font.DemiBold
+                                    }
+                                    Text {
+                                        text: Shell.view === "terminal"
+                                            ? "Monolith QML Shell — Terminal arrives in Phase 5"
+                                            : (Shell.view === "settings"
+                                                ? ("Theme: " + Theme.scheme_label + " • Press Esc or − to minimize")
+                                                : ("Shell pane: " + Shell.view + " • Swipe / ← → to switch views"))
+                                        color: Theme.text_secondary
+                                        font.family: Theme.font_family
+                                        font.pixelSize: 12
+                                    }
+                                }
+
+                                Item { Layout.fillWidth: true }
                             }
-                            Text {
-                                text: Shell.view === "terminal"
-                                    ? "Monolith QML Shell — Terminal arrives in Phase 5"
-                                    : (Shell.view === "settings"
-                                        ? ("Theme: " + Theme.scheme_label + " • Press Esc or − to minimize")
-                                        : ("Shell pane: " + Shell.view + " • Swipe / ← → to switch views"))
-                                color: Theme.text_secondary
-                                font.family: Theme.font_family
-                                font.pixelSize: 12
-                            }
+
+                            Item { Layout.fillHeight: true }
                         }
-
-                        Item { Layout.fillWidth: true }
                     }
-
-                    Item { Layout.fillHeight: true }
                 }
             }
 
@@ -255,29 +331,44 @@ Item {
                 viewData: root.viewData
             }
 
-            SettingsView {
-                id: settingsView
-                anchors.fill: parent
-                visible: Shell.view === "settings"
-                active: visible
-                anchorRoot: root
+            ViewSlot {
+                id: settingsSlot
+                viewName: "settings"
+                sourceComponent: Component {
+                    SettingsView {
+                        active: Shell.view === "settings" && Shell.mode !== "still"
+                        anchorRoot: root
+                        persistedState: root.savedSettingsState
+                    }
+                }
             }
 
-            CalendarView {
-                id: calendarView
-                anchors.fill: parent
-                visible: Shell.view === "calendar"
-                active: visible
+            ViewSlot {
+                id: calendarSlot
+                viewName: "calendar"
+                sourceComponent: Component {
+                    CalendarView {
+                        active: Shell.view === "calendar" && Shell.mode !== "still"
+                        persistedState: root.savedCalendarState
+                    }
+                }
             }
 
-            QuickInfoView {
-                id: quickInfoView
-                anchors.fill: parent
-                visible: Shell.view === "quickInfo"
-                active: visible
-                onOpenWeatherLocationSettings: {
-                    Shell.select_view("settings");
-                    settingsView.jumpToSetting("weatherLocation");
+            ViewSlot {
+                id: quickInfoSlot
+                viewName: "quickInfo"
+                sourceComponent: Component {
+                    QuickInfoView {
+                        active: Shell.view === "quickInfo" && Shell.mode !== "still"
+                        persistedState: root.savedQuickInfoState
+                        onOpenWeatherLocationSettings: {
+                            Shell.select_view("settings");
+                            Qt.callLater(() => {
+                                const sv = settingsSlot.item as SettingsView;
+                                if (sv) sv.jumpToSetting("weatherLocation");
+                            });
+                        }
+                    }
                 }
             }
         }

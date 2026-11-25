@@ -54,16 +54,18 @@ Item {
         console.log("P8_OK process grouping, CPU aggregation, ownership and filtering");
         return true;
     }
-    Component.onCompleted: {
+    function resolveViews() {
         monitor = child(surface, "monitorView");
         processes = child(surface, "processesView");
         updates = child(surface, "updatesView");
         ai = child(surface, 'aiStatsView');
         live = child(surface, 'agentLiveCards');
         history = child(surface, 'agentHistoryCards');
+    }
+    Component.onCompleted: {
         notices = noticeController;
-        if (!monitor || !processes || !updates || !ai || !live || !history || !notices) { fail("views missing from shell"); return; }
-        ai.fixture = Fixtures.ai(Date.now());
+        if (!notices) { fail("notices missing from shell"); return; }
+        resolveViews();
         Shell.select_view("monitor");
     }
     Timer { interval: 30000; running: !driver.done; onTriggered: driver.fail("timed out at phase " + driver.phase) }
@@ -72,22 +74,23 @@ Item {
         onTriggered: driver.advance()
     }
     function advance() {
-        if (!monitor || !processes || !updates || Shell.animating) return;
+        resolveViews();
+        if (Shell.animating) return;
         if (phase < 15 && Shell.mode !== "large") return;
         switch (phase) {
         case 0:
-            if (!monitor.hasSample) return;
+            if (!monitor || !processes || !monitor.hasSample) return;
             if (frames === 0 && (!verifyGroups() || !monitor.samplingRates)) { if (!done) fail('first rate sample must be pending'); return; }
             if (Shell.view === "monitor") grab("monitor-dark", 1);
             if (phase === 1) monitor.processes = true;
             break;
         case 1:
-            if (processes.rows.length && processes.active) grab("processes-dark", 2);
+            if (processes && processes.rows.length && processes.active) grab("processes-dark", 2);
             if (phase === 2) Shell.select_view("updates");
             break;
         case 2:
-            if (Shell.view !== "updates" || !updates.visible) return;
-            if (monitor.active || processes.active) { fail("hidden Monitor still active"); return; }
+            if (Shell.view !== "updates" || !updates || !updates.visible) return;
+            if ((monitor && monitor.active) || (processes && processes.active)) { fail("hidden Monitor still active"); return; }
             // Explicit package fixture, not a real package-manager transaction.
             updates.apply({rev: 100, backend: "pacman", available: true, error: null, stale: false,
                 count: 2, repoCount: 1, aurCount: 1, ageSecs: 30, needsReboot: true, items: [
@@ -111,13 +114,13 @@ Item {
             if (phase === 5) Shell.select_view("monitor");
             break;
         case 5:
-            if (Shell.view !== "monitor" || !monitor.visible) return;
-            if (updates.active) { fail("hidden Updates still active"); return; }
-            if (processes.rows.length && processes.active) grab("processes-light", 6);
+            if (Shell.view !== "monitor" || !monitor || !monitor.visible) return;
+            if (updates && updates.active) { fail("hidden Updates still active"); return; }
+            if (processes && processes.rows.length && processes.active) grab("processes-light", 6);
             if (phase === 6) monitor.processes = false;
             break;
         case 6:
-            if (!monitor.hasSample) return;
+            if (!monitor || !monitor.hasSample) return;
             grab("monitor-light", 7);
             if (phase === 7) {
                 console.log("P8_OK Monitor overview and Processes sampled through Backend");
@@ -126,7 +129,9 @@ Item {
             }
             break;
         case 7:
-            if (Shell.view !== "ai" || Theme.scheme_id !== darkScheme) return;
+            if (Shell.view !== "ai" || Theme.scheme_id !== darkScheme || !ai) return;
+            if (!ai.fixture) { ai.fixture = Fixtures.ai(Date.now()); return; }
+            if (!live || !history) return;
             if (!live.visible || history.visible || ai.usagePolling || !live.hasSession) { fail('AI Live tab or fixture'); return; }
             grab('agent-live-dark', 8);
             if (phase === 8) ai.scrollToEnd();
@@ -182,7 +187,7 @@ Item {
             break;
         case 17:
             if (Shell.mode !== 'still') return;
-            if (live.active || history.active || notices.errorText) { fail('close did not stop polling or clear error'); return; }
+            if ((live && live.active) || (history && history.active) || notices.errorText) { fail('close did not stop polling or clear error'); return; }
             notices.dispatch({type:'pointerEnter'});
             phase = 18;
             break;

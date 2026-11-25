@@ -3,6 +3,7 @@ import QtQuick
 import QtQuick.Controls
 import com.monolith.island 1.0
 import Monolith.Terminal 1.0 as NativeTerminal
+import "../ThemeCache.js" as ThemeCache
 
 Item {
     id: root
@@ -24,7 +25,7 @@ Item {
     property size settledSize: Qt.size(800, 550)
     readonly property bool readyGeometry: visible && !Shell.animating && width > 40 && height > 40
     readonly property var ansi: {
-        const entry = JSON.parse(Theme.schemes_json || "[]").find(s => s.id === Theme.scheme_id);
+        const entry = ThemeCache.schemes(Theme).find(s => s.id === Theme.scheme_id);
         return entry?.ansi16 ?? [];
     }
 

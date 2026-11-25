@@ -1,6 +1,7 @@
 pragma ComponentBehavior: Bound
 import QtQuick
 import com.monolith.island 1.0
+import "../ThemeCache.js" as ThemeCache
 
 // Launcher tile grid (Launcher.tsx): 100x86 tiles, 8px gaps, per-app glyph tint, Edit apps / Cancel / Done.
 // Edit mode: drag a tile within the grid to reorder, onto Hidden to hide it (and back to show it);
@@ -23,13 +24,7 @@ Item {
         mixer: "volume", brightness: "sun", agents: "runs", updates: "download",
         quickInfo: "weather", shelf: "clipboard", autoclicker: "controls", launcher: "grid"
     })
-    readonly property var labels: {
-        try {
-            return JSON.parse(Shell.view_labels_json || "{}");
-        } catch (e) {
-            return {};
-        }
-    }
+    readonly property var labels: ThemeCache.viewLabels(Shell)
     readonly property bool editing: !!viewData.launcher.editing
     readonly property var items: viewData.launcher.items || []
     readonly property var shown: items.filter(i => i.enabled)

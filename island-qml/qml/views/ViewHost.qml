@@ -23,15 +23,19 @@ Item {
         autoclicker: "AutoclickerView.qml"
     })
     readonly property bool handled: pages[Shell.view] !== undefined
+    property bool closedExpired: false
     // Chrome around the page: topline 42 + title row 36 + gap 8 + bottom 10 + card padding 2 * 12.
     readonly property int chrome: 120
 
-    visible: handled
+    visible: handled && Shell.mode !== "still"
 
     function load() {
-        if (handled)
+        if (handled && !closedExpired) {
+            const t0 = Backend.test_mode !== "" ? Date.now() : 0;
             loader.setSource(pages[Shell.view], { viewData: root.viewData });
-        else {
+            if (t0 > 0 && loader.status === Loader.Ready)
+                console.log("VIEW_LOAD_MS " + Shell.view + " " + (Date.now() - t0));
+        } else {
             loader.source = "";
             if (reported) {
                 reported = false;
@@ -49,13 +53,45 @@ Item {
         Qt.callLater(() => Shell.report_content_size(0, h, true));
     }
 
+    Timer {
+        id: releaseTimer
+        interval: 4000
+        repeat: false
+        onTriggered: {
+            if (Shell.mode === "still" && Backend.test_mode !== "p6-render") {
+                root.closedExpired = true;
+                loader.source = "";
+                Shell.release_caches();
+            }
+        }
+    }
+
     Connections {
         target: Shell
         function onViewChanged() {
+            root.closedExpired = false;
+            if (Shell.mode === "still" && Backend.test_mode !== "p6-render")
+                releaseTimer.restart();
+            else
+                releaseTimer.stop();
             root.load();
         }
+        function onModeChanged() {
+            if (Shell.mode === "still" && Backend.test_mode !== "p6-render") {
+                if (root.handled) releaseTimer.restart();
+            } else {
+                releaseTimer.stop();
+                if (root.closedExpired) {
+                    root.closedExpired = false;
+                    root.load();
+                }
+            }
+        }
     }
-    Component.onCompleted: load()
+    Component.onCompleted: {
+        if (Shell.mode !== "still" || Backend.test_mode === "p6-render")
+            load();
+    }
 
     Rectangle {
         anchors.fill: parent

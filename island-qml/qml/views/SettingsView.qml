@@ -4,6 +4,7 @@ import QtQuick.Controls
 import QtQuick.Layouts
 import com.monolith.island 1.0
 import "./settings"
+import "../ThemeCache.js" as ThemeCache
 
 Item {
     id: root
@@ -12,6 +13,7 @@ Item {
     property string currentTab: "general"
     property var recentColors: []
     property Item anchorRoot: root
+    property var persistedState: null
 
     signal offsetPreviewChanged(var previewObj, var currentObj)
 
@@ -279,7 +281,25 @@ Item {
         onTriggered: root.highlightRowId = ""
     }
 
-    Component.onCompleted: if (ipc.bootstrapAllowed) refreshAll()
+    Component.onCompleted: {
+        if (persistedState) {
+            if (persistedState.currentTab) currentTab = persistedState.currentTab;
+            if (persistedState.query !== undefined) query = persistedState.query;
+            if (Array.isArray(persistedState.recentColors) && persistedState.recentColors.length > 0)
+                recentColors = persistedState.recentColors;
+            if (persistedState.contentY > 0)
+                Qt.callLater(() => { contentScroll.contentY = persistedState.contentY; });
+        }
+        if (active && ipc.bootstrapAllowed) refreshAll();
+    }
+    Component.onDestruction: {
+        if (persistedState) {
+            persistedState.currentTab = currentTab;
+            persistedState.query = query;
+            persistedState.recentColors = recentColors;
+            persistedState.contentY = contentScroll.contentY;
+        }
+    }
     onActiveChanged: if (active && ipc.bootstrapAllowed) refreshAll()
 
     // Helper component to render a single Settings row
@@ -357,491 +377,567 @@ Item {
                         }
                     }
 
-                    // 1. Boolean flags
-                    SettingsSwitch {
-                        visible: rowItem.isFlag
-                        checked: rowItem.isFlag ? (root.settings[root.flagKeys[rowItem.rId]] === true) : false
-                        controlEnabled: !rowItem.rowDisabled
-                        onToggled: function(val) {
-                            let p = {};
-                            p[root.flagKeys[rowItem.rId]] = val;
-                            root.patchSetting(p);
+                    // Inline control loaded on demand for this row's widget type
+                    Loader {
+                        id: inlineControlLoader
+                        active: rowItem.rId !== "scheme" && rowItem.rId !== "terminalCommand" && sourceComponent !== null
+                        visible: status === Loader.Ready
+                        Layout.preferredWidth: {
+                            if (rowItem.rangeTuple && !rowItem.isStepper) return 164;
+                            if (rowItem.rId === "displayId") return 168;
+                            if (rowItem.rId === "openShortcut" || rowItem.rId === "paletteShortcut") return 230;
+                            if (rowItem.rId === "terminalFontFamily") return 210;
+                            return -1;
+                        }
+                        sourceComponent: {
+                            if (rowItem.isFlag) return flagEditorComp;
+                            if (rowItem.rangeTuple && rowItem.isStepper) return stepperEditorComp;
+                            if (rowItem.rangeTuple) return rangeEditorComp;
+                            if (rowItem.rId === "hourFormat" || rowItem.rId === "weatherUnit" || rowItem.rId === "uiFont" || rowItem.rId === "terminalCursorStyle" || rowItem.rId === "displayBackend") return segmentedEditorComp;
+                            if (rowItem.rId === "displayId") return displayDropdownComp;
+                            if (rowItem.rId === "openShortcut" || rowItem.rId === "paletteShortcut") return shortcutEditorComp;
+                            if (rowItem.rId === "terminalFontFamily") return fontEditorComp;
+                            if (rowItem.rId === "notificationSoundId") return soundEditorComp;
+                            if (rowItem.rId === "overrides") return clearOverridesComp;
+                            if (rowItem.rId === "arrangeApps") return arrangeAppsComp;
+                            if (rowItem.rId === "deniedApps") return deniedAppsBtnComp;
+                            if (rowItem.rId === "appRules") return appRulesBtnComp;
+                            if (rowItem.rId === "mutedApps" && root.mutedRulesList().length === 0) return mutedEmptyComp;
+                            return null;
                         }
                     }
 
-                    // 2. Steppers
-                    SettingsStepper {
-                        visible: Boolean(rowItem.rangeTuple) && rowItem.isStepper
-                        minimumValue: rowItem.rangeTuple ? rowItem.rangeTuple[0] : 0
-                        maximumValue: rowItem.rangeTuple ? rowItem.rangeTuple[1] : 100
-                        stepSize: rowItem.rangeTuple ? rowItem.rangeTuple[2] : 1
-                        unit: rowItem.rangeTuple ? rowItem.rangeTuple[3] : ""
-                        controlEnabled: !rowItem.rowDisabled
-                        value: (rowItem.primaryKey && root.settings[rowItem.primaryKey] !== undefined)
-                            ? Number(root.settings[rowItem.primaryKey])
-                            : (rowItem.rangeTuple ? rowItem.rangeTuple[0] : 0)
-                        onCommitted: function(val, isFinal) {
-                            if (isFinal) {
+                    Component {
+                        id: flagEditorComp
+                        // 1. Boolean flags
+                        SettingsSwitch {
+                            checked: rowItem.isFlag ? (root.settings[root.flagKeys[rowItem.rId]] === true) : false
+                            controlEnabled: !rowItem.rowDisabled
+                            onToggled: function(val) {
                                 let p = {};
-                                p[rowItem.primaryKey] = val;
+                                p[root.flagKeys[rowItem.rId]] = val;
                                 root.patchSetting(p);
                             }
                         }
                     }
 
-                    // 3. Ranges
-                    SettingsRange {
-                        visible: Boolean(rowItem.rangeTuple) && !rowItem.isStepper
-                        Layout.preferredWidth: 164
-                        minimumValue: rowItem.rangeTuple ? rowItem.rangeTuple[0] : 0
-                        maximumValue: rowItem.rangeTuple ? rowItem.rangeTuple[1] : 100
-                        stepSize: rowItem.rangeTuple ? rowItem.rangeTuple[2] : 1
-                        unit: rowItem.rangeTuple ? rowItem.rangeTuple[3] : ""
-                        live: rowItem.primaryKey !== "offsetX" && rowItem.primaryKey !== "offsetY"
-                        controlEnabled: !rowItem.rowDisabled
-                        value: (rowItem.primaryKey && root.settings[rowItem.primaryKey] !== undefined)
-                            ? Number(root.settings[rowItem.primaryKey])
-                            : (rowItem.rangeTuple ? rowItem.rangeTuple[0] : 0)
-                        onDrafted: function(v) {
-                            if (rowItem.primaryKey === "offsetX" || rowItem.primaryKey === "offsetY") {
-                                if (v === null) {
-                                    root.offsetPreviewChanged(null, null);
-                                } else {
-                                    let cx = Number(root.settings.offsetX || 0);
-                                    let cy = Number(root.settings.offsetY || 0);
-                                    root.offsetPreviewChanged(
-                                        { x: rowItem.primaryKey === "offsetX" ? v : cx, y: rowItem.primaryKey === "offsetY" ? v : cy },
-                                        { x: cx, y: cy }
-                                    );
+                    Component {
+                        id: stepperEditorComp
+                        // 2. Steppers
+                        SettingsStepper {
+                            minimumValue: rowItem.rangeTuple ? rowItem.rangeTuple[0] : 0
+                            maximumValue: rowItem.rangeTuple ? rowItem.rangeTuple[1] : 100
+                            stepSize: rowItem.rangeTuple ? rowItem.rangeTuple[2] : 1
+                            unit: rowItem.rangeTuple ? rowItem.rangeTuple[3] : ""
+                            controlEnabled: !rowItem.rowDisabled
+                            value: (rowItem.primaryKey && root.settings[rowItem.primaryKey] !== undefined)
+                                ? Number(root.settings[rowItem.primaryKey])
+                                : (rowItem.rangeTuple ? rowItem.rangeTuple[0] : 0)
+                            onCommitted: function(val, isFinal) {
+                                if (isFinal) {
+                                    let p = {};
+                                    p[rowItem.primaryKey] = val;
+                                    root.patchSetting(p);
                                 }
                             }
                         }
-                        onCommitted: function(val, isFinal) {
-                            if (isFinal) {
+                    }
+
+                    Component {
+                        id: rangeEditorComp
+                        // 3. Ranges
+                        SettingsRange {
+                            minimumValue: rowItem.rangeTuple ? rowItem.rangeTuple[0] : 0
+                            maximumValue: rowItem.rangeTuple ? rowItem.rangeTuple[1] : 100
+                            stepSize: rowItem.rangeTuple ? rowItem.rangeTuple[2] : 1
+                            unit: rowItem.rangeTuple ? rowItem.rangeTuple[3] : ""
+                            live: rowItem.primaryKey !== "offsetX" && rowItem.primaryKey !== "offsetY"
+                            controlEnabled: !rowItem.rowDisabled
+                            value: (rowItem.primaryKey && root.settings[rowItem.primaryKey] !== undefined)
+                                ? Number(root.settings[rowItem.primaryKey])
+                                : (rowItem.rangeTuple ? rowItem.rangeTuple[0] : 0)
+                            onDrafted: function(v) {
+                                if (rowItem.primaryKey === "offsetX" || rowItem.primaryKey === "offsetY") {
+                                    if (v === null) {
+                                        root.offsetPreviewChanged(null, null);
+                                    } else {
+                                        let cx = Number(root.settings.offsetX || 0);
+                                        let cy = Number(root.settings.offsetY || 0);
+                                        root.offsetPreviewChanged(
+                                            { x: rowItem.primaryKey === "offsetX" ? v : cx, y: rowItem.primaryKey === "offsetY" ? v : cy },
+                                            { x: cx, y: cy }
+                                        );
+                                    }
+                                }
+                            }
+                            onCommitted: function(val, isFinal) {
+                                if (isFinal) {
+                                    let p = {};
+                                    p[rowItem.primaryKey] = val;
+                                    root.patchSetting(p);
+                                }
+                            }
+                        }
+                    }
+
+                    Component {
+                        id: segmentedEditorComp
+                        // 4. Segmented controls
+                        SettingsSegmented {
+                            value: String((rowItem.primaryKey && root.settings[rowItem.primaryKey]) || "")
+                            options: {
+                                if (rowItem.rId === "hourFormat") return [{ value: "h12", label: "12 hour" }, { value: "h24", label: "24 hour" }];
+                                if (rowItem.rId === "weatherUnit") return [{ value: "fahrenheit", label: "Fahrenheit" }, { value: "celsius", label: "Celsius" }];
+                                if (rowItem.rId === "uiFont") return [{ value: "system", label: "System" }, { value: "openrunde", label: "OpenRunde" }];
+                                if (rowItem.rId === "terminalCursorStyle") return [{ value: "block", label: "Block" }, { value: "bar", label: "Bar" }, { value: "underline", label: "Underline" }];
+                                if (rowItem.rId === "displayBackend") return [{ value: "wayland", label: "Wayland" }, { value: "x11", label: "X11" }];
+                                return [];
+                            }
+                            onSelected: function(v) {
                                 let p = {};
-                                p[rowItem.primaryKey] = val;
+                                p[rowItem.primaryKey] = v;
                                 root.patchSetting(p);
                             }
                         }
                     }
 
-                    // 4. Segmented controls
-                    SettingsSegmented {
-                        visible: rowItem.rId === "hourFormat" || rowItem.rId === "weatherUnit" || rowItem.rId === "uiFont" || rowItem.rId === "terminalCursorStyle" || rowItem.rId === "displayBackend"
-                        value: String((rowItem.primaryKey && root.settings[rowItem.primaryKey]) || "")
-                        options: {
-                            if (rowItem.rId === "hourFormat") return [{ value: "h12", label: "12 hour" }, { value: "h24", label: "24 hour" }];
-                            if (rowItem.rId === "weatherUnit") return [{ value: "fahrenheit", label: "Fahrenheit" }, { value: "celsius", label: "Celsius" }];
-                            if (rowItem.rId === "uiFont") return [{ value: "system", label: "System" }, { value: "openrunde", label: "OpenRunde" }];
-                            if (rowItem.rId === "terminalCursorStyle") return [{ value: "block", label: "Block" }, { value: "bar", label: "Bar" }, { value: "underline", label: "Underline" }];
-                            if (rowItem.rId === "displayBackend") return [{ value: "wayland", label: "Wayland" }, { value: "x11", label: "X11" }];
-                            return [];
-                        }
-                        onSelected: function(v) {
-                            let p = {};
-                            p[rowItem.primaryKey] = v;
-                            root.patchSetting(p);
-                        }
-                    }
-
-                    // 5. Display choice dropdown
-                    SettingsDropdown {
-                        visible: rowItem.rId === "displayId"
-                        Layout.preferredWidth: 168
-                        value: (root.settings && root.settings.displayId) ? root.settings.displayId : ""
-                        options: root.displayChoices()
-                        onSelected: function(val) {
-                            root.patchSetting({ displayId: val === "" ? null : val });
-                        }
-                    }
-
-                    // 6. Shortcut recorders
-                    SettingsShortcutRecorder {
-                        visible: rowItem.rId === "openShortcut" || rowItem.rId === "paletteShortcut"
-                        Layout.preferredWidth: 230
-                        label: rowItem.rowSpec.label
-                        value: (rowItem.rId === "openShortcut" ? root.settings.openShortcut : root.settings.paletteShortcut) || ""
-                        anchorRoot: root.anchorRoot
-                        onSaveShortcut: function(sc) {
-                            let p = {};
-                            p[rowItem.rId] = sc;
-                            root.patchSetting(p);
-                        }
-                    }
-
-                    // 7. Terminal font picker
-                    SettingsFontPicker {
-                        visible: rowItem.rId === "terminalFontFamily"
-                        Layout.preferredWidth: 210
-                        label: rowItem.rowSpec.label
-                        value: root.settings.terminalFontFamily || ""
-                        fonts: root.fonts
-                        errorText: root.fontError
-                        anchorRoot: root.anchorRoot
-                        onChangeFont: function(fam) {
-                            root.fontError = "";
-                            root.patchSetting({ terminalFontFamily: fam }, function(ok, msg) {
-                                if (!ok) root.fontError = typeof msg === "string" ? msg : "Invalid font family";
-                            });
-                        }
-                    }
-
-                    // 8. Sound picker
-                    SettingsSoundPicker {
-                        visible: rowItem.rId === "notificationSoundId"
-                        label: rowItem.rowSpec.label
-                        value: root.settings.notificationSoundId || ""
-                        emptyLabel: "Each app's own (default)"
-                        anchorRoot: root.anchorRoot
-                        onChangeSound: function(sid) { root.patchSetting({ notificationSoundId: sid }); }
-                    }
-
-                    // 9. Action links
-                    SettingsButton {
-                        visible: rowItem.rId === "overrides"
-                        text: "Clear overrides"
-                        variant: "quiet"
-                        onClicked: root.patchSetting({ accent: "", background: "", borderColor: "", panelClockColor: "" })
-                    }
-
-                    SettingsButton {
-                        visible: rowItem.rId === "arrangeApps"
-                        text: "Open Apps"
-                        variant: "quiet"
-                        onClicked: Shell.select_view("launcher")
-                    }
-
-                    SettingsButton {
-                        visible: rowItem.rId === "deniedApps"
-                        text: root.deniedOpen ? "Close" : "Edit"
-                        variant: "quiet"
-                        onClicked: {
-                            if (!root.deniedOpen) {
-                                root.deniedDraft = Array.isArray(root.settings.notificationDeniedApps)
-                                    ? root.settings.notificationDeniedApps.join("\n")
-                                    : "";
+                    Component {
+                        id: displayDropdownComp
+                        // 5. Display choice dropdown
+                        SettingsDropdown {
+                            value: (root.settings && root.settings.displayId) ? root.settings.displayId : ""
+                            options: root.displayChoices()
+                            onSelected: function(val) {
+                                root.patchSetting({ displayId: val === "" ? null : val });
                             }
-                            root.deniedOpen = !root.deniedOpen;
                         }
                     }
 
-                    SettingsButton {
-                        visible: rowItem.rId === "appRules"
-                        text: root.rulesOpen ? "Close" : "Edit"
-                        variant: "quiet"
-                        onClicked: root.rulesOpen = !root.rulesOpen
+                    Component {
+                        id: shortcutEditorComp
+                        // 6. Shortcut recorders
+                        SettingsShortcutRecorder {
+                            label: rowItem.rowSpec.label
+                            value: (rowItem.rId === "openShortcut" ? root.settings.openShortcut : root.settings.paletteShortcut) || ""
+                            anchorRoot: root.anchorRoot
+                            onSaveShortcut: function(sc) {
+                                let p = {};
+                                p[rowItem.rId] = sc;
+                                root.patchSetting(p);
+                            }
+                        }
                     }
 
-                    // Muted apps count / inline status
-                    Text {
-                        visible: rowItem.rId === "mutedApps" && root.mutedRulesList().length === 0
-                        text: "No muted apps"
-                        color: Theme.text_hint
-                        font.family: Theme.font_family
-                        font.pixelSize: 11
+                    Component {
+                        id: fontEditorComp
+                        // 7. Terminal font picker
+                        SettingsFontPicker {
+                            label: rowItem.rowSpec.label
+                            value: root.settings.terminalFontFamily || ""
+                            fonts: root.fonts
+                            errorText: root.fontError
+                            anchorRoot: root.anchorRoot
+                            onChangeFont: function(fam) {
+                                root.fontError = "";
+                                root.patchSetting({ terminalFontFamily: fam }, function(ok, msg) {
+                                    if (!ok) root.fontError = typeof msg === "string" ? msg : "Invalid font family";
+                                });
+                            }
+                        }
+                    }
+
+                    Component {
+                        id: soundEditorComp
+                        // 8. Sound picker
+                        SettingsSoundPicker {
+                            label: rowItem.rowSpec.label
+                            value: root.settings.notificationSoundId || ""
+                            emptyLabel: "Each app's own (default)"
+                            anchorRoot: root.anchorRoot
+                            onChangeSound: function(sid) { root.patchSetting({ notificationSoundId: sid }); }
+                        }
+                    }
+
+                    Component {
+                        id: clearOverridesComp
+                        // 9. Action links
+                        SettingsButton {
+                            text: "Clear overrides"
+                            variant: "quiet"
+                            onClicked: root.patchSetting({ accent: "", background: "", borderColor: "", panelClockColor: "" })
+                        }
+                    }
+
+                    Component {
+                        id: arrangeAppsComp
+                        SettingsButton {
+                            text: "Open Apps"
+                            variant: "quiet"
+                            onClicked: Shell.select_view("launcher")
+                        }
+                    }
+
+                    Component {
+                        id: deniedAppsBtnComp
+                        SettingsButton {
+                            text: root.deniedOpen ? "Close" : "Edit"
+                            variant: "quiet"
+                            onClicked: {
+                                if (!root.deniedOpen) {
+                                    root.deniedDraft = Array.isArray(root.settings.notificationDeniedApps)
+                                        ? root.settings.notificationDeniedApps.join("\n")
+                                        : "";
+                                }
+                                root.deniedOpen = !root.deniedOpen;
+                            }
+                        }
+                    }
+
+                    Component {
+                        id: appRulesBtnComp
+                        SettingsButton {
+                            text: root.rulesOpen ? "Close" : "Edit"
+                            variant: "quiet"
+                            onClicked: root.rulesOpen = !root.rulesOpen
+                        }
+                    }
+
+                    Component {
+                        id: mutedEmptyComp
+                        // Muted apps count / inline status
+                        Text {
+                            text: "No muted apps"
+                            color: Theme.text_hint
+                            font.family: Theme.font_family
+                            font.pixelSize: 11
+                        }
                     }
                 }
 
-                // Multi-line or rich inline editors attached under the row line:
-                // 10. Colour scheme picker
-                SchemePicker {
-                    visible: rowItem.rId === "scheme"
+                // Multi-line or rich inline editors attached under the row line (loaded only for matching row):
+                Loader {
+                    id: bodyEditorLoader
                     Layout.fillWidth: true
-                    value: root.appearance
-                    settings: root.settings
-                    recentColors: root.recentColors
-                    anchorRoot: root.anchorRoot
-                    onPickScheme: function(id) { root.appearance = id; }
-                    onPatchSetting: function(p) { root.patchSetting(p); }
-                    onRecentAdded: function(h) { root.addRecentColor(h); }
+                    active: sourceComponent !== null
+                    visible: status === Loader.Ready
+                    sourceComponent: {
+                        if (rowItem.rId === "scheme") return schemePickerBodyComp;
+                        if (rowItem.rId === "terminalCommand") return terminalCommandBodyComp;
+                        if (rowItem.rId === "deniedApps" && root.deniedOpen) return deniedAppsBodyComp;
+                        if (rowItem.rId === "mutedApps" && root.mutedRulesList().length > 0) return mutedAppsBodyComp;
+                        if (rowItem.rId === "appRules" && root.rulesOpen) return appRulesBodyComp;
+                        if (rowItem.rId === "clipboardDenyPatterns") return clipPatternsBodyComp;
+                        if (rowItem.rId === "weatherLocation") return weatherLocationBodyComp;
+                        return null;
+                    }
                 }
 
-                // 11. Terminal command settings
-                ColumnLayout {
-                    visible: rowItem.rId === "terminalCommand"
-                    Layout.fillWidth: true
-                    spacing: 6
-
-                    Text {
-                        text: "Hermes launch command"
-                        color: Theme.text
-                        font.family: Theme.font_family
-                        font.pixelSize: 13
-                        font.weight: Font.Normal
+                Component {
+                    id: schemePickerBodyComp
+                    // 10. Colour scheme picker
+                    SchemePicker {
+                        value: root.appearance
+                        settings: root.settings
+                        recentColors: root.recentColors
+                        anchorRoot: root.anchorRoot
+                        onPickScheme: function(id) { root.appearance = id; }
+                        onPatchSetting: function(p) { root.patchSetting(p); }
+                        onRecentAdded: function(h) { root.addRecentColor(h); }
                     }
+                }
 
-                    Rectangle {
-                        Layout.fillWidth: true
-                        Layout.preferredHeight: 28
-                        radius: 8
-                        color: root.inputFill
-                        border.width: 1
-                        border.color: termCmdInput.activeFocus ? Theme.accent : Theme.v_stroke_hi
-
-                        TextInput {
-                            id: termCmdInput
-                            anchors.fill: parent
-                            anchors.leftMargin: 8
-                            anchors.rightMargin: 8
-                            verticalAlignment: TextInput.AlignVCenter
-                            text: root.termCmdDraft
-                            color: Theme.text
-                            font.family: Theme.mono_family
-                            font.pixelSize: 12
-                            onTextEdited: {
-                                root.termCmdDraft = text;
-                                root.termCmdError = "";
-                                root.termCmdNotice = "";
-                            }
-
-                            Text {
-                                visible: termCmdInput.text === ""
-                                text: "Built-in Hermes TUI launcher"
-                                color: Theme.text_hint
-                                font: termCmdInput.font
-                                anchors.verticalCenter: parent.verticalCenter
-                            }
-                        }
-                    }
-
-                    Flow {
-                        Layout.fillWidth: true
+                Component {
+                    id: terminalCommandBodyComp
+                    // 11. Terminal command settings
+                    ColumnLayout {
                         spacing: 6
-                        Repeater {
-                            model: ["hermes", "hermes --tui", "hermes --cli", "hermes-local"]
-                            SettingsButton {
-                                required property string modelData
-                                text: modelData
-                                variant: "secondary"
-                                onClicked: {
-                                    root.termCmdDraft = modelData;
+
+                        Text {
+                            text: "Hermes launch command"
+                            color: Theme.text
+                            font.family: Theme.font_family
+                            font.pixelSize: 13
+                            font.weight: Font.Normal
+                        }
+
+                        Rectangle {
+                            Layout.fillWidth: true
+                            Layout.preferredHeight: 28
+                            radius: 8
+                            color: root.inputFill
+                            border.width: 1
+                            border.color: termCmdInput.activeFocus ? Theme.accent : Theme.v_stroke_hi
+
+                            TextInput {
+                                id: termCmdInput
+                                anchors.fill: parent
+                                anchors.leftMargin: 8
+                                anchors.rightMargin: 8
+                                verticalAlignment: TextInput.AlignVCenter
+                                text: root.termCmdDraft
+                                color: Theme.text
+                                font.family: Theme.mono_family
+                                font.pixelSize: 12
+                                onTextEdited: {
+                                    root.termCmdDraft = text;
                                     root.termCmdError = "";
                                     root.termCmdNotice = "";
                                 }
-                            }
-                        }
-                    }
 
-                    Text {
-                        text: "Leave blank for the built-in launcher. Applies to the next terminal session."
-                        color: Theme.text_secondary
-                        font.family: Theme.font_family
-                        font.pixelSize: 11
-                        wrapMode: Text.WordWrap
-                        Layout.fillWidth: true
-                    }
+                                Text {
+                                    visible: termCmdInput.text === ""
+                                    text: "Built-in Hermes TUI launcher"
+                                    color: Theme.text_hint
+                                    font: termCmdInput.font
+                                    anchors.verticalCenter: parent.verticalCenter
+                                }
+                            }
+                        }
 
-                    RowLayout {
-                        Layout.fillWidth: true
-                        spacing: 8
-                        SettingsButton {
-                            text: "Save command"
-                            variant: "primary"
-                            controlEnabled: !(root.termCmdDraft === (root.settings.terminalCommand || ""))
-                            onClicked: {
-                                root.termCmdError = "";
-                                root.termCmdNotice = "";
-                                root.patchSetting({ terminalCommand: root.termCmdDraft }, function(ok, msg) {
-                                    if (ok) root.termCmdNotice = "Saved. Applies to the next terminal session.";
-                                    else root.termCmdError = typeof msg === "string" ? msg : "Failed to save command";
-                                });
+                        Flow {
+                            Layout.fillWidth: true
+                            spacing: 6
+                            Repeater {
+                                model: ["hermes", "hermes --tui", "hermes --cli", "hermes-local"]
+                                SettingsButton {
+                                    required property string modelData
+                                    text: modelData
+                                    variant: "secondary"
+                                    onClicked: {
+                                        root.termCmdDraft = modelData;
+                                        root.termCmdError = "";
+                                        root.termCmdNotice = "";
+                                    }
+                                }
                             }
                         }
-                        SettingsButton {
-                            text: "Reset to built-in"
-                            variant: "quiet"
-                            controlEnabled: !((root.settings.terminalCommand || "") === "" && root.termCmdDraft === "")
-                            onClicked: {
-                                root.termCmdDraft = "";
-                                root.patchSetting({ terminalCommand: "" }, function(ok, _m) {
-                                    if (ok) root.termCmdNotice = "Reset to built-in launcher.";
-                                });
-                            }
-                        }
+
                         Text {
-                            visible: root.termCmdNotice !== ""
-                            text: root.termCmdNotice
+                            text: "Leave blank for the built-in launcher. Applies to the next terminal session."
                             color: Theme.text_secondary
                             font.family: Theme.font_family
                             font.pixelSize: 11
+                            wrapMode: Text.WordWrap
+                            Layout.fillWidth: true
                         }
-                    }
 
-                    Text {
-                        visible: root.termCmdError !== ""
-                        text: root.termCmdError
-                        color: Theme.error
-                        font.family: Theme.font_family
-                        font.pixelSize: 11
-                    }
-                }
-
-                // 12. Denied notification apps inline editor
-                ColumnLayout {
-                    visible: rowItem.rId === "deniedApps" && root.deniedOpen
-                    Layout.fillWidth: true
-                    spacing: 6
-
-                    Rectangle {
-                        Layout.fillWidth: true
-                        Layout.preferredHeight: 82
-                        radius: 8
-                        color: root.inputFill
-                        border.width: 1
-                        border.color: deniedArea.activeFocus ? Theme.accent : Theme.v_stroke_hi
-
-                        Flickable {
-                            anchors.fill: parent
-                            anchors.margins: 6
-                            contentWidth: width
-                            contentHeight: deniedArea.contentHeight
-                            clip: true
-
-                            TextEdit {
-                                id: deniedArea
-                                width: parent.width
-                                height: Math.max(70, contentHeight)
-                                text: root.deniedDraft
-                                color: Theme.text
-                                font.family: Theme.mono_family
+                        RowLayout {
+                            Layout.fillWidth: true
+                            spacing: 8
+                            SettingsButton {
+                                text: "Save command"
+                                variant: "primary"
+                                controlEnabled: !(root.termCmdDraft === (root.settings.terminalCommand || ""))
+                                onClicked: {
+                                    root.termCmdError = "";
+                                    root.termCmdNotice = "";
+                                    root.patchSetting({ terminalCommand: root.termCmdDraft }, function(ok, msg) {
+                                        if (ok) root.termCmdNotice = "Saved. Applies to the next terminal session.";
+                                        else root.termCmdError = typeof msg === "string" ? msg : "Failed to save command";
+                                    });
+                                }
+                            }
+                            SettingsButton {
+                                text: "Reset to built-in"
+                                variant: "quiet"
+                                controlEnabled: !((root.settings.terminalCommand || "") === "" && root.termCmdDraft === "")
+                                onClicked: {
+                                    root.termCmdDraft = "";
+                                    root.patchSetting({ terminalCommand: "" }, function(ok, _m) {
+                                        if (ok) root.termCmdNotice = "Reset to built-in launcher.";
+                                    });
+                                }
+                            }
+                            Text {
+                                visible: root.termCmdNotice !== ""
+                                text: root.termCmdNotice
+                                color: Theme.text_secondary
+                                font.family: Theme.font_family
                                 font.pixelSize: 11
-                                onTextChanged: root.deniedDraft = text
                             }
                         }
-                    }
 
-                    RowLayout {
-                        Layout.fillWidth: true
-                        Text { text: "Exact names, one per line"; color: Theme.text_hint; font.family: Theme.font_family; font.pixelSize: 11; Layout.fillWidth: true }
-                        SettingsButton {
-                            text: "Save"
-                            variant: "primary"
-                            onClicked: {
-                                let list = root.deniedDraft === "" ? [] : root.deniedDraft.split("\n").filter(function(l) { return l !== ""; });
-                                root.patchSetting({ notificationDeniedApps: list });
-                                root.deniedOpen = false;
-                            }
-                        }
-                    }
-                }
-
-                // 13. Muted apps quick-unmute list
-                Flow {
-                    visible: rowItem.rId === "mutedApps" && root.mutedRulesList().length > 0
-                    Layout.fillWidth: true
-                    spacing: 6
-
-                    Repeater {
-                        model: root.mutedRulesList()
-                        Rectangle {
-                            id: mutedPill
-                            required property var modelData
-                            height: 26
-                            width: mutedRow.implicitWidth + 14
-                            radius: 13
-                            color: Theme.v_fill
-                            border.width: 1
-                            border.color: Theme.v_stroke
-
-                            Row {
-                                id: mutedRow
-                                anchors.centerIn: parent
-                                spacing: 6
-                                Text {
-                                    text: mutedPill.modelData.app
-                                    color: Theme.text
-                                    font.family: Theme.font_family
-                                    font.pixelSize: 11
-                                    anchors.verticalCenter: parent.verticalCenter
-                                }
-                                SettingsButton {
-                                    text: "Unmute"
-                                    variant: "quiet"
-                                    onClicked: root.unmuteApp(mutedPill.modelData.app)
-                                }
-                            }
-                        }
-                    }
-                }
-
-                // 14. Per-app notification rules editor
-                SettingsAppRulesEditor {
-                    visible: rowItem.rId === "appRules" && root.rulesOpen
-                    Layout.fillWidth: true
-                    rules: Array.isArray(root.settings.notificationAppRules) ? root.settings.notificationAppRules : []
-                    seenApps: root.seenAppNames()
-                    globalSound: root.settings.notificationSoundId || ""
-                    anchorRoot: root.anchorRoot
-                    onSaveRules: function(nextRules) { root.patchSetting({ notificationAppRules: nextRules }); }
-                }
-
-                // 15. Clipboard deny patterns
-                ColumnLayout {
-                    visible: rowItem.rId === "clipboardDenyPatterns"
-                    Layout.fillWidth: true
-                    spacing: 6
-
-                    Rectangle {
-                        Layout.fillWidth: true
-                        Layout.preferredHeight: 68
-                        radius: 8
-                        color: root.inputFill
-                        border.width: 1
-                        border.color: clipEdit.activeFocus ? Theme.accent : Theme.v_stroke_hi
-
-                        Flickable {
-                            anchors.fill: parent
-                            anchors.margins: 6
-                            contentWidth: width
-                            contentHeight: clipEdit.contentHeight
-                            clip: true
-
-                            TextEdit {
-                                id: clipEdit
-                                width: parent.width
-                                height: Math.max(54, contentHeight)
-                                text: root.clipPatternsDraft
-                                color: Theme.text
-                                font.family: Theme.mono_family
-                                font.pixelSize: 11
-                                onTextChanged: {
-                                    root.clipPatternsDraft = text;
-                                    root.clipPatternsError = "";
-                                }
-                            }
-                        }
-                    }
-
-                    RowLayout {
-                        Layout.fillWidth: true
                         Text {
-                            visible: root.clipPatternsError !== ""
-                            text: root.clipPatternsError
+                            visible: root.termCmdError !== ""
+                            text: root.termCmdError
                             color: Theme.error
                             font.family: Theme.font_family
                             font.pixelSize: 11
-                            Layout.fillWidth: true
                         }
-                        Item { visible: root.clipPatternsError === ""; Layout.fillWidth: true }
-                        SettingsButton {
-                            text: "Save patterns"
-                            variant: "secondary"
-                            onClicked: {
-                                let list = root.clipPatternsDraft === "" ? [] : root.clipPatternsDraft.split("\n");
-                                root.patchSetting({ clipboardDenyPatterns: list }, function(ok, msg) {
-                                    if (!ok) root.clipPatternsError = typeof msg === "string" ? msg : "Invalid pattern";
-                                });
+                    }
+                }
+
+                Component {
+                    id: deniedAppsBodyComp
+                    // 12. Denied notification apps inline editor
+                    ColumnLayout {
+                        spacing: 6
+
+                        Rectangle {
+                            Layout.fillWidth: true
+                            Layout.preferredHeight: 82
+                            radius: 8
+                            color: root.inputFill
+                            border.width: 1
+                            border.color: deniedArea.activeFocus ? Theme.accent : Theme.v_stroke_hi
+
+                            Flickable {
+                                anchors.fill: parent
+                                anchors.margins: 6
+                                contentWidth: width
+                                contentHeight: deniedArea.contentHeight
+                                clip: true
+
+                                TextEdit {
+                                    id: deniedArea
+                                    width: parent.width
+                                    height: Math.max(70, contentHeight)
+                                    text: root.deniedDraft
+                                    color: Theme.text
+                                    font.family: Theme.mono_family
+                                    font.pixelSize: 11
+                                    onTextChanged: root.deniedDraft = text
+                                }
+                            }
+                        }
+
+                        RowLayout {
+                            Layout.fillWidth: true
+                            Text { text: "Exact names, one per line"; color: Theme.text_hint; font.family: Theme.font_family; font.pixelSize: 11; Layout.fillWidth: true }
+                            SettingsButton {
+                                text: "Save"
+                                variant: "primary"
+                                onClicked: {
+                                    let list = root.deniedDraft === "" ? [] : root.deniedDraft.split("\n").filter(function(l) { return l !== ""; });
+                                    root.patchSetting({ notificationDeniedApps: list });
+                                    root.deniedOpen = false;
+                                }
                             }
                         }
                     }
                 }
 
-                // 16. Weather location picker
-                SettingsWeatherLocation {
-                    visible: rowItem.rId === "weatherLocation"
-                    Layout.fillWidth: true
-                    value: root.settings.weatherLocation || null
-                    onSavePlace: function(place) { root.patchSetting({ weatherLocation: place }); }
+                Component {
+                    id: mutedAppsBodyComp
+                    // 13. Muted apps quick-unmute list
+                    Flow {
+                        spacing: 6
+
+                        Repeater {
+                            model: root.mutedRulesList()
+                            Rectangle {
+                                id: mutedPill
+                                required property var modelData
+                                height: 26
+                                width: mutedRow.implicitWidth + 14
+                                radius: 13
+                                color: Theme.v_fill
+                                border.width: 1
+                                border.color: Theme.v_stroke
+
+                                Row {
+                                    id: mutedRow
+                                    anchors.centerIn: parent
+                                    spacing: 6
+                                    Text {
+                                        text: mutedPill.modelData.app
+                                        color: Theme.text
+                                        font.family: Theme.font_family
+                                        font.pixelSize: 11
+                                        anchors.verticalCenter: parent.verticalCenter
+                                    }
+                                    SettingsButton {
+                                        text: "Unmute"
+                                        variant: "quiet"
+                                        onClicked: root.unmuteApp(mutedPill.modelData.app)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                Component {
+                    id: appRulesBodyComp
+                    // 14. Per-app notification rules editor
+                    SettingsAppRulesEditor {
+                        rules: Array.isArray(root.settings.notificationAppRules) ? root.settings.notificationAppRules : []
+                        seenApps: root.seenAppNames()
+                        globalSound: root.settings.notificationSoundId || ""
+                        anchorRoot: root.anchorRoot
+                        onSaveRules: function(nextRules) { root.patchSetting({ notificationAppRules: nextRules }); }
+                    }
+                }
+
+                Component {
+                    id: clipPatternsBodyComp
+                    // 15. Clipboard deny patterns
+                    ColumnLayout {
+                        spacing: 6
+
+                        Rectangle {
+                            Layout.fillWidth: true
+                            Layout.preferredHeight: 68
+                            radius: 8
+                            color: root.inputFill
+                            border.width: 1
+                            border.color: clipEdit.activeFocus ? Theme.accent : Theme.v_stroke_hi
+
+                            Flickable {
+                                anchors.fill: parent
+                                anchors.margins: 6
+                                contentWidth: width
+                                contentHeight: clipEdit.contentHeight
+                                clip: true
+
+                                TextEdit {
+                                    id: clipEdit
+                                    width: parent.width
+                                    height: Math.max(54, contentHeight)
+                                    text: root.clipPatternsDraft
+                                    color: Theme.text
+                                    font.family: Theme.mono_family
+                                    font.pixelSize: 11
+                                    onTextChanged: {
+                                        root.clipPatternsDraft = text;
+                                        root.clipPatternsError = "";
+                                    }
+                                }
+                            }
+                        }
+
+                        RowLayout {
+                            Layout.fillWidth: true
+                            Text {
+                                visible: root.clipPatternsError !== ""
+                                text: root.clipPatternsError
+                                color: Theme.error
+                                font.family: Theme.font_family
+                                font.pixelSize: 11
+                                Layout.fillWidth: true
+                            }
+                            Item { visible: root.clipPatternsError === ""; Layout.fillWidth: true }
+                            SettingsButton {
+                                text: "Save patterns"
+                                variant: "secondary"
+                                onClicked: {
+                                    let list = root.clipPatternsDraft === "" ? [] : root.clipPatternsDraft.split("\n");
+                                    root.patchSetting({ clipboardDenyPatterns: list }, function(ok, msg) {
+                                        if (!ok) root.clipPatternsError = typeof msg === "string" ? msg : "Invalid pattern";
+                                    });
+                                }
+                            }
+                        }
+                    }
+                }
+
+                Component {
+                    id: weatherLocationBodyComp
+                    // 16. Weather location picker
+                    SettingsWeatherLocation {
+                        value: root.settings.weatherLocation || null
+                        onSavePlace: function(place) { root.patchSetting({ weatherLocation: place }); }
+                    }
                 }
             }
         }
@@ -1205,74 +1301,74 @@ Item {
                         Repeater {
                             model: modelHelper.cards.filter(function(c) { return c.tab === root.currentTab; })
 
-                            Item {
+                            Loader {
                                 id: cardHolder
                                 required property var modelData
                                 Layout.fillWidth: true
-                                implicitHeight: {
-                                    if (modelData.id === "notch" || modelData.id === "companion") return notchComp.implicitHeight;
-                                    if (modelData.id === "layoutEditor") return layoutComp.implicitHeight;
-                                    return stdCard.implicitHeight;
+                                sourceComponent: {
+                                    if (cardHolder.modelData.id === "notch" || cardHolder.modelData.id === "companion") return notchCardComp;
+                                    if (cardHolder.modelData.id === "layoutEditor") return layoutCardComp;
+                                    return stdCardComp;
                                 }
 
-                                SettingsNotchControls {
-                                    id: notchComp
-                                    visible: cardHolder.modelData.id === "notch" || cardHolder.modelData.id === "companion"
-                                    width: parent.width
-                                    cardId: cardHolder.modelData.id
-                                    label: cardHolder.modelData.title
-                                    showNote: cardHolder.modelData.id === "notch"
-                                    settings: root.settings
-                                    outputs: root.outputs
-                                    recentColors: root.recentColors
-                                    anchorRoot: root.anchorRoot
-                                    highlightRowId: root.highlightRowId
-                                    onPatchSetting: function(p) { root.patchSetting(p); }
-                                    onRecentAdded: function(h) { root.addRecentColor(h); }
+                                Component {
+                                    id: notchCardComp
+                                    SettingsNotchControls {
+                                        cardId: cardHolder.modelData.id
+                                        label: cardHolder.modelData.title
+                                        showNote: cardHolder.modelData.id === "notch"
+                                        settings: root.settings
+                                        outputs: root.outputs
+                                        recentColors: root.recentColors
+                                        anchorRoot: root.anchorRoot
+                                        highlightRowId: root.highlightRowId
+                                        onPatchSetting: function(p) { root.patchSetting(p); }
+                                        onRecentAdded: function(h) { root.addRecentColor(h); }
+                                    }
                                 }
 
-                                LayoutEditor {
-                                    id: layoutComp
-                                    visible: cardHolder.modelData.id === "layoutEditor"
-                                    width: parent.width
-                                    anchorRoot: root.anchorRoot
+                                Component {
+                                    id: layoutCardComp
+                                    LayoutEditor {
+                                        anchorRoot: root.anchorRoot
+                                    }
                                 }
 
-                                Rectangle {
-                                    id: stdCard
-                                    visible: cardHolder.modelData.id !== "notch" && cardHolder.modelData.id !== "companion" && cardHolder.modelData.id !== "layoutEditor"
-                                    width: parent.width
-                                    implicitHeight: stdCol.implicitHeight + 24
-                                    radius: 16
-                                    color: root.cardFill
-                                    border.width: 1
-                                    border.color: Theme.v_stroke
+                                Component {
+                                    id: stdCardComp
+                                    Rectangle {
+                                        id: stdCard
+                                        implicitHeight: stdCol.implicitHeight + 24
+                                        radius: 16
+                                        color: root.cardFill
+                                        border.width: 1
+                                        border.color: Theme.v_stroke
 
-                                    ColumnLayout {
-                                        id: stdCol
-                                        anchors.left: parent.left
-                                        anchors.right: parent.right
-                                        anchors.top: parent.top
-                                        anchors.margins: 12
-                                        spacing: 10
-
-                                        Text {
-                                            visible: !modelHelper.titleRepeats(cardHolder.modelData)
-                                            text: cardHolder.modelData.title
-                                            color: Theme.text_secondary
-                                            font.family: Theme.font_family
-                                            font.pixelSize: 11
-                                            font.weight: Font.DemiBold
-                                            font.capitalization: Font.AllUppercase
-                                            font.letterSpacing: 0.4
-                                            Layout.fillWidth: true
-                                        }
-
-                                        // Backup card specialized content
                                         ColumnLayout {
-                                            visible: cardHolder.modelData.id === "backup"
-                                            Layout.fillWidth: true
-                                            spacing: 8
+                                            id: stdCol
+                                            anchors.left: parent.left
+                                            anchors.right: parent.right
+                                            anchors.top: parent.top
+                                            anchors.margins: 12
+                                            spacing: 10
+
+                                            Text {
+                                                visible: !modelHelper.titleRepeats(cardHolder.modelData)
+                                                text: cardHolder.modelData.title
+                                                color: Theme.text_secondary
+                                                font.family: Theme.font_family
+                                                font.pixelSize: 11
+                                                font.weight: Font.DemiBold
+                                                font.capitalization: Font.AllUppercase
+                                                font.letterSpacing: 0.4
+                                                Layout.fillWidth: true
+                                            }
+
+                                            // Backup card specialized content
+                                            ColumnLayout {
+                                                visible: cardHolder.modelData.id === "backup"
+                                                Layout.fillWidth: true
+                                                spacing: 8
 
                                             RowLayout {
                                                 Layout.fillWidth: true
@@ -1375,7 +1471,7 @@ Item {
                                                             root.backupError = "";
                                                             root.backupStatus = "";
                                                             try {
-                                                                let cat = JSON.parse(Theme.schemes_json || "[]");
+                                                                let cat = ThemeCache.schemes(Theme);
                                                                 let ids = cat.map(function(c) { return c.id; });
                                                                 let parsed = modelHelper.parseImportJson(root.importDraft, ids);
                                                                 let patchCount = Object.keys(parsed.patch).length;
@@ -1412,77 +1508,94 @@ Item {
                                         }
 
                                         // Regular & grouped rows
-                                        ColumnLayout {
-                                            visible: cardHolder.modelData.id !== "backup"
+                                        Loader {
+                                            active: cardHolder.modelData.id !== "backup"
+                                            visible: status === Loader.Ready
                                             Layout.fillWidth: true
-                                            spacing: 10
+                                            sourceComponent: regularSegmentsComp
+                                        }
 
-                                            Repeater {
-                                                model: modelHelper.cardSegments(cardHolder.modelData)
+                                        Component {
+                                            id: regularSegmentsComp
+                                            ColumnLayout {
+                                                spacing: 10
 
-                                                ColumnLayout {
-                                                    id: segCol
-                                                    required property var modelData
-                                                    required property int index
-                                                    Layout.fillWidth: true
-                                                    spacing: 8
+                                                Repeater {
+                                                    model: modelHelper.cardSegments(cardHolder.modelData)
 
-                                                    SettingsRowItem {
-                                                        visible: !segCol.modelData.isGroup
-                                                        showDivider: segCol.index > 0
-                                                        rowSpec: segCol.modelData.row || { id: "", label: "", keys: [] }
-                                                    }
-
-                                                    // Group parents
-                                                    Repeater {
-                                                        model: segCol.modelData.isGroup ? segCol.modelData.parents : []
-                                                        SettingsRowItem {
-                                                            required property var modelData
-                                                            required property int index
-                                                            showDivider: segCol.index > 0 || index > 0
-                                                            rowSpec: modelData
-                                                        }
-                                                    }
-
-                                                    // Group indented dependent rows
-                                                    Item {
-                                                        id: grpCard
-                                                        visible: segCol.modelData.isGroup
+                                                    Loader {
+                                                        id: segHolder
+                                                        required property var modelData
+                                                        required property int index
                                                         Layout.fillWidth: true
-                                                        Layout.leftMargin: 12
-                                                        implicitHeight: grpChildrenCol.implicitHeight + 4
-                                                        readonly property bool grpActive: segCol.modelData.isGroup ? modelHelper.groupEnabled(segCol.modelData.group.id, root.settings) : true
+                                                        sourceComponent: modelData.isGroup ? groupSegmentComp : singleRowSegmentComp
 
-                                                        Rectangle {
-                                                            anchors.left: parent.left
-                                                            anchors.top: parent.top
-                                                            anchors.bottom: parent.bottom
-                                                            width: 1
-                                                            color: Theme.v_stroke
+                                                        Component {
+                                                            id: singleRowSegmentComp
+                                                            SettingsRowItem {
+                                                                showDivider: segHolder.index > 0
+                                                                rowSpec: segHolder.modelData.row || { id: "", label: "", keys: [] }
+                                                            }
                                                         }
 
-                                                        ColumnLayout {
-                                                            id: grpChildrenCol
-                                                            anchors.left: parent.left
-                                                            anchors.right: parent.right
-                                                            anchors.top: parent.top
-                                                            anchors.leftMargin: 12
-                                                            spacing: 8
+                                                        Component {
+                                                            id: groupSegmentComp
+                                                            ColumnLayout {
+                                                                spacing: 8
 
-                                                            Repeater {
-                                                                model: segCol.modelData.isGroup ? segCol.modelData.children : []
-                                                                SettingsRowItem {
-                                                                    required property var modelData
-                                                                    required property int index
-                                                                    showDivider: true
-                                                                    rowSpec: modelData
-                                                                    rowDisabled: !grpCard.grpActive
+                                                                // Group parents
+                                                                Repeater {
+                                                                    model: segHolder.modelData.parents
+                                                                    SettingsRowItem {
+                                                                        required property var modelData
+                                                                        required property int index
+                                                                        showDivider: segHolder.index > 0 || index > 0
+                                                                        rowSpec: modelData
+                                                                    }
+                                                                }
+
+                                                                // Group indented dependent rows
+                                                                Item {
+                                                                    id: grpCard
+                                                                    Layout.fillWidth: true
+                                                                    Layout.leftMargin: 12
+                                                                    implicitHeight: grpChildrenCol.implicitHeight + 4
+                                                                    readonly property bool grpActive: modelHelper.groupEnabled(segHolder.modelData.group.id, root.settings)
+
+                                                                    Rectangle {
+                                                                        anchors.left: parent.left
+                                                                        anchors.top: parent.top
+                                                                        anchors.bottom: parent.bottom
+                                                                        width: 1
+                                                                        color: Theme.v_stroke
+                                                                    }
+
+                                                                    ColumnLayout {
+                                                                        id: grpChildrenCol
+                                                                        anchors.left: parent.left
+                                                                        anchors.right: parent.right
+                                                                        anchors.top: parent.top
+                                                                        anchors.leftMargin: 12
+                                                                        spacing: 8
+
+                                                                        Repeater {
+                                                                            model: segHolder.modelData.children
+                                                                            SettingsRowItem {
+                                                                                required property var modelData
+                                                                                required property int index
+                                                                                showDivider: true
+                                                                                rowSpec: modelData
+                                                                                rowDisabled: !grpCard.grpActive
+                                                                            }
+                                                                        }
+                                                                    }
                                                                 }
                                                             }
                                                         }
                                                     }
                                                 }
                                             }
+                                        }
                                         }
                                     }
                                 }

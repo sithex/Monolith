@@ -14,9 +14,7 @@ use crate::core::{
 };
 use crate::events::ContractEvent;
 use crate::host::{AppHost, QmlCommandHost};
-use crate::schemes::{
-    resolve_theme, schemes_catalog_json, ACTIVE_ICON_GLYPHS_JSON, ICON_GLYPHS_JSON,
-};
+use crate::schemes::{glyph_paths_json, resolve_theme, schemes_catalog_json};
 use crate::shell::{
     companion_notch_slot, next_view, parse_view, swipe_axis, swipe_direction, swipe_offset,
     view_icon, view_label, view_wire_name, visible_views, ShellAnimator,
@@ -316,6 +314,7 @@ pub mod qobject {
         pub fn clear_frame_timestamps();
         pub fn get_press_positions() -> String;
         pub fn clear_press_positions();
+        pub fn release_memory_caches();
     }
 
     #[namespace = "monolith"]
@@ -401,6 +400,9 @@ pub mod qobject {
         /// P6: artwork seed colour (`#rrggbb`, or empty for none) for the Album scheme.
         #[qinvokable]
         fn set_album_seed(self: Pin<&mut Theme>, seed: QString);
+
+        #[qinvokable]
+        fn glyph_paths_json(self: Pin<&mut Theme>, name: QString, active: bool) -> QString;
     }
 
     extern "RustQt" {
@@ -525,6 +527,9 @@ pub mod qobject {
 
         #[qinvokable]
         fn reset_press_positions(self: Pin<&mut Shell>);
+
+        #[qinvokable]
+        fn release_caches(self: Pin<&mut Shell>);
     }
 
     impl cxx_qt::Threading for Backend {}
@@ -635,8 +640,8 @@ impl Default for ThemeRust {
             notch_border_width: 0.8,
             companion_shift: 0.0,
             schemes_json: QString::from(&schemes_catalog_json()),
-            glyphs_json: QString::from(ICON_GLYPHS_JSON),
-            active_glyphs_json: QString::from(ACTIVE_ICON_GLYPHS_JSON),
+            glyphs_json: QString::from(""),
+            active_glyphs_json: QString::from(""),
         }
     }
 }
@@ -1205,6 +1210,10 @@ impl qobject::Theme {
             }
         });
     }
+
+    pub fn glyph_paths_json(self: Pin<&mut Self>, name: QString, active: bool) -> QString {
+        QString::from(glyph_paths_json(&name.to_string(), active))
+    }
 }
 
 impl cxx_qt::Initialize for qobject::Shell {
@@ -1650,6 +1659,10 @@ impl qobject::Shell {
 
     pub fn reset_press_positions(self: Pin<&mut Self>) {
         qobject::clear_press_positions();
+    }
+
+    pub fn release_caches(self: Pin<&mut Self>) {
+        qobject::release_memory_caches();
     }
 }
 

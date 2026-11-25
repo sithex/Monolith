@@ -2,6 +2,7 @@
 """Run the isolated Monolith parity captures, or compare saved captures (Pillow + NumPy)."""
 import argparse
 import json
+import os
 from pathlib import Path
 import re
 import subprocess
@@ -55,6 +56,8 @@ def capture(app, binary, out, plan, idle=5):
             '--out', str(out), '--plan', str(plan)]
     if app == 'tauri':
         args += ['--idle-seconds', str(idle)]
+    elif os.environ.get('MONOLITH_SCRATCH'):
+        args += ['--scratch', os.environ['MONOLITH_SCRATCH']]
     result = subprocess.run(args, timeout=310)
     subprocess.run(['findmnt', '/run/user/1000/doc'], check=True)
     meta = read(out / 'meta.json')
@@ -303,6 +306,29 @@ def contact(out, groups):
         image.save(out / f'contact-{name}.png')
 
 
+def contact_pairs(out, groups, rows):
+    """Tauri/QML pairs for each skin, preserving the same output origin per pair."""
+    indexed = {(r['group'], r['state'], r['skin']): r for r in rows}
+    w, h = 460, 208
+    for group in groups:
+        states = [key for sid in GROUPS[group] for key in (
+            [f'{d}-{t:03d}' for d in ('open', 'close') for t in TIMES] if sid == 'morph' else [sid])]
+        sheet = Image.new('RGB', (2 * w, h * len(states)), '#24252a')
+        draw = ImageDraw.Draw(sheet)
+        for i, state in enumerate(states):
+            for j, skin in enumerate(SKINS):
+                x, y = j * w, i * h
+                row = indexed[group, state, skin]
+                draw.text((x + 5, y + 4), f'{state} / {skin} / {row["status"]}', fill='white')
+                if 'pair' in row:
+                    with Image.open(out / row['pair']) as im:
+                        im.thumbnail((w - 10, h - 25))
+                        sheet.paste(im, (x + (w - im.width) // 2, y + 23))
+                else:
+                    draw.text((x + 5, y + 30), row.get('unverified', '')[:70], fill='white')
+        sheet.save(out / f'contact-pairs-{group}.png')
+
+
 def write_plan(path, skin, groups, states=None, measure=True):
     ids = states or [sid for g in groups for sid in GROUPS[g]]
     dump(path, {'scheme': skin, 'width': 760, 'height': 640,
@@ -361,8 +387,9 @@ def main():
             before.mkdir(parents=True, exist_ok=True)
             write_plan(before / 'plan.json', skin, groups, measure=False)
             capture('qml', args.baseline_qml, before / 'qml', before / 'plan.json')
-    report(out, groups, SKINS)
+    rows = report(out, groups, SKINS)
     contact(out, groups)
+    contact_pairs(out, groups, rows)
     if (out / 'before').is_dir():
         contrast_report(out / 'before', out, out)
 

@@ -1426,7 +1426,7 @@ impl qobject::Shell {
         dispatch_actor_intent(UiIntent::SelectView { view: target });
     }
 
-    pub fn run_side_action(self: Pin<&mut Self>, action_json: QString) {
+    pub fn run_side_action(mut self: Pin<&mut Self>, action_json: QString) {
         let Ok(action) = serde_json::from_str::<LayoutAction>(&action_json.to_string()) else {
             return;
         };
@@ -1479,6 +1479,10 @@ impl qobject::Shell {
                     };
                     let _ = shared::settings_patch(cmd_host, patch).await;
                 });
+            }
+            LayoutAction::CommandPalette {} => {
+                // The QML CommandPalette watches `Shell.palette_open` and opens on the rising edge.
+                self.as_mut().report_palette_open(true);
             }
             other => {
                 // Remaining quick actions (media, screenshot, launcher desktop, etc.) route through core commands.

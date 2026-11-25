@@ -7,6 +7,14 @@ import com.monolith.island 1.0
 Item {
     id: root
 
+    // P6 (lane B): shared latest-value state for the view pages
+    ViewData {
+        id: p6Data
+    }
+    P6Test {
+        viewData: p6Data
+    }
+
     x: Shell.panel_x
     y: Shell.panel_y
     width: Shell.panel_w
@@ -146,9 +154,20 @@ Item {
                 anchors.top: parent.top
             }
 
+            // P6 (lane B): approval notice / notification popup in the hover surface
+            HoverNotice {
+                id: hoverNotice
+                visible: Shell.mode === "hover" && active
+                anchors.left: parent.left
+                anchors.right: parent.right
+                anchors.top: topline.bottom
+                anchors.margins: 12
+                viewData: p6Data
+            }
+
             // Hover preview card
             Item {
-                visible: Shell.mode === "hover"
+                visible: Shell.mode === "hover" && !hoverNotice.active
                 anchors.left: parent.left
                 anchors.right: parent.right
                 anchors.top: topline.bottom
@@ -179,6 +198,7 @@ Item {
 
             // Large open ViewPager content
             ViewPager {
+                viewData: p6Data
                 visible: Shell.mode === "large"
                 anchors.left: parent.left
                 anchors.right: parent.right
@@ -187,6 +207,12 @@ Item {
                 anchors.leftMargin: 10
                 anchors.rightMargin: 10
                 anchors.bottomMargin: 10
+            }
+
+            // P6 (lane B): command palette overlay
+            CommandPalette {
+                anchors.fill: parent
+                viewData: p6Data
             }
         }
     }

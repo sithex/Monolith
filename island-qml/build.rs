@@ -379,6 +379,19 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         "qml/SideControls.qml",
         "qml/ViewPager.qml",
         "qml/IslandSurface.qml",
+        "qml/views/ViewData.qml",
+        "qml/views/Pill.qml",
+        "qml/views/ViewHost.qml",
+        "qml/views/LauncherView.qml",
+        "qml/views/MusicView.qml",
+        "qml/views/NotificationsView.qml",
+        "qml/views/NotificationCard.qml",
+        "qml/views/HoverNotice.qml",
+        "qml/views/CommandPalette.qml",
+        "qml/views/TimerView.qml",
+        "qml/views/ScratchpadView.qml",
+        "qml/views/ClipboardView.qml",
+        "qml/views/P6Test.qml",
     ];
 
     println!("cargo:rerun-if-changed={}", bindings_path.display());

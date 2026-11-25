@@ -5,6 +5,7 @@ import com.monolith.island 1.0
 
 Item {
     id: root
+    property var viewData
 
     readonly property var schemes: {
         try {
@@ -255,45 +256,14 @@ Item {
                         }
                     }
 
-                    // View launcher chips on Apps view
-                    Flow {
-                        visible: Shell.view === "launcher"
-                        Layout.fillWidth: true
-                        spacing: 8
-
-                        Repeater {
-                            model: root.allViews
-
-                            delegate: Rectangle {
-                                id: viewChip
-                                required property string modelData
-                                width: tileLabel.implicitWidth + 22
-                                height: 32
-                                radius: 10
-                                color: viewChip.modelData === Shell.view ? Theme.v_fill_hi : Theme.v_fill_soft
-                                border.width: 1
-                                border.color: viewChip.modelData === Shell.view ? Theme.accent : Theme.v_stroke
-
-                                Text {
-                                    id: tileLabel
-                                    anchors.centerIn: parent
-                                    text: root.labelsMap[viewChip.modelData] || viewChip.modelData
-                                    color: Theme.text
-                                    font.family: Theme.font_family
-                                    font.pixelSize: 12
-                                }
-
-                                MouseArea {
-                                    anchors.fill: parent
-                                    cursorShape: Qt.PointingHandCursor
-                                    onClicked: Shell.select_view(viewChip.modelData)
-                                }
-                            }
-                        }
-                    }
-
                     Item { Layout.fillHeight: true }
                 }
+            }
+
+            // P6 (lane B): launcher, music, notifications, timer, scratchpad, clipboard pages
+            ViewHost {
+                anchors.fill: parent
+                viewData: root.viewData
             }
         }
     }

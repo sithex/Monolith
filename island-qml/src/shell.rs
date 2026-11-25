@@ -818,6 +818,21 @@ impl ShellAnimator {
         }
     }
 
+    pub fn set_hover_size(&mut self, w: f64, h: f64) {
+        let next = (w.clamp(150.0, 900.0), h.clamp(42.0, 900.0));
+        if (self.hover_size.0 - next.0).abs() >= 1.0 || (self.hover_size.1 - next.1).abs() >= 1.0 {
+            self.hover_size = next;
+            self.retarget(false);
+        }
+    }
+
+    pub fn set_palette(&mut self, open: bool) {
+        if self.palette_open != open {
+            self.palette_open = open;
+            self.retarget(false);
+        }
+    }
+
     pub fn set_state(&mut self, next: IslandState) {
         if next.view != self.shown_view {
             if !self.going_back {

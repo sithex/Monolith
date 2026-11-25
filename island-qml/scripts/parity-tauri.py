@@ -36,6 +36,9 @@ ISOLATION (nothing reaches the live session; checked, not assumed).
 import argparse, ctypes, glob, json, os, re, select, shutil, signal, socket, subprocess, sys, tempfile, time
 from pathlib import Path
 
+from parity_fixture import seed, verify
+from parity_data import tauri_inject_js
+
 CANVAS = (1280, 800)
 SENTINEL_SCROLLBACK = 4242          # valid settings value used as a "this is the fixture" marker
 NOMINAL_MS = (0, 80, 160, 240, 400, 600)
@@ -183,21 +186,8 @@ def write_fixture(root, plan):
     """Sentinel config the island is started with. Nothing is read from the real user config."""
     fx = root / 'fixture'
     fx.mkdir()
-    scheme = plan['scheme']
-    width, height = float(plan['width']), float(plan['height'])
-    layout = {'version': 1, 'preset': {'custom': {'width': width, 'maxHeight': height}},
-              'buttonDiameter': 40, 'gap': 10,
-              'buttons': [{'id': 'apps', 'side': 'left', 'slot': 0, 'action': 'appGrid', 'label': None},
-                          {'id': 'timer', 'side': 'left', 'slot': 1, 'action': 'timer', 'label': None},
-                          {'id': 'settings', 'side': 'right', 'slot': 0, 'action': 'settings', 'label': None},
-                          {'id': 'volume', 'side': 'right', 'slot': 1, 'action': 'volume', 'label': None},
-                          {'id': 'nowplaying', 'side': 'bottom', 'slot': 0, 'action': 'nowPlaying', 'label': None}]}
-    (fx / 'layout.json').write_text(json.dumps(layout))
-    (fx / 'appearance.json').write_text(json.dumps(scheme))
-    settings = {'terminalScrollback': SENTINEL_SCROLLBACK, 'terminalCursorBlink': False, 'clickSounds': False,
-                'hourFormat': '24h'}
-    (fx / 'settings.json').write_text(json.dumps(settings))
-    return fx, settings
+    seed(fx, fx, plan)
+    return fx
 
 
 def clean_env():
@@ -230,6 +220,8 @@ class Runner:
         self.grab = Grabber()
         self.meta, self.frames_log = {}, {}
         self.reference = None
+        self.fixture_ms = plan.get('fixtureMs', int(time.time() * 1000))
+        self.fixture_rev = 1000000
 
     # -- primitives -------------------------------------------------------------------------------
     def settle(self, floor=0.9, tries=10, step=0.15):
@@ -260,9 +252,21 @@ class Runner:
         self.dispatch({'type': 'collapse'})
         return self.settle(1.0)
 
+    def shell_state(self):
+        return self.ev('(()=>{const d=document.querySelector(".island")?.dataset;return d?[d.state,d.view]:null})()')
+
     def open_view(self, view):
-        self.dispatch({'type': 'pin'})
+        # pin is a toggle, not an ensure-open command. A repeated pin used to
+        # start a withdrawal just before selecting the next state.
+        state = self.shell_state()
+        if not state or state[0] != 'large':
+            self.dispatch({'type': 'pin'})
         self.dispatch({'type': 'selectView', 'view': view})
+
+    def assert_open(self, view):
+        state = self.shell_state()
+        if state != ['large', view]:
+            raise RuntimeError(f'expected open {view!r}, observed {state!r}')
 
     def record(self, sid, frame, settled, bbox, **extra):
         save = self.out / f'{sid}.png'
@@ -278,8 +282,10 @@ class Runner:
     # -- the whole run ------------------------------------------------------------------------------
     def run(self):
         out, args = self.out, self.args
-        self.ev(FREEZE_CLOCK_JS) if not args.no_freeze_clock else None
+        # Use the same epoch as the synthetic data and QML instead of a fixed unrelated date.
         self.verify_isolation()
+        if any(s['id'] not in ('settings', 'layout-editor', 'schemes') for s in self.plan['states']):
+            self.inject()
         frame, _ = self.settle(1.5)
         self.reference = self.g['P9A_BLANK']
         self.idle_frame = frame
@@ -330,18 +336,25 @@ class Runner:
         invoke = "window.__TAURI_INTERNALS__.invoke"
         settings = self.ev(f"{invoke}('settings_get')")
         layout = self.ev(f"{invoke}('layout_get')")
-        if not isinstance(settings, dict) or settings.get('terminalScrollback') != SENTINEL_SCROLLBACK:
-            raise AssertionError(f'sentinel settings not visible in the running app (got {str(settings)[:160]}); refusing to capture')
-        want = {'width': float(self.plan['width']), 'maxHeight': float(self.plan['height'])}
-        if json.dumps(layout).find('"custom"') < 0 or str(int(want['width'])) not in json.dumps(layout):
-            raise AssertionError(f'fixture layout not visible in the running app (got {str(layout)[:200]})')
-        self.isolation = {'sentinel_scrollback': settings['terminalScrollback'], 'layout_preset': 'custom',
-                          'app_pid': self.app.pid}
+        self.isolation = verify(settings, layout, self.plan)
+        (self.out / 'fixture-readback.json').write_text(json.dumps(self.isolation, indent=2))
 
     # -- generic states ---------------------------------------------------------------------------------
     def view_bbox(self, frame, ref=None):
         """Bounding box of everything the island painted on top of the blank canvas."""
         return diff_bbox(frame, ref or self.reference)
+
+    def inject(self):
+        self.fixture_rev += 100
+        js = tauri_inject_js(self.fixture_ms, self.fixture_rev)
+        # The test-control eval waits for a Promise. Do not return before events are delivered.
+        self.ev(js)
+        result = self.ev('''new Promise((resolve,reject)=>{
+            const check=()=>{const s=window.__parityInjected;if(s?.done)resolve(s);else setTimeout(check,20)};
+            setTimeout(()=>reject(new Error('fixture injection timeout')),4000);check();
+        })''')
+        if not result or not result['shim'] or result['errors']:
+            raise RuntimeError(f'fixture injection failed: {result!r}')
 
     def state_generic(self, st):
         sid, view = st['id'], st.get('view') or st['id']
@@ -349,7 +362,13 @@ class Runner:
             return self.fail(sid, f'no capture recipe for state `{sid}` (view `{view}`)')
         self.open_view(view)
         frame, settled = self.settle(1.4)
-        self.record(sid, frame, settled, self.view_bbox(frame), view=view)
+        self.assert_open(view)
+        painted = self.view_bbox(frame)
+        panel = self.island_rect()
+        if not painted or not panel or painted[2] < panel[2] * .8 or painted[3] < panel[3] * .8:
+            return self.fail(sid, f'partial X11 paint: visible={painted}, DOM panel={panel}')
+        self.record(sid, frame, settled, panel, union_bbox=painted, view=view,
+                    content=self.ev('document.querySelector(".island")?.innerText.slice(0,2500)'))
 
     def state_pill(self, st):
         frame, settled = self.reset_to_pill()
@@ -372,6 +391,8 @@ class Runner:
 
     def shot(self, sid, floor=1.4, bbox=None, **extra):
         frame, settled = self.settle(floor)
+        if 'view' in extra:
+            self.assert_open(extra['view'])
         self.record(sid, frame, settled, bbox or self.island_rect(), union_bbox=self.view_bbox(frame), **extra)
 
     def state_settings(self, st):
@@ -419,10 +440,19 @@ class Runner:
         self.click_text('[role=tab]', 'Overview')
         self.shot(st['id'], view='monitor', tab='overview')
 
+    def state_ai(self, st):
+        self.open_view('ai')
+        self.settle(.8)
+        if not self.click_text('[role=tab]', 'Usage'):
+            return self.fail(st['id'], 'AI Usage tab missing')
+        self.shot(st['id'], view='ai', tab='usage')
+
     def state_claude_code(self, st):
-        # Claude Code is not a view of its own: it is the live section of Agents (and a card in AI).
-        self.open_view('agents')
-        self.shot(st['id'], view='agents', note='claude-code = Agents view live section (no dedicated IslandView)')
+        self.open_view('ai')
+        self.settle(.8)
+        if not self.click_text('[role=tab]', 'Live'):
+            return self.fail(st['id'], 'AI Live tab missing')
+        self.shot(st['id'], view='ai', tab='live')
 
     def state_palette(self, st):
         self.open_view('terminal')
@@ -438,7 +468,7 @@ class Runner:
         self.settle(0.5)
 
     def state_side_buttons(self, st):
-        self.open_view('terminal')
+        self.open_view('launcher')
         frame, settled = self.settle(1.2)
         rects = self.ev('(()=>[...document.querySelectorAll("[data-testid^=side-]")].map(e=>{const r=e.getBoundingClientRect();return [e.dataset.testid,r.x,r.y,r.width,r.height]}))()') or []
         if not rects:
@@ -449,8 +479,9 @@ class Runner:
                     buttons={r[0]: [round(r[1]), round(r[2]), round(r[3]), round(r[4])] for r in rects})
 
     def state_topline(self, st):
-        self.open_view('terminal')
+        self.open_view('launcher')
         frame, settled = self.settle(1.2)
+        self.assert_open('launcher')
         box = self.rect('.topline')
         if box is None:
             return self.fail(st['id'], '.topline not found')
@@ -472,16 +503,15 @@ class Runner:
         # Reject only the click's navigation IPC inside the scratch webview.
         # The production Topline handler feeds this failure into the real red notice.
         if not self.ev('''(()=>{
-            const internals = window.__TAURI_INTERNALS__, invoke = internals.invoke;
+            const fetch = window.fetch;
             const home = document.querySelector('[data-testid="topline-home"]');
             if (!home) return false;
-            const reject = (cmd, ...args) => cmd === 'island_dispatch'
-              ? Promise.reject(new Error('Fixture: Could not read the local snapshot'))
-              : invoke.call(internals, cmd, ...args);
-            internals.invoke = reject;
-            if (internals.invoke !== reject) return false;
+            window.fetch = (url, opts) => String(url).endsWith('/island_dispatch')
+              ? Promise.resolve(new Response(JSON.stringify('Fixture: Could not read the local snapshot'),
+                  {headers:{'Content-Type':'application/json','Tauri-Response':'error'}}))
+              : fetch.call(window, url, opts);
             home.click();
-            setTimeout(() => { internals.invoke = invoke }, 500);
+            setTimeout(() => { window.fetch = fetch }, 500);
             return true;
         })()'''):
             return self.fail(st['id'], 'could not inject isolated navigation failure')
@@ -493,9 +523,10 @@ class Runner:
     # -- morph: open/close frames at nominal times --------------------------------------------------------
     def morph_frames(self, direction):
         """Frames at NOMINAL_MS after the intent returned. Timing is from time.perf_counter(), recorded per frame."""
-        self.dispatch({'type': 'collapse'}) if direction == 'open' else None
         if direction == 'open':
-            self.settle(1.0)
+            self.open_view('terminal')
+            self.settle(1.2)
+            self.reset_to_pill()
         else:
             self.open_view('terminal')
             self.settle(1.2)
@@ -506,8 +537,9 @@ class Runner:
         self.dispatch({'type': 'pin'} if direction == 'open' else {'type': 'collapse'})
         out = {}
         for ms in NOMINAL_MS:
-            while (time.perf_counter() - t0) * 1000 < ms:
-                pass                                   # tight, bounded: at most 600 ms
+            delay = t0 + ms / 1000 - time.perf_counter()
+            if delay > 0:
+                time.sleep(delay)  # one timed frame deadline, not polling
             fr = self.grab.grab()
             out[ms] = (fr, round((time.perf_counter() - t0) * 1000, 1))
         ft = self.ev('window.__ft') or []
@@ -542,8 +574,9 @@ class Runner:
                 if state == 'closed':
                     self.reset_to_pill()
                 else:
-                    self.open_view('launcher')
+                    self.open_view('terminal')
                     self.settle(1.5)
+                    self.assert_open('terminal')
                 mem = tree_memory(root)
                 t0, c0 = time.perf_counter(), tree_ticks(root)
                 time.sleep(self.args.idle_seconds)  # bounded measurement interval
@@ -586,7 +619,7 @@ def start_helpers(root):
     """Private Xvfb + private session bus. -> (procs, display, bus_address)"""
     procs = []
     r, w = os.pipe()
-    xvfb = subprocess.Popen(['Xvfb', '-displayfd', str(w), '-screen', '0', f'{CANVAS[0]}x{CANVAS[1]}x24', '-nolisten', 'tcp',
+    xvfb = subprocess.Popen(['Xvfb', '-ac', '-displayfd', str(w), '-screen', '0', f'{CANVAS[0]}x{CANVAS[1]}x24', '-nolisten', 'tcp',
                              '-noreset'], pass_fds=[w], stdout=subprocess.DEVNULL, stderr=open(root / 'xvfb.log', 'w'), start_new_session=True)
     os.close(w)
     procs.append(xvfb)
@@ -671,7 +704,7 @@ def main():
     os.environ.update(clean_env())
     helpers = []
     try:
-        fixture, settings = write_fixture(root, plan)
+        fixture = write_fixture(root, plan)
         xr = root / 'xr'
         xr.mkdir(mode=0o700)
         (xr / 'SENTINEL').write_text('private parity runtime dir\n')
@@ -684,7 +717,7 @@ def main():
             'PULSE_SERVER': f'unix:{root}/invalid-pulse', 'PULSE_RUNTIME_PATH': str(xr / 'invalid-pulse-dir'),
             'PIPEWIRE_REMOTE': f'{root}/invalid-pipewire', 'PIPEWIRE_RUNTIME_DIR': str(xr),
             'ALSA_CONFIG_PATH': '/dev/null', 'GSETTINGS_BACKEND': 'memory', 'GTK_A11Y': 'none',
-            'LIBGL_ALWAYS_SOFTWARE': '1', 'WEBKIT_DISABLE_DMABUF_RENDERER': '1', 'WEBKIT_DISABLE_COMPOSITING_MODE': '1',
+            'LIBGL_ALWAYS_SOFTWARE': '1', 'WEBKIT_DISABLE_DMABUF_RENDERER': '1',
             'P9A_FIXTURE': str(fixture), 'P9A_ROOT': str(root),
         }
         # WebKit cannot nest its bwrap. The outer mandatory bwrap is the sandbox.

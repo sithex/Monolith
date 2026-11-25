@@ -1,9 +1,8 @@
 pragma ComponentBehavior: Bound
 import QtQuick
 import com.monolith.island 1.0
-import "views/P8Fixtures.js" as Fixtures
 
-// `--test-mode parity:<abs plan.json>`: P9a parity capture driver (QML side). Runs only in the private harness.
+// `--test-mode p8-render` with the scratch parity-plan.json: P9a parity capture driver (QML side). Runs only in the private harness.
 //
 // Reads the plan with a synchronous file XHR (needs QML_XHR_ALLOW_FILE_READ=1), then for every plan state:
 //   1. resets the scene, injects fixtures (the P6 / P8 ones, no real helpers are involved), opens the view,
@@ -43,6 +42,31 @@ Item {
     property var live: null
     property var history: null
     property var settingsView: null
+    property var loadedSettings: null
+    property var loadedLayout: null
+
+    function inject() {
+        if (!plan.fixture)
+            return;
+        for (const e of plan.fixture.events) {
+            viewData.applyEvent(e.event, e.payload);
+            if (e.event === "updates-changed" && updates)
+                updates.apply(e.payload);
+        }
+        const pull = plan.fixture.pull;
+        if (monitor) {
+            for (const target of [monitor, processes]) {
+                if (!target) continue;
+                for (const it of target.children) {
+                    if (it.command && pull[it.command] && it.samples !== undefined) {
+                        it.active = false; // keep host hardware samples out of the capture
+                        it.value = pull[it.command];
+                        it.samples = 2;
+                    }
+                }
+            }
+        }
+    }
 
     readonly property var morphTimes: [0, 80, 160, 240, 400, 600]
 
@@ -130,7 +154,7 @@ Item {
     function appsView(view, tab) {
         return openView(view, {
             setup: function () {
-                driver.p6.apps();
+                driver.inject();
                 driver.viewData.autoclickerTab = tab || "basic";
             },
             ready: function () {
@@ -268,7 +292,7 @@ Item {
                     }
                 },
                 ready: function () {
-                    return driver.live && driver.live.visible && driver.live.hasSession;
+                    return driver.live && driver.live.visible;
                 }
             });
         case "error":
@@ -430,6 +454,7 @@ Item {
         recipe = makeRecipe(cur);
         const missing = recipe.needs;
         recipe.setup();
+        inject();
         phase = "wait";
         ticks = 0;
         stable = 0;
@@ -447,10 +472,15 @@ Item {
         settingsView = find(surface, it => typeof it.jumpToSetting === "function");
         if (!p6 || !viewData)
             return false;
-        p6.fixtures();
-        p6.apps();
-        if (ai)
-            ai.fixture = Fixtures.ai(Date.now());
+        viewData.call("settings_get", {}, function(ok, data) {
+            if (ok) driver.loadedSettings = data;
+        });
+        viewData.call("layout_get", {}, function(ok, data) {
+            if (ok) driver.loadedLayout = data;
+        });
+        inject();
+        if (ai && plan.fixture)
+            ai.fixture = plan.fixture.pull.ai_usage;
         return true;
     }
 
@@ -471,10 +501,17 @@ Item {
                     return;
                 if (Theme.scheme_id !== driver.plan.scheme && driver.ticks < 100)
                     return;
-                if (!driver.bootReady()) {
+                if (!driver.viewData && !driver.bootReady()) {
                     driver.fail("shell objects not found (p6/viewData)");
                     return;
                 }
+                if (!driver.loadedSettings || !driver.loadedLayout) {
+                    if (driver.ticks > 80) driver.fail("settings/layout readback did not complete");
+                    return;
+                }
+                driver.viewData.settings = driver.loadedSettings;
+                driver.settingsView?.syncLocalFromSettings(driver.loadedSettings);
+                console.log("PARITY_FIXTURE " + JSON.stringify([driver.loadedSettings, driver.loadedLayout]));
                 console.log("PARITY_BOOT scheme=" + Theme.scheme_id + " window=" + driver.win.width + "x" + driver.win.height);
                 driver.phase = "idle";
                 driver.advance();
@@ -506,7 +543,7 @@ Item {
         interval: 700
         onTriggered: {
             if (row === "") {
-                driver.p6.fixtures();
+                driver.inject();
             } else if (driver.settingsView) {
                 driver.settingsView.jumpToSetting(row);
             }
@@ -538,6 +575,7 @@ Item {
             driver.win.parityManual = true;
             if (morphTask.kind === "open") {
                 resetOnce();
+                Shell.select_view("terminal");
                 Shell.collapse();
             } else {
                 if (Shell.mode !== "large")
@@ -663,6 +701,7 @@ Item {
                     waited = 0;
                     Shell.reset_frame_stats();
                     Shell.pin_island();
+                    Shell.select_view("terminal");
                 }
                 break;
             case 2: // realtime open: frame times

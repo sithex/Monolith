@@ -17,8 +17,8 @@ done
 if "$build"; then
     # Explicit absolute export path: cxx-qt embeds paths in generated modules.
     (cd "$root/island-qml" && CXX_QT_EXPORT_DIR="$root/island-qml/target/cxxqt" \
-        cargo build --locked --bin monolith-qml-island)
-    (cd "$root/island-tauri" && npm run build:ui && cd src-tauri && cargo build --locked --bin hermes-island)
+        cargo build --release --locked --bin monolith-qml-island)
+    (cd "$root/island-tauri" && npm run build:ui && cd src-tauri && cargo build --release --locked --bin hermes-island)
 fi
 has_out=false
 for a in "${args[@]}"; do [[ "$a" != --out && "$a" != --out=* ]] || has_out=true; done

@@ -35,6 +35,9 @@ import threading
 import time
 from pathlib import Path
 
+from parity_fixture import seed, verify
+from parity_data import bundle
+
 HERE = Path(__file__).resolve().parent
 QML_DIR = HERE.parent
 WT_DIR = QML_DIR.parent
@@ -86,6 +89,20 @@ def sample(root):
     return {'t': time.monotonic(), 'rss': rss, 'pss': pss, 'cpu': cpu, 'procs': n}
 
 
+def mapping_pss(pid):
+    """Aggregate the app's resident mappings, not the whole-tree headline."""
+    totals = {}
+    name = '[anonymous]'
+    with open(f'/proc/{pid}/smaps') as f:
+        for line in f:
+            if re.match(r'^[0-9a-f]+-[0-9a-f]+ ', line):
+                fields = line.rstrip().split(maxsplit=5)
+                name = os.path.basename(fields[5]) if len(fields) == 6 else '[anonymous]'
+            elif line.startswith('Pss:'):
+                totals[name] = totals.get(name, 0) + int(line.split()[1])
+    return dict(sorted(totals.items(), key=lambda item: -item[1])[:20])
+
+
 class Meter(threading.Thread):
     """Tails app.log; samples the process tree between PARITY_IDLE begin/end markers (+ a baseline at boot)."""
 
@@ -112,7 +129,8 @@ class Meter(threading.Thread):
                     kind, name = m.groups()
                     if kind == 'begin':
                         self.cur = name
-                        self.windows[name] = {'start': sample(self.pid), 'samples': []}
+                        self.windows[name] = {'start': sample(self.pid), 'samples': [],
+                                              'appMappingPssKiB': mapping_pss(self.pid)}
                     elif self.cur == name:
                         w = self.windows[name]
                         w['end'] = sample(self.pid)
@@ -135,6 +153,7 @@ class Meter(threading.Thread):
                 'rssBytes': max(x['rss'] for x in allp),
                 'pssBytes': max(x['pss'] for x in allp),
                 'processes': e['procs'],
+                'appMappingPssKiB': w['appMappingPssKiB'],
             }
         return out
 
@@ -148,6 +167,7 @@ def main():
     ap.add_argument('--platform', choices=('kwin', 'offscreen'), default='kwin')
     ap.add_argument('--timeout', type=int, default=240)
     ap.add_argument('--keep-root', action='store_true')
+    ap.add_argument('--diagnostic-software-qsg', action='store_true', help='private-KWin control run, not parity evidence')
     args = ap.parse_args()
 
     binary, out = Path(args.bin), Path(args.out)
@@ -185,8 +205,10 @@ def main():
         f'<busconfig><type>session</type><listen>unix:path={sock_bus}</listen><auth>EXTERNAL</auth>'
         '<policy context="default"><allow send_destination="*" eavesdrop="true"/><allow eavesdrop="true"/><allow own="*"/></policy></busconfig>\n')
 
+    seed(root / 'config', root / 'config', plan)
     app_plan = dict(plan)
     app_plan['out'] = str(out)
+    app_plan['fixture'] = bundle(plan.get('fixtureMs', int(time.time() * 1000)))
     if 'measure' not in app_plan:
         app_plan['measure'] = {'idleSec': 5}
     elif app_plan['measure'] is False:
@@ -206,6 +228,8 @@ def main():
     app_env = dict(base, HERMES_ISLAND_TEST='1', MONOLITH_DATA_DIR=str(root / 'data'), MONOLITH_CONFIG_DIR=str(root / 'config'),
                    MONOLITH_RUNTIME_DIR=str(root / 'runtime'), MONOLITH_REPO_ROOT=str(WT_DIR), MONOLITH_TEST_MODE='p8-render',
                    QML2_IMPORT_PATH='/usr/lib/qt6/qml', QML_XHR_ALLOW_FILE_READ='1')
+    if args.diagnostic_software_qsg:
+        app_env['QT_QUICK_BACKEND'] = 'software'
     procs = []
 
     def spawn(cmd, env, logname, cwd=None):
@@ -263,6 +287,9 @@ def main():
         if 'PARITY_META ' in line:
             m = json.loads(line.split('PARITY_META ', 1)[1])
             meta[m['id']] = m
+        elif 'PARITY_FIXTURE ' in line:
+            st, layout = json.loads(line.split('PARITY_FIXTURE ', 1)[1])
+            (out / 'fixture-readback.json').write_text(json.dumps(verify(st, layout, plan), indent=2))
         elif 'PARITY_FRAMES ' in line:
             frames = json.loads(line.split('PARITY_FRAMES ', 1)[1])
         elif 'PARITY_BOOT' in line:

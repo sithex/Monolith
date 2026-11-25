@@ -6,6 +6,7 @@ from pathlib import Path
 import re
 import subprocess
 import sys
+import time
 
 import numpy as np
 from PIL import Image, ImageDraw
@@ -38,6 +39,8 @@ def dump(path, data):
 
 def capture(app, binary, out, plan, idle=5):
     out.mkdir(parents=True, exist_ok=True)
+    for stale in ('meta.json', 'measurements.json', 'fixture-readback.json'):
+        (out / stale).unlink(missing_ok=True)
     args = [sys.executable, str(HERE / f'parity-{app}.py'), '--bin', str(binary),
             '--out', str(out), '--plan', str(plan)]
     if app == 'tauri':
@@ -45,6 +48,8 @@ def capture(app, binary, out, plan, idle=5):
     result = subprocess.run(args, timeout=310)
     subprocess.run(['findmnt', '/run/user/1000/doc'], check=True)
     meta = read(out / 'meta.json')
+    if not (out / 'fixture-readback.json').is_file():
+        raise RuntimeError(f'{app} did not verify the scratch settings/layout: {out}')
     if result.returncode and not any(v.get('error') for v in meta.values()):
         raise RuntimeError(f'{app} capture failed: {result.returncode}; see {out}')
     return meta
@@ -122,17 +127,20 @@ def report(out, groups, skins, names=('Tauri', 'QML')):
                     paths = [d / f'{key}.png' for d in dirs]
                     row['capture'] = [{k: v for k, v in m.items() if k not in ('probes',)} for m in metas]
                     if any('error' in m for m in metas) or not all(p.is_file() for p in paths):
+                        row['status'] = 'EXCLUDED'
                         row['unverified'] = '; '.join(f'{n}: {m.get("error", "missing image")}' for n, p, m in zip(names, paths, metas)
                                                       if 'error' in m or not p.is_file())
                         continue
                     metric, a, b, d = compare(*paths)
+                    if any(m.get('blank') for m in metas) or not metric['bbox_left'] or not metric['bbox_right']:
+                        row.update(status='EXCLUDED', unverified='blank canvas at grab time')
+                        continue
                     row.update(metric)
+                    row['status'] = 'COMPARED'
                     # Baselines are only comparable when both tools identify the same text run.
                     off_a, off_b = (m.get('baseline') for m in metas)
                     row['baseline_offset_px'] = off_b - off_a if (off_a is not None and off_b is not None
                         and metas[0].get('baseline_text') == metas[1].get('baseline_text') is not None) else None
-                    if not metric['bbox_left'] or not metric['bbox_right']:
-                        row['unverified'] = 'one or both canvases blank at grab time; diff retained as evidence'
                     dest = out / 'diffs' / group / skin
                     dest.mkdir(parents=True, exist_ok=True)
                     pair = dest / f'{key}-pair.png'
@@ -151,13 +159,14 @@ def report(out, groups, skins, names=('Tauri', 'QML')):
           '- Auto-fit, content insets, side buttons and topline affect the shell-wide dimensions.',
           '- Morph epochs and backends differ: Tauri Xvfb grabs use wall time; QML morph stills step its spring. See actual times in JSON.',
           '- Xvfb and private KWin frame callbacks are not presentation times; CPU/PSS are diagnostic, not a same-compositor benchmark.',
-          '- Fixture parity: common empty/sandbox sources where possible; QML reuses P6/P8 synthetic data for populated views. Do not diagnose a layout delta from data alone.', '']
+          '- Fixture data is injected into the isolated front ends; identical backend readbacks are saved separately. ',
+          '- Rows marked EXCLUDED never contribute MAE. Metrics on other rows are image differences, not parity scores.', '']
     for group in groups:
-        md += [f'## Group {group}', '', '| State | Skin | MAE | % > 16 | Images / caveat |', '|---|---|---:|---:|---|']
+        md += [f'## Group {group}', '', '| State | Skin | MAE | % > 16 | Status | Images / caveat |', '|---|---|---:|---:|---|---|']
         for r in filter(lambda r: r['group'] == group, rows):
             links = f"[pair]({r['pair']}) [diff]({r['diff']})" if 'pair' in r else ''
             metrics = f"{r['mean_abs_rgb']:.3f} | {r['pct_over_threshold']:.2f}" if 'mean_abs_rgb' in r else '— | —'
-            md.append(f"| {r['state']} | {r['skin']} | {metrics} | {links} {r.get('unverified', '').replace('|', '/')} |")
+            md.append(f"| {r['state']} | {r['skin']} | {metrics} | {r['status']} | {links} {r.get('unverified', '').replace('|', '/')} |")
         md.append('')
     (out / 'summary.md').write_text('\n'.join(md) + '\n')
     print(f'PARITY {len(rows)} rows; {sum("unverified" in r for r in rows)} missing/blank; report: {out / "summary.md"}', flush=True)
@@ -269,6 +278,7 @@ def contact(out, groups):
 def write_plan(path, skin, groups, states=None, measure=True):
     ids = states or [sid for g in groups for sid in GROUPS[g]]
     dump(path, {'scheme': skin, 'width': 760, 'height': 640,
+                'fixtureMs': int(time.time() * 1000),
                 'measure': {'idleSec': 5} if measure else False,
                 'states': [{'id': sid, 'view': ALIASES.get(sid, sid)} for sid in ids]})
 
@@ -277,8 +287,8 @@ def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument('--group', choices=GROUPS, action='append')
     p.add_argument('--out', required=True, type=lambda p: Path(p).resolve())
-    p.add_argument('--qml-bin', type=lambda p: Path(p).resolve(), default=ROOT / 'island-qml/target/debug/monolith-qml-island')
-    p.add_argument('--tauri-bin', type=lambda p: Path(p).resolve(), default=ROOT / 'island-tauri/src-tauri/target/debug/hermes-island')
+    p.add_argument('--qml-bin', type=lambda p: Path(p).resolve(), default=ROOT / 'island-qml/target/release/monolith-qml-island')
+    p.add_argument('--tauri-bin', type=lambda p: Path(p).resolve(), default=ROOT / 'island-tauri/src-tauri/target/release/hermes-island')
     p.add_argument('--baseline-qml', type=lambda p: Path(p).resolve(), help='same capture-instrumented binary with the light fix reverted')
     p.add_argument('--compare-only', action='store_true', help='recompute reports from existing captures')
     p.add_argument('--self-test', action='store_true', help='independent repeat captures, each renderer compared against itself')
@@ -315,6 +325,9 @@ def main():
         write_plan(plan, skin, groups)
         capture('tauri', args.tauri_bin, base / 'tauri', plan)
         capture('qml', args.qml_bin, base / 'qml', plan)
+        fixture_a, fixture_b = (read(base / app / 'fixture-readback.json') for app in ('tauri', 'qml'))
+        if fixture_a != fixture_b:
+            raise RuntimeError(f'{skin}: renderer settings/layout readbacks differ')
         if args.baseline_qml:
             before = out / 'before' / skin
             before.mkdir(parents=True, exist_ok=True)

@@ -78,9 +78,9 @@ if [[ $mode != RUNTIME-ONLY ]]; then
     wayland-scanner private-code "$xml" "$run/fake-input.c"
     cc -Wall -Wextra -Werror -I "$run" "$scripts/p5-seat.c" "$run/fake-input.c" -lwayland-client -o "$run/p5-seat"
     # Capture actual backend opener argv, without running a browser (even privately).
-    mkdir "$run/bin" "$run/replica" "$run/replica/island"
-    cp "$repo/island/anchor-client.py" "$run/replica/island/"
-    ln -s "$short" "$run/replica/.island-data-overlay"
+    mkdir "$run/bin" "$short/replica" "$short/replica/island"
+    cp "$repo/island/anchor-client.py" "$short/replica/island/"
+    ln -s "$short" "$short/replica/.island-data-overlay"
     # Keep both shared opener paths inside the private fixture.
     printf '#!/bin/sh\n[ "$#" = 7 ] && [ "$6" = xdg-open ] || exit 99\nexec xdg-open "$7"\n' > "$run/bin/systemd-run"
     printf '#!/bin/sh\n[ "$#" = 1 ] || exit 99\nprintf "%%s\\n" "$1" >> "$P5_LINK_LOG"\n' > "$run/bin/xdg-open"
@@ -97,7 +97,7 @@ fi
 app=$!
 native_pin() {
     hermes-wait file "$short/panel.sock" 12
-    "${seat_env[@]}" /usr/bin/python3 -I -S "$run/replica/island/anchor-client.py" pin 7 > "$run/pin.json"
+    "${seat_env[@]}" /usr/bin/python3 -I -S "$short/replica/island/anchor-client.py" pin 7 > "$run/pin.json"
     /usr/bin/python3 -c 'import json, sys; assert json.load(open(sys.argv[1]))["online"]' "$run/pin.json"
 }
 log P5_READY

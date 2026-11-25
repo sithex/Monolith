@@ -10,6 +10,7 @@ Item {
     property int attachRequest: 0
     property int restartRequest: 0
     property int settingsRequest: 0
+    property bool settingsKnown: false
     property int resizeRequest: 0
     property int inputRequest: 0
     property int pid: 0
@@ -42,6 +43,8 @@ Item {
     function settle() {
         if (readyGeometry) {
             settledSize = Qt.size(width, height);
+            if (!settingsKnown && settingsRequest === 0)
+                settingsRequest = Backend.invoke("settings_get", "{}");
             if (!attached && attachRequest === 0 && notice === "")
                 attachRequest = Backend.invoke("terminal_attach", "{}");
             if (running)
@@ -95,7 +98,6 @@ Item {
     Component.onCompleted: {
         applyLook();
         applyTheme();
-        settingsRequest = Backend.invoke("settings_get", "{}");
         if (visible)
             display.forceActiveFocus(Qt.OtherFocusReason);
         settle();
@@ -106,6 +108,7 @@ Item {
         function onEvent(name, payload) {
             if (name === "settings-changed") {
                 root.settingsRequest = 0; // A late initial read must not undo a newer event.
+                root.settingsKnown = true;
                 root.look = JSON.parse(payload);
                 root.applyLook();
             } else if (name === "terminal-event") {
@@ -135,6 +138,7 @@ Item {
             if (requestId === root.settingsRequest) {
                 root.settingsRequest = 0;
                 if (ok) {
+                    root.settingsKnown = true;
                     root.look = JSON.parse(payload);
                     root.applyLook();
                 }

@@ -12,7 +12,7 @@ Item {
     readonly property var t: viewData.toggles
     readonly property var s: viewData.tiles
     readonly property color amber: Theme.is_light ? "#9a6700" : "#ffb000"
-    readonly property color onAccent: Qt.color(Theme.accent).hslLightness > 0.55 ? "#111111" : "#ffffff"
+    readonly property color onAccent: Theme.background
     property bool tsOpen: false
     implicitHeight: body.implicitHeight
 

@@ -263,7 +263,6 @@ Item {
                     hint: root.m && root.m.armed ? "Turn the hotkey off to record a new one" : ""
                     HotkeyField {
                         value: root.c ? root.c.hotkey : ""
-                        locked: root.m ? root.m.armed : false
                         onSaved: chord => root.set({ hotkey: chord })
                     }
                 }

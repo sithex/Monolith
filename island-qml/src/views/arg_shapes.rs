@@ -62,6 +62,11 @@ fn shapes() -> Vec<(&'static str, Value)> {
         ("clipboard_copy", json!({ "id": "x" })),
         ("clipboard_pin", json!({ "id": "x", "pinned": true })),
         ("clipboard_delete", json!({ "id": "x" })),
+        ("clipboard_set_paused", json!({ "paused": true })),
+        (
+            "island_dispatch",
+            json!({ "intent": { "type": "selectView", "view": "settings" } }),
+        ),
         // Launcher
         ("launcher_command", op(json!({ "type": "begin" }))),
         (

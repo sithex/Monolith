@@ -1,6 +1,7 @@
 pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Layouts
+import "views" as P8
 import com.monolith.island 1.0
 
 Item {
@@ -148,10 +149,23 @@ Item {
                 }
             }
 
+            P8.MonitorView {
+                anchors.fill: parent
+                visible: Shell.view === "monitor"
+                active: visible && !Shell.game_mode && (Backend.test_mode === "" || Backend.test_mode === "p8-render")
+            }
+
+            P8.UpdatesView {
+                anchors.fill: parent
+                visible: Shell.view === "updates"
+                active: visible && (Backend.test_mode === "" || Backend.test_mode === "p8-render")
+            }
+
             // Content card skeleton for active view (real views arrive in P5-P10)
             Rectangle {
                 id: paneCard
                 anchors.fill: parent
+                visible: Shell.view !== "monitor" && Shell.view !== "updates"
                 radius: 16
                 color: Theme.v_fill
                 border.width: 1

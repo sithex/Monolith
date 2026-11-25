@@ -379,6 +379,16 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         "qml/SideControls.qml",
         "qml/ViewPager.qml",
         "qml/IslandSurface.qml",
+        "qml/views/MonitorView.qml",
+        "qml/views/UpdatesView.qml",
+        "qml/views/ProcessesView.qml",
+        "qml/views/P8Poll.qml",
+        "qml/views/P8Text.qml",
+        "qml/views/P8Button.qml",
+        "qml/views/P8Search.qml",
+        "qml/views/P8Card.qml",
+        "qml/views/P8Gauge.qml",
+        "qml/views/P8ViewTest.qml",
     ];
 
     println!("cargo:rerun-if-changed={}", bindings_path.display());
@@ -401,6 +411,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             .qt_module("QuickControls2")
             .qt_module("Widgets")
             .file("src/bridge.rs")
+            .qrc_resources(["qml/views/P8Metrics.js"])
             .cpp_file("src/qt_app.cpp");
 
     unsafe {

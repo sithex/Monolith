@@ -1,0 +1,241 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+#include "renderer.h"
+#include "Filter.h"
+#include "History.h"
+#include "ScreenWindow.h"
+
+#include <QClipboard>
+#include <QFontInfo>
+#include <QGuiApplication>
+#include <QKeyEvent>
+#include <QMouseEvent>
+#include <QStringDecoder>
+#include <QUrl>
+#include <QtQml/qqml.h>
+
+using namespace Konsole;
+
+MonolithTerminal::MonolithTerminal(QQuickItem *parent) : TerminalDisplay(parent) {
+    emulation.setKeyBindings(QStringLiteral("default"));
+    emulation.setHistory(HistoryTypeBuffer(scrollback));
+    setScreenWindow(emulation.createWindow());
+    setUsesMouse(true); // Upstream's setUsesMouse flag means local mouse selection.
+    setOpacity(0); // Background only, not QQuickItem opacity.
+    setMargin(0);
+    setLook(QStringLiteral("DejaVu Sans Mono"), 13, scrollback, QStringLiteral("block"), true);
+    filterChain()->addFilter(new UrlFilter);
+    setAcceptedMouseButtons(Qt::LeftButton | Qt::MiddleButton);
+
+    connect(this, &TerminalDisplay::keyPressedSignal, &emulation, &Emulation::sendKeyEvent);
+    connect(this, &TerminalDisplay::mouseSignal, &emulation, &Emulation::sendMouseEvent);
+    connect(this, &TerminalDisplay::sendStringToEmu, &emulation,
+            [this](const char *text) { emulation.sendString(text); });
+    connect(this, &TerminalDisplay::changedContentSizeSignal, this, &MonolithTerminal::setGrid);
+    connect(&emulation, &Emulation::sendData, this,
+            [this](const char *data, int length) { emit ptyInput(QString::fromUtf8(data, length)); });
+    connect(&emulation, &Emulation::programUsesMouseChanged, this, [this](bool local) {
+        appSelection = false;
+        setUsesMouse(local);
+    });
+    connect(&emulation, &Emulation::programBracketedPasteModeChanged,
+            this, &TerminalDisplay::setBracketedPasteMode);
+}
+
+MonolithTerminal::~MonolithTerminal() {
+    setScreenWindow(nullptr); // The member emulation owns the screen window.
+}
+
+void MonolithTerminal::setGrid() {
+    emulation.setImageSize(qBound(2, lines(), 200), qBound(2, columns(), 500));
+}
+
+void MonolithTerminal::resetTerminal() {
+    parser = Parser::Text;
+    osc.clear();
+    overflow = appSelection = false;
+    emulation.reset();
+    emulation.clearHistory();
+    screenWindow()->clearSelection();
+    scrollToEnd();
+    setGrid();
+}
+
+void MonolithTerminal::setLook(const QString &family, double pixels, int history,
+                              const QString &cursor, bool blink) {
+    auto font = getVTFont();
+    auto nextFont = QFont();
+    nextFont.setFamilies(family.simplified().split(',', Qt::SkipEmptyParts) << QStringLiteral("DejaVu Sans Mono"));
+    nextFont.setStyleHint(QFont::Monospace);
+    nextFont.setPixelSize(qMax(1, qRound(pixels)));
+    if (font.families() != nextFont.families() || font.pixelSize() != nextFont.pixelSize())
+        setVTFont(nextFont);
+    if (history != scrollback) {
+        scrollback = history;
+        emulation.setHistory(HistoryTypeBuffer(scrollback));
+    }
+    setKeyboardCursorShape(cursor == QStringLiteral("bar") ? Emulation::KeyboardCursorShape::IBeamCursor
+                           : cursor == QStringLiteral("underline") ? Emulation::KeyboardCursorShape::UnderlineCursor
+                           : Emulation::KeyboardCursorShape::BlockCursor);
+    setBlinkingCursor(blink);
+}
+
+void MonolithTerminal::setTheme(const QColor &ink, const QColor &cursor, const QStringList &ansi) {
+    ColorEntry table[TABLE_COLORS];
+    std::copy_n(base_color_table, TABLE_COLORS, table);
+    table[0].color = table[10].color = ink;
+    table[1].color = table[11].color = QColor(Qt::transparent);
+    for (int i = 0; i < 16 && ansi.size() == 16; ++i) {
+        const QColor entry(ansi[i]);
+        if (entry.isValid()) table[(i < 8 ? 2 : 4) + i].color = entry;
+    }
+    setColorTable(table);
+    setKeyboardCursorColor(false, cursor);
+    QQuickPaintedItem::update();
+}
+
+void MonolithTerminal::setScroll(int line) {
+    screenWindow()->scrollTo(line);
+    screenWindow()->setTrackOutput(screenWindow()->atEndOfOutput());
+    updateImage();
+}
+
+void MonolithTerminal::writeOutput(const QString &text) {
+    // This filter is incremental: a packet boundary can bisect any OSC, including its ST.
+    // Only forward unrelated OSC to Konsole, converting ST to the upstream BEL terminator.
+    QByteArray output;
+    const auto input = text.toUtf8();
+    output.reserve(input.size());
+    for (const char c : input) {
+        switch (parser) {
+        case Parser::Text:
+            if (c == '\x1b') parser = Parser::Escape;
+            else output += c;
+            break;
+        case Parser::Escape:
+            if (c == ']') {
+                parser = Parser::Osc;
+                osc.clear();
+                overflow = false;
+            } else {
+                output += '\x1b';
+                if (c != '\x1b') {
+                    output += c;
+                    parser = Parser::Text;
+                }
+            }
+            break;
+        case Parser::Osc:
+        case Parser::OscEscape:
+            if (c == '\a' || (parser == Parser::OscEscape && c == '\\')) {
+                if (!output.isEmpty()) {
+                    emulation.receiveData(output.constData(), output.size());
+                    output.clear();
+                }
+                if (!overflow) consumeOsc();
+                parser = Parser::Text;
+            } else if (c == '\x1b') {
+                parser = Parser::OscEscape;
+            } else if (c == '\x18' || c == '\x1a') { // CAN and SUB cancel the string.
+                parser = Parser::Text;
+            } else {
+                if (osc.size() < 1024 * 1024) osc += c;
+                else overflow = true;
+                parser = Parser::Osc;
+            }
+            break;
+        }
+    }
+    if (!output.isEmpty()) emulation.receiveData(output.constData(), output.size());
+}
+
+void MonolithTerminal::consumeOsc() {
+    const auto separator = osc.indexOf(';');
+    const auto code = osc.left(separator);
+    const auto payload = separator == -1 ? QByteArray() : osc.mid(separator + 1);
+    if (code == "10" || code == "11" || code == "110" || code == "111") {
+        if (payload == "?" && (code == "10" || code == "11")) {
+            const auto color = colorTable()[code == "10" ? 0 : 1].color;
+            emit ptyInput(QStringLiteral("\x1b]%1;rgb:%2/%3/%4\x1b\\")
+                .arg(QString::fromLatin1(code)).arg(color.red() * 257, 4, 16, QLatin1Char('0'))
+                .arg(color.green() * 257, 4, 16, QLatin1Char('0'))
+                .arg(color.blue() * 257, 4, 16, QLatin1Char('0')));
+        }
+        return;
+    }
+    if (code == "52") {
+        const auto data = payload.indexOf(';');
+        if (data >= 0) {
+            auto decoded = QByteArray::fromBase64Encoding(payload.mid(data + 1), QByteArray::AbortOnBase64DecodingErrors);
+            if (decoded && !decoded.decoded.isEmpty()) {
+                QStringDecoder utf8(QStringDecoder::Utf8, QStringDecoder::Flag::Stateless);
+                const QString value = utf8(decoded.decoded);
+                if (!utf8.hasError()) QGuiApplication::clipboard()->setText(value);
+            }
+        }
+        return; // Includes read requests: never disclose the clipboard to the PTY.
+    }
+    const auto sequence = "\x1b]" + osc + '\a';
+    emulation.receiveData(sequence.constData(), sequence.size());
+}
+
+void MonolithTerminal::keyPressEvent(QKeyEvent *event) {
+    const auto modifiers = event->modifiers() & (Qt::ControlModifier | Qt::ShiftModifier | Qt::AltModifier | Qt::MetaModifier);
+    if (event->key() == Qt::Key_C && modifiers == Qt::ControlModifier) {
+        if (!event->isAutoRepeat()) {
+            if (!screenWindow()->selectedText(true).isEmpty()) copyClipboard();
+            else if (appSelection) emit ptyInput(QString(QChar(3)));
+            appSelection = false;
+        }
+    } else if (event->key() == Qt::Key_C && modifiers == (Qt::ControlModifier | Qt::ShiftModifier)) {
+        if (!event->isAutoRepeat()) emit ptyInput(QString(QChar(3)));
+        appSelection = false;
+    } else if (event->key() == Qt::Key_V && modifiers == Qt::ControlModifier) {
+        if (!event->isAutoRepeat()) pasteClipboard();
+        appSelection = false;
+    } else {
+        if (event->key() != Qt::Key_Control && event->key() != Qt::Key_Shift &&
+            event->key() != Qt::Key_Alt && event->key() != Qt::Key_Meta) appSelection = false;
+        TerminalDisplay::keyPressEvent(event);
+    }
+    event->accept();
+}
+
+void MonolithTerminal::mousePressEvent(QMouseEvent *event) {
+    forceActiveFocus(Qt::MouseFocusReason);
+    if (event->button() == Qt::LeftButton) {
+        pressPosition = event->position();
+        appSelection = false;
+    }
+    TerminalDisplay::mousePressEvent(event);
+}
+
+void MonolithTerminal::mouseMoveEvent(QMouseEvent *event) {
+    if (!usesMouse() && (event->buttons() & Qt::LeftButton) && !(event->modifiers() & Qt::ShiftModifier) &&
+        (event->position() - pressPosition).manhattanLength() >= 4) appSelection = true;
+    TerminalDisplay::mouseMoveEvent(event);
+}
+
+void MonolithTerminal::mouseDoubleClickEvent(QMouseEvent *event) {
+    if (!usesMouse() && !(event->modifiers() & Qt::ShiftModifier) && event->button() == Qt::LeftButton)
+        appSelection = true;
+    TerminalDisplay::mouseDoubleClickEvent(event);
+}
+
+void MonolithTerminal::mouseReleaseEvent(QMouseEvent *event) {
+    if (usesMouse() && event->button() == Qt::LeftButton &&
+        (event->position() - pressPosition).manhattanLength() < 4) {
+        int row, column;
+        getCharacterPosition(event->position(), row, column);
+        auto *link = dynamic_cast<UrlFilter::HotSpot *>(filterChain()->hotSpotAt(row, column));
+        if (link) {
+            const QUrl url(link->capturedTexts().constFirst());
+            if ((url.scheme() == QStringLiteral("http") || url.scheme() == QStringLiteral("https")) && !url.host().isEmpty())
+                emit linkActivated(url.toString());
+        }
+    }
+    TerminalDisplay::mouseReleaseEvent(event);
+}
+
+extern "C" void monolith_register_terminal() {
+    qmlRegisterType<MonolithTerminal>("Monolith.Terminal", 1, 0, "TerminalDisplay");
+}

@@ -11,6 +11,8 @@ use monolith_qml_island::{
     paths::LaunchOptions,
     tray::{current_autostart_enabled, TRAY_ICON_PNG},
 };
+mod terminal;
+
 use serde::Deserialize;
 use std::sync::Arc;
 
@@ -139,6 +141,7 @@ fn run() -> Result<std::process::ExitCode, String> {
         qobject::create_system_tray(TRAY_ICON_PNG, current_autostart_enabled());
     }
 
+    terminal::register();
     let mut engine = QQmlApplicationEngine::new();
     cxx_qt::init_qml_module!("com.monolith.island");
     {

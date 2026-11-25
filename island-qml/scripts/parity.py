@@ -246,7 +246,8 @@ def check_light(directory):
     if meta.get('scheme') != 'catppuccin-latte':
         raise ValueError('light gate requires an actual Latte render')
     probes = {p['text']: p for p in contrast(directory, 'settings', meta)}
-    for label in ('Hover delay', 'Open shortcut', 'Window/taskbar preference'):
+    # General at 760×640 clips Open shortcut below the fold. Probe a visible row instead.
+    for label in ('Hover delay', 'Time format', 'Window/taskbar preference'):
         if label not in probes:
             raise ValueError(f'missing rendered glyph probe: {label}')
         ratio = probes[label]['ratio']

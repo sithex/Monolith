@@ -63,9 +63,11 @@ RowLayout {
 
     SettingsDropdown {
         visible: Boolean(root.panel && root.panel.voicesAvailable && Array.isArray(root.panel.choices) && root.panel.choices.length > 0)
-        Layout.preferredWidth: 148
+        Layout.preferredWidth: 200
+        iconName: "mic"
+        prefix: "Voice"
         value: (root.panel && root.panel.active) ? root.panel.active : ""
-        placeholder: "Voice…"
+        placeholder: "Choose…"
         controlEnabled: !root.busy
         options: root.voiceOptions()
         onSelected: function(name) { root.runOp({ type: "select", name: name }); }
@@ -75,17 +77,18 @@ RowLayout {
         visible: Boolean(root.panel && root.panel.muteAvailable)
         Layout.preferredWidth: 28
         Layout.preferredHeight: 28
-        radius: 14
-        color: muteArea.containsMouse ? Theme.v_hover : Theme.v_fill_soft
-        border.width: 1
-        border.color: (root.panel && root.panel.muted) ? Theme.error : Theme.border
+        radius: 6
+        color: (root.panel && root.panel.muted)
+            ? Qt.alpha(Theme.error, 0.16)
+            : (muteArea.containsMouse ? Theme.v_hover : "transparent")
+        border.width: 0
         opacity: root.busy ? 0.5 : 1.0
 
         IslandIcon {
             anchors.centerIn: parent
             name: (root.panel && root.panel.muted) ? "volumeOff" : "volume"
-            size: 14
-            tintColor: (root.panel && root.panel.muted) ? Theme.error : Theme.text
+            size: 15
+            tintColor: (root.panel && root.panel.muted) ? Theme.error : Theme.text_secondary
         }
 
         MouseArea {

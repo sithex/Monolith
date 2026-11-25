@@ -114,10 +114,10 @@ Item {
                     anchors.rightMargin: 10
                     verticalAlignment: Text.AlignVCenter
                     elide: Text.ElideRight
-                    text: root.recording ? "Press keys… (Esc cancels)" : (root.value !== "" ? root.value : "None")
+                    text: root.recording ? "Press keys… (Esc cancels)" : (root.value !== "" ? root.value : "Not set")
                     color: root.recording ? Theme.accent : (root.value !== "" ? Theme.text : Theme.text_secondary)
-                    font.family: Theme.mono_family
-                    font.pixelSize: 12
+                    font.family: root.value !== "" ? Theme.mono_family : Theme.font_family
+                    font.pixelSize: 13
                 }
 
                 Keys.onPressed: function(event) {

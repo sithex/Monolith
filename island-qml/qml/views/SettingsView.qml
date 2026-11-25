@@ -317,7 +317,7 @@ Item {
         readonly property bool isStepper: root.stepperKeys.indexOf(primaryKey) >= 0
 
         Layout.fillWidth: true
-        spacing: 6
+        spacing: 0
         opacity: rowDisabled ? 0.45 : 1.0
         enabled: !rowDisabled
 
@@ -330,7 +330,7 @@ Item {
 
         Rectangle {
             Layout.fillWidth: true
-            implicitHeight: innerCol.implicitHeight + (rowItem.isHighlighted ? 8 : 0)
+            implicitHeight: Math.max(44, innerCol.implicitHeight + (rowItem.isHighlighted ? 8 : 10))
             radius: 8
             color: rowItem.isHighlighted ? Theme.v_fill_hi : "transparent"
             border.width: rowItem.isHighlighted ? 1 : 0
@@ -340,8 +340,9 @@ Item {
                 id: innerCol
                 anchors.left: parent.left
                 anchors.right: parent.right
-                anchors.top: parent.top
-                anchors.margins: rowItem.isHighlighted ? 4 : 0
+                anchors.verticalCenter: parent.verticalCenter
+                anchors.leftMargin: rowItem.isHighlighted ? 4 : 0
+                anchors.rightMargin: rowItem.isHighlighted ? 4 : 0
                 spacing: 6
 
                 // Main row line
@@ -383,10 +384,12 @@ Item {
                         active: rowItem.rId !== "scheme" && rowItem.rId !== "terminalCommand" && sourceComponent !== null
                         visible: status === Loader.Ready
                         Layout.preferredWidth: {
-                            if (rowItem.rangeTuple && !rowItem.isStepper) return 164;
-                            if (rowItem.rId === "displayId") return 168;
-                            if (rowItem.rId === "openShortcut" || rowItem.rId === "paletteShortcut") return 230;
-                            if (rowItem.rId === "terminalFontFamily") return 210;
+                            if (rowItem.rangeTuple && !rowItem.isStepper) {
+                                return Math.min(220, Math.round(innerCol.width * 0.46)) + 12 + 63;
+                            }
+                            if (rowItem.rId === "displayId") return 220;
+                            if (rowItem.rId === "openShortcut" || rowItem.rId === "paletteShortcut") return 220;
+                            if (rowItem.rId === "terminalFontFamily") return 220;
                             return -1;
                         }
                         sourceComponent: {
@@ -945,24 +948,22 @@ Item {
 
     ColumnLayout {
         anchors.fill: parent
-        spacing: 10
+        spacing: 12
 
         // Search input bar
         Rectangle {
             Layout.fillWidth: true
-            Layout.preferredHeight: 32
+            Layout.preferredHeight: 35
             radius: 10
             color: Theme.v_fill
-            border.width: 1
+            border.width: searchInput.activeFocus ? 1.5 : 0.5
             border.color: searchInput.activeFocus ? Theme.accent : Theme.v_stroke_hi
 
             RowLayout {
                 anchors.fill: parent
-                anchors.leftMargin: 10
+                anchors.leftMargin: 12
                 anchors.rightMargin: 8
                 spacing: 6
-
-                IslandIcon { name: "search"; size: 13; tintColor: Theme.text_hint }
 
                 TextInput {
                     id: searchInput
@@ -970,7 +971,7 @@ Item {
                     text: root.query
                     color: Theme.text
                     font.family: Theme.font_family
-                    font.pixelSize: 12
+                    font.pixelSize: 13
                     verticalAlignment: TextInput.AlignVCenter
                     onTextEdited: root.query = text
                     Keys.onEscapePressed: function(event) {
@@ -983,7 +984,7 @@ Item {
                     Text {
                         visible: searchInput.text === ""
                         text: "Search all settings"
-                        color: Theme.text_hint
+                        color: Theme.text_secondary
                         font: searchInput.font
                         anchors.verticalCenter: parent.verticalCenter
                     }
@@ -1103,7 +1104,7 @@ Item {
 
                             SettingsSectionIcon {
                                 section: railBtn.modelData.id
-                                size: 18
+                                size: 20
                                 tintColor: railBtn.selected ? Theme.accent : (railArea.containsMouse ? Theme.text : Theme.text_secondary)
                             }
 
@@ -1112,7 +1113,7 @@ Item {
                                 color: railBtn.selected ? Theme.accent : (railArea.containsMouse ? Theme.text : Theme.text_secondary)
                                 font.family: Theme.font_family
                                 font.pixelSize: 13
-                                font.weight: railBtn.selected ? Font.DemiBold : Font.Normal
+                                font.weight: Font.Normal
                                 elide: Text.ElideRight
                                 Layout.fillWidth: true
                             }
@@ -1146,8 +1147,10 @@ Item {
 
                 ColumnLayout {
                     id: contentCol
-                    width: contentScroll.width - 6
-                    spacing: 10
+                    x: 4
+                    y: 2
+                    width: contentScroll.width - 4
+                    spacing: 14
 
                     readonly property bool searching: modelHelper.normalizeText(root.query) !== ""
                     readonly property var searchResults: searching ? modelHelper.searchRows(root.query) : []
@@ -1244,12 +1247,12 @@ Item {
                     ColumnLayout {
                         visible: !contentCol.searching
                         Layout.fillWidth: true
-                        spacing: 10
+                        spacing: 14
 
                         // Section header + two-tap SectionReset
                         RowLayout {
                             Layout.fillWidth: true
-                            spacing: 8
+                            spacing: 12
 
                             Text {
                                 text: modelHelper.sectionName(root.currentTab)
@@ -1338,10 +1341,10 @@ Item {
                                     id: stdCardComp
                                     Rectangle {
                                         id: stdCard
-                                        implicitHeight: stdCol.implicitHeight + 24
+                                        implicitHeight: stdCol.implicitHeight + 8
                                         radius: 16
                                         color: root.cardFill
-                                        border.width: 1
+                                        border.width: 0.5
                                         border.color: Theme.v_stroke
 
                                         ColumnLayout {
@@ -1349,8 +1352,11 @@ Item {
                                             anchors.left: parent.left
                                             anchors.right: parent.right
                                             anchors.top: parent.top
-                                            anchors.margins: 12
-                                            spacing: 10
+                                            anchors.topMargin: 4
+                                            anchors.bottomMargin: 4
+                                            anchors.leftMargin: 14
+                                            anchors.rightMargin: 14
+                                            spacing: 0
 
                                             Text {
                                                 visible: !modelHelper.titleRepeats(cardHolder.modelData)
@@ -1361,6 +1367,8 @@ Item {
                                                 font.weight: Font.DemiBold
                                                 font.capitalization: Font.AllUppercase
                                                 font.letterSpacing: 0.4
+                                                Layout.topMargin: 10
+                                                Layout.bottomMargin: 2
                                                 Layout.fillWidth: true
                                             }
 
@@ -1518,7 +1526,7 @@ Item {
                                         Component {
                                             id: regularSegmentsComp
                                             ColumnLayout {
-                                                spacing: 10
+                                                spacing: 0
 
                                                 Repeater {
                                                     model: modelHelper.cardSegments(cardHolder.modelData)
@@ -1541,7 +1549,7 @@ Item {
                                                         Component {
                                                             id: groupSegmentComp
                                                             ColumnLayout {
-                                                                spacing: 8
+                                                                spacing: 0
 
                                                                 // Group parents
                                                                 Repeater {
@@ -1576,7 +1584,7 @@ Item {
                                                                         anchors.right: parent.right
                                                                         anchors.top: parent.top
                                                                         anchors.leftMargin: 12
-                                                                        spacing: 8
+                                                                        spacing: 0
 
                                                                         Repeater {
                                                                             model: segHolder.modelData.children

@@ -2233,9 +2233,17 @@ void TerminalDisplay::setScrollBarPosition(QTermWidget::ScrollBarPosition positi
 
 void TerminalDisplay::mousePressEvent(QMouseEvent* ev)
 {
-  if ( _possibleTripleClick && (ev->button()==Qt::LeftButton) ) {
-    mouseTripleClickEvent(ev);
-    return;
+  if (_possibleTripleClick && ev->button() == Qt::LeftButton && _screenWindow) {
+    _possibleTripleClick = false;
+    int line, column;
+    getCharacterPosition(ev->position(), line, column);
+    // A different cell is not a triple-click. If tracking was enabled after
+    // the double-click, forward the press rather than swallowing it.
+    if ((_mouseMarks || (ev->modifiers() & Qt::ShiftModifier)) &&
+        _iPntSel == QPoint(column, line + _scrollBar->value())) {
+      mouseTripleClickEvent(ev);
+      return;
+    }
   }
 
   if ( !contentsRect().contains(ev->pos()) ) return;

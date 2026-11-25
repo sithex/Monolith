@@ -87,9 +87,9 @@ ColumnLayout {
             Layout.fillWidth: true
             Layout.preferredHeight: 28
             radius: 8
-            color: Theme.surface
+            color: Qt.rgba(Qt.color(Theme.background).r, Qt.color(Theme.background).g, Qt.color(Theme.background).b, 0.55)
             border.width: 1
-            border.color: searchBox.activeFocus ? Theme.primary : Theme.border
+            border.color: searchBox.activeFocus ? Theme.accent : Theme.v_stroke_hi
 
             TextInput {
                 id: searchBox

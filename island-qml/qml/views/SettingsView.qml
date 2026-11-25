@@ -18,6 +18,11 @@ Item {
     SettingsIpc { id: ipc }
     SettingsModel { id: modelHelper }
 
+    readonly property color cardFill: Theme.is_light && Theme.translucent
+        ? Qt.rgba(Qt.color(Theme.text).r, Qt.color(Theme.text).g, Qt.color(Theme.text).b, 0.06)
+        : Theme.v_fill
+    readonly property color inputFill: Qt.rgba(Qt.color(Theme.background).r, Qt.color(Theme.background).g, Qt.color(Theme.background).b, 0.55)
+
     property var settings: ({})
     property string appearance: Theme.scheme_id
     property string query: ""
@@ -274,14 +279,15 @@ Item {
         onTriggered: root.highlightRowId = ""
     }
 
-    Component.onCompleted: refreshAll()
-    onActiveChanged: if (active) refreshAll()
+    Component.onCompleted: if (ipc.bootstrapAllowed) refreshAll()
+    onActiveChanged: if (active && ipc.bootstrapAllowed) refreshAll()
 
     // Helper component to render a single Settings row
     component SettingsRowItem: ColumnLayout {
         id: rowItem
         required property var rowSpec
         property bool rowDisabled: false
+        property bool showDivider: false
 
         readonly property string rId: rowSpec.id
         readonly property bool isHighlighted: root.highlightRowId === rId
@@ -296,12 +302,19 @@ Item {
         enabled: !rowDisabled
 
         Rectangle {
+            visible: rowItem.showDivider
+            Layout.fillWidth: true
+            Layout.preferredHeight: 1
+            color: Theme.v_stroke
+        }
+
+        Rectangle {
             Layout.fillWidth: true
             implicitHeight: innerCol.implicitHeight + (rowItem.isHighlighted ? 8 : 0)
             radius: 8
-            color: rowItem.isHighlighted ? Theme.v_fill : "transparent"
+            color: rowItem.isHighlighted ? Theme.v_fill_hi : "transparent"
             border.width: rowItem.isHighlighted ? 1 : 0
-            border.color: rowItem.isHighlighted ? Theme.primary : "transparent"
+            border.color: rowItem.isHighlighted ? Theme.accent : "transparent"
 
             ColumnLayout {
                 id: innerCol
@@ -325,8 +338,8 @@ Item {
                             text: rowItem.rowSpec.label
                             color: Theme.text
                             font.family: Theme.font_family
-                            font.pixelSize: 12
-                            font.weight: Font.Medium
+                            font.pixelSize: 13
+                            font.weight: Font.Normal
                             Layout.fillWidth: true
                             wrapMode: Text.WordWrap
                         }
@@ -553,17 +566,17 @@ Item {
                         text: "Hermes launch command"
                         color: Theme.text
                         font.family: Theme.font_family
-                        font.pixelSize: 12
-                        font.weight: Font.Medium
+                        font.pixelSize: 13
+                        font.weight: Font.Normal
                     }
 
                     Rectangle {
                         Layout.fillWidth: true
                         Layout.preferredHeight: 28
                         radius: 8
-                        color: Theme.surface
+                        color: root.inputFill
                         border.width: 1
-                        border.color: termCmdInput.activeFocus ? Theme.primary : Theme.border
+                        border.color: termCmdInput.activeFocus ? Theme.accent : Theme.v_stroke_hi
 
                         TextInput {
                             id: termCmdInput
@@ -673,9 +686,9 @@ Item {
                         Layout.fillWidth: true
                         Layout.preferredHeight: 82
                         radius: 8
-                        color: Theme.surface
+                        color: root.inputFill
                         border.width: 1
-                        border.color: deniedArea.activeFocus ? Theme.primary : Theme.border
+                        border.color: deniedArea.activeFocus ? Theme.accent : Theme.v_stroke_hi
 
                         Flickable {
                             anchors.fill: parent
@@ -726,9 +739,9 @@ Item {
                             height: 26
                             width: mutedRow.implicitWidth + 14
                             radius: 13
-                            color: Theme.surface
+                            color: Theme.v_fill
                             border.width: 1
-                            border.color: Theme.border
+                            border.color: Theme.v_stroke
 
                             Row {
                                 id: mutedRow
@@ -772,9 +785,9 @@ Item {
                         Layout.fillWidth: true
                         Layout.preferredHeight: 68
                         radius: 8
-                        color: Theme.surface
+                        color: root.inputFill
                         border.width: 1
-                        border.color: clipEdit.activeFocus ? Theme.primary : Theme.border
+                        border.color: clipEdit.activeFocus ? Theme.accent : Theme.v_stroke_hi
 
                         Flickable {
                             anchors.fill: parent
@@ -843,9 +856,9 @@ Item {
             Layout.fillWidth: true
             Layout.preferredHeight: 32
             radius: 10
-            color: Theme.v_fill_soft
+            color: Theme.v_fill
             border.width: 1
-            border.color: searchInput.activeFocus ? Theme.primary : Theme.border
+            border.color: searchInput.activeFocus ? Theme.accent : Theme.v_stroke_hi
 
             RowLayout {
                 anchors.fill: parent
@@ -914,9 +927,9 @@ Item {
                     height: 26
                     width: compactRow.implicitWidth + 14
                     radius: 8
-                    color: selected ? Theme.v_fill : Theme.v_fill_soft
+                    color: selected ? Qt.rgba(Qt.color(Theme.accent).r, Qt.color(Theme.accent).g, Qt.color(Theme.accent).b, 0.16) : Theme.v_fill
                     border.width: 1
-                    border.color: selected ? Theme.primary : Theme.border
+                    border.color: selected ? Theme.accent : Theme.v_stroke
 
                     Row {
                         id: compactRow
@@ -925,12 +938,12 @@ Item {
                         SettingsSectionIcon {
                             section: compactTab.modelData.id
                             size: 12
-                            tintColor: compactTab.selected ? Theme.primary : Theme.text_secondary
+                            tintColor: compactTab.selected ? Theme.accent : Theme.text_secondary
                             anchors.verticalCenter: parent.verticalCenter
                         }
                         Text {
                             text: compactTab.modelData.name
-                            color: compactTab.selected ? Theme.text : Theme.text_secondary
+                            color: compactTab.selected ? Theme.accent : Theme.text_secondary
                             font.family: Theme.font_family
                             font.pixelSize: 11
                             anchors.verticalCenter: parent.verticalCenter
@@ -952,15 +965,15 @@ Item {
             Layout.fillHeight: true
             spacing: 12
 
-            // 144px fixed-width labeled section rail
+            // 150px fixed-width labeled section rail
             ColumnLayout {
                 visible: root.width > 420
-                Layout.preferredWidth: 144
-                Layout.minimumWidth: 144
-                Layout.maximumWidth: 144
+                Layout.preferredWidth: 150
+                Layout.minimumWidth: 150
+                Layout.maximumWidth: 150
                 Layout.fillWidth: false
                 Layout.alignment: Qt.AlignTop
-                spacing: 3
+                spacing: 4
 
                 Repeater {
                     model: modelHelper.sections
@@ -969,30 +982,41 @@ Item {
                         required property var modelData
                         readonly property bool selected: root.currentTab === modelData.id && root.query.trim() === ""
                         Layout.fillWidth: true
-                        height: 30
-                        radius: 8
-                        color: selected ? Theme.v_fill : (railArea.containsMouse ? Theme.v_hover : "transparent")
-                        border.width: selected ? 1 : 0
-                        border.color: selected ? Theme.v_stroke : "transparent"
+                        height: 36
+                        radius: 10
+                        color: selected
+                            ? Qt.rgba(Qt.color(Theme.accent).r, Qt.color(Theme.accent).g, Qt.color(Theme.accent).b, 0.16)
+                            : (railArea.containsMouse ? Theme.v_hover : "transparent")
+                        border.width: 0
+
+                        Rectangle {
+                            visible: railBtn.selected
+                            x: -2
+                            y: 9
+                            width: 3
+                            height: parent.height - 18
+                            radius: 1.5
+                            color: Theme.accent
+                        }
 
                         RowLayout {
                             anchors.fill: parent
-                            anchors.leftMargin: 9
-                            anchors.rightMargin: 9
+                            anchors.leftMargin: 10
+                            anchors.rightMargin: 8
                             spacing: 8
 
                             SettingsSectionIcon {
                                 section: railBtn.modelData.id
-                                size: 14
-                                tintColor: railBtn.selected ? Theme.primary : Theme.text_secondary
+                                size: 18
+                                tintColor: railBtn.selected ? Theme.accent : (railArea.containsMouse ? Theme.text : Theme.text_secondary)
                             }
 
                             Text {
                                 text: railBtn.modelData.name
-                                color: railBtn.selected ? Theme.text : Theme.text_secondary
+                                color: railBtn.selected ? Theme.accent : (railArea.containsMouse ? Theme.text : Theme.text_secondary)
                                 font.family: Theme.font_family
-                                font.pixelSize: 12
-                                font.weight: railBtn.selected ? Font.DemiBold : Font.Medium
+                                font.pixelSize: 13
+                                font.weight: railBtn.selected ? Font.DemiBold : Font.Normal
                                 elide: Text.ElideRight
                                 Layout.fillWidth: true
                             }
@@ -1054,9 +1078,9 @@ Item {
                                 Layout.fillWidth: true
                                 implicitHeight: resCol.implicitHeight + 20
                                 radius: 14
-                                color: Theme.v_fill_soft
+                                color: root.cardFill
                                 border.width: 1
-                                border.color: Theme.border
+                                border.color: Theme.v_stroke
 
                                 ColumnLayout {
                                     id: resCol
@@ -1080,7 +1104,7 @@ Item {
                                             Layout.fillWidth: true
                                             implicitHeight: rrCol.implicitHeight + 10
                                             radius: 8
-                                            color: rrArea.containsMouse ? Theme.v_hover : Theme.surface
+                                            color: rrArea.containsMouse ? Theme.v_hover : "transparent"
 
                                             ColumnLayout {
                                                 id: rrCol
@@ -1135,7 +1159,7 @@ Item {
                                 text: modelHelper.sectionName(root.currentTab)
                                 color: Theme.text
                                 font.family: Theme.font_family
-                                font.pixelSize: 14
+                                font.pixelSize: 13
                                 font.weight: Font.DemiBold
                                 Layout.fillWidth: true
                             }
@@ -1219,10 +1243,10 @@ Item {
                                     visible: cardHolder.modelData.id !== "notch" && cardHolder.modelData.id !== "companion" && cardHolder.modelData.id !== "layoutEditor"
                                     width: parent.width
                                     implicitHeight: stdCol.implicitHeight + 24
-                                    radius: 14
-                                    color: Theme.v_fill_soft
+                                    radius: 16
+                                    color: root.cardFill
                                     border.width: 1
-                                    border.color: Theme.border
+                                    border.color: Theme.v_stroke
 
                                     ColumnLayout {
                                         id: stdCol
@@ -1235,10 +1259,12 @@ Item {
                                         Text {
                                             visible: !modelHelper.titleRepeats(cardHolder.modelData)
                                             text: cardHolder.modelData.title
-                                            color: Theme.text
+                                            color: Theme.text_secondary
                                             font.family: Theme.font_family
-                                            font.pixelSize: 13
+                                            font.pixelSize: 11
                                             font.weight: Font.DemiBold
+                                            font.capitalization: Font.AllUppercase
+                                            font.letterSpacing: 0.4
                                             Layout.fillWidth: true
                                         }
 
@@ -1254,7 +1280,7 @@ Item {
                                                 ColumnLayout {
                                                     Layout.fillWidth: true
                                                     spacing: 2
-                                                    Text { text: "Export settings"; color: Theme.text; font.family: Theme.font_family; font.pixelSize: 12; font.weight: Font.Medium }
+                                                    Text { text: "Export settings"; color: Theme.text; font.family: Theme.font_family; font.pixelSize: 13; font.weight: Font.Normal }
                                                     Text {
                                                         text: root.backupStatus || "Copies your settings as JSON to the clipboard"
                                                         color: root.backupStatus ? Theme.primary : Theme.text_secondary
@@ -1283,7 +1309,7 @@ Item {
                                                 ColumnLayout {
                                                     Layout.fillWidth: true
                                                     spacing: 2
-                                                    Text { text: "Import settings"; color: Theme.text; font.family: Theme.font_family; font.pixelSize: 12; font.weight: Font.Medium }
+                                                    Text { text: "Import settings"; color: Theme.text; font.family: Theme.font_family; font.pixelSize: 13; font.weight: Font.Normal }
                                                     Text { text: "Paste exported JSON; applied all at once or not at all"; color: Theme.text_secondary; font.family: Theme.font_family; font.pixelSize: 11 }
                                                 }
                                                 SettingsButton {
@@ -1305,9 +1331,9 @@ Item {
                                                     Layout.fillWidth: true
                                                     Layout.preferredHeight: 110
                                                     radius: 8
-                                                    color: Theme.surface
+                                                    color: root.inputFill
                                                     border.width: 1
-                                                    border.color: importEdit.activeFocus ? Theme.primary : Theme.border
+                                                    border.color: importEdit.activeFocus ? Theme.accent : Theme.v_stroke_hi
 
                                                     Flickable {
                                                         anchors.fill: parent
@@ -1397,11 +1423,13 @@ Item {
                                                 ColumnLayout {
                                                     id: segCol
                                                     required property var modelData
+                                                    required property int index
                                                     Layout.fillWidth: true
                                                     spacing: 8
 
                                                     SettingsRowItem {
                                                         visible: !segCol.modelData.isGroup
+                                                        showDivider: segCol.index > 0
                                                         rowSpec: segCol.modelData.row || { id: "", label: "", keys: [] }
                                                     }
 
@@ -1410,31 +1438,43 @@ Item {
                                                         model: segCol.modelData.isGroup ? segCol.modelData.parents : []
                                                         SettingsRowItem {
                                                             required property var modelData
+                                                            required property int index
+                                                            showDivider: segCol.index > 0 || index > 0
                                                             rowSpec: modelData
                                                         }
                                                     }
 
                                                     // Group indented dependent rows
-                                                    Rectangle {
+                                                    Item {
                                                         id: grpCard
                                                         visible: segCol.modelData.isGroup
                                                         Layout.fillWidth: true
                                                         Layout.leftMargin: 12
-                                                        implicitHeight: grpChildrenCol.implicitHeight + 12
-                                                        radius: 10
-                                                        color: Theme.surface
+                                                        implicitHeight: grpChildrenCol.implicitHeight + 4
                                                         readonly property bool grpActive: segCol.modelData.isGroup ? modelHelper.groupEnabled(segCol.modelData.group.id, root.settings) : true
+
+                                                        Rectangle {
+                                                            anchors.left: parent.left
+                                                            anchors.top: parent.top
+                                                            anchors.bottom: parent.bottom
+                                                            width: 1
+                                                            color: Theme.v_stroke
+                                                        }
 
                                                         ColumnLayout {
                                                             id: grpChildrenCol
-                                                            anchors.fill: parent
-                                                            anchors.margins: 8
+                                                            anchors.left: parent.left
+                                                            anchors.right: parent.right
+                                                            anchors.top: parent.top
+                                                            anchors.leftMargin: 12
                                                             spacing: 8
 
                                                             Repeater {
                                                                 model: segCol.modelData.isGroup ? segCol.modelData.children : []
                                                                 SettingsRowItem {
                                                                     required property var modelData
+                                                                    required property int index
+                                                                    showDivider: true
                                                                     rowSpec: modelData
                                                                     rowDisabled: !grpCard.grpActive
                                                                 }

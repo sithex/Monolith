@@ -95,9 +95,9 @@ ColumnLayout {
         Layout.fillWidth: true
         Layout.preferredHeight: 44
         radius: 10
-        color: picked ? Theme.v_fill : (tileArea.containsMouse ? Theme.v_hover : Theme.surface)
+        color: picked ? Theme.v_fill_hi : (tileArea.containsMouse ? Theme.v_fill_hi : Theme.v_fill)
         border.width: picked ? 1.5 : 1
-        border.color: picked ? Theme.primary : Theme.border
+        border.color: picked ? Theme.accent : Theme.v_stroke
 
         RowLayout {
             anchors.fill: parent
@@ -127,10 +127,10 @@ ColumnLayout {
 
                 Text {
                     text: tile.schemeObj.label || tile.schemeObj.id
-                    color: tile.picked ? Theme.text : Theme.text_secondary
+                    color: Theme.text
                     font.family: Theme.font_family
                     font.pixelSize: 11
-                    font.weight: tile.picked ? Font.DemiBold : Font.Medium
+                    font.weight: Font.DemiBold
                     elide: Text.ElideRight
                     Layout.fillWidth: true
                 }
@@ -164,9 +164,9 @@ ColumnLayout {
     Text {
         visible: root.communitySchemes.length > 0
         text: "COMMUNITY"
-        color: Theme.text_hint
+        color: Theme.text_secondary
         font.family: Theme.font_family
-        font.pixelSize: 10
+        font.pixelSize: 11
         font.weight: Font.DemiBold
         font.letterSpacing: 0.8
     }
@@ -193,9 +193,9 @@ ColumnLayout {
         Layout.fillWidth: true
         implicitHeight: customRow.implicitHeight + 16
         radius: 10
-        color: Theme.surface
+        color: Theme.v_fill
         border.width: 1
-        border.color: Theme.border
+        border.color: Theme.v_stroke
 
         RowLayout {
             id: customRow

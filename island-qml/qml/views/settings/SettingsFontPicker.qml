@@ -62,9 +62,9 @@ Item {
                 Layout.fillWidth: true
                 Layout.preferredHeight: 28
                 radius: 8
-                color: triggerArea.containsMouse ? Theme.v_hover : Theme.v_fill_soft
+                color: triggerArea.containsMouse ? Theme.v_hover : Theme.v_fill
                 border.width: 1
-                border.color: root.menuOpen ? Theme.primary : Theme.border
+                border.color: root.menuOpen ? Theme.accent : Theme.v_stroke_hi
 
                 RowLayout {
                     anchors.fill: parent
@@ -124,9 +124,9 @@ Item {
                 Layout.fillWidth: true
                 Layout.preferredHeight: 28
                 radius: 8
-                color: Theme.surface
+                color: Qt.rgba(Qt.color(Theme.background).r, Qt.color(Theme.background).g, Qt.color(Theme.background).b, 0.55)
                 border.width: 1
-                border.color: fallbackInput.activeFocus ? Theme.primary : Theme.border
+                border.color: fallbackInput.activeFocus ? Theme.accent : Theme.v_stroke_hi
 
                 TextInput {
                     id: fallbackInput

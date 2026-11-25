@@ -61,6 +61,7 @@ RowLayout {
     SettingsIpc { id: ipc }
 
     Component.onCompleted: {
+        if (!ipc.bootstrapAllowed) return;
         ipc.invoke("notification_sounds", {}, function(ok, data) {
             if (ok && Array.isArray(data)) {
                 root.loadedSounds = data;

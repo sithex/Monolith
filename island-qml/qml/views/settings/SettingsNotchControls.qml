@@ -18,10 +18,12 @@ Rectangle {
     signal patchSetting(var patchObj)
     signal recentAdded(string hex)
 
-    color: Theme.v_fill_soft
-    radius: 14
+    color: Theme.is_light && Theme.translucent
+        ? Qt.rgba(Qt.color(Theme.text).r, Qt.color(Theme.text).g, Qt.color(Theme.text).b, 0.06)
+        : Theme.v_fill
+    radius: 16
     border.width: 1
-    border.color: Theme.border
+    border.color: Theme.v_stroke
     implicitHeight: cardCol.implicitHeight + 24
 
     SettingsModel { id: modelHelper }
@@ -66,10 +68,12 @@ Rectangle {
         Text {
             visible: root.isNotchCard
             text: root.label
-            color: Theme.text
+            color: Theme.text_secondary
             font.family: Theme.font_family
-            font.pixelSize: 13
+            font.pixelSize: 11
             font.weight: Font.DemiBold
+            font.capitalization: Font.AllUppercase
+            font.letterSpacing: 0.4
             Layout.fillWidth: true
         }
 
@@ -96,7 +100,7 @@ Rectangle {
                 ColumnLayout {
                     Layout.fillWidth: true
                     spacing: 2
-                    Text { text: "Show notch on every monitor"; color: Theme.text; font.family: Theme.font_family; font.pixelSize: 12; font.weight: Font.Medium }
+                    Text { text: "Show notch on every monitor"; color: Theme.text; font.family: Theme.font_family; font.pixelSize: 13; font.weight: Font.Normal }
                     Text { text: "Adds notches to existing top panels, without creating panels"; color: Theme.text_secondary; font.family: Theme.font_family; font.pixelSize: 11; wrapMode: Text.WordWrap; Layout.fillWidth: true }
                 }
                 SettingsSwitch {
@@ -115,7 +119,7 @@ Rectangle {
                     ColumnLayout {
                         Layout.fillWidth: true
                         spacing: 2
-                        Text { text: "Notch monitors"; color: Theme.text; font.family: Theme.font_family; font.pixelSize: 12; font.weight: Font.Medium }
+                        Text { text: "Notch monitors"; color: Theme.text; font.family: Theme.font_family; font.pixelSize: 13; font.weight: Font.Normal }
                         Text {
                             text: (root.savedMonitors.length ? (root.savedMonitors.length + " selected") : "All monitors") + (root.outputs === null ? " · detecting…" : "")
                             color: Theme.text_secondary
@@ -167,7 +171,7 @@ Rectangle {
                 ColumnLayout {
                     Layout.fillWidth: true
                     spacing: 2
-                    Text { text: "Pulse while waiting"; color: Theme.text; font.family: Theme.font_family; font.pixelSize: 12; font.weight: Font.Medium }
+                    Text { text: "Pulse while waiting"; color: Theme.text; font.family: Theme.font_family; font.pixelSize: 13; font.weight: Font.Normal }
                     Text { text: "The notch breathes while Hermes waits for you"; color: Theme.text_secondary; font.family: Theme.font_family; font.pixelSize: 11; wrapMode: Text.WordWrap; Layout.fillWidth: true }
                 }
                 SettingsSwitch {
@@ -183,7 +187,7 @@ Rectangle {
                 ColumnLayout {
                     Layout.fillWidth: true
                     spacing: 2
-                    Text { text: "Hover peek"; color: Theme.text; font.family: Theme.font_family; font.pixelSize: 12; font.weight: Font.Medium }
+                    Text { text: "Hover peek"; color: Theme.text; font.family: Theme.font_family; font.pixelSize: 13; font.weight: Font.Normal }
                     Text { text: "Hovering the notch previews the island"; color: Theme.text_secondary; font.family: Theme.font_family; font.pixelSize: 11; wrapMode: Text.WordWrap; Layout.fillWidth: true }
                 }
                 SettingsSwitch {
@@ -199,7 +203,7 @@ Rectangle {
                 ColumnLayout {
                     Layout.fillWidth: true
                     spacing: 2
-                    Text { text: "File-copy progress"; color: Theme.text; font.family: Theme.font_family; font.pixelSize: 12; font.weight: Font.Medium }
+                    Text { text: "File-copy progress"; color: Theme.text; font.family: Theme.font_family; font.pixelSize: 13; font.weight: Font.Normal }
                     Text { text: "Shows KDE copy and move progress in the notch and on the Downloads page"; color: Theme.text_secondary; font.family: Theme.font_family; font.pixelSize: 11; wrapMode: Text.WordWrap; Layout.fillWidth: true }
                 }
                 SettingsSwitch {
@@ -218,7 +222,7 @@ Rectangle {
                     ColumnLayout {
                         Layout.fillWidth: true
                         spacing: 2
-                        Text { text: "Drop shelf"; color: Theme.text; font.family: Theme.font_family; font.pixelSize: 12; font.weight: Font.Medium }
+                        Text { text: "Drop shelf"; color: Theme.text; font.family: Theme.font_family; font.pixelSize: 13; font.weight: Font.Normal }
                         Text { text: "Drag files onto the notch to park them on the Shelf page (paths only)"; color: Theme.text_secondary; font.family: Theme.font_family; font.pixelSize: 11; wrapMode: Text.WordWrap; Layout.fillWidth: true }
                     }
                     SettingsSwitch {
@@ -226,19 +230,27 @@ Rectangle {
                         onToggled: function(v) { root.patchSetting({ shelfEnabled: v }); }
                     }
                 }
-                Rectangle {
+                Item {
                     Layout.fillWidth: true
                     Layout.leftMargin: 12
-                    implicitHeight: shelfGroupCol.implicitHeight + 12
-                    radius: 10
-                    color: Theme.surface
+                    implicitHeight: shelfGroupCol.implicitHeight + 4
                     opacity: root.shelfGroupEnabled ? 1.0 : 0.45
                     enabled: root.shelfGroupEnabled
 
+                    Rectangle {
+                        anchors.left: parent.left
+                        anchors.top: parent.top
+                        anchors.bottom: parent.bottom
+                        width: 1
+                        color: Theme.v_stroke
+                    }
+
                     ColumnLayout {
                         id: shelfGroupCol
-                        anchors.fill: parent
-                        anchors.margins: 8
+                        anchors.left: parent.left
+                        anchors.right: parent.right
+                        anchors.top: parent.top
+                        anchors.leftMargin: 12
                         spacing: 8
 
                         RowLayout {
@@ -247,7 +259,7 @@ Rectangle {
                             ColumnLayout {
                                 Layout.fillWidth: true
                                 spacing: 2
-                                Text { text: "Shelf size"; color: Theme.text; font.family: Theme.font_family; font.pixelSize: 12; font.weight: Font.Medium }
+                                Text { text: "Shelf size"; color: Theme.text; font.family: Theme.font_family; font.pixelSize: 13; font.weight: Font.Normal }
                                 Text { text: "Most files kept on the shelf; the oldest go first"; color: Theme.text_secondary; font.family: Theme.font_family; font.pixelSize: 11; wrapMode: Text.WordWrap; Layout.fillWidth: true }
                             }
                             SettingsStepper {
@@ -266,7 +278,7 @@ Rectangle {
                             ColumnLayout {
                                 Layout.fillWidth: true
                                 spacing: 2
-                                Text { text: "Remove after dragging out"; color: Theme.text; font.family: Theme.font_family; font.pixelSize: 12; font.weight: Font.Medium }
+                                Text { text: "Remove after dragging out"; color: Theme.text; font.family: Theme.font_family; font.pixelSize: 13; font.weight: Font.Normal }
                                 Text { text: "A file dragged from the shelf into another app leaves the shelf"; color: Theme.text_secondary; font.family: Theme.font_family; font.pixelSize: 11; wrapMode: Text.WordWrap; Layout.fillWidth: true }
                             }
                             SettingsSwitch {
@@ -283,7 +295,7 @@ Rectangle {
             RowLayout {
                 Layout.fillWidth: true
                 spacing: 12
-                Text { text: "Notch colour"; color: Theme.text; font.family: Theme.font_family; font.pixelSize: 12; font.weight: Font.Medium; Layout.fillWidth: true }
+                Text { text: "Notch colour"; color: Theme.text; font.family: Theme.font_family; font.pixelSize: 13; font.weight: Font.Normal; Layout.fillWidth: true }
                 SettingsColorField {
                     label: "Notch colour"
                     value: root.settings.panelClockColor || ""
@@ -299,7 +311,7 @@ Rectangle {
             RowLayout {
                 Layout.fillWidth: true
                 spacing: 12
-                Text { text: "Notch width"; color: Theme.text; font.family: Theme.font_family; font.pixelSize: 12; font.weight: Font.Medium; Layout.fillWidth: true }
+                Text { text: "Notch width"; color: Theme.text; font.family: Theme.font_family; font.pixelSize: 13; font.weight: Font.Normal; Layout.fillWidth: true }
                 SettingsRange {
                     Layout.preferredWidth: 160
                     minimumValue: 110
@@ -318,31 +330,39 @@ Rectangle {
                 RowLayout {
                     Layout.fillWidth: true
                     spacing: 12
-                    Text { text: "Notch border"; color: Theme.text; font.family: Theme.font_family; font.pixelSize: 12; font.weight: Font.Medium; Layout.fillWidth: true }
+                    Text { text: "Notch border"; color: Theme.text; font.family: Theme.font_family; font.pixelSize: 13; font.weight: Font.Normal; Layout.fillWidth: true }
                     SettingsSwitch {
                         checked: root.flagOn("notchBorderEnabled")
                         onToggled: function(v) { root.patchSetting({ notchBorderEnabled: v }); }
                     }
                 }
-                Rectangle {
+                Item {
                     Layout.fillWidth: true
                     Layout.leftMargin: 12
-                    implicitHeight: borderGroupCol.implicitHeight + 12
-                    radius: 10
-                    color: Theme.surface
+                    implicitHeight: borderGroupCol.implicitHeight + 4
                     opacity: root.borderGroupEnabled ? 1.0 : 0.45
                     enabled: root.borderGroupEnabled
 
+                    Rectangle {
+                        anchors.left: parent.left
+                        anchors.top: parent.top
+                        anchors.bottom: parent.bottom
+                        width: 1
+                        color: Theme.v_stroke
+                    }
+
                     ColumnLayout {
                         id: borderGroupCol
-                        anchors.fill: parent
-                        anchors.margins: 8
+                        anchors.left: parent.left
+                        anchors.right: parent.right
+                        anchors.top: parent.top
+                        anchors.leftMargin: 12
                         spacing: 8
 
                         RowLayout {
                             Layout.fillWidth: true
                             spacing: 12
-                            Text { text: "Notch border colour"; color: Theme.text; font.family: Theme.font_family; font.pixelSize: 12; font.weight: Font.Medium; Layout.fillWidth: true }
+                            Text { text: "Notch border colour"; color: Theme.text; font.family: Theme.font_family; font.pixelSize: 13; font.weight: Font.Normal; Layout.fillWidth: true }
                             SettingsColorField {
                                 label: "Notch border colour"
                                 value: root.settings.notchBorderColor || ""
@@ -358,7 +378,7 @@ Rectangle {
                         RowLayout {
                             Layout.fillWidth: true
                             spacing: 12
-                            Text { text: "Border opacity"; color: Theme.text; font.family: Theme.font_family; font.pixelSize: 12; font.weight: Font.Medium; Layout.fillWidth: true }
+                            Text { text: "Border opacity"; color: Theme.text; font.family: Theme.font_family; font.pixelSize: 13; font.weight: Font.Normal; Layout.fillWidth: true }
                             SettingsRange {
                                 Layout.preferredWidth: 160
                                 minimumValue: 0
@@ -374,7 +394,7 @@ Rectangle {
                         RowLayout {
                             Layout.fillWidth: true
                             spacing: 12
-                            Text { text: "Border thickness"; color: Theme.text; font.family: Theme.font_family; font.pixelSize: 12; font.weight: Font.Medium; Layout.fillWidth: true }
+                            Text { text: "Border thickness"; color: Theme.text; font.family: Theme.font_family; font.pixelSize: 13; font.weight: Font.Normal; Layout.fillWidth: true }
                             SettingsRange {
                                 Layout.preferredWidth: 160
                                 minimumValue: 0
@@ -403,7 +423,7 @@ Rectangle {
                 ColumnLayout {
                     Layout.fillWidth: true
                     spacing: 2
-                    Text { text: "Companion"; color: Theme.text; font.family: Theme.font_family; font.pixelSize: 12; font.weight: Font.Medium }
+                    Text { text: "Companion"; color: Theme.text; font.family: Theme.font_family; font.pixelSize: 13; font.weight: Font.Normal }
                     Text { text: "A small face in the notch whose eyes follow your pointer"; color: Theme.text_secondary; font.family: Theme.font_family; font.pixelSize: 11; wrapMode: Text.WordWrap; Layout.fillWidth: true }
                 }
                 SettingsSwitch {
@@ -415,7 +435,7 @@ Rectangle {
             ColumnLayout {
                 Layout.fillWidth: true
                 spacing: 6
-                Text { text: "Companion character"; color: Theme.text; font.family: Theme.font_family; font.pixelSize: 12; font.weight: Font.Medium }
+                Text { text: "Companion character"; color: Theme.text; font.family: Theme.font_family; font.pixelSize: 13; font.weight: Font.Normal }
                 SettingsCompanionPicker {
                     value: (root.settings && root.settings.companionCharacter) ? root.settings.companionCharacter : "blob"
                     onPickCharacter: function(cid) { root.patchSetting({ companionCharacter: cid }); }
@@ -428,7 +448,7 @@ Rectangle {
                 ColumnLayout {
                     Layout.fillWidth: true
                     spacing: 2
-                    Text { text: "Reactive companion"; color: Theme.text; font.family: Theme.font_family; font.pixelSize: 12; font.weight: Font.Medium }
+                    Text { text: "Reactive companion"; color: Theme.text; font.family: Theme.font_family; font.pixelSize: 13; font.weight: Font.Normal }
                     Text { text: "The companion reacts to Hermes working, waiting and finishing"; color: Theme.text_secondary; font.family: Theme.font_family; font.pixelSize: 11; wrapMode: Text.WordWrap; Layout.fillWidth: true }
                 }
                 SettingsSwitch {
@@ -443,7 +463,7 @@ Rectangle {
                 ColumnLayout {
                     Layout.fillWidth: true
                     spacing: 2
-                    Text { text: "Companion monitor"; color: Theme.text; font.family: Theme.font_family; font.pixelSize: 12; font.weight: Font.Medium }
+                    Text { text: "Companion monitor"; color: Theme.text; font.family: Theme.font_family; font.pixelSize: 13; font.weight: Font.Normal }
                     Text { text: "Which notch shows the companion"; color: Theme.text_secondary; font.family: Theme.font_family; font.pixelSize: 11; wrapMode: Text.WordWrap; Layout.fillWidth: true }
                 }
                 SettingsDropdown {

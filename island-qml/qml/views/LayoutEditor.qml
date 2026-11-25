@@ -160,6 +160,7 @@ ColumnLayout {
         stageBox.stageScale = sc;
         stageBox.islandRect = isl;
 
+        if (!ipc.bootstrapAllowed) return;
         ipc.invoke("layout_geometry", {
             query: {
                 island: isl,
@@ -173,6 +174,7 @@ ColumnLayout {
     }
 
     function loadLayout() {
+        if (!ipc.bootstrapAllowed) return;
         ipc.invoke("layout_get", {}, function(ok, data) {
             if (ok && data) {
                 root.applySnapshot(data);
@@ -180,17 +182,19 @@ ColumnLayout {
         });
     }
 
-    Component.onCompleted: loadLayout()
+    Component.onCompleted: if (ipc.bootstrapAllowed) loadLayout()
     onDraftSizeChanged: refreshGeometry()
 
     // ── CARD 1: SIDE BUTTONS ─────────────────────────────────────────────
     Rectangle {
         Layout.fillWidth: true
         implicitHeight: sideCol.implicitHeight + 24
-        radius: 14
-        color: Theme.v_fill_soft
+        radius: 16
+        color: Theme.is_light && Theme.translucent
+            ? Qt.rgba(Qt.color(Theme.text).r, Qt.color(Theme.text).g, Qt.color(Theme.text).b, 0.06)
+            : Theme.v_fill
         border.width: 1
-        border.color: Theme.border
+        border.color: Theme.v_stroke
 
         ColumnLayout {
             id: sideCol
@@ -202,10 +206,12 @@ ColumnLayout {
 
             Text {
                 text: "Side buttons"
-                color: Theme.text
+                color: Theme.text_secondary
                 font.family: Theme.font_family
-                font.pixelSize: 13
+                font.pixelSize: 11
                 font.weight: Font.DemiBold
+                font.capitalization: Font.AllUppercase
+                font.letterSpacing: 0.4
                 Layout.fillWidth: true
             }
 
@@ -215,9 +221,9 @@ ColumnLayout {
                 Layout.fillWidth: true
                 Layout.preferredHeight: Math.max(150, Math.round(stageBox.stageH * stageBox.stageScale))
                 radius: 10
-                color: Theme.surface
+                color: Theme.v_fill
                 border.width: 1
-                border.color: Theme.border
+                border.color: Theme.v_stroke
                 clip: true
 
                 onWidthChanged: root.refreshGeometry()
@@ -497,9 +503,9 @@ ColumnLayout {
                                 height: 24
                                 width: chipRow.implicitWidth + 14
                                 radius: 12
-                                color: picked ? Theme.v_fill_hi : Theme.surface
+                                color: picked ? Theme.v_fill_hi : Theme.v_fill
                                 border.width: 1
-                                border.color: picked ? Theme.primary : Theme.border
+                                border.color: picked ? Theme.accent : Theme.v_stroke
 
                                 Row {
                                     id: chipRow
@@ -546,9 +552,9 @@ ColumnLayout {
                 Layout.fillWidth: true
                 implicitHeight: selCol.implicitHeight + 16
                 radius: 10
-                color: Theme.surface
+                color: Theme.v_fill
                 border.width: 1
-                border.color: Theme.border
+                border.color: Theme.v_stroke
 
                 ColumnLayout {
                     id: selCol
@@ -668,10 +674,12 @@ ColumnLayout {
     Rectangle {
         Layout.fillWidth: true
         implicitHeight: sizeCol.implicitHeight + 24
-        radius: 14
-        color: Theme.v_fill_soft
+        radius: 16
+        color: Theme.is_light && Theme.translucent
+            ? Qt.rgba(Qt.color(Theme.text).r, Qt.color(Theme.text).g, Qt.color(Theme.text).b, 0.06)
+            : Theme.v_fill
         border.width: 1
-        border.color: Theme.border
+        border.color: Theme.v_stroke
 
         ColumnLayout {
             id: sizeCol
@@ -683,10 +691,12 @@ ColumnLayout {
 
             Text {
                 text: "Size"
-                color: Theme.text
+                color: Theme.text_secondary
                 font.family: Theme.font_family
-                font.pixelSize: 13
+                font.pixelSize: 11
                 font.weight: Font.DemiBold
+                font.capitalization: Font.AllUppercase
+                font.letterSpacing: 0.4
                 Layout.fillWidth: true
             }
 
@@ -711,9 +721,9 @@ ColumnLayout {
                         Layout.fillWidth: true
                         height: 60
                         radius: 10
-                        color: picked ? Theme.v_fill : (tileMouse.containsMouse ? Theme.v_hover : Theme.surface)
+                        color: picked ? Theme.v_fill_hi : (tileMouse.containsMouse ? Theme.v_hover : Theme.v_fill)
                         border.width: picked ? 1.5 : 1
-                        border.color: picked ? Theme.primary : Theme.border
+                        border.color: picked ? Theme.accent : Theme.v_stroke
 
                         ColumnLayout {
                             anchors.centerIn: parent

@@ -53,13 +53,13 @@ RowLayout {
         id: pollTimer
         interval: 10000
         repeat: true
-        running: root.active
+        running: root.active && ipc.bootstrapAllowed
         triggeredOnStart: true
         onTriggered: root.refreshPanel()
     }
 
-    Component.onCompleted: if (active) refreshPanel()
-    onActiveChanged: if (active) refreshPanel()
+    Component.onCompleted: if (active && ipc.bootstrapAllowed) refreshPanel()
+    onActiveChanged: if (active && ipc.bootstrapAllowed) refreshPanel()
 
     SettingsDropdown {
         visible: Boolean(root.panel && root.panel.voicesAvailable && Array.isArray(root.panel.choices) && root.panel.choices.length > 0)

@@ -13,10 +13,12 @@ Rectangle {
     signal closeRequested()
     signal submitOp(var op)
 
-    color: Theme.v_fill_soft
-    radius: 14
+    color: Theme.is_light && Theme.translucent
+        ? Qt.rgba(Qt.color(Theme.text).r, Qt.color(Theme.text).g, Qt.color(Theme.text).b, 0.06)
+        : Theme.v_fill
+    radius: 16
     border.width: 1
-    border.color: Theme.border
+    border.color: Theme.v_stroke
     implicitHeight: edCol.implicitHeight + 24
 
     readonly property bool isReadOnly: eventRow !== null && (eventRow.source !== "local" || eventRow.readOnly)
@@ -243,9 +245,9 @@ Rectangle {
                     Layout.fillWidth: true
                     Layout.preferredHeight: 28
                     radius: 8
-                    color: Theme.surface
+                    color: Qt.rgba(Qt.color(Theme.background).r, Qt.color(Theme.background).g, Qt.color(Theme.background).b, 0.55)
                     border.width: 1
-                    border.color: titleInput.activeFocus ? Theme.primary : Theme.border
+                    border.color: titleInput.activeFocus ? Theme.accent : Theme.v_stroke_hi
                     TextInput {
                         id: titleInput
                         anchors.fill: parent
@@ -270,9 +272,9 @@ Rectangle {
                     Layout.fillWidth: true
                     Layout.preferredHeight: 28
                     radius: 8
-                    color: Theme.surface
+                    color: Qt.rgba(Qt.color(Theme.background).r, Qt.color(Theme.background).g, Qt.color(Theme.background).b, 0.55)
                     border.width: 1
-                    border.color: locInput.activeFocus ? Theme.primary : Theme.border
+                    border.color: locInput.activeFocus ? Theme.accent : Theme.v_stroke_hi
                     TextInput {
                         id: locInput
                         anchors.fill: parent
@@ -316,9 +318,9 @@ Rectangle {
                         Layout.fillWidth: true
                         Layout.preferredHeight: 28
                         radius: 8
-                        color: Theme.surface
+                        color: Qt.rgba(Qt.color(Theme.background).r, Qt.color(Theme.background).g, Qt.color(Theme.background).b, 0.55)
                         border.width: 1
-                        border.color: startInput.activeFocus ? Theme.primary : Theme.border
+                        border.color: startInput.activeFocus ? Theme.accent : Theme.v_stroke_hi
                         TextInput {
                             id: startInput
                             anchors.fill: parent
@@ -342,9 +344,9 @@ Rectangle {
                         Layout.fillWidth: true
                         Layout.preferredHeight: 28
                         radius: 8
-                        color: Theme.surface
+                        color: Qt.rgba(Qt.color(Theme.background).r, Qt.color(Theme.background).g, Qt.color(Theme.background).b, 0.55)
                         border.width: 1
-                        border.color: endInput.activeFocus ? Theme.primary : Theme.border
+                        border.color: endInput.activeFocus ? Theme.accent : Theme.v_stroke_hi
                         TextInput {
                             id: endInput
                             anchors.fill: parent

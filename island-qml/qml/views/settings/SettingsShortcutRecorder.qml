@@ -99,12 +99,14 @@ Item {
             Rectangle {
                 id: captureBox
                 Layout.fillWidth: true
-                Layout.preferredHeight: 28
-                radius: 8
+                Layout.preferredHeight: 30
+                radius: 10
                 focus: root.recording
-                color: root.recording ? Theme.v_fill : Theme.v_fill_soft
+                color: root.recording
+                    ? Theme.v_fill_hi
+                    : Qt.rgba(Qt.color(Theme.background).r, Qt.color(Theme.background).g, Qt.color(Theme.background).b, 0.55)
                 border.width: 1
-                border.color: root.recording ? Theme.primary : Theme.border
+                border.color: root.recording ? Theme.accent : Theme.v_stroke_hi
 
                 Text {
                     anchors.fill: parent
@@ -113,7 +115,7 @@ Item {
                     verticalAlignment: Text.AlignVCenter
                     elide: Text.ElideRight
                     text: root.recording ? "Press keys… (Esc cancels)" : (root.value !== "" ? root.value : "None")
-                    color: root.recording ? Theme.primary : (root.value !== "" ? Theme.text : Theme.text_hint)
+                    color: root.recording ? Theme.accent : (root.value !== "" ? Theme.text : Theme.text_secondary)
                     font.family: Theme.mono_family
                     font.pixelSize: 12
                 }
@@ -188,11 +190,11 @@ Item {
 
             Rectangle {
                 Layout.fillWidth: true
-                Layout.preferredHeight: 28
-                radius: 8
-                color: Theme.surface
+                Layout.preferredHeight: 30
+                radius: 10
+                color: Qt.rgba(Qt.color(Theme.background).r, Qt.color(Theme.background).g, Qt.color(Theme.background).b, 0.55)
                 border.width: 1
-                border.color: typeInput.activeFocus ? Theme.primary : Theme.border
+                border.color: typeInput.activeFocus ? Theme.accent : Theme.v_stroke_hi
 
                 TextInput {
                     id: typeInput

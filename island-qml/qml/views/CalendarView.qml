@@ -189,11 +189,11 @@ Item {
         }
     }
 
-    Component.onCompleted: queryCalendar()
-    onActiveChanged: if (active) queryCalendar()
+    Component.onCompleted: if (ipc.bootstrapAllowed) queryCalendar()
+    onActiveChanged: if (active && ipc.bootstrapAllowed) queryCalendar()
     onDisplayMonthChanged: {
         eventSelection = "";
-        queryCalendar();
+        if (ipc.bootstrapAllowed) queryCalendar();
     }
 
     Flickable {
@@ -296,10 +296,12 @@ Item {
             Rectangle {
                 Layout.fillWidth: true
                 implicitHeight: subCol.implicitHeight + 16
-                radius: 12
-                color: Theme.v_fill_soft
+                radius: 14
+                color: Theme.is_light && Theme.translucent
+                    ? Qt.rgba(Qt.color(Theme.text).r, Qt.color(Theme.text).g, Qt.color(Theme.text).b, 0.06)
+                    : Theme.v_fill
                 border.width: 1
-                border.color: Theme.border
+                border.color: Theme.v_stroke
 
                 ColumnLayout {
                     id: subCol
@@ -420,9 +422,9 @@ Item {
                                 Layout.fillWidth: true
                                 Layout.preferredHeight: 28
                                 radius: 8
-                                color: Theme.surface
+                                color: Qt.rgba(Qt.color(Theme.background).r, Qt.color(Theme.background).g, Qt.color(Theme.background).b, 0.55)
                                 border.width: 1
-                                border.color: subInput.activeFocus ? Theme.primary : Theme.border
+                                border.color: subInput.activeFocus ? Theme.accent : Theme.v_stroke_hi
 
                                 TextInput {
                                     id: subInput
@@ -537,10 +539,10 @@ Item {
                         Layout.fillWidth: true
                         implicitHeight: Math.max(54, dayCol.implicitHeight + 8)
                         radius: 8
-                        color: modelData.today ? Theme.v_fill : (modelData.inMonth ? Theme.v_fill_soft : Theme.surface)
+                        color: modelData.today ? Theme.v_fill_hi : (modelData.inMonth ? Theme.v_fill : Theme.v_fill_soft)
                         opacity: modelData.inMonth ? 1.0 : 0.45
                         border.width: 1
-                        border.color: modelData.today ? Theme.primary : Theme.border
+                        border.color: modelData.today ? Theme.accent : Theme.v_stroke
 
                         ColumnLayout {
                             id: dayCol
@@ -616,9 +618,9 @@ Item {
                         Layout.fillWidth: true
                         implicitHeight: agCol.implicitHeight + 14
                         radius: 10
-                        color: agArea.containsMouse ? Theme.v_hover : Theme.v_fill_soft
+                        color: agArea.containsMouse ? Theme.v_hover : Theme.v_fill
                         border.width: 1
-                        border.color: Theme.border
+                        border.color: Theme.v_stroke
 
                         ColumnLayout {
                             id: agCol

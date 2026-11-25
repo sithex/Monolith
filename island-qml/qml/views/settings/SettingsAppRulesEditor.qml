@@ -132,9 +132,9 @@ ColumnLayout {
             Layout.fillWidth: true
             implicitHeight: ruleCol.implicitHeight + 14
             radius: 10
-            color: Theme.v_fill_soft
+            color: Theme.v_fill
             border.width: 1
-            border.color: Theme.border
+            border.color: Theme.v_stroke
 
             ColumnLayout {
                 id: ruleCol
@@ -238,9 +238,9 @@ ColumnLayout {
             Layout.fillWidth: true
             Layout.preferredHeight: 28
             radius: 8
-            color: Theme.surface
+            color: Qt.rgba(Qt.color(Theme.background).r, Qt.color(Theme.background).g, Qt.color(Theme.background).b, 0.55)
             border.width: 1
-            border.color: appInput.activeFocus ? Theme.primary : Theme.border
+            border.color: appInput.activeFocus ? Theme.accent : Theme.v_stroke_hi
 
             TextInput {
                 id: appInput

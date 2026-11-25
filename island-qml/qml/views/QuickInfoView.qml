@@ -15,6 +15,10 @@ Item {
 
     SettingsIpc { id: ipc }
 
+    readonly property color cardFill: Theme.is_light && Theme.translucent
+        ? Qt.rgba(Qt.color(Theme.text).r, Qt.color(Theme.text).g, Qt.color(Theme.text).b, 0.06)
+        : Theme.v_fill
+
     property var weather: null
     property var power: null
     property var bluetoothDevices: []
@@ -117,8 +121,8 @@ Item {
         }
     }
 
-    Component.onCompleted: loadBootstrap()
-    onActiveChanged: if (active) loadBootstrap()
+    Component.onCompleted: if (ipc.bootstrapAllowed) loadBootstrap()
+    onActiveChanged: if (active && ipc.bootstrapAllowed) loadBootstrap()
 
     Flickable {
         id: qiScroll
@@ -138,10 +142,10 @@ Item {
             Rectangle {
                 Layout.fillWidth: true
                 implicitHeight: weatherCol.implicitHeight + 24
-                radius: 14
-                color: Theme.v_fill_soft
+                radius: 16
+                color: root.cardFill
                 border.width: 1
-                border.color: Theme.border
+                border.color: Theme.v_stroke
 
                 ColumnLayout {
                     id: weatherCol
@@ -265,10 +269,10 @@ Item {
             Rectangle {
                 Layout.fillWidth: true
                 implicitHeight: powerCol.implicitHeight + 24
-                radius: 14
-                color: Theme.v_fill_soft
+                radius: 16
+                color: root.cardFill
                 border.width: 1
-                border.color: Theme.border
+                border.color: Theme.v_stroke
 
                 ColumnLayout {
                     id: powerCol
@@ -340,10 +344,10 @@ Item {
             Rectangle {
                 Layout.fillWidth: true
                 implicitHeight: btCol.implicitHeight + 24
-                radius: 14
-                color: Theme.v_fill_soft
+                radius: 16
+                color: root.cardFill
                 border.width: 1
-                border.color: Theme.border
+                border.color: Theme.v_stroke
 
                 ColumnLayout {
                     id: btCol
@@ -396,9 +400,9 @@ Item {
                                 Layout.fillWidth: true
                                 height: 38
                                 radius: 9
-                                color: Theme.surface
+                                color: Theme.v_fill
                                 border.width: 1
-                                border.color: Theme.border
+                                border.color: Theme.v_stroke
 
                                 RowLayout {
                                     anchors.fill: parent

@@ -1,6 +1,7 @@
 pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Layouts
+import QtQuick.Shapes
 import com.monolith.island 1.0
 
 // Now playing (NowPlaying.tsx + media-progress.ts): artwork, title/artist/album, progress, transport,
@@ -12,10 +13,55 @@ Item {
 
     readonly property var track: viewData.media
     readonly property var lyrics: viewData.lyrics
-    readonly property bool showLyricsStage: viewData.lyricsEnabled && lyrics && lyrics.lines && lyrics.lines.length > 0
+    readonly property bool showLyricsStage: showLyrics && viewData.lyricsEnabled && lyrics && lyrics.lines && lyrics.lines.length > 0
     property real nowMs: Date.now()
 
-    implicitHeight: track ? 190 : 150
+    implicitHeight: track ? (showLyricsStage ? 190 : player.implicitHeight) : 150
+
+    // player-name.ts friendlyPlayerName (the known-name table is a short list of the common players)
+    function playerName(raw) {
+        const id = raw.trim().replace(/\.instance\d+$/i, "");
+        if (id === "")
+            return "Player";
+        const known = { spotify: "Spotify", firefox: "Firefox", vlc: "VLC", chromium: "Chromium", mpv: "mpv", strawberry: "Strawberry", elisa: "Elisa", amberol: "Amberol", rhythmbox: "Rhythmbox", youtubemusic: "YouTube Music" };
+        const last = id.split(".").pop().toLowerCase();
+        if (known[id.toLowerCase()] !== undefined)
+            return known[id.toLowerCase()];
+        if (known[last] !== undefined)
+            return known[last];
+        const words = (id.indexOf(".") >= 0 ? id.split(".").pop() : id).split(/[-_.\s]+/).filter(w => w !== "");
+        if (words.length === 0)
+            return "Player";
+        return words.map(w => w.charAt(0).toUpperCase() + w.slice(1)).join(" ");
+    }
+    property bool showLyrics: viewData.lyricsEnabled
+
+    // media.css transport glyphs: 24-unit SVG paths filled with the button ink.
+    component FillGlyph: Item {
+        id: fg
+        property string path
+        property color tint: Theme.text
+        property real glyphSize: 25
+        property bool flip: false
+        width: glyphSize
+        height: glyphSize
+        Shape {
+            width: 24
+            height: 24
+            scale: fg.glyphSize / 24
+            transformOrigin: Item.TopLeft
+            preferredRendererType: Shape.CurveRenderer
+            transform: Scale {
+                xScale: fg.flip ? -1 : 1
+                origin.x: 12
+            }
+            ShapePath {
+                fillColor: fg.tint
+                strokeColor: "transparent"
+                PathSvg { path: fg.path }
+            }
+        }
+    }
 
     // media-progress.ts: project the sample, never the previous rendered value.
     function progress(t, now) {
@@ -34,6 +80,20 @@ Item {
         return { position: length < 0 ? pos : Math.min(length, pos), length: length };
     }
     readonly property var prog: progress(track, nowMs)
+    // NowPlaying.tsx: the MPRIS volume when writable, else the one mixer stream that matches the player.
+    readonly property var stream: {
+        const m = viewData.mixer;
+        if (!track || !m || !m.available)
+            return null;
+        const byPid = track.pid === null || track.pid === undefined ? [] : m.streams.filter(s => s.pid === track.pid);
+        if (byPid.length === 1)
+            return byPid[0];
+        const names = [track.player.toLowerCase(), track.player.split(".")[0].toLowerCase()];
+        const hit = m.streams.filter(s => names.indexOf(s.appName.toLowerCase()) >= 0);
+        return hit.length === 1 ? hit[0] : null;
+    }
+    readonly property bool mpris: track && track.volumeWritable && track.volumePercent !== null && track.volumePercent !== undefined
+    readonly property real volume: mpris ? track.volumePercent : (stream && stream.volumePercent !== null ? Math.min(100, Math.max(0, stream.volumePercent)) : -1)
 
     function fmt(ms) {
         const s = Math.max(0, Math.floor(ms / 1000));
@@ -145,9 +205,9 @@ Item {
     }
 
     RowLayout {
+        id: player
         visible: root.track !== null
         anchors.fill: parent
-        anchors.margins: 6
         spacing: 22
 
         ColumnLayout {
@@ -162,8 +222,8 @@ Item {
                     id: artwork
                     Layout.preferredWidth: root.showLyricsStage ? 150 : 108
                     Layout.preferredHeight: Layout.preferredWidth
-                    radius: root.showLyricsStage ? 22 : 16
-                    color: Theme.v_fill
+                    radius: root.showLyricsStage ? 22 : 10
+                    color: Theme.is_light ? Qt.alpha(Theme.text, 0.067) : Qt.rgba(1, 1, 1, 0.067)
                     clip: true
                     IslandIcon {
                         anchors.centerIn: parent
@@ -185,41 +245,123 @@ Item {
                         }
                     }
                 }
+                // .track-description: source row (28), h2 22/600 with 7px margins, artist 14, album 11
                 ColumnLayout {
                     visible: !root.showLyricsStage
                     Layout.fillWidth: true
-                    spacing: 4
-                    Text {
-                        text: root.track ? root.track.player : ""
-                        color: Theme.text_secondary
-                        font.family: Theme.font_family
-                        font.pixelSize: 11
+                    spacing: 0
+                    Item {
+                        Layout.fillWidth: true
+                        Layout.preferredHeight: 28
+                        Row {
+                            anchors.left: parent.left
+                            anchors.verticalCenter: parent.verticalCenter
+                            spacing: 12
+                            Text {
+                                anchors.verticalCenter: parent.verticalCenter
+                                text: root.playerName(root.track ? root.track.player : "")
+                                color: Theme.text_hint
+                                font.family: Theme.font_family
+                                font.pixelSize: 11
+                                lineHeightMode: Text.FixedHeight
+                                lineHeight: 16.5
+                            }
+                            // .music-indicator: five 3px bars, bounce while playing (850 ms alternate), rest at 3px
+                            Row {
+                                anchors.verticalCenter: parent.verticalCenter
+                                spacing: 2
+                                height: 18
+                                Repeater {
+                                    model: [850, 670, 1010, 730, 930]
+                                    delegate: Item {
+                                        id: bar
+                                        required property int modelData
+                                        required property int index
+                                        width: 3
+                                        height: 18
+                                        readonly property bool on: root.track !== null && root.track.playing
+                                        property real h: 3
+                                        Rectangle {
+                                            anchors.centerIn: parent
+                                            width: 3
+                                            height: bar.h
+                                            radius: 2
+                                            color: Theme.text
+                                        }
+                                        SequentialAnimation on h {
+                                            running: bar.on && !Theme.reduce_motion && root.visible
+                                            loops: Animation.Infinite
+                                            NumberAnimation { to: 16; duration: bar.modelData; easing.type: Easing.InOutSine }
+                                            NumberAnimation { to: 3; duration: bar.modelData; easing.type: Easing.InOutSine }
+                                        }
+                                        onOnChanged: if (!on) h = 3
+                                    }
+                                }
+                            }
+                        }
+                        Row {
+                            anchors.right: parent.right
+                            anchors.verticalCenter: parent.verticalCenter
+                            spacing: 2
+                            Repeater {
+                                model: 2
+                                delegate: Rectangle {
+                                    width: 28
+                                    height: 28
+                                    radius: 6
+                                    color: gearMouse.containsMouse ? Theme.v_hover : "transparent"
+                                    IslandIcon {
+                                        anchors.centerIn: parent
+                                        name: "settings"
+                                        size: 16
+                                        tintColor: gearMouse.containsMouse ? Theme.text : Theme.text_secondary
+                                    }
+                                    MouseArea {
+                                        id: gearMouse
+                                        anchors.fill: parent
+                                        hoverEnabled: true
+                                        cursorShape: Qt.PointingHandCursor
+                                        onClicked: root.viewData.call("island_dispatch", { intent: { type: "selectView", view: "settings" } })
+                                    }
+                                }
+                            }
+                        }
                     }
                     Text {
                         Layout.fillWidth: true
+                        Layout.topMargin: 7
+                        Layout.bottomMargin: 7
                         text: root.track ? root.track.title : ""
                         color: Theme.text
                         font.family: Theme.font_family
-                        font.pixelSize: 18
+                        font.pixelSize: 22
                         font.weight: Font.DemiBold
+                        font.letterSpacing: -0.4
+                        lineHeightMode: Text.FixedHeight
+                        lineHeight: 26.4
                         wrapMode: Text.Wrap
                         maximumLineCount: 2
                         elide: Text.ElideRight
                     }
                     Text {
                         Layout.fillWidth: true
+                        Layout.bottomMargin: 5
                         text: root.track ? root.track.artist : ""
                         color: Theme.text
                         font.family: Theme.font_family
-                        font.pixelSize: 13
+                        font.pixelSize: 14
+                        lineHeightMode: Text.FixedHeight
+                        lineHeight: 21
                         elide: Text.ElideRight
                     }
                     Text {
                         Layout.fillWidth: true
                         text: root.track ? root.track.album : ""
-                        color: Theme.text_secondary
+                        color: Theme.text_hint
                         font.family: Theme.font_family
-                        font.pixelSize: 12
+                        font.pixelSize: 11
+                        lineHeightMode: Text.FixedHeight
+                        lineHeight: 16.5
                         elide: Text.ElideRight
                     }
                 }
@@ -248,25 +390,30 @@ Item {
                 }
             }
 
-            // Progress
+            // .track-progress: 4px bar (4px top pad) + time row 16.5
             ColumnLayout {
                 Layout.fillWidth: true
-                spacing: 4
-                Rectangle {
+                spacing: 0
+                Item {
                     Layout.fillWidth: true
-                    Layout.preferredHeight: 4
-                    radius: 2
-                    color: Theme.v_track
+                    Layout.preferredHeight: 8
                     Rectangle {
-                        width: root.prog.position >= 0 && root.prog.length > 0 ? parent.width * Math.min(1, root.prog.position / root.prog.length) : 0
-                        height: parent.height
+                        y: 4
+                        width: parent.width
+                        height: 4
                         radius: 2
-                        color: Theme.accent
+                        color: Theme.border
+                        clip: true
+                        Rectangle {
+                            width: root.prog.position >= 0 && root.prog.length > 0 ? parent.width * Math.min(1, root.prog.position / root.prog.length) : 0
+                            height: parent.height
+                            color: Theme.accent
+                        }
                     }
                     MouseArea {
                         anchors.fill: parent
-                        anchors.topMargin: -6
-                        anchors.bottomMargin: -6
+                        anchors.topMargin: -4
+                        anchors.bottomMargin: -4
                         enabled: root.track !== null && root.track.canControl && root.prog.length > 0
                         cursorShape: Qt.PointingHandCursor
                         onClicked: function (mouse) {
@@ -279,76 +426,66 @@ Item {
                     visible: root.prog.position >= 0
                     Text {
                         text: root.fmt(root.prog.position)
-                        color: Theme.text_secondary
+                        color: Theme.text_hint
                         font.family: Theme.font_family
                         font.pixelSize: 11
+                        lineHeightMode: Text.FixedHeight
+                        lineHeight: 16.5
                     }
                     Item { Layout.fillWidth: true }
                     Text {
                         text: root.prog.length > 0 ? root.fmt(root.prog.length) : ""
-                        color: Theme.text_secondary
+                        color: Theme.text_hint
                         font.family: Theme.font_family
                         font.pixelSize: 11
+                        lineHeightMode: Text.FixedHeight
+                        lineHeight: 16.5
                     }
                 }
             }
 
-            // Transport
+            // .transport: skip 46, main 58 (accent disc, background-ink glyph 28), gap 26 (18 with lyrics), pad 2
             Row {
                 Layout.alignment: Qt.AlignHCenter
+                Layout.topMargin: 2
+                Layout.bottomMargin: 2
                 spacing: root.showLyricsStage ? 18 : 26
                 Repeater {
                     model: [
-                        { cmd: "previous", glyph: "⏮", big: false },
-                        { cmd: "playPause", glyph: "", big: true },
-                        { cmd: "next", glyph: "⏭", big: false }
+                        { cmd: "previous", big: false },
+                        { cmd: "playPause", big: true },
+                        { cmd: "next", big: false }
                     ]
                     delegate: Item {
                         id: tbtn
                         required property var modelData
-                        width: modelData.big ? 44 : 32
-                        height: 44
+                        width: modelData.big ? 58 : 46
+                        height: modelData.big ? 58 : 46
                         opacity: root.track && root.track.canControl ? 1 : 0.4
+                        scale: tmouse.pressed ? 0.94 : 1
+                        Behavior on scale {
+                            enabled: !Theme.reduce_motion
+                            NumberAnimation { duration: 150; easing.type: Easing.OutCubic }
+                        }
                         Rectangle {
-                            anchors.centerIn: parent
-                            width: tbtn.modelData.big ? 44 : 32
-                            height: width
+                            anchors.fill: parent
                             radius: width / 2
-                            color: tbtn.modelData.big ? Theme.v_fill_hi : (tmouse.containsMouse ? Theme.v_hover : "transparent")
-                            Text {
-                                anchors.centerIn: parent
-                                visible: !tbtn.modelData.big
-                                text: tbtn.modelData.glyph
-                                color: Theme.text
-                                font.pixelSize: 18
-                            }
-                            // Play / pause drawn as shapes so they follow the tint.
-                            Row {
-                                visible: tbtn.modelData.big && root.track && root.track.playing
-                                anchors.centerIn: parent
-                                spacing: 4
-                                Repeater {
-                                    model: 2
-                                    Rectangle { width: 5; height: 16; radius: 1.5; color: Theme.text }
-                                }
-                            }
-                            Canvas {
-                                visible: tbtn.modelData.big && !(root.track && root.track.playing)
-                                anchors.centerIn: parent
-                                width: 18
-                                height: 18
-                                onPaint: {
-                                    const c = getContext("2d");
-                                    c.reset();
-                                    c.fillStyle = Theme.text;
-                                    c.beginPath();
-                                    c.moveTo(3, 1);
-                                    c.lineTo(17, 9);
-                                    c.lineTo(3, 17);
-                                    c.closePath();
-                                    c.fill();
-                                }
-                            }
+                            color: tbtn.modelData.big ? (tmouse.containsMouse ? Qt.tint(Theme.accent, Qt.rgba(0, 0, 0, 0.12)) : Theme.accent) : (tmouse.containsMouse ? Theme.v_hover : "transparent")
+                        }
+                        FillGlyph {
+                            anchors.centerIn: parent
+                            visible: !tbtn.modelData.big
+                            glyphSize: 25
+                            path: "M2.5 6.6v10.8a.9.9 0 0 0 1.43.73L11 13.05v4.35a.9.9 0 0 0 1.43.73l7.6-5.4a.9.9 0 0 0 0-1.46l-7.6-5.4A.9.9 0 0 0 11 6.6v4.35L3.93 5.87A.9.9 0 0 0 2.5 6.6z"
+                            flip: tbtn.modelData.cmd === "previous"
+                        }
+                        FillGlyph {
+                            anchors.centerIn: parent
+                            anchors.horizontalCenterOffset: root.track && root.track.playing ? 0 : 1
+                            visible: tbtn.modelData.big
+                            glyphSize: 28
+                            tint: Theme.background
+                            path: root.track && root.track.playing ? "M7.2 5h2.6c.66 0 1.2.54 1.2 1.2v11.6c0 .66-.54 1.2-1.2 1.2H7.2c-.66 0-1.2-.54-1.2-1.2V6.2C6 5.54 6.54 5 7.2 5zm7 0h2.6c.66 0 1.2.54 1.2 1.2v11.6c0 .66-.54 1.2-1.2 1.2h-2.6c-.66 0-1.2-.54-1.2-1.2V6.2c0-.66.54-1.2 1.2-1.2z" : "M8.5 5.4v13.2a1 1 0 0 0 1.52.86l10.4-6.6a1 1 0 0 0 0-1.72l-10.4-6.6A1 1 0 0 0 8.5 5.4z"
                         }
                         MouseArea {
                             id: tmouse
@@ -358,6 +495,69 @@ Item {
                             cursorShape: Qt.PointingHandCursor
                             onClicked: root.media({ type: tbtn.modelData.cmd })
                         }
+                    }
+                }
+            }
+
+            // .player-volume: label, range (flex), % (min 34... 63 in the probe), lyrics toggle 30
+            RowLayout {
+                Layout.fillWidth: true
+                spacing: 12
+                Text {
+                    text: "Volume"
+                    color: Theme.text_hint
+                    font.family: Theme.font_family
+                    font.pixelSize: 13
+                    lineHeightMode: Text.FixedHeight
+                    lineHeight: 19.5
+                }
+                RangeBar {
+                    id: volRange
+                    Layout.fillWidth: true
+                    visible: root.volume >= 0
+                    value: Math.max(0, root.volume)
+                    onCommit: (v, final) => {
+                        if (root.mpris)
+                            root.media({ type: "volume", percent: Math.round(v) });
+                        else if (root.stream)
+                            root.viewData.applyOp("mixer_command", { type: "streamVolume", index: root.stream.index, percent: Math.round(v) }, "mixer", "stream:" + root.stream.index);
+                    }
+                }
+                Text {
+                    visible: root.volume < 0
+                    Layout.fillWidth: true
+                    text: "Unavailable for this player"
+                    color: Theme.text_hint
+                    font.family: Theme.font_family
+                    font.pixelSize: 13
+                }
+                Text {
+                    Layout.preferredWidth: 63
+                    horizontalAlignment: Text.AlignRight
+                    text: root.volume < 0 ? "" : Math.round(root.volume) + "%"
+                    color: Theme.text_secondary
+                    font.family: Theme.font_family
+                    font.pixelSize: 13
+                    lineHeightMode: Text.FixedHeight
+                    lineHeight: 19.5
+                }
+                Rectangle {
+                    Layout.preferredWidth: 30
+                    Layout.preferredHeight: 30
+                    radius: 6
+                    color: root.showLyrics ? Qt.rgba(1, 1, 1, 0.12) : (lyrMouse.containsMouse ? Theme.v_hover : "transparent")
+                    IslandIcon {
+                        anchors.centerIn: parent
+                        name: "quote"
+                        size: 17
+                        tintColor: root.showLyrics ? Theme.text : Theme.text_secondary
+                    }
+                    MouseArea {
+                        id: lyrMouse
+                        anchors.fill: parent
+                        hoverEnabled: true
+                        cursorShape: Qt.PointingHandCursor
+                        onClicked: root.showLyrics = !root.showLyrics
                     }
                 }
             }

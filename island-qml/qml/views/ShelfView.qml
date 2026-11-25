@@ -31,17 +31,19 @@ Item {
             text: "Drag files onto the closed notch to park them here."
             color: Theme.text_hint
             font.family: Theme.font_family
-            font.pixelSize: 12
+            font.pixelSize: 11
         }
         Column {
             width: parent.width
-            spacing: 8
+            spacing: 10
             Repeater {
                 model: root.items
                 delegate: FileRow {
                     id: row
                     required property var modelData
                     width: parent.width
+                    wrap: true
+                    dim: !modelData.present
                     icon: modelData.folder ? "grid" : "note"
                     title: modelData.name
                     line1: modelData.path
@@ -86,8 +88,9 @@ Item {
         }
         Row {
             width: parent.width
+            spacing: 10
             Text {
-                width: parent.width - clear.width
+                width: parent.width - (clear.visible ? clear.width + 10 : 0)
                 anchors.verticalCenter: parent.verticalCenter
                 wrapMode: Text.Wrap
                 text: root.note !== "" ? root.note : (root.s && root.s.enabled ? "Only the paths are kept, never the files. Names with line breaks are refused." : "The notch takes no drops while the shelf is off. Turn it on in Settings.")

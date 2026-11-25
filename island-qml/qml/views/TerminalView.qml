@@ -232,7 +232,7 @@ Item {
         anchors.bottom: parent.bottom
         anchors.right: parent.right
         width: 8
-        policy: ScrollBar.AsNeeded
+        policy: display.scrollbarMaximum > 0 ? ScrollBar.AsNeeded : ScrollBar.AlwaysOff
         active: hovered || pressed
         size: display.lines / Math.max(1, display.lines + display.scrollbarMaximum)
         position: display.scrollbarCurrentValue / Math.max(1, display.lines + display.scrollbarMaximum)

@@ -1,9 +1,11 @@
 pragma ComponentBehavior: Bound
 import QtQuick
+import QtQuick.Shapes
 import com.monolith.island 1.0
 
-// Volume mixer (VolumeMixer.tsx): output select, master fader, one fader per playing app.
-// mixer_command ops: sinkVolume/sinkMute (by sink name), streamVolume/streamMute (by stream index), defaultSink.
+// Volume mixer (VolumeMixer.tsx, surface.css "Mixer: vertical faders"): output select, master fader, one fader
+// per playing app. mixer_command ops: sinkVolume/sinkMute (by sink name), streamVolume/streamMute (by stream
+// index), defaultSink.
 Item {
     id: root
     required property var viewData
@@ -26,7 +28,7 @@ Item {
     AppScroll {
         id: body
         anchors.fill: parent
-        maxHeight: 420
+        maxHeight: 440
         AppCard {
             width: parent.width
             title: "Volume mixer"
@@ -36,140 +38,188 @@ Item {
                 icon: "volume"
                 reason: root.m ? (root.m.detail || "Service unavailable") : "Waiting for the audio service…"
             }
-            Row {
+            // .mixer: column, gap 12
+            Column {
+                id: mixer
                 visible: root.m && root.m.available
                 width: parent.width
-                spacing: 10
-                Text {
-                    anchors.verticalCenter: parent.verticalCenter
-                    text: "Output"
-                    color: Theme.text_secondary
-                    font.family: Theme.font_family
-                    font.pixelSize: 12
-                }
-                Select {
-                    width: parent.width - 60
-                    placeholder: "Unknown output"
-                    current: root.m ? root.m.defaultSink : null
-                    options: root.m && root.m.available ? root.m.sinks.map(s => ({ value: s.name, label: s.description })) : []
-                    onPicked: v => root.send({ type: "defaultSink", name: v })
-                }
-            }
-            Flickable {
-                visible: root.m && root.m.available
-                width: parent.width
-                height: 218
-                contentWidth: strip.implicitWidth
-                clip: true
-                boundsBehavior: Flickable.StopAtBounds
-                flickableDirection: Flickable.HorizontalFlick
-                Row {
-                    id: strip
-                    spacing: 6
-                    Strip {
-                        visible: root.master !== null
-                        sink: root.master
-                        label: "Output"
-                    }
+                spacing: 12
+                // .select-label: stacked and centred, gap 10
+                Column {
+                    width: parent.width
+                    spacing: 10
                     Text {
-                        visible: root.master === null && root.m && root.m.available
-                        text: "Master volume unavailable"
-                        color: Theme.text_hint
+                        anchors.horizontalCenter: parent.horizontalCenter
+                        text: "Output"
+                        color: Theme.text_secondary
                         font.family: Theme.font_family
-                        font.pixelSize: 12
+                        font.pixelSize: 13
+                        lineHeightMode: Text.FixedHeight
+                        lineHeight: 19.5
                     }
-                    Rectangle {
-                        width: 1
-                        height: 200
-                        color: Theme.v_stroke
+                    Select {
+                        id: outSelect
+                        fit: true
+                        anchors.horizontalCenter: parent.horizontalCenter
+                        placeholder: "Unknown output"
+                        current: root.m ? root.m.defaultSink : null
+                        options: root.m && root.m.available ? root.m.sinks.map(s => ({ value: s.name, label: s.description })) : []
+                        onPicked: v => root.send({ type: "defaultSink", name: v })
                     }
-                    Repeater {
-                        model: root.m && root.m.available ? root.m.streams : []
-                        delegate: Strip {
-                            required property var modelData
-                            stream: modelData
-                            label: modelData.appName
+                }
+                // .mixer-strip: gap 10, 4px bottom padding; columns share the leftover width (min 96)
+                Flickable {
+                    width: parent.width
+                    height: 272
+                    contentWidth: Math.max(width, strip.implicitWidth)
+                    clip: true
+                    boundsBehavior: Flickable.StopAtBounds
+                    flickableDirection: Flickable.HorizontalFlick
+                    Row {
+                        id: strip
+                        spacing: 10
+                        readonly property int n: root.m && root.m.available ? root.m.streams.length : 0
+                        readonly property real colW: n > 0 ? Math.max(96, (mixer.width - 93 - (n - 1) * 10) / n) : 0
+                        Strip {
+                            visible: root.master !== null
+                            sink: root.master
+                            label: "Output"
+                            isMaster: true
+                            width: 72
                         }
-                    }
-                    Text {
-                        visible: root.m && root.m.available && root.m.streams.length === 0
-                        anchors.verticalCenter: parent.verticalCenter
-                        leftPadding: 12
-                        text: "No apps playing"
-                        color: Theme.text_hint
-                        font.family: Theme.font_family
-                        font.pixelSize: 12
+                        Text {
+                            visible: root.master === null && root.m && root.m.available
+                            text: "Master volume unavailable"
+                            color: Theme.text_hint
+                            font.family: Theme.font_family
+                            font.pixelSize: 13
+                        }
+                        Rectangle {
+                            y: 8
+                            width: 1
+                            height: 252
+                            color: Theme.is_light ? Qt.alpha(Theme.text, 0.12) : Qt.rgba(1, 1, 1, 0.12)
+                        }
+                        Repeater {
+                            model: root.m && root.m.available ? root.m.streams : []
+                            delegate: Strip {
+                                required property var modelData
+                                stream: modelData
+                                label: modelData.appName
+                                width: strip.colW
+                            }
+                        }
+                        Text {
+                            visible: root.m && root.m.available && root.m.streams.length === 0
+                            anchors.verticalCenter: parent.verticalCenter
+                            leftPadding: 12
+                            text: "No apps playing"
+                            color: Theme.text_hint
+                            font.family: Theme.font_family
+                            font.pixelSize: 13
+                        }
                     }
                 }
             }
         }
     }
 
-    // One mixer column: name, fader, percent, mute. Exactly one of sink / stream is set.
+    // .fader-col: name (min 32), fader 160, percent 20, mute 32, gap 8. Exactly one of sink / stream is set.
     component Strip: Column {
-            id: c
-            property var sink: null
-            property var stream: null
-            property string label
-            readonly property var ch: sink || stream
-            readonly property real vol: ch && ch.volumePercent !== null ? ch.volumePercent : -1
-            width: 84
-            spacing: 6
-            Text {
-                width: parent.width
-                horizontalAlignment: Text.AlignHCenter
-                text: c.label
-                elide: Text.ElideRight
-                color: Theme.text_secondary
-                font.family: Theme.font_family
-                font.pixelSize: 11
-            }
-            Fader {
-                anchors.horizontalCenter: parent.horizontalCenter
-                visible: c.vol >= 0
-                height: 144
-                value: Math.min(100, Math.max(0, c.vol))
-                muted: c.ch ? c.ch.muted : false
-                onCommit: v => root.send(c.sink ? { type: "sinkVolume", name: c.sink.name, percent: v } : { type: "streamVolume", index: c.stream.index, percent: v }, c.sink ? "sink:" + c.sink.name : "stream:" + c.stream.index)
-            }
-            Text {
-                visible: c.vol < 0
-                width: parent.width
-                height: 144
-                horizontalAlignment: Text.AlignHCenter
-                verticalAlignment: Text.AlignVCenter
-                text: "Unknown"
-                color: Theme.text_hint
-                font.family: Theme.font_family
-                font.pixelSize: 12
-            }
-            Text {
-                width: parent.width
-                horizontalAlignment: Text.AlignHCenter
-                text: c.vol < 0 ? "—" : Math.round(c.vol) + "%"
-                color: Theme.text
-                font.family: Theme.font_family
-                font.pixelSize: 12
-            }
-            Rectangle {
-                anchors.horizontalCenter: parent.horizontalCenter
-                width: 30
-                height: 22
-                radius: 6
-                color: muteArea.containsMouse ? Theme.v_hover : "transparent"
+        id: c
+        property var sink: null
+        property var stream: null
+        property string label
+        property bool isMaster: false
+        readonly property var ch: sink || stream
+        readonly property real vol: ch && ch.volumePercent !== null ? ch.volumePercent : -1
+        spacing: 8
+        height: 268
+        Item {
+            width: parent.width
+            height: 32
+            Row {
+                anchors.centerIn: parent
+                spacing: 6
                 IslandIcon {
-                    anchors.centerIn: parent
-                    name: c.ch && c.ch.muted ? "volumeOff" : "volume"
-                    size: 16
+                    anchors.verticalCenter: parent.verticalCenter
+                    name: c.isMaster ? "volume" : "music"
+                    size: 15
                     tintColor: Theme.text_secondary
                 }
-                MouseArea {
-                    id: muteArea
-                    anchors.fill: parent
-                    hoverEnabled: true
-                    cursorShape: Qt.PointingHandCursor
-                    onClicked: root.send(c.sink ? { type: "sinkMute", name: c.sink.name, muted: !c.sink.muted } : { type: "streamMute", index: c.stream.index, muted: !c.stream.muted })
+                Text {
+                    anchors.verticalCenter: parent.verticalCenter
+                    width: Math.min(implicitWidth, c.width - 21)
+                    text: c.label
+                    elide: Text.ElideRight
+                    color: Theme.text_secondary
+                    font.family: Theme.font_family
+                    font.pixelSize: 11
+                    font.weight: Font.DemiBold
+                    lineHeightMode: Text.FixedHeight
+                    lineHeight: 16.5
                 }
             }
+        }
+        Fader {
+            anchors.horizontalCenter: parent.horizontalCenter
+            visible: c.vol >= 0
+            value: Math.min(100, Math.max(0, c.vol))
+            muted: c.ch ? c.ch.muted : false
+            onCommit: v => root.send(c.sink ? { type: "sinkVolume", name: c.sink.name, percent: v } : { type: "streamVolume", index: c.stream.index, percent: v }, c.sink ? "sink:" + c.sink.name : "stream:" + c.stream.index)
+        }
+        Text {
+            visible: c.vol < 0
+            width: parent.width
+            height: 160
+            horizontalAlignment: Text.AlignHCenter
+            verticalAlignment: Text.AlignVCenter
+            text: "Unknown"
+            color: Theme.text_hint
+            font.family: Theme.font_family
+            font.pixelSize: 13
+        }
+        Text {
+            width: parent.width
+            height: 20
+            horizontalAlignment: Text.AlignHCenter
+            verticalAlignment: Text.AlignVCenter
+            text: c.vol < 0 ? "—" : Math.round(c.vol) + "%"
+            color: Theme.text_secondary
+            font.family: Theme.font_family
+            font.pixelSize: 13
+            font.weight: Font.DemiBold
+        }
+        Item {
+            anchors.horizontalCenter: parent.horizontalCenter
+            width: 32
+            height: 32
+            readonly property bool muted: c.ch ? c.ch.muted : false
+            Shape {
+                id: muteGlyph
+                anchors.centerIn: parent
+                width: 24
+                height: 24
+                scale: 15 / 24
+                preferredRendererType: Shape.CurveRenderer
+                ShapePath {
+                    strokeColor: muteGlyph.parent.muted ? Theme.error : (muteArea.containsMouse ? Theme.text : Theme.text_secondary)
+                    strokeWidth: 1.8
+                    fillColor: "transparent"
+                    capStyle: ShapePath.RoundCap
+                    joinStyle: ShapePath.RoundJoin
+                    PathSvg {
+                        path: muteGlyph.parent.muted ? "M4 9h4l5-5v16l-5-5H4zM17 9l5 6m0-6-5 6" : "M4 9h4l5-5v16l-5-5H4zM17 8a6 6 0 0 1 0 8"
+                    }
+                }
+            }
+            MouseArea {
+                id: muteArea
+                anchors.fill: parent
+                hoverEnabled: true
+                cursorShape: Qt.PointingHandCursor
+                onClicked: root.send(c.sink ? { type: "sinkMute", name: c.sink.name, muted: !c.sink.muted } : { type: "streamMute", index: c.stream.index, muted: !c.stream.muted })
+            }
+        }
     }
 }

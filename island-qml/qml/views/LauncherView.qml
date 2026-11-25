@@ -45,7 +45,7 @@ Item {
         return Math.max(1, Math.min(fit, n));
     }
 
-    implicitHeight: col.implicitHeight + 8
+    implicitHeight: col.implicitHeight
 
     // Drag state: the tile being dragged, its ghost position (in root coordinates), and the zone under it.
     property var dragItem: null
@@ -54,8 +54,9 @@ Item {
     property string dropZone: ""
     // The Tauri look in light tones: faint tile fill (text 3.5%), 8% border, glyph tints kept but
     // darkened so pale ones (yellow, cyan) stay readable on a light surface.
-    readonly property color tileFill: Theme.is_light ? Qt.alpha(Theme.text, 0.035) : Theme.v_fill
-    readonly property color tileBorder: Theme.is_light ? Qt.alpha(Theme.text, 0.08) : Theme.v_stroke
+    // surface.css:101 (glass), motion-launcher.css (light tone) and light-tone.css; hover is v-fill-hi + .14 border.
+    readonly property color tileFill: Theme.translucent ? (Theme.is_light ? Qt.alpha(Theme.text, 0.06) : Qt.rgba(1, 1, 1, 0.06)) : (Theme.is_light ? Qt.alpha(Theme.text, 0.035) : Theme.v_fill)
+    readonly property color tileBorder: Theme.is_light ? Qt.alpha(Theme.text, 0.08) : Qt.rgba(1, 1, 1, Theme.translucent ? 0.08 : 0.07)
     function ink(view) {
         const t = tints[view];
         if (!t)
@@ -99,7 +100,6 @@ Item {
         anchors.left: parent.left
         anchors.right: parent.right
         anchors.top: parent.top
-        anchors.margins: 4
         spacing: 10
 
         Row {
@@ -113,11 +113,11 @@ Item {
                 font.pixelSize: 13
                 anchors.verticalCenter: parent.verticalCenter
             }
-            PillButton {
+            Pill {
                 text: "Cancel"
                 onClicked: root.send({ type: "cancel" })
             }
-            PillButton {
+            Pill {
                 text: "Done"
                 primary: true
                 onClicked: root.send({ type: "commit" })
@@ -222,33 +222,6 @@ Item {
         }
     }
 
-    component PillButton: Rectangle {
-        id: pill
-        property string text
-        property bool primary: false
-        signal clicked
-        width: pillText.implicitWidth + 24
-        height: 26
-        radius: 13
-        color: primary ? Theme.accent : (pillMouse.containsMouse ? Theme.v_hover : Theme.v_fill_soft)
-        border.width: 1
-        border.color: Theme.v_stroke
-        Text {
-            id: pillText
-            anchors.centerIn: parent
-            text: pill.text
-            color: pill.primary ? Theme.background : Theme.text
-            font.family: Theme.font_family
-            font.pixelSize: 12
-        }
-        MouseArea {
-            id: pillMouse
-            anchors.fill: parent
-            hoverEnabled: true
-            cursorShape: Qt.PointingHandCursor
-            onClicked: pill.clicked()
-        }
-    }
 
     component AppTile: Item {
         id: tile
@@ -265,9 +238,9 @@ Item {
             id: face
             anchors.fill: parent
             radius: 12
-            color: tileMouse.containsMouse && !tile.disabled ? Theme.v_fill : root.tileFill
+            color: tileMouse.containsMouse && !tile.disabled ? Theme.v_fill_hi : root.tileFill
             border.width: 1
-            border.color: root.tileBorder
+            border.color: tileMouse.containsMouse && !tile.disabled ? (Theme.is_light ? Qt.alpha(Theme.text, 0.12) : Qt.rgba(1, 1, 1, 0.14)) : root.tileBorder
             opacity: root.dragItem && root.dragItem.id === tile.item.id ? 0.3 : (tile.zone === "hidden" ? 0.55 : 1.0)
 
             Column {

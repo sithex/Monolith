@@ -33,6 +33,9 @@ if [[ -n "$FORBIDDEN" ]]; then
   exit 1
 fi
 
+# CXX-Qt's automatic target discovery can choose target/debug/cxxqt on a
+# warmed/copied Cargo target. Build and lint against the same explicit export.
+export CXX_QT_EXPORT_DIR="$QML_DIR/target/cxxqt"
 echo "[gate-p4] 2/7 clippy, unit tests & build (island-qml + probe)"
 (cd "$QML_DIR" && run_limited cargo clippy --locked --all-targets -- -D warnings)
 (cd "$QML_DIR" && run_limited cargo test --locked --all-targets)

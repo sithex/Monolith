@@ -365,6 +365,9 @@ fn generate_icon_glyphs_rs(manifest_dir: &Path, out_dir: &Path) -> Result<(), St
     Ok(())
 }
 
+#[path = "src/terminal/build.rs"]
+mod terminal_build;
+
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let manifest_dir = PathBuf::from(env::var("CARGO_MANIFEST_DIR")?);
     let bindings_path = manifest_dir.join("../island-tauri/ui/ipc/bindings.ts");
@@ -378,6 +381,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         "qml/Topline.qml",
         "qml/SideControls.qml",
         "qml/ViewPager.qml",
+        "qml/views/TerminalView.qml",
+        "qml/views/TerminalGate.qml",
         "qml/IslandSurface.qml",
     ];
 
@@ -414,6 +419,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     builder.build();
 
+    terminal_build::build(&manifest_dir, &out_dir)?;
     println!("cargo:rustc-link-lib=KF6WindowSystem");
     println!("cargo:rustc-link-lib=LayerShellQtInterface");
     Ok(())

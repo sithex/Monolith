@@ -2,6 +2,7 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Layouts
 import com.monolith.island 1.0
+import "views" as TerminalViews
 
 Item {
     id: root
@@ -148,9 +149,15 @@ Item {
                 }
             }
 
+            TerminalViews.TerminalView {
+                anchors.fill: parent
+                visible: Shell.view === "terminal" && Shell.mode === "large"
+            }
+
             // Content card skeleton for active view (real views arrive in P5-P10)
             Rectangle {
                 id: paneCard
+                visible: Shell.view !== "terminal"
                 anchors.fill: parent
                 radius: 16
                 color: Theme.v_fill

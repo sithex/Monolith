@@ -1,0 +1,42 @@
+import QtQuick.tooling 1.2
+
+Module {
+    Component {
+        name: "MonolithTerminal"
+        prototype: "QQuickItem"
+        exports: ["Monolith.Terminal/TerminalDisplay 1.0"]
+        exportMetaObjectRevisions: [256]
+        Property { name: "columns"; type: "int"; isReadonly: true; notify: "changedContentSizeSignal" }
+        Property { name: "lines"; type: "int"; isReadonly: true; notify: "changedContentSizeSignal" }
+        Property { name: "scrollbarCurrentValue"; type: "int"; isReadonly: true; notify: "scrollbarParamsChanged" }
+        Property { name: "scrollbarMaximum"; type: "int"; isReadonly: true; notify: "scrollbarParamsChanged" }
+        Method { name: "setScroll"; Parameter { name: "line"; type: "int" } }
+        Method { name: "cellSize"; type: "QSize" }
+        Method { name: "displayedLine"; type: "QString"; Parameter { name: "row"; type: "int" } }
+        Method { name: "displayedLink"; type: "QString";
+            Parameter { name: "row"; type: "int" }
+            Parameter { name: "column"; type: "int" }
+        }
+        Signal { name: "imageUpdated" }
+        Method { name: "writeOutput"; Parameter { name: "text"; type: "QString" } }
+        Method { name: "resetTerminal" }
+        Method { name: "setLook";
+            Parameter { name: "family"; type: "QString" }
+            Parameter { name: "pixels"; type: "double" }
+            Parameter { name: "history"; type: "int" }
+            Parameter { name: "cursor"; type: "QString" }
+            Parameter { name: "blink"; type: "bool" }
+        }
+        Method { name: "setTheme";
+            Parameter { name: "ink"; type: "QColor" }
+            Parameter { name: "base"; type: "QColor" }
+            Parameter { name: "cursor"; type: "QColor" }
+            Parameter { name: "ansi"; type: "QStringList" }
+        }
+        Signal { name: "changedContentSizeSignal" }
+        Signal { name: "scrollbarParamsChanged" }
+        Signal { name: "selectionCopied" }
+        Signal { name: "ptyInput"; Parameter { name: "data"; type: "QString" } }
+        Signal { name: "linkActivated"; Parameter { name: "uri"; type: "QString" } }
+    }
+}

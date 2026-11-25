@@ -159,6 +159,8 @@ Item {
                     root.pendingInput = [];
             } else if (requestId === root.resizeRequest) {
                 root.resizeRequest = 0;
+                if (ok && root.fullGate)
+                    root.acknowledgedGrid = Qt.size(resizeDebounce.lastColumns, resizeDebounce.lastLines);
                 if (root.running && (resizeDebounce.lastColumns !== display.columns ||
                                      resizeDebounce.lastLines !== display.lines))
                     resizeDebounce.restart();
@@ -167,14 +169,19 @@ Item {
     }
 
     readonly property bool fullGate: Backend.test_mode === "p5-terminal-full"
+    property size acknowledgedGrid
     Loader {
-        active: Backend.test_mode === "p5-terminal" || root.fullGate
+        active: Backend.test_mode === "p5-terminal" || root.fullGate || Backend.test_mode === "p5-terminal-rapid"
         sourceComponent: TerminalGate {
             ready: root.readyGeometry
             pid: root.pid
             grid: Qt.size(display.columns, display.lines)
+            acknowledgedGrid: root.acknowledgedGrid
             scrollback: display.scrollbarMaximum
             scrollPosition: display.scrollbarCurrentValue
+            terminal: display
+            notice: root.notice
+            quickExits: root.quickExits
         }
     }
 

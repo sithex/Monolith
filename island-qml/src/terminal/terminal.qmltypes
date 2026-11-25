@@ -11,6 +11,7 @@ Module {
         Property { name: "scrollbarCurrentValue"; type: "int"; isReadonly: true; notify: "scrollbarParamsChanged" }
         Property { name: "scrollbarMaximum"; type: "int"; isReadonly: true; notify: "scrollbarParamsChanged" }
         Method { name: "setScroll"; Parameter { name: "line"; type: "int" } }
+        Method { name: "cellSize"; type: "QSize" }
         Method { name: "writeOutput"; Parameter { name: "text"; type: "QString" } }
         Method { name: "resetTerminal" }
         Method { name: "setLook";

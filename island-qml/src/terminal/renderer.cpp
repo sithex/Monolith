@@ -263,9 +263,14 @@ void MonolithTerminal::mouseReleaseEvent(QMouseEvent *event) {
         if (id) {
             const auto url = hyperlinks.value(id);
             if (isWebLink(url)) emit linkActivated(url.toString());
-        } else if (auto *link = dynamic_cast<UrlFilter::HotSpot *>(filterChain()->hotSpotAt(row, column))) {
-            const QUrl url(link->capturedTexts().constFirst());
-            if (isWebLink(url)) emit linkActivated(url.toString());
+        } else {
+            // Refresh after the latest output/scroll; the vendored display otherwise
+            // refreshes hotspots only on resize and hover updates.
+            processFilters();
+            if (auto *link = dynamic_cast<UrlFilter::HotSpot *>(filterChain()->hotSpotAt(row, column))) {
+                const QUrl url(link->capturedTexts().constFirst());
+                if (isWebLink(url)) emit linkActivated(url.toString());
+            }
         }
     }
     TerminalDisplay::mouseReleaseEvent(event);

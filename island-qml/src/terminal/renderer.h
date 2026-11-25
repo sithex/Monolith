@@ -18,6 +18,7 @@ public:
     Q_INVOKABLE void setTheme(const QColor &ink, const QColor &base, const QColor &cursor,
                               const QStringList &ansi);
     Q_INVOKABLE void setScroll(int line);
+    Q_INVOKABLE QSize cellSize() { return {fontWidth(), fontHeight()}; }
 signals:
     void ptyInput(const QString &data);
     void linkActivated(const QString &uri);

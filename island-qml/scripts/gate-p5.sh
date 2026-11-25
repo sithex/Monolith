@@ -9,14 +9,17 @@ run=$(mktemp -d "$base/p5-XXXXXX")
 export CARGO_BUILD_JOBS=6 TMPDIR=/tmp
 limited=(systemd-run --user --scope -q -p MemoryMax=12G -p MemoryHigh=10G nice -n 15 ionice -c3)
 mode=FULL
+build=1
 case ${1:-} in
     '') ;;
-    --runtime-only) mode=RUNTIME-ONLY ;;
-    *) printf 'usage: %s [--runtime-only]\n' "$0" >&2; exit 2 ;;
+    --runtime-only) mode=RUNTIME-ONLY; build=0 ;;
+    --full-runtime) build=0 ;;
+    *) printf 'usage: %s [--runtime-only | --full-runtime]\n' "$0" >&2; exit 2 ;;
 esac
+if [[ $build == 0 && $mode == FULL ]]; then mode=FULL-RUNTIME; fi
 printf '[gate-p5] %s\n' "$mode"
 export CXX_QT_EXPORT_DIR="$qml/target/cxxqt"
-if [[ $mode == FULL ]]; then
+if [[ $build == 1 ]]; then
     cargo fmt --check --manifest-path "$qml/Cargo.toml"
     "${limited[@]}" cargo clippy --locked --all-targets --manifest-path "$qml/Cargo.toml" -- -D warnings
     "${limited[@]}" cargo test --locked --all-targets --manifest-path "$qml/Cargo.toml"
@@ -30,7 +33,18 @@ mkdir -m 700 "$run"/{home,config,data,cache,state,runtime,xdg,shots}
 private_base=${XDG_CACHE_HOME:-$HOME/.cache}
 mkdir -p "$private_base"
 short=$(mktemp -d "$private_base/p5-qml.XXXXXX")
-trap '[[ -z ${app:-} ]] || { kill "$app" 2>/dev/null || true; wait "$app" || true; }; [[ -z ${kwin:-} ]] || { kill "$kwin" 2>/dev/null || true; wait "$kwin" || true; }; [[ -z ${bus:-} ]] || { kill "$bus" 2>/dev/null || true; wait "$bus" || true; }; rm -rf "$short"; findmnt /run/user/1000/doc >/dev/null' EXIT
+cleanup() {
+    local rc=$?
+    trap - EXIT
+    for pid in "${app:-}" "${kwin:-}" "${bus:-}"; do
+        [[ -z $pid ]] || { kill "$pid" 2>/dev/null || true; wait "$pid" || true; }
+    done
+    if [[ $rc != 0 ]]; then /usr/bin/python3 "$scripts/p5-processes.py" "$run" cleanup || true; fi
+    rm -rf "$short"
+    findmnt /run/user/1000/doc >/dev/null || rc=1
+    exit "$rc"
+}
+trap cleanup EXIT
 home=$run/home
 mkdir -p "$home/.hermes/hermes-agent/"{.hermes/bin,pm,hermes_cli} "$home/.hermes/skins"
 printf '#!/bin/sh\nexec /usr/bin/python3\n' > "$home/.hermes/hermes-agent/.hermes/bin/hermes"
@@ -54,22 +68,44 @@ kwin=$!
 hermes-wait file "$short/$socket" 25
 seat_env=("${private[@]}" "WAYLAND_DISPLAY=$socket" QT_QPA_PLATFORM=wayland)
 cd "$run/shots"
-args=(--fixture-pty --test-mode p5-terminal)
-if [[ $mode == FULL ]]; then
+app_bin="$qml/target/debug/monolith-qml-island"
+log() { hermes-wait log "$run/app.log" "$1" 12; }
+probe() { "${seat_env[@]}" "$qml/probe/target/debug/monolith-qml-probe" "$@" >> "$run/probe.log" 2>&1; }
+seat_input() { timeout 5 "${seat_env[@]}" "$run/p5-seat" "$@"; }
+if [[ $mode != RUNTIME-ONLY ]]; then
+    xml=${P5_FAKE_INPUT_XML:-/usr/share/plasma-wayland-protocols/fake-input.xml}
+    wayland-scanner client-header "$xml" "$run/fake-input-client.h"
+    wayland-scanner private-code "$xml" "$run/fake-input.c"
+    cc -Wall -Wextra -Werror -I "$run" "$scripts/p5-seat.c" "$run/fake-input.c" -lwayland-client -o "$run/p5-seat"
+    # Capture actual backend opener argv, without running a browser (even privately).
+    mkdir "$run/bin" "$run/replica" "$run/replica/island"
+    cp "$repo/island/anchor-client.py" "$run/replica/island/"
+    ln -s "$short" "$run/replica/.island-data-overlay"
+    # Keep both shared opener paths inside the private fixture.
+    printf '#!/bin/sh\n[ "$#" = 7 ] && [ "$6" = xdg-open ] || exit 99\nexec xdg-open "$7"\n' > "$run/bin/systemd-run"
+    printf '#!/bin/sh\n[ "$#" = 1 ] || exit 99\nprintf "%%s\\n" "$1" >> "$P5_LINK_LOG"\n' > "$run/bin/xdg-open"
+    chmod +x "$run/bin/"{systemd-run,xdg-open}
+    touch "$run/links.log"
+    anchor='{"output":"Virtual-1","panel":1,"widget":7,"native":true,"center":640,"top":0,"panelHeight":44,"left":0,"screenWidth":1280,"screenHeight":800,"screen":{"x":0,"y":0,"width":1280,"height":800},"pill":{"x":565,"y":4,"width":150,"height":36},"pillRadius":18}'
+    fixture_env=("PATH=$run/bin:/usr/bin:/bin" "P5_LINK_LOG=$run/links.log" "MONOLITH_TEST_ANCHOR_JSON=$anchor")
     /usr/bin/python3 -c 'import json, shlex, sys; print(json.dumps({"terminalCommand": shlex.join(["/bin/bash", "--noprofile", "--norc", sys.argv[1], "p5 configured argv"])}))' \
         "$scripts/p5-terminal-fixture.sh" > "$run/config/settings.json"
-    args=(--test-mode p5-terminal-full)
+    "${seat_env[@]}" "${fixture_env[@]}" "$app_bin" --test-instance --data-dir "$run/data" --ui island --test-mode p5-terminal-full > "$run/app.log" 2>&1 &
+else
+    "${seat_env[@]}" "$app_bin" --test-instance --data-dir "$run/data" --ui island --fixture-pty --test-mode p5-terminal > "$run/app.log" 2>&1 &
 fi
-"${seat_env[@]}" "$qml/target/debug/monolith-qml-island" --test-instance --data-dir "$run/data" --ui island "${args[@]}" > "$run/app.log" 2>&1 &
 app=$!
-log() { hermes-wait log "$run/app.log" "$1" 12; }
-probe() { "${seat_env[@]}" "$qml/probe/target/debug/monolith-qml-probe" "$@" > "$run/probe.log" 2>&1; }
+native_pin() {
+    hermes-wait file "$short/panel.sock" 12
+    "${seat_env[@]}" /usr/bin/python3 -I -S "$run/replica/island/anchor-client.py" pin 7 > "$run/pin.json"
+    /usr/bin/python3 -c 'import json, sys; assert json.load(open(sys.argv[1]))["online"]' "$run/pin.json"
+}
 log P5_READY
-probe --pointer-inject 'pill:640,18'
+if [[ $mode == RUNTIME-ONLY ]]; then probe --pointer-inject 'pill:640,18'; else native_pin; fi
 log 'P5_OPEN 1 [1-9][0-9]*'
-if [[ $mode == FULL ]]; then
+if [[ $mode != RUNTIME-ONLY ]]; then
     log P5_CUSTOM_ARGV_OK
-    log 'P5_CHILD [1-9][0-9]*'
+    log 'P5_CHILD session [1-9][0-9]* [1-9][0-9]*'
 fi
 first=$(grep -oE 'P5_PID [0-9]+' "$run/app.log" | cut -d' ' -f2)
 # Draft "echo p5draft" via actual seat keys, without Return.
@@ -78,44 +114,109 @@ log 'P5_CLOSED'
 log "P5_OPEN 2 $first"
 probe --key-inject '28'
 log 'P5_CAPTURES'
-if [[ $mode == FULL ]]; then
-    # Enter `stty size` and assert the kernel winsize matches the settled QML viewport.
+if [[ $mode != RUNTIME-ONLY ]]; then
     read -r rows cols < <(grep -oE 'P5_CAPTURES [0-9]+ [0-9]+' "$run/app.log" | cut -d' ' -f2-)
+    # stty size, then p5 (both typed on the private seat).
     probe --key-inject '31;20;20;21;57;31;23;44;18;28'
     log "P5_OUT .*${rows} ${cols}\\\\r\\\\n"
-    # Real keyboard again: `seq 200` must create history, not just PTY output.
-    probe --key-inject '31;18;16;57;3;11;11;28'
+    probe --key-inject '25;6;28'
+    log 'P5_COLORS_OK [0-9a-f/]+'
+    log 'P5_WIDTHS_OK'
+    cells() {
+        log "$1 [0-9 ]+"
+        read -r x y dx dy viewport_width viewport_height < <(grep -oE "$1 [0-9 ]+" "$run/app.log" | cut -d' ' -f2-)
+        read -r wx wy < <(/usr/bin/python3 -c 'import json,sys; b=json.load(open(sys.argv[1]))["bounds"]; print(b["x"], b["y"])' "$run/pin.json")
+        x=$((x + wx + 1)); y=$((y + wy + 1))
+    }
+    hit() {
+        probe --pointer-inject "cell:$((x + $2 * dx + dx / 3)),$((y + $1 * dy + dy / 2))"
+    }
+    link() { hermes-wait log "$run/links.log" "^https://example\\.invalid/$1$" 5; }
+    clipboard() { timeout 5 "${seat_env[@]}" wl-paste --no-newline; }
+    cells P5_LINK_CELLS
+    hit 0 2; link labelled
+    hit 1 8; link plain
+    hit 2 2 # File URL must not reach the opener.
+    seat_input drag "$x" "$((y + 3 * dy + dy / 2))" "$((x + 6 * dx))" "$((y + 3 * dy + dy / 2))"
+    seat_input chord 29 46 # Ctrl+C
+    [[ $(clipboard) == COPYME ]]
+    hit 3 10 # Clear selection. No-selection Ctrl+C must leave the clipboard alone.
+    seat_input chord 29 46
+    [[ $(clipboard) == COPYME ]]
+    seat_input chord 29 42 46 # Ctrl+Shift+C, observed as ETX by the PTY.
+    log P5_TUI_READY
+    hit 0 2 # App gets SGR mouse press/release instead of duplicate activation.
+    log P5_MOUSE_REPORT_OK
+    log P5_PASTE_READY
+    [[ $(clipboard) == 'P5 OSC 52 💾' ]]
+    seat_input chord 29 47 # Ctrl+V
+    log P5_CLIPBOARD_OK
+    log 'P5_RESIZE_BEGIN [0-9]+ [0-9]+'
+    log 'P5_RESIZED_GRID [0-9]+ [0-9]+'
+    new_size=$(grep -oE 'P5_RESIZED_GRID [0-9]+ [0-9]+' "$run/app.log" | cut -d' ' -f2-)
+    [[ $new_size != "$rows $cols" ]]
+    probe --key-inject '17' # w acknowledges the resize; peer observes SIGWINCH and kernel size.
+    log "P5_RESIZE_OK $new_size"
+    cells P5_HISTORY_CELLS
     log 'P5_SCROLLBACK [1-9][0-9]{2,}'
-    printf 'P5 settled PTY winsize %sx%s and scrollback growth: PASS\n' "$cols" "$rows"
+    # Drag the actual QML scrollbar thumb to the top, then activate an old OSC 8 cell.
+    seat_input drag "$((x + viewport_width + 3))" "$((y + viewport_height - 4))" "$((x + viewport_width + 3))" "$((y + 3))"
+    log 'P5_SCROLL_POS 0 [1-9][0-9]{2,}'
+    hit 0 3; link history
+    probe --key-inject '35' # h completes the PTY protocol probe.
+    log P5_PROTOCOL_OK
+    diff -u <(printf 'https://example.invalid/%s\n' labelled plain history) "$run/links.log"
+    read -r new_rows new_cols <<< "$new_size"
+    printf 'P5 native notch, OSC colours, emoji widths, links, clipboard, PTY resize %sx%s -> %sx%s, scrollback: PASS\n' "$cols" "$rows" "$new_cols" "$new_rows"
 fi
 # exit -> delayed respawn -> different PID. Then clean Qt shutdown with a live PTY.
 probe --key-inject '18;45;23;20;28'
 log 'P5_RESPAWN [1-9][0-9]*'
 second=$(grep -oE 'P5_PID [0-9]+' "$run/app.log" | tail -n 1 | cut -d' ' -f2)
 [[ $first != "$second" ]]
+if [[ $mode != RUNTIME-ONLY ]]; then
+    log 'P5_CHILD session '"$second"' [1-9][0-9]*'
+    log 'P5_CHILD group '"$second"' [1-9][0-9]*'
+fi
 probe --key-inject '18;46;35;24;57;25;6;31;35;22;20;32;24;17;49;28'
 log 'QML_TEST_DONE ok=true'
 wait "$app"
 app=
 [[ ! -d /proc/$second ]] || { printf 'PTY PID %s survived shutdown\n' "$second" >&2; exit 1; }
-if [[ $mode == FULL ]]; then
-    mapfile -t children < <(grep -oE 'P5_CHILD [1-9][0-9]*' "$run/app.log" | cut -d' ' -f2 | sort -u)
-    [[ ${#children[@]} == 2 ]]
-    for child in "${children[@]}"; do
-        [[ ! -d /proc/$child ]] || [[ $(ps -o stat= -p "$child") == Z* ]] || {
-            printf 'PTY descendant %s still running\n' "$child" >&2
-            exit 1
-        }
-    done
+if [[ $mode != RUNTIME-ONLY ]]; then
+    /usr/bin/python3 "$scripts/p5-processes.py" "$run"
     printf 'P5 configured argv and owned child cleanup: PASS\n'
 fi
 hermes-sheet sheet "$run/p5-sheet.png" p5-dark.png p5-light.png
-findmnt /run/user/1000/doc >/dev/null
 printf 'P5 seat draft, respawn %s -> %s, and PTY shutdown: PASS\n' "$first" "$second"
-if [[ $mode == FULL ]]; then
-    # Keep acceptance fail-closed while individual runtime probes are added.
-    printf '%s\n' 'GATE P5 FULL: INCOMPLETE — not all acceptance criteria are asserted' \
-        'UNVERIFIED: OSC colours, emoji widths, link activation, copy/paste, native-notch focus, live size changes, scrolling back to old content, rapid-exit cutoff' >&2
-    exit 1
+if [[ $mode != RUNTIME-ONLY ]]; then
+    # A separate private instance, with a genuinely failing configured command.
+    printf '%s\n' '{"terminalCommand":"/bin/bash -c '\''read -r _; exit 7'\''"}' > "$run/config/settings.json"
+    mv "$run/app.log" "$run/protocol.log"
+    "${seat_env[@]}" "${fixture_env[@]}" "$app_bin" --test-instance --data-dir "$run/data" --ui island --test-mode p5-terminal-rapid > "$run/app.log" 2>&1 &
+    app=$!
+    log P5_READY
+    native_pin
+    log 'P5_OPEN 1 [1-9][0-9]*'
+    probe --key-inject '28'
+    log 'P5_RESPAWN [1-9][0-9]*'
+    rapid_pids() { grep -oE '^qml: P5_PID [0-9]+' "$run/app.log" | cut -d' ' -f3; }
+    rapid_second=$(rapid_pids | tail -n 1)
+    probe --key-inject '28'
+    log 'P5_THIRD_RUN [1-9][0-9]*'
+    [[ $(rapid_pids | tail -n 1) != "$rapid_second" ]]
+    probe --key-inject '28'
+    log P5_CUTOFF
+    log 'QML_TEST_DONE ok=true'
+    wait "$app"
+    app=
+    [[ $(rapid_pids | sort -u | wc -l) == 3 ]]
+    while read -r pid; do [[ ! -d /proc/$pid ]]; done < <(rapid_pids)
+    printf 'P5 stops after three rapid exits: PASS\n'
 fi
-printf 'GATE P5 RUNTIME-ONLY: PASS (not full acceptance)\n'
+findmnt /run/user/1000/doc >/dev/null
+if [[ $mode == FULL ]]; then
+    printf 'GATE P5 FULL: PASS\n'
+else
+    printf 'GATE P5 %s: PASS (not full acceptance)\n' "$mode"
+fi

@@ -286,7 +286,7 @@ Item {
                                             width: 3
                                             height: bar.h
                                             radius: 2
-                                            color: Theme.text
+                                            color: Theme.accent
                                         }
                                         SequentialAnimation on h {
                                             running: bar.on && !Theme.reduce_motion && root.visible
@@ -470,7 +470,7 @@ Item {
                         Rectangle {
                             anchors.fill: parent
                             radius: width / 2
-                            color: tbtn.modelData.big ? (tmouse.containsMouse ? Qt.tint(Theme.accent, Qt.rgba(0, 0, 0, 0.12)) : Theme.accent) : (tmouse.containsMouse ? Theme.v_hover : "transparent")
+                            color: tbtn.modelData.big ? (tmouse.containsMouse ? Qt.tint(Theme.text, Qt.alpha(Theme.accent, 0.12)) : Theme.text) : (tmouse.containsMouse ? Theme.v_hover : "transparent")
                         }
                         FillGlyph {
                             anchors.centerIn: parent

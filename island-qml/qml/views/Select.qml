@@ -13,6 +13,8 @@ Item {
     property bool open: false
     // fit: shrink to the content like a bare .dropdown-trigger (the mixer's centred output picker).
     property bool fit: false
+    // .dropdown-icon: an optional 16px glyph before the value (the voice picker).
+    property string icon: ""
     signal picked(string value)
     readonly property string currentLabel: {
         for (const o of options) {
@@ -21,7 +23,7 @@ Item {
         }
         return placeholder;
     }
-    implicitWidth: fit ? 14 + valueText.implicitWidth + 6 + 14 + 10 : 200
+    implicitWidth: fit ? 14 + (icon !== "" ? 22 : 0) + valueText.implicitWidth + 6 + 14 + 10 : 200
     implicitHeight: 32 + (open ? list.height + 8 : 0)
 
     // 32px pill, padding 0 10px 0 14px, 13px/600 value, 14px chevron that turns over (200 ms) when open.
@@ -38,10 +40,18 @@ Item {
                 duration: 140
             }
         }
+        IslandIcon {
+            visible: root.icon !== ""
+            x: 14
+            anchors.verticalCenter: parent.verticalCenter
+            name: root.icon
+            size: 16
+            tintColor: Theme.text
+        }
         Text {
             id: valueText
             anchors.left: parent.left
-            anchors.leftMargin: 14
+            anchors.leftMargin: 14 + (root.icon !== "" ? 22 : 0)
             anchors.right: chevron.left
             anchors.rightMargin: 6
             anchors.verticalCenter: parent.verticalCenter

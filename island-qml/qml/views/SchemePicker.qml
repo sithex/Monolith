@@ -1,0 +1,263 @@
+pragma ComponentBehavior: Bound
+import QtQuick
+import QtQuick.Layouts
+import com.monolith.island 1.0
+import "./settings"
+
+ColumnLayout {
+    id: root
+
+    property string value: Theme.scheme_id
+    property var settings: ({})
+    property var recentColors: []
+    property Item anchorRoot: null
+
+    signal pickScheme(string schemeId)
+    signal patchSetting(var patchObj)
+    signal recentAdded(string hex)
+
+    spacing: 10
+    Layout.fillWidth: true
+
+    SettingsIpc { id: ipc }
+
+    readonly property var catalog: {
+        try {
+            const list = JSON.parse(Theme.schemes_json || "[]");
+            return Array.isArray(list) ? list : [];
+        } catch (e) {
+            return [];
+        }
+    }
+
+    readonly property var monolithSchemes: catalog.filter(function(s) { return s.group !== "community"; })
+    readonly property var communitySchemes: catalog.filter(function(s) { return s.group === "community"; })
+
+    readonly property var customSeeds: ({
+        accent: normalizeHexOr(settings && settings.customAccent, "#769bff"),
+        background: normalizeHexOr(settings && settings.customBackground, "#141418"),
+        text: normalizeHexOr(settings && settings.customText, "#f3f4f8")
+    })
+
+    function normalizeHexOr(val, fallback) {
+        let s = String(val || "").trim();
+        return /^#[0-9a-fA-F]{6}$/.test(s) ? s : fallback;
+    }
+
+    function dotsFor(scheme) {
+        if (scheme.id === "custom") {
+            return [customSeeds.background, customSeeds.accent, customSeeds.text];
+        }
+        if (scheme.id === "album") {
+            return [Theme.surface, Theme.accent, Theme.text];
+        }
+        return Array.isArray(scheme.dots) ? scheme.dots : [Theme.surface, Theme.accent, Theme.text];
+    }
+
+    function syncAfterPick(schemeId) {
+        // Update live palette and push notch_scheme_set + optional hermes_theme_sync.
+        Theme.select_scheme(schemeId);
+        root.pickScheme(schemeId);
+        ipc.invoke("appearance_set", { appearance: schemeId }, function(_ok, _data) {});
+        paletteSyncTimer.restart();
+    }
+
+    Timer {
+        id: paletteSyncTimer
+        interval: 220
+        repeat: false
+        onTriggered: {
+            let pal = {
+                schemeId: Theme.scheme_id,
+                background: Theme.background,
+                surface: Theme.surface,
+                raised: Theme.raised,
+                border: Theme.border,
+                dim: Theme.dim,
+                text: Theme.text,
+                primary: Theme.primary,
+                accent: Theme.accent,
+                error: Theme.error
+            };
+            ipc.invoke("notch_scheme_set", { palette: pal }, function(_ok, _d) {});
+            if (root.settings && root.settings.hermesThemeSync === true) {
+                ipc.invoke("hermes_theme_sync", { palette: pal }, function(_ok2, _d2) {});
+            }
+        }
+    }
+
+    component SchemeTile: Rectangle {
+        id: tile
+        required property var schemeObj
+        readonly property bool picked: root.value === schemeObj.id
+        readonly property var dotColors: root.dotsFor(schemeObj)
+
+        Layout.fillWidth: true
+        Layout.preferredHeight: 44
+        radius: 10
+        color: picked ? Theme.v_fill_hi : (tileArea.containsMouse ? Theme.v_fill_hi : Theme.v_fill)
+        border.width: picked ? 1.5 : 1
+        border.color: picked ? Theme.accent : Theme.v_stroke
+
+        RowLayout {
+            anchors.fill: parent
+            anchors.leftMargin: 8
+            anchors.rightMargin: 8
+            spacing: 6
+
+            Row {
+                spacing: -3
+                Repeater {
+                    model: tile.dotColors
+                    Rectangle {
+                        required property string modelData
+                        width: 10
+                        height: 10
+                        radius: 5
+                        color: modelData
+                        border.width: 1
+                        border.color: Theme.background
+                    }
+                }
+            }
+
+            ColumnLayout {
+                Layout.fillWidth: true
+                spacing: 0
+
+                Text {
+                    text: tile.schemeObj.label || tile.schemeObj.id
+                    color: Theme.text
+                    font.family: Theme.font_family
+                    font.pixelSize: 11
+                    font.weight: Font.DemiBold
+                    elide: Text.ElideRight
+                    Layout.fillWidth: true
+                }
+            }
+        }
+
+        MouseArea {
+            id: tileArea
+            anchors.fill: parent
+            hoverEnabled: true
+            cursorShape: Qt.PointingHandCursor
+            onClicked: root.syncAfterPick(tile.schemeObj.id)
+        }
+    }
+
+    GridLayout {
+        Layout.fillWidth: true
+        columns: 4
+        columnSpacing: 6
+        rowSpacing: 6
+
+        Repeater {
+            model: root.monolithSchemes
+            SchemeTile {
+                required property var modelData
+                schemeObj: modelData
+            }
+        }
+    }
+
+    Text {
+        visible: root.communitySchemes.length > 0
+        text: "COMMUNITY"
+        color: Theme.text_secondary
+        font.family: Theme.font_family
+        font.pixelSize: 11
+        font.weight: Font.DemiBold
+        font.letterSpacing: 0.8
+    }
+
+    GridLayout {
+        visible: root.communitySchemes.length > 0
+        Layout.fillWidth: true
+        columns: 4
+        columnSpacing: 6
+        rowSpacing: 6
+
+        Repeater {
+            model: root.communitySchemes
+            SchemeTile {
+                required property var modelData
+                schemeObj: modelData
+            }
+        }
+    }
+
+    // Custom 3-seed palette editor
+    Rectangle {
+        visible: root.value === "custom"
+        Layout.fillWidth: true
+        implicitHeight: customRow.implicitHeight + 16
+        radius: 10
+        color: Theme.v_fill
+        border.width: 1
+        border.color: Theme.v_stroke
+
+        RowLayout {
+            id: customRow
+            anchors.fill: parent
+            anchors.margins: 8
+            spacing: 10
+
+            Repeater {
+                model: [
+                    { key: "customAccent", label: "Accent", val: root.customSeeds.accent },
+                    { key: "customBackground", label: "Background", val: root.customSeeds.background },
+                    { key: "customText", label: "Text", val: root.customSeeds.text }
+                ]
+
+                RowLayout {
+                    id: seedRow
+                    required property var modelData
+                    spacing: 6
+                    Layout.fillWidth: true
+
+                    SettingsColorField {
+                        label: "Custom " + seedRow.modelData.label.toLowerCase() + " colour"
+                        value: seedRow.modelData.val
+                        fallback: seedRow.modelData.val
+                        allowClear: false
+                        recentColors: root.recentColors
+                        anchorRoot: root.anchorRoot
+                        onChangeColor: function(hex) {
+                            let p = {};
+                            p[seedRow.modelData.key] = hex;
+                            root.patchSetting(p);
+                            paletteSyncTimer.restart();
+                        }
+                        onRecentAdded: function(hex) { root.recentAdded(hex); }
+                    }
+
+                    ColumnLayout {
+                        spacing: 0
+                        Text {
+                            text: seedRow.modelData.label
+                            color: Theme.text
+                            font.family: Theme.font_family
+                            font.pixelSize: 11
+                        }
+                        Text {
+                            text: seedRow.modelData.val
+                            color: Theme.text_hint
+                            font.family: Theme.mono_family
+                            font.pixelSize: 10
+                        }
+                    }
+                }
+            }
+
+            SettingsButton {
+                text: "Reset"
+                variant: "quiet"
+                onClicked: {
+                    root.patchSetting({ customAccent: "", customBackground: "", customText: "" });
+                    paletteSyncTimer.restart();
+                }
+            }
+        }
+    }
+}

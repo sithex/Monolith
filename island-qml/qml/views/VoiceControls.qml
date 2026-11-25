@@ -1,0 +1,100 @@
+pragma ComponentBehavior: Bound
+import QtQuick
+import QtQuick.Layouts
+import com.monolith.island 1.0
+import "./settings"
+
+RowLayout {
+    id: root
+
+    property bool active: false
+    property Item anchorRoot: null
+
+    SettingsIpc { id: ipc }
+
+    property var panel: null
+    property bool busy: false
+    property int epoch: 0
+
+    readonly property bool shown: Shell.view === "terminal"
+    readonly property bool hasAnyControl: Boolean(panel && (panel.voicesAvailable || panel.muteAvailable))
+
+    visible: shown && hasAnyControl
+    spacing: 6
+
+    function refreshPanel() {
+        if (!active) return;
+        let at = epoch;
+        ipc.invoke("voice_panel", { op: { type: "refresh" } }, function(ok, data) {
+            if (!ok || at !== root.epoch) return;
+            if (data) root.panel = data;
+        });
+    }
+
+    function runOp(op) {
+        busy = true;
+        epoch += 1;
+        ipc.invoke("voice_panel", { op: op }, function(ok, data) {
+            root.busy = false;
+            if (ok && data) root.panel = data;
+        });
+    }
+
+    function voiceOptions() {
+        let list = (panel && Array.isArray(panel.choices)) ? panel.choices : [];
+        let out = [];
+        for (let i = 0; i < list.length; ++i) {
+            out.push({ value: list[i], label: list[i] });
+        }
+        return out;
+    }
+
+    Timer {
+        id: pollTimer
+        interval: 10000
+        repeat: true
+        running: root.active && ipc.bootstrapAllowed
+        triggeredOnStart: true
+        onTriggered: root.refreshPanel()
+    }
+
+    Component.onCompleted: if (active && ipc.bootstrapAllowed) refreshPanel()
+    onActiveChanged: if (active && ipc.bootstrapAllowed) refreshPanel()
+
+    SettingsDropdown {
+        visible: Boolean(root.panel && root.panel.voicesAvailable && Array.isArray(root.panel.choices) && root.panel.choices.length > 0)
+        Layout.preferredWidth: 148
+        value: (root.panel && root.panel.active) ? root.panel.active : ""
+        placeholder: "Voice…"
+        controlEnabled: !root.busy
+        options: root.voiceOptions()
+        onSelected: function(name) { root.runOp({ type: "select", name: name }); }
+    }
+
+    Rectangle {
+        visible: Boolean(root.panel && root.panel.muteAvailable)
+        Layout.preferredWidth: 28
+        Layout.preferredHeight: 28
+        radius: 14
+        color: muteArea.containsMouse ? Theme.v_hover : Theme.v_fill_soft
+        border.width: 1
+        border.color: (root.panel && root.panel.muted) ? Theme.error : Theme.border
+        opacity: root.busy ? 0.5 : 1.0
+
+        IslandIcon {
+            anchors.centerIn: parent
+            name: (root.panel && root.panel.muted) ? "volumeOff" : "volume"
+            size: 14
+            tintColor: (root.panel && root.panel.muted) ? Theme.error : Theme.text
+        }
+
+        MouseArea {
+            id: muteArea
+            anchors.fill: parent
+            hoverEnabled: true
+            enabled: !root.busy
+            cursorShape: enabled ? Qt.PointingHandCursor : Qt.ArrowCursor
+            onClicked: root.runOp({ type: "toggleMute" })
+        }
+    }
+}

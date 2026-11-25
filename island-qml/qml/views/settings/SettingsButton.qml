@@ -1,0 +1,66 @@
+pragma ComponentBehavior: Bound
+import QtQuick
+import com.monolith.island 1.0
+
+// Action button family matching island-tauri/ui/island/components/controls.css
+Rectangle {
+    id: root
+
+    property string text: ""
+    property string variant: "secondary" // "primary" | "secondary" | "quiet" | "danger"
+    property bool controlEnabled: true
+    property bool pressedHighlight: false
+    property real horizontalPadding: 12
+
+    signal clicked()
+
+    implicitWidth: labelText.implicitWidth + horizontalPadding * 2
+    implicitHeight: 28
+    radius: 6
+    opacity: controlEnabled ? 1.0 : 0.4
+    scale: btnMouse.pressed && controlEnabled && !Theme.reduce_motion ? 0.97 : 1.0
+
+    color: {
+        if (pressedHighlight) {
+            return Qt.tint(Theme.surface, Qt.rgba(Qt.color(Theme.accent).r, Qt.color(Theme.accent).g, Qt.color(Theme.accent).b, 0.18));
+        }
+        if (variant === "primary") {
+            return btnMouse.containsMouse && controlEnabled
+                ? Qt.lighter(Theme.accent, 1.08)
+                : Theme.accent;
+        }
+        if (variant === "danger") {
+            const e = Qt.color(Theme.error);
+            return Qt.rgba(e.r, e.g, e.b, btnMouse.containsMouse && controlEnabled ? 0.24 : 0.16);
+        }
+        if (variant === "quiet") {
+            return btnMouse.containsMouse && controlEnabled ? Theme.v_hover : "transparent";
+        }
+        return btnMouse.containsMouse && controlEnabled ? Theme.v_hover : Theme.v_fill_hi;
+    }
+
+    Text {
+        id: labelText
+        anchors.centerIn: parent
+        text: root.text
+        color: {
+            if (root.pressedHighlight) return Theme.accent;
+            if (root.variant === "primary") return Theme.is_light ? "#ffffff" : Theme.background;
+            if (root.variant === "danger") return Theme.error;
+            if (root.variant === "quiet") return btnMouse.containsMouse && root.controlEnabled ? Theme.text : Theme.text_secondary;
+            return Theme.text;
+        }
+        font.family: Theme.font_family
+        font.pixelSize: 13
+        font.weight: root.variant === "primary" ? Font.DemiBold : Font.Normal
+    }
+
+    MouseArea {
+        id: btnMouse
+        anchors.fill: parent
+        enabled: root.controlEnabled
+        hoverEnabled: true
+        cursorShape: root.controlEnabled ? Qt.PointingHandCursor : Qt.ArrowCursor
+        onClicked: root.clicked()
+    }
+}

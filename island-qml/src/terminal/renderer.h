@@ -22,6 +22,7 @@ public:
 signals:
     void ptyInput(const QString &data);
     void linkActivated(const QString &uri);
+    void selectionCopied();
 protected:
     void keyPressEvent(QKeyEvent *event) override;
     void mousePressEvent(QMouseEvent *event) override;

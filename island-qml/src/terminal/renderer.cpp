@@ -211,8 +211,12 @@ void MonolithTerminal::keyPressEvent(QKeyEvent *event) {
     const auto modifiers = event->modifiers() & (Qt::ControlModifier | Qt::ShiftModifier | Qt::AltModifier | Qt::MetaModifier);
     if (event->key() == Qt::Key_C && modifiers == Qt::ControlModifier) {
         if (!event->isAutoRepeat()) {
-            if (!screenWindow()->selectedText(true).isEmpty()) copyClipboard();
-            else if (appSelection) emit ptyInput(QString(QChar(3)));
+            if (!screenWindow()->selectedText(true).isEmpty()) {
+                copyClipboard();
+                emit selectionCopied();
+            } else if (appSelection) {
+                emit ptyInput(QString(QChar(3)));
+            }
             appSelection = false;
         }
     } else if (event->key() == Qt::Key_C && modifiers == (Qt::ControlModifier | Qt::ShiftModifier)) {

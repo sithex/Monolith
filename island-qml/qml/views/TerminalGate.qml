@@ -44,6 +44,10 @@ Item {
             console.log("P5_RESIZED_GRID", grid.height, grid.width);
     }
     onScrollPositionChanged: if (full && scrollback >= 100) console.log("P5_SCROLL_POS", scrollPosition, scrollback)
+    Connections {
+        target: gate.terminal
+        function onSelectionCopied() { if (gate.full) console.log("P5_COPIED"); }
+    }
 
     function logCells(label) {
         const origin = terminal.mapToItem(null, 0, 0);

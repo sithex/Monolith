@@ -29,6 +29,7 @@ Module {
         }
         Signal { name: "changedContentSizeSignal" }
         Signal { name: "scrollbarParamsChanged" }
+        Signal { name: "selectionCopied" }
         Signal { name: "ptyInput"; Parameter { name: "data"; type: "QString" } }
         Signal { name: "linkActivated"; Parameter { name: "uri"; type: "QString" } }
     }

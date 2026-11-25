@@ -13,14 +13,14 @@ P8Card {
     RowLayout {
         Layout.fillWidth: true
         P8Text { text: root.title; font.weight: Font.DemiBold; Layout.fillWidth: true }
-        P8Text { text: root.available ? (root.ratio * 100).toFixed(1) + "%" : root.loading ? "Sampling…" : "Unavailable"; font.weight: Font.DemiBold }
+        P8Text { text: root.available ? (root.ratio * 100).toFixed(1) + "%" : root.loading ? "Sampling…" : "Unavailable"; font.pixelSize: 22; font.weight: Font.DemiBold; font.features: ({ "tnum": 1 }) }
     }
     Rectangle {
         visible: root.available
         Layout.fillWidth: true
-        Layout.preferredHeight: 5
-        radius: 2.5
-        color: Theme.v_fill_hi
+        Layout.preferredHeight: 7
+        radius: 3.5
+        color: Theme.v_track
         Rectangle {
             width: parent.width * root.ratio
             height: parent.height
@@ -32,7 +32,8 @@ P8Card {
     P8Text {
         visible: root.hint.length > 0
         text: root.hint
-        muted: true
+        color: Theme.text_hint
+        font.pixelSize: 11
         Layout.fillWidth: true
         wrapMode: Text.Wrap
     }

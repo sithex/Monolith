@@ -126,7 +126,13 @@ var PROV_TIP = {
 // Glyph paths on the 16x16 viewBox (AgentLiveParts.tsx PATHS), flattened to SVG path data. `fill` = solid glyph.
 var GLYPHS = {
     claude: { fill: true, d: "m8 0 1.7 5.9L16 8l-6.3 1.7L8 16l-1.7-6.3L0 8l6.3-2.1Z" },
+    codex: { d: "m5 3-4 5 4 5m6-10 4 5-4 5M9.5 1 6.5 15" },
     now: { d: "M0 9h4l2-7 3 12 2-7 2 2h3" },
+    models: { d: "M5 3h6a2 2 0 0 1 2 2v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2ZM6 0v3m4-3v3m-4 10v3m4-3v3M0 6h3m-3 4h3m10-4h3m-3 4h3M6 6h4v4H6Z" },
+    project: { d: "M1 4h5l2 2h7v8H1Zm0 0V2h5l2 2h7v2" },
+    trend: { d: "M2 14V8h2v6m2 0V4h2v10m2 0V1h2v13m2 0V6h1v8" },
+    activity: { fill: true, d: "M2 1h2v3H2Zm5 0h2v3H7Zm5 0h2v3h-2ZM2 6h2v3H2Zm5 0h2v3H7Zm5 0h2v3h-2ZM2 11h2v3H2Zm5 0h2v3H7Zm5 0h2v3h-2Z" },
+    flame: { fill: true, d: "M8 1c1 4 5 5 5 9a5 5 0 0 1-10 0c0-2 1-4 3-5 0 3 1 3 1 3 2-3 1-5 1-7Z" },
     context: { d: "M3.5 3h9a2 2 0 0 1 2 2v6a2 2 0 0 1-2 2h-9a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2ZM4 6h5M4 8h8M4 10h3" },
     cache: { d: "M2 3.5a6 2 0 1 0 12 0a6 2 0 1 0-12 0M2 3.5v9c0 1.1 2.7 2 6 2s6-.9 6-2v-9M2 8c0 1.1 2.7 2 6 2s6-.9 6-2" },
     turn: { d: "M2 8a6 6 0 1 0 12 0a6 6 0 1 0-12 0M8 4.5V8l2.5 1.5" },

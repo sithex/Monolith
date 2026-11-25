@@ -58,8 +58,8 @@ ColumnLayout {
         visible: !root.historyPage
         Layout.fillWidth: true
         P8LiveHeader {
-            title: root.head.model ?? 'Hermes'; kind: 'claude'; tint: Theme.accent
-            P8LiveBadge { text: 'TEAM'; visible: !!root.head.team; tint: Theme.accent }
+            title: root.head.model ?? 'Hermes'; kind: 'claude'; tint: F.familyTint(root.head.family)
+            P8LiveBadge { text: 'TEAM'; visible: !!root.head.team; tint: F.GOLD }
             P8LiveDot { status: root.head.status ?? 'idle'; visible: !!root.head.status }
             P8Text { muted: true; text: root.head.status ? (F.STATUS_TEXT[root.head.status] ?? root.head.status) + (root.head.statusProv === 'estimate' ? ' (log)' : '') : '—' }
             P8Text { text: F.dur(root.now-root.head.turnStartedAt); visible: F.isNum(root.head.turnStartedAt) }

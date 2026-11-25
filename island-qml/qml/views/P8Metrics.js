@@ -2,10 +2,27 @@
 
 function bytes(value) {
     if (typeof value !== "number" || !Number.isFinite(value)) return "Unavailable";
-    const units = ["B", "KiB", "MiB", "GiB", "TiB"];
+    const units = ["B", "KB", "MB", "GB", "TB"];
+    let v = Math.max(0, value);
     let i = 0;
-    while (value >= 1024 && i < units.length - 1) { value /= 1024; i++; }
-    return value.toFixed(i > 0 && value < 10 ? 1 : 0) + " " + units[i];
+    while (v >= 1024 && i < units.length - 1) { v /= 1024; i++; }
+    return (i > 0 ? (Math.floor(v * 10) / 10).toFixed(1) : String(v)) + " " + units[i];
+}
+
+function costCpu(n) {
+    if (typeof n !== "number" || !Number.isFinite(n)) return "—";
+    return (n < 10 ? n.toFixed(1) : String(Math.round(n))) + "%";
+}
+
+function costMemory(b) {
+    if (typeof b !== "number" || !Number.isFinite(b) || b < 0) return "—";
+    const mb = b / (1024 * 1024);
+    return mb < 1024 ? Math.round(mb) + " MB" : (mb / 1024).toFixed(1) + " GB";
+}
+
+function costWakeups(n) {
+    if (typeof n !== "number" || !Number.isFinite(n)) return "—";
+    return (n < 100 ? n.toFixed(1) : String(Math.round(n))) + "/s";
 }
 
 function percent(value) {

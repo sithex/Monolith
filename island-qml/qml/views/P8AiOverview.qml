@@ -1,17 +1,28 @@
 pragma ComponentBehavior: Bound
 import QtQuick
+import QtQuick.Controls.Basic
 import QtQuick.Layouts
 import com.monolith.island 1.0
 import "P8AiModel.js" as Ai
+import "P8LiveFormat.js" as F
 
 ColumnLayout {
     id: root
     required property var projection
     required property string periodLabel
+    property var periodLabels: ['Today', '7 days', '30 days']
+    property int periodIndex: 0
     required property real now
     signal connectProvider(string provider)
+    signal selectPeriod(int index)
     spacing: 10
-    function tint(family) { return family === 'claude' ? Theme.error : family === 'codex' ? Theme.accent : Theme.text_secondary; }
+    function tint(family) { return family === 'claude' ? F.CLAUDE : family === 'codex' ? F.CODEX : Qt.alpha(Theme.text, 0.25); }
+    function clockStr(s) {
+        const sec = Math.max(0, Math.round(s || 0));
+        const m = Math.floor(sec / 60);
+        const h = Math.floor(m / 60);
+        return h + ':' + String(m % 60).padStart(2, '0');
+    }
     component Split: RowLayout {
         id: split
         required property var parts
@@ -31,24 +42,45 @@ ColumnLayout {
             }
         }
     }
-    component Shares: P8Card {
+    component Shares: P8LiveCard {
         id: shares
         required property string title
         required property var rows
+        property bool project: false
         readonly property real peak: Math.max(.001, ...rows.map(r => r.cost ?? 0))
         Layout.fillWidth: true
         Layout.preferredWidth: 1
         Layout.fillHeight: true
-        P8Text { text: shares.title; font.weight: Font.DemiBold }
-        P8Text { text: 'No recorded activity'; muted: true; visible: shares.rows.length === 0 }
+        Layout.minimumHeight: 96
+        P8LiveHeader { title: shares.title; kind: shares.project ? 'project' : 'models'; Layout.bottomMargin: 2 }
+        P8LiveText { text: 'No recorded activity'; hint: true; visible: shares.rows.length === 0; Layout.topMargin: 8 }
         Repeater {
             model: shares.rows
             RowLayout {
                 id: shareRow
                 required property var modelData
-                P8Text { text: shareRow.modelData.name; elide: Text.ElideRight; Layout.fillWidth: true }
-                P8LiveMeter { Layout.preferredWidth: 44; value: 100*(shareRow.modelData.cost ?? 0)/shares.peak; tint: root.tint(shareRow.modelData.family); barHeight: 4 }
-                P8Text { text: Ai.money(shareRow.modelData.cost); muted: true }
+                Layout.fillWidth: true
+                Layout.preferredHeight: 19
+                spacing: 6
+                P8LiveText { text: shareRow.modelData.name; elide: Text.ElideRight; Layout.fillWidth: true; Layout.preferredWidth: 1 }
+                Rectangle {
+                    Layout.preferredWidth: 44
+                    Layout.preferredHeight: 4
+                    radius: 2
+                    color: "transparent"
+                    Rectangle {
+                        width: Math.max(3, parent.width * (shareRow.modelData.cost ?? 0) / shares.peak)
+                        height: parent.height
+                        radius: 2
+                        color: shares.project ? Qt.alpha(Theme.text, 0.85) : root.tint(shareRow.modelData.family)
+                    }
+                }
+                P8LiveText {
+                    text: Ai.money(shareRow.modelData.cost)
+                    hint: true
+                    horizontalAlignment: Text.AlignRight
+                    Layout.minimumWidth: 40
+                }
             }
         }
     }
@@ -57,36 +89,56 @@ ColumnLayout {
         spacing: 10
         Repeater {
             model: root.projection.accounts
-            P8Card {
+            P8LiveCard {
                 id: provider
                 required property var modelData
+                readonly property color famTint: root.tint(modelData.family)
                 Layout.fillWidth: true
                 Layout.preferredWidth: 1
                 Layout.fillHeight: true
+                Layout.minimumHeight: 96
                 P8LiveHeader {
                     Layout.fillWidth: true
                     title: provider.modelData.name
                     kind: provider.modelData.family
-                    tint: root.tint(provider.modelData.family)
-                    P8LiveBadge { text: provider.modelData.plan ?? ''; visible: text !== '' }
+                    tint: provider.famTint
+                    P8LiveBadge { text: provider.modelData.plan ?? ''; visible: text !== ''; tint: provider.famTint }
+                    Rectangle {
+                        width: 5; height: 5; radius: 2.5
+                        color: provider.famTint
+                        visible: root.projection.running.some(r => r.family === provider.modelData.family)
+                    }
                 }
                 Repeater {
                     model: provider.modelData.windows
                     ColumnLayout {
                         id: limit
                         required property var modelData
+                        required property int index
+                        readonly property bool overPace: index > 0 && modelData.used !== null && modelData.pace !== null && modelData.used / 100 > modelData.pace
                         Layout.fillWidth: true
+                        Layout.topMargin: index > 0 ? 4 : 0
+                        spacing: 2
                         RowLayout {
                             Layout.fillWidth: true
-                            P8Text { text: limit.modelData.label; Layout.fillWidth: true }
-                            P8Text { text: '⟳ ' + Ai.resetTime(limit.modelData.reset, root.now); muted: true }
-                            P8Text { text: limit.modelData.used === null ? '—' : Math.round(limit.modelData.used)+'%' }
+                            spacing: 4
+                            P8LiveText { text: limit.modelData.label }
+                            P8LiveText { text: '⟳ ' + Ai.resetTime(limit.modelData.reset, root.now); hint: true }
+                            Item { Layout.fillWidth: true }
+                            P8Text {
+                                text: limit.modelData.used === null ? '—' : Math.round(limit.modelData.used)+'%'
+                                font.pixelSize: 13
+                                font.weight: Font.DemiBold
+                                font.features: ({ "tnum": 1 })
+                                color: limit.overPace ? F.AMBER : Theme.text
+                            }
                         }
                         P8LiveMeter {
                             Layout.fillWidth: true
+                            barHeight: 9
                             value: limit.modelData.used ?? 0
                             pace: limit.modelData.pace === null ? -1 : limit.modelData.pace*100
-                            tint: root.tint(provider.modelData.family)
+                            tint: limit.overPace ? F.AMBER : provider.famTint
                             label: provider.modelData.name + ' ' + limit.modelData.label + ' usage'
                         }
                     }
@@ -94,7 +146,7 @@ ColumnLayout {
                 RowLayout {
                     visible: provider.modelData.windows.length === 0
                     Layout.fillWidth: true
-                    P8Text { text: 'Not connected'; muted: true; Layout.fillWidth: true }
+                    P8LiveText { text: 'Not connected'; hint: true; Layout.fillWidth: true }
                     P8Button { text: 'Sign in'; onClicked: root.connectProvider(provider.modelData.id) }
                 }
             }
@@ -103,74 +155,137 @@ ColumnLayout {
     RowLayout {
         Layout.fillWidth: true
         spacing: 10
-        P8Card {
-            Layout.fillWidth: true; Layout.fillHeight: true; Layout.preferredWidth: 1
-            P8LiveHeader { title: 'Spending'; kind: 'spend' }
-            RowLayout {
-                P8Text { text: (root.projection.partial && root.projection.cost !== null ? '≥ ' : '') + Ai.money(root.projection.cost); font.pixelSize: 27; font.weight: Font.DemiBold }
-                P8Text { text: 'API value'; muted: true; Layout.fillWidth: true }
+        P8LiveCard {
+            Layout.fillWidth: true; Layout.fillHeight: true; Layout.preferredWidth: 1; Layout.minimumHeight: 96
+            P8LiveHeader {
+                title: 'Spending'; kind: 'spend'
+                Rectangle {
+                    implicitWidth: perRow.implicitWidth + 16
+                    implicitHeight: 20
+                    radius: 10
+                    color: perMa.containsMouse ? Theme.v_hover : Theme.v_fill_hi
+                    RowLayout {
+                        id: perRow
+                        anchors.centerIn: parent
+                        spacing: 6
+                        P8LiveText { text: root.periodLabel; color: Theme.text }
+                        P8LiveText { text: '▾'; hint: true }
+                    }
+                    MouseArea {
+                        id: perMa
+                        anchors.fill: parent
+                        hoverEnabled: true
+                        cursorShape: Qt.PointingHandCursor
+                        onClicked: spendMenu.popup()
+                    }
+                    Menu {
+                        id: spendMenu
+                        Repeater {
+                            model: root.periodLabels
+                            MenuItem {
+                                required property string modelData
+                                required property int index
+                                text: modelData
+                                onTriggered: root.selectPeriod(index)
+                            }
+                        }
+                    }
+                }
             }
-            Split { Layout.fillWidth: true; Layout.preferredHeight: 6; parts: root.projection.split }
-            P8Text { Layout.fillWidth: true; wrapMode: Text.Wrap; muted: true; text: Ai.tokens(root.projection.tokens) + ' tokens' + (root.projection.cache === null ? '' : ' · '+Math.round(root.projection.cache*100)+'% from cache') }
+            RowLayout {
+                spacing: 6
+                P8Text {
+                    text: (root.projection.partial && root.projection.cost !== null ? '≥ ' : '') + Ai.money(root.projection.cost)
+                    font.pixelSize: 22; font.weight: Font.DemiBold; font.features: ({ "tnum": 1 })
+                }
+                P8LiveText { text: 'API value'; hint: true; Layout.fillWidth: true }
+            }
+            Rectangle {
+                Layout.fillWidth: true
+                Layout.preferredHeight: 4
+                Layout.topMargin: 4
+                Layout.bottomMargin: 4
+                radius: 2
+                color: Qt.rgba(1, 1, 1, 0.08)
+                Split { anchors.fill: parent; parts: root.projection.split }
+            }
+            P8LiveText { Layout.fillWidth: true; elide: Text.ElideRight; hint: true; text: Ai.tokens(root.projection.tokens) + ' tokens' + (root.projection.cache === null ? '' : ' · '+Math.round(root.projection.cache*100)+'% from cache') }
         }
-        P8Card {
-            Layout.fillWidth: true; Layout.fillHeight: true; Layout.preferredWidth: 1
+        P8LiveCard {
+            Layout.fillWidth: true; Layout.fillHeight: true; Layout.preferredWidth: 1; Layout.minimumHeight: 96
             P8LiveHeader {
                 Layout.fillWidth: true
                 title: 'Now'; kind: 'now'
-                P8Text { text: '+' + (root.projection.running.length - 2); visible: root.projection.running.length > 2; muted: true }
-                P8LiveDot { status: 'running'; visible: root.projection.running.length > 0 }
+                P8LiveText { text: '+' + (root.projection.running.length - 2); visible: root.projection.running.length > 2; hint: true }
+                Rectangle {
+                    width: 5; height: 5; radius: 2.5
+                    visible: root.projection.running.length > 0
+                    color: root.projection.running.length > 0 ? root.tint(root.projection.running[0].family) : F.CLAUDE
+                }
             }
-            P8Text { text: 'No active sessions'; muted: true; visible: root.projection.running.length === 0 }
+            P8LiveText { text: 'No active sessions'; hint: true; visible: root.projection.running.length === 0; Layout.topMargin: 8 }
             Repeater {
                 model: root.projection.running.slice(0,2)
                 ColumnLayout {
                     id: run
                     required property var modelData
+                    required property int index
                     Layout.fillWidth: true
+                    Layout.topMargin: index > 0 ? 4 : 0
+                    spacing: 1
                     RowLayout {
                         Layout.fillWidth: true
-                        P8Text { text: run.modelData.project; elide: Text.ElideRight; Layout.fillWidth: true; font.weight: Font.DemiBold }
-                        P8Text { text: Ai.duration(Math.max(0, root.now/1000-run.modelData.start)); color: root.tint(run.modelData.family) }
+                        spacing: 4
+                        P8LiveGlyph { kind: run.modelData.family; tint: root.tint(run.modelData.family); implicitWidth: 9; implicitHeight: 9 }
+                        P8LiveText { text: run.modelData.project; elide: Text.ElideRight; Layout.fillWidth: true; font.weight: Font.DemiBold }
+                        P8LiveText { text: root.clockStr(Math.max(0, root.now/1000 - run.modelData.start)); color: root.tint(run.modelData.family) }
                     }
-                    P8Text { Layout.fillWidth: true; elide: Text.ElideRight; muted: true; text: run.modelData.model + ' · ' + Ai.tokens(run.modelData.output) + ' written · ' + Ai.money(run.modelData.cost) }
+                    P8LiveText { Layout.fillWidth: true; elide: Text.ElideRight; hint: true; text: run.modelData.model + ' · ' + Ai.tokens(run.modelData.output) + ' written · ' + Ai.money(run.modelData.cost) }
                 }
             }
         }
     }
-    P8Card {
+    P8LiveCard {
         id: trend
         Layout.fillWidth: true
+        Layout.minimumHeight: 118
         readonly property real peak: Math.max(.001, ...root.projection.buckets.map(b => b.cost ?? 0))
         P8LiveHeader {
             Layout.fillWidth: true
-            title: 'Trend'; kind: 'turn'
-            P8Text { text: root.periodLabel + ' · ' + Ai.money(root.projection.cost); muted: true }
+            title: 'Trend'; kind: 'trend'
+            P8LiveText { text: root.periodLabel + ' · ' + Ai.money(root.projection.cost); hint: true }
         }
-        P8Text { text: 'Trend unavailable'; muted: true; visible: root.projection.buckets.length === 0 }
+        P8LiveText { text: 'Trend unavailable'; hint: true; visible: root.projection.buckets.length === 0; Layout.topMargin: 8 }
         RowLayout {
-            spacing: 2
+            spacing: 4
             visible: root.projection.buckets.length > 0
             Layout.fillWidth: true
-            Layout.preferredHeight: 72
+            Layout.preferredHeight: 59
             Repeater {
                 model: root.projection.buckets
                 Item {
                     id: slot
                     required property var modelData
                     Layout.fillWidth: true; Layout.preferredWidth: 1; Layout.fillHeight: true
-                    ColumnLayout {
-                        spacing: 0
+                    Rectangle {
                         anchors.bottom: parent.bottom
                         width: parent.width
                         height: Math.max(2, parent.height*(slot.modelData.cost ?? 0)/trend.peak)
-                        Repeater {
-                            model: slot.modelData.parts
-                            Rectangle {
-                                required property var modelData
-                                required property int index
-                                color: root.tint(['claude','codex','other'][index]); visible: modelData > 0
-                                Layout.fillWidth: true; Layout.fillHeight: true; Layout.preferredHeight: modelData ?? 0
+                        radius: 3
+                        color: Qt.rgba(1, 1, 1, 0.12)
+                        clip: true
+                        ColumnLayout {
+                            spacing: 0
+                            anchors.fill: parent
+                            Repeater {
+                                model: [{ fam: 'claude', idx: 0 }, { fam: 'codex', idx: 1 }, { fam: 'other', idx: 2 }]
+                                Rectangle {
+                                    required property var modelData
+                                    readonly property real partVal: slot.modelData.parts?.[modelData.idx] ?? 0
+                                    color: root.tint(modelData.fam)
+                                    visible: partVal > 0
+                                    Layout.fillWidth: true; Layout.fillHeight: true; Layout.preferredHeight: partVal
+                                }
                             }
                         }
                     }
@@ -180,49 +295,70 @@ ColumnLayout {
         }
         RowLayout {
             Layout.fillWidth: true
+            Layout.topMargin: 4
             visible: root.projection.buckets.length > 0
             Repeater {
                 model: root.periodLabel === 'Today' ? ['12 AM','12 PM','11 PM'] : [0, Math.floor(root.projection.buckets.length/2), root.projection.buckets.length-1].map(i => root.projection.buckets[i]?.key ?? '')
-                P8Text { required property var modelData; required property int index; Layout.fillWidth: true; horizontalAlignment: [Text.AlignLeft,Text.AlignHCenter,Text.AlignRight][index]; muted: true; text: String(modelData) }
+                P8LiveText { required property var modelData; required property int index; Layout.fillWidth: true; horizontalAlignment: [Text.AlignLeft,Text.AlignHCenter,Text.AlignRight][index]; hint: true; text: String(modelData) }
             }
         }
     }
     RowLayout {
         Layout.fillWidth: true
         spacing: 10
-        Shares { title: 'Models'; rows: root.projection.models }
-        Shares { title: 'Projects'; rows: root.projection.projects }
+        Shares { title: 'Models'; rows: root.projection.models; project: false }
+        Shares { title: 'Projects'; rows: root.projection.projects; project: true }
     }
-    P8Card {
+    P8LiveCard {
         Layout.fillWidth: true
-        P8LiveHeader { title: 'Activity'; kind: 'calendar' }
+        Layout.minimumHeight: 118
+        P8LiveHeader { title: 'Activity'; kind: 'activity'
+            RowLayout {
+                visible: root.projection.streak !== null && root.projection.streak !== undefined
+                spacing: 2
+                P8LiveGlyph { kind: 'flame'; tint: F.AMBER; implicitWidth: 10; implicitHeight: 10 }
+                P8LiveText { text: String(root.projection.streak ?? ''); color: F.AMBER }
+            }
+        }
         RowLayout {
             Layout.fillWidth: true
+            Layout.leftMargin: 10
+            spacing: 14
             GridLayout {
                 id: grid
                 flow: GridLayout.TopToBottom
                 rows: 7
-                rowSpacing: 3; columnSpacing: 3
+                rowSpacing: 4; columnSpacing: 4
                 readonly property real peak: Math.max(.001, ...root.projection.days.map(b => b.cost ?? 0))
                 Repeater {
                     model: root.projection.days.slice(-91)
                     Rectangle {
                         required property var modelData
-                        Layout.preferredWidth: 11; Layout.preferredHeight: 11
+                        Layout.preferredWidth: 8; Layout.preferredHeight: 8
                         radius: 2
-                        color: modelData.cost > 0 ? Theme.accent : Theme.v_fill_hi
-                        opacity: modelData.cost > 0 ? .22 + .78*Math.sqrt(modelData.cost/grid.peak) : 1
+                        color: modelData.cost > 0 ? (Theme.is_light ? Theme.accent : "#ffffff") : (Theme.is_light ? Theme.v_fill_hi : Qt.rgba(1, 1, 1, 0.065))
+                        opacity: modelData.cost > 0 ? .15 + .8*Math.sqrt(modelData.cost/grid.peak) : 1
                         Accessible.name: String(modelData.key) + ' · ' + Ai.money(modelData.cost) + ' · ' + modelData.sessions + ' sessions'
                     }
                 }
             }
             ColumnLayout {
                 Layout.fillWidth: true
-                P8Text { text: Ai.money(root.projection.total,0) + ' · 13 weeks'; font.weight: Font.DemiBold }
-                P8Text { text: 'Active days: ' + (root.projection.activeDays ?? '—') + ' · Streak: ' + (root.projection.streak ?? '—'); muted: true }
-                P8Text { text: 'Busiest day: ' + root.projection.busiest; muted: true }
+                spacing: 2
+                P8Text { text: Ai.money(root.projection.total,0); font.pixelSize: 18; font.weight: Font.DemiBold; font.features: ({ "tnum": 1 }) }
+                P8LiveText { text: '13 weeks'; hint: true; Layout.bottomMargin: 6 }
+                RowLayout {
+                    Layout.fillWidth: true
+                    P8LiveText { text: 'Active days'; hint: true; Layout.fillWidth: true }
+                    P8LiveText { text: String(root.projection.activeDays ?? '—') }
+                }
+                RowLayout {
+                    Layout.fillWidth: true
+                    P8LiveText { text: 'Busiest day'; hint: true; Layout.fillWidth: true }
+                    P8LiveText { text: root.projection.busiest }
+                }
             }
         }
     }
-    P8Text { Layout.fillWidth: true; wrapMode: Text.Wrap; muted: true; text: 'API-equivalent estimates, not subscription charges. ' + (root.projection.cohort ? 'Session-start cohorts, not per-call calendar spend.' : 'Local accounting unavailable.') }
+    P8LiveText { Layout.fillWidth: true; Layout.leftMargin: 4; Layout.rightMargin: 4; wrapMode: Text.Wrap; hint: true; opacity: 0.7; text: 'API-equivalent estimates, not subscription charges. ' + (root.projection.cohort ? 'Session-start cohorts, not per-call calendar spend.' : 'Local accounting unavailable.') }
 }

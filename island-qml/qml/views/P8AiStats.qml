@@ -22,7 +22,7 @@ ColumnLayout {
     readonly property var insights: Ai.insights(usageData, periods[periodIndex])
     readonly property bool usagePolling: usagePoll.active
     signal failure(string message)
-    spacing: 10
+    spacing: 8
     P8Poll {
         id: usagePoll
         active: root.active && root.usage && Backend.test_mode === ''
@@ -32,19 +32,87 @@ ColumnLayout {
     }
     P8LiveCall { id: bridge }
     Timer { interval: 1000; running: root.active; repeat: true; onTriggered: root.now = Date.now() }
-    RowLayout {
-        Layout.alignment: Qt.AlignHCenter
-        P8Button { text: 'Live'; selected: !root.usage; onClicked: root.usage = false }
-        P8Button { text: 'Usage'; selected: root.usage; onClicked: root.usage = true }
+    Rectangle {
+        Layout.alignment: Qt.AlignLeft
+        implicitWidth: topTabsRow.implicitWidth + 4
+        implicitHeight: 28
+        radius: 10
+        color: Theme.v_fill
+        RowLayout {
+            id: topTabsRow
+            anchors.fill: parent
+            anchors.margins: 2
+            spacing: 2
+            Repeater {
+                model: [{ label: 'Live', u: false }, { label: 'Usage', u: true }]
+                Rectangle {
+                    id: topTab
+                    required property var modelData
+                    readonly property bool sel: root.usage === modelData.u
+                    Layout.preferredWidth: topTabTxt.implicitWidth + 20
+                    Layout.fillHeight: true
+                    radius: 8
+                    color: sel ? Theme.v_fill_hi : (topTabMa.containsMouse ? Theme.v_hover : "transparent")
+                    P8Text {
+                        id: topTabTxt
+                        anchors.centerIn: parent
+                        text: topTab.modelData.label
+                        color: topTab.sel ? Theme.text : Theme.text_secondary
+                    }
+                    MouseArea {
+                        id: topTabMa
+                        anchors.fill: parent
+                        hoverEnabled: true
+                        cursorShape: Qt.PointingHandCursor
+                        onClicked: root.usage = topTab.modelData.u
+                    }
+                }
+            }
+        }
     }
     RowLayout {
         visible: root.usage
         Layout.fillWidth: true
+        spacing: 8
+        Rectangle {
+            implicitWidth: subTabsRow.implicitWidth + 4
+            implicitHeight: 28
+            radius: 10
+            color: Theme.v_fill
+            RowLayout {
+                id: subTabsRow
+                anchors.fill: parent
+                anchors.margins: 2
+                spacing: 2
+                Repeater {
+                    model: [{ label: 'Overview', s: false }, { label: 'Sessions', s: true }]
+                    Rectangle {
+                        id: subTab
+                        required property var modelData
+                        readonly property bool sel: root.sessions === modelData.s
+                        Layout.preferredWidth: subTabTxt.implicitWidth + 20
+                        Layout.fillHeight: true
+                        radius: 8
+                        color: sel ? Theme.v_fill_hi : (subTabMa.containsMouse ? Theme.v_hover : "transparent")
+                        P8Text {
+                            id: subTabTxt
+                            anchors.centerIn: parent
+                            text: subTab.modelData.label
+                            color: subTab.sel ? Theme.text : Theme.text_secondary
+                        }
+                        MouseArea {
+                            id: subTabMa
+                            anchors.fill: parent
+                            hoverEnabled: true
+                            cursorShape: Qt.PointingHandCursor
+                            onClicked: root.sessions = subTab.modelData.s
+                        }
+                    }
+                }
+            }
+        }
         Item { Layout.fillWidth: true }
-        P8Button { text: 'Overview'; selected: !root.sessions; onClicked: root.sessions = false }
-        P8Button { text: 'Sessions'; selected: root.sessions; onClicked: root.sessions = true }
-        Item { Layout.fillWidth: true }
-        P8Button { text: root.periodLabels[root.periodIndex] + ' ▾'; onClicked: periodMenu.popup()
+        P8Button { visible: root.sessions; text: root.periodLabels[root.periodIndex] + ' ▾'; onClicked: periodMenu.popup()
             Menu {
                 id: periodMenu
                 Repeater {
@@ -85,7 +153,10 @@ ColumnLayout {
                 sourceComponent: P8AiOverview {
                     projection: root.dashboard
                     periodLabel: root.periodLabels[root.periodIndex]
+                    periodLabels: root.periodLabels
+                    periodIndex: root.periodIndex
                     now: root.now
+                    onSelectPeriod: i => root.periodIndex = i
                     onConnectProvider: provider => bridge.call('ai_connect', {provider}).then(result => {
                         root.notice = result.launched ? 'Complete sign-in in the secure Hermes terminal. Launch does not prove sign-in.' : result.error ?? 'Sign-in unavailable';
                     }, error => root.failure(String(error)))

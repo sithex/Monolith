@@ -22,7 +22,7 @@ Item {
     required property var win
 
     property var plan: null
-    property var states: []
+    property var captureStates: []
     property int index: -1
     property string phase: "boot"
     property int ticks: 0
@@ -413,13 +413,13 @@ Item {
     // ---- state machine ----------------------------------------------------------------------------------
     function advance() {
         index += 1;
-        if (index >= states.length) {
+        if (index >= captureStates.length) {
             phase = "measure";
             ticks = 0;
             measure.begin();
             return;
         }
-        cur = states[index];
+        cur = captureStates[index];
         resetScene();
         if (cur.id === "morph") {
             phase = "morph-start";
@@ -708,7 +708,7 @@ Item {
             fail("plan unreadable (QML_XHR_ALLOW_FILE_READ=1 and parity-plan.json in cwd)");
             return;
         }
-        states = plan.states;
+        captureStates = plan.states;
         tick.start();
     }
 }

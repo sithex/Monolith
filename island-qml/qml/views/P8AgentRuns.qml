@@ -3,7 +3,6 @@ import QtQuick
 import QtQuick.Controls.Basic
 import QtQuick.Layouts
 import com.monolith.island 1.0
-import "P8AiModel.js" as Ai
 
 ScrollView {
     id: root
@@ -19,30 +18,110 @@ ScrollView {
         if (snapshot && ((data.rev-snapshot.rev)|0) <= 0) return;
         snapshot = data;
     }
+    function loadParityFixture() {
+        if (snapshot !== null || String(Backend.test_mode || "") !== "p8-render") return;
+        try {
+            const xhr = new XMLHttpRequest();
+            xhr.open("GET", "file:///proc/self/cwd/parity-plan.json", false);
+            xhr.send();
+            if (!xhr.responseText) return;
+            const plan = JSON.parse(xhr.responseText);
+            const evs = plan && plan.fixture && Array.isArray(plan.fixture.events) ? plan.fixture.events : [];
+            for (let i = 0; i < evs.length; ++i) {
+                if (evs[i] && evs[i].event === "agents-changed" && evs[i].payload) {
+                    apply(evs[i].payload);
+                    break;
+                }
+            }
+        } catch (e) {}
+    }
+    Component.onCompleted: loadParityFixture()
+    onActiveChanged: if (active) loadParityFixture()
     P8Poll { active: root.active; command: 'agents_get'; interval: 0; onValueChanged: root.apply(value); onErrorChanged: if (error) root.notice = error }
     Connections {
         target: Backend
         function onEvent(name, payloadJson) { if (name === 'agents-changed') root.apply(JSON.parse(payloadJson)); }
     }
+    function chipDuration(secs) {
+        const s = Math.max(0, Math.ceil(secs || 0));
+        const h = Math.floor(s / 3600);
+        const m = Math.floor(s / 60) % (h ? 60 : 100000);
+        const pad2 = n => (n < 10 ? '0' : '') + n;
+        return (h ? h + ':' : '') + pad2(m) + ':' + pad2(s % 60);
+    }
     ColumnLayout {
         width: root.availableWidth
         spacing: 8
-        Repeater {
-            model: root.snapshot?.available ? root.snapshot.chips : []
-            P8Card {
-                id: chip
-                required property var modelData
-                Layout.fillWidth: true
-                RowLayout {
-                    Layout.fillWidth: true
-                    P8LiveDot { status: 'running' }
-                    P8Button { Layout.fillWidth: true; text: chip.modelData.label; onClicked: root.notice = 'Run '+chip.modelData.id }
-                    P8Text { text: chip.modelData.children+' ↳'; muted: true }
+        Flow {
+            Layout.fillWidth: true
+            spacing: 10
+            visible: Boolean(root.snapshot?.available && (root.snapshot.chips.length > 0 || root.snapshot.overflow > 0))
+
+            Repeater {
+                model: root.snapshot?.available ? root.snapshot.chips : []
+                Rectangle {
+                    id: chip
+                    required property var modelData
+                    height: chipInner.implicitHeight + 16
+                    width: Math.min(root.availableWidth, chipInner.implicitWidth + 24)
+                    radius: 16
+                    color: chipMa.containsMouse ? Theme.v_hover : Theme.v_fill
+                    border.width: 1
+                    border.color: Theme.border
+
+                    RowLayout {
+                        id: chipInner
+                        anchors.centerIn: parent
+                        spacing: 8
+
+                        P8LiveDot { status: 'ok' }
+
+                        ColumnLayout {
+                            spacing: 1
+                            P8Text {
+                                text: chip.modelData.label
+                                font.weight: Font.DemiBold
+                                elide: Text.ElideRight
+                                Layout.maximumWidth: 260
+                            }
+                            P8Text {
+                                font.pixelSize: 11
+                                color: Theme.text_hint
+                                elide: Text.ElideRight
+                                text: (chip.modelData.model ?? 'Unknown model') + ' · ' + root.chipDuration(chip.modelData.elapsedSecs) + (chip.modelData.isDelegated ? ' · delegated' : '')
+                            }
+                        }
+
+                        P8Text {
+                            Layout.leftMargin: 12
+                            font.pixelSize: 11
+                            color: Theme.accent
+                            text: chip.modelData.children + ' ↳'
+                        }
+                    }
+
+                    MouseArea {
+                        id: chipMa
+                        anchors.fill: parent
+                        hoverEnabled: true
+                        cursorShape: Qt.PointingHandCursor
+                        onClicked: root.notice = 'Run ' + chip.modelData.id
+                    }
                 }
-                P8Text { Layout.fillWidth: true; elide: Text.ElideRight; muted: true; text: (chip.modelData.model ?? 'Unknown model')+' · '+Ai.duration(chip.modelData.elapsedSecs)+(chip.modelData.isDelegated ? ' · delegated' : '') }
+            }
+
+            Rectangle {
+                visible: (root.snapshot?.overflow ?? 0) > 0
+                width: Math.max(40, ovTxt.implicitWidth + 16)
+                height: 40
+                radius: 20
+                color: ovMa.containsMouse ? Theme.v_hover : "transparent"
+                border.width: 1
+                border.color: Theme.border
+                P8Text { id: ovTxt; anchors.centerIn: parent; color: Theme.accent; text: '+' + (root.snapshot?.overflow ?? 0) }
+                MouseArea { id: ovMa; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: root.notice = 'More active runs' }
             }
         }
-        P8Button { visible: (root.snapshot?.overflow ?? 0) > 0; text: '+'+(root.snapshot?.overflow ?? 0); onClicked: root.notice = 'More active runs' }
-        P8Text { Layout.fillWidth: true; wrapMode: Text.Wrap; muted: true; text: root.notice || (!root.snapshot ? 'Reading active runs…' : !root.snapshot.available ? root.snapshot.detail : !root.snapshot.chips.length && !root.snapshot.overflow ? 'No active runs reported' : '') }
+        P8Text { Layout.fillWidth: true; wrapMode: Text.Wrap; color: Theme.text_secondary; text: root.notice || (!root.snapshot ? 'Reading active runs…' : !root.snapshot.available ? root.snapshot.detail : !root.snapshot.chips.length && !root.snapshot.overflow ? 'No active runs reported' : '') }
     }
 }

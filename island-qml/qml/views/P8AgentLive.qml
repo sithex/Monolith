@@ -55,19 +55,49 @@ ColumnLayout {
         P8LiveKv { visible: metric.rows.length > 0; entries: metric.rows }
     }
     P8LiveCard {
-        visible: !root.historyPage
+        visible: !root.historyPage && (!root.snapshot || root.hasSession)
         Layout.fillWidth: true
         P8LiveHeader {
-            title: root.head.model ?? 'Hermes'; kind: 'claude'; tint: Theme.accent
-            P8LiveBadge { text: 'TEAM'; visible: !!root.head.team; tint: Theme.accent }
+            title: root.head.model ?? 'Hermes'; kind: 'claude'; tint: F.familyTint(root.head.family)
+            P8LiveBadge { text: 'TEAM'; visible: !!root.head.team; tint: F.GOLD }
             P8LiveDot { status: root.head.status ?? 'idle'; visible: !!root.head.status }
             P8Text { muted: true; text: root.head.status ? (F.STATUS_TEXT[root.head.status] ?? root.head.status) + (root.head.statusProv === 'estimate' ? ' (log)' : '') : '—' }
             P8Text { text: F.dur(root.now-root.head.turnStartedAt); visible: F.isNum(root.head.turnStartedAt) }
         }
         RowLayout {
             Layout.fillWidth: true
-            P8Text { text: root.head.title ?? (root.hasSession ? 'Untitled session' : root.snapshot ? 'No live Hermes session found' : 'Reading Hermes activity…'); Layout.fillWidth: true; elide: Text.ElideRight }
+            P8Text { text: root.head.title ?? (root.hasSession ? 'Untitled session' : 'Reading Hermes activity…'); Layout.fillWidth: true; elide: Text.ElideRight }
             P8LiveLink { text: (root.v.who?.short ?? '')+' ⧉'; visible: !!root.v.who?.id; Accessible.name: 'Copy Hermes session ID for /resume'; onClicked: root.copy(root.v.who?.id) }
+        }
+    }
+    P8LiveCard {
+        visible: !root.historyPage && Boolean(root.snapshot) && !root.hasSession
+        Layout.fillWidth: true
+        P8LiveHeader { title: 'No live session'; kind: 'now' }
+        P8Text {
+            readonly property string db: root.v.sources?.db ?? ''
+            readonly property string dbIssue: db && db !== 'ok' && db !== 'n/a' && db !== 'no live session' ? (' (state.db: ' + db + ')') : ''
+            text: 'No live Hermes session found' + dbIssue
+            font.pixelSize: 13
+            font.weight: Font.DemiBold
+            Layout.topMargin: 4
+            Layout.fillWidth: true
+            wrapMode: Text.Wrap
+        }
+        P8LiveText {
+            text: 'Start a Hermes session and its activity, context, cache and cost appear here.'
+            hint: true
+            Layout.topMargin: 4
+            Layout.fillWidth: true
+            wrapMode: Text.Wrap
+        }
+        P8LiveText {
+            visible: root.v.sources?.plugin === 'not installed'
+            text: 'Detailed activity also needs the optional habby-metrics plugin, which is not installed.'
+            hint: true
+            Layout.topMargin: 4
+            Layout.fillWidth: true
+            wrapMode: Text.Wrap
         }
     }
     Repeater {
@@ -165,9 +195,14 @@ ColumnLayout {
         onCopy: id => root.copy(id)
     }
     P8Text { Layout.fillWidth: true; wrapMode: Text.Wrap; muted: true; text: root.error || root.v.historyError || root.note; visible: text !== '' }
-    P8Text {
-        Layout.fillWidth: true; wrapMode: Text.Wrap; muted: true
-        text: root.historyPage || !root.v.sources ? '' : Object.keys(root.v.sources).map(k => k+': '+root.v.sources[k]).join(' · ')
+    P8LiveText {
+        Layout.fillWidth: true; Layout.leftMargin: 4; Layout.rightMargin: 4; wrapMode: Text.Wrap; hint: true; opacity: 0.7
+        text: {
+            if (root.historyPage || !root.v.sources) return '';
+            const s = root.v.sources;
+            const dbTxt = s.db === 'db busy' ? 'db busy (last view)' : 'db ' + (s.db ?? 'n/a');
+            return 'plugin ' + (s.plugin ?? 'n/a') + ' · plan ' + (s.plan ?? 'n/a') + ' · ' + dbTxt + ' · log ' + (s.log ?? 'n/a');
+        }
         visible: text !== ''
     }
 }

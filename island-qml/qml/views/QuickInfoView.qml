@@ -149,10 +149,10 @@ Item {
             // ── CARD 1: WEATHER ──────────────────────────────────────────
             Rectangle {
                 Layout.fillWidth: true
-                implicitHeight: weatherCol.implicitHeight + 24
+                implicitHeight: weatherCol.implicitHeight + 28
                 radius: 16
                 color: root.cardFill
-                border.width: 1
+                border.width: 0.5
                 border.color: Theme.v_stroke
 
                 ColumnLayout {
@@ -160,41 +160,16 @@ Item {
                     anchors.left: parent.left
                     anchors.right: parent.right
                     anchors.top: parent.top
-                    anchors.margins: 12
-                    spacing: 8
+                    anchors.margins: 14
+                    spacing: 10
 
-                    RowLayout {
+                    Text {
+                        text: "Weather"
+                        color: Theme.text
+                        font.family: Theme.font_family
+                        font.pixelSize: 13
+                        font.weight: Font.DemiBold
                         Layout.fillWidth: true
-                        spacing: 8
-
-                        IslandIcon { name: "weather"; size: 15; tintColor: Theme.primary }
-                        Text {
-                            text: "Weather"
-                            color: Theme.text
-                            font.family: Theme.font_family
-                            font.pixelSize: 13
-                            font.weight: Font.DemiBold
-                            Layout.fillWidth: true
-                        }
-
-                        SettingsButton {
-                            text: "Set location"
-                            variant: "quiet"
-                            onClicked: root.openWeatherLocationSettings()
-                        }
-
-                        SettingsButton {
-                            text: root.refreshingWeather ? "Refreshing…" : "Refresh"
-                            variant: "secondary"
-                            controlEnabled: !root.refreshingWeather
-                            onClicked: {
-                                root.refreshingWeather = true;
-                                ipc.invoke("weather_refresh", {}, function(ok, data) {
-                                    root.refreshingWeather = false;
-                                    if (ok && data) root.weather = data;
-                                });
-                            }
-                        }
                     }
 
                     // Weather active reading
@@ -208,7 +183,7 @@ Item {
 
                             IslandIcon {
                                 name: root.weather ? root.weatherIconName(root.weather.code, root.weather.isDay) : "weather"
-                                size: 28
+                                size: 32
                                 tintColor: Theme.accent
                             }
 
@@ -216,8 +191,9 @@ Item {
                                 text: root.formattedTemp()
                                 color: Theme.text
                                 font.family: Theme.font_family
-                                font.pixelSize: 22
-                                font.weight: Font.Bold
+                                font.pixelSize: 28
+                                font.weight: Font.Normal
+                                font.letterSpacing: -0.5
                             }
 
                             Rectangle {
@@ -244,7 +220,8 @@ Item {
                             text: root.weather ? root.conditionLabel(root.weather.code) : "Unknown condition"
                             color: Theme.text
                             font.family: Theme.font_family
-                            font.pixelSize: 12
+                            font.pixelSize: 13
+                            Layout.topMargin: 2
                         }
 
                         Text {
@@ -255,20 +232,38 @@ Item {
                                 let rel = root.relativeUpdatedLabel();
                                 return rel ? (placeName + " · " + rel) : placeName;
                             }
-                            color: Theme.text_secondary
+                            color: Theme.text_hint
                             font.family: Theme.font_family
                             font.pixelSize: 11
                         }
                     }
 
-                    Text {
+                    RowLayout {
                         visible: !root.weather || !root.weather.available
-                        text: root.weatherServiceReason || "Weather unavailable — set a location in Settings."
-                        color: Theme.text_secondary
-                        font.family: Theme.font_family
-                        font.pixelSize: 12
-                        wrapMode: Text.WordWrap
                         Layout.fillWidth: true
+                        spacing: 8
+
+                        IslandIcon {
+                            name: "weather"
+                            size: 16
+                            tintColor: Theme.text_secondary
+                        }
+
+                        Text {
+                            text: root.weatherServiceReason || "Weather unavailable — set a location in Settings."
+                            color: Theme.text_secondary
+                            font.family: Theme.font_family
+                            font.pixelSize: 13
+                            wrapMode: Text.WordWrap
+                            Layout.fillWidth: true
+                        }
+
+                        SettingsButton {
+                            visible: root.weather && !root.weather.available && root.weather.detail === "no-location"
+                            text: "Choose location"
+                            variant: "quiet"
+                            onClicked: root.openWeatherLocationSettings()
+                        }
                     }
                 }
             }
@@ -276,10 +271,10 @@ Item {
             // ── CARD 2: BATTERY / POWER ──────────────────────────────────
             Rectangle {
                 Layout.fillWidth: true
-                implicitHeight: powerCol.implicitHeight + 24
+                implicitHeight: powerCol.implicitHeight + 28
                 radius: 16
                 color: root.cardFill
-                border.width: 1
+                border.width: 0.5
                 border.color: Theme.v_stroke
 
                 ColumnLayout {
@@ -287,63 +282,67 @@ Item {
                     anchors.left: parent.left
                     anchors.right: parent.right
                     anchors.top: parent.top
-                    anchors.margins: 12
-                    spacing: 6
+                    anchors.margins: 14
+                    spacing: 10
 
-                    RowLayout {
+                    Text {
+                        text: "Battery"
+                        color: Theme.text
+                        font.family: Theme.font_family
+                        font.pixelSize: 13
+                        font.weight: Font.DemiBold
                         Layout.fillWidth: true
-                        spacing: 8
-                        IslandIcon { name: "power"; size: 15; tintColor: Theme.primary }
-                        Text {
-                            text: "Battery"
-                            color: Theme.text
-                            font.family: Theme.font_family
-                            font.pixelSize: 13
-                            font.weight: Font.DemiBold
-                            Layout.fillWidth: true
-                        }
                     }
 
                     ColumnLayout {
                         visible: Boolean(root.power && root.power.available)
                         Layout.fillWidth: true
-                        spacing: 4
+                        spacing: 6
 
                         Text {
                             visible: root.power && !root.power.present
                             text: "No battery present"
                             color: Theme.text_secondary
                             font.family: Theme.font_family
-                            font.pixelSize: 12
+                            font.pixelSize: 13
                         }
 
                         RowLayout {
                             visible: Boolean(root.power && root.power.present)
-                            spacing: 8
+                            spacing: 10
+                            IslandIcon { name: "power"; size: 32; tintColor: Theme.accent }
                             Text {
                                 text: (root.power && root.power.percent !== null && root.power.percent !== undefined)
                                     ? (Math.round(root.power.percent) + "%")
                                     : "Unknown charge"
                                 color: Theme.text
                                 font.family: Theme.font_family
-                                font.pixelSize: 18
-                                font.weight: Font.Bold
+                                font.pixelSize: 28
+                                font.weight: Font.Normal
+                                font.letterSpacing: -0.5
                             }
-                            Text {
-                                text: root.power ? (root.powerLabels[root.power.state] || "Charge state unknown") : ""
-                                color: Theme.text_secondary
-                                font.family: Theme.font_family
-                                font.pixelSize: 12
-                            }
+                        }
+
+                        Text {
+                            visible: Boolean(root.power && root.power.present)
+                            text: root.power ? (root.powerLabels[root.power.state] || "Charge state unknown") : ""
+                            color: Theme.text_secondary
+                            font.family: Theme.font_family
+                            font.pixelSize: 13
                         }
                     }
 
-                    Text {
+                    RowLayout {
                         visible: !root.power || !root.power.available
-                        text: root.powerServiceReason || "Power unavailable"
-                        color: Theme.text_secondary
-                        font.family: Theme.font_family
-                        font.pixelSize: 12
+                        Layout.fillWidth: true
+                        spacing: 8
+                        IslandIcon { name: "power"; size: 16; tintColor: Theme.text_secondary }
+                        Text {
+                            text: root.powerServiceReason || "Power unavailable"
+                            color: Theme.text_secondary
+                            font.family: Theme.font_family
+                            font.pixelSize: 13
+                        }
                     }
                 }
             }
@@ -351,10 +350,10 @@ Item {
             // ── CARD 3: BLUETOOTH ────────────────────────────────────────
             Rectangle {
                 Layout.fillWidth: true
-                implicitHeight: btCol.implicitHeight + 24
+                implicitHeight: btCol.implicitHeight + 28
                 radius: 16
                 color: root.cardFill
-                border.width: 1
+                border.width: 0.5
                 border.color: Theme.v_stroke
 
                 ColumnLayout {
@@ -362,21 +361,16 @@ Item {
                     anchors.left: parent.left
                     anchors.right: parent.right
                     anchors.top: parent.top
-                    anchors.margins: 12
-                    spacing: 8
+                    anchors.margins: 14
+                    spacing: 10
 
-                    RowLayout {
+                    Text {
+                        text: "Bluetooth"
+                        color: Theme.text
+                        font.family: Theme.font_family
+                        font.pixelSize: 13
+                        font.weight: Font.DemiBold
                         Layout.fillWidth: true
-                        spacing: 8
-                        IslandIcon { name: "bluetooth"; size: 15; tintColor: Theme.primary }
-                        Text {
-                            text: "Bluetooth"
-                            color: Theme.text
-                            font.family: Theme.font_family
-                            font.pixelSize: 13
-                            font.weight: Font.DemiBold
-                            Layout.fillWidth: true
-                        }
                     }
 
                     Text {
@@ -384,7 +378,7 @@ Item {
                         text: root.btServiceReason
                         color: Theme.text_secondary
                         font.family: Theme.font_family
-                        font.pixelSize: 12
+                        font.pixelSize: 13
                     }
 
                     Text {
@@ -392,60 +386,65 @@ Item {
                         text: "No Bluetooth devices"
                         color: Theme.text_secondary
                         font.family: Theme.font_family
-                        font.pixelSize: 12
+                        font.pixelSize: 13
                     }
 
                     ColumnLayout {
                         visible: root.btServiceReason === "" && root.bluetoothDevices.length > 0
                         Layout.fillWidth: true
-                        spacing: 6
+                        spacing: 0
 
                         Repeater {
                             model: root.bluetoothDevices
-                            Rectangle {
+                            ColumnLayout {
                                 id: btRow
                                 required property var modelData
+                                required property int index
                                 Layout.fillWidth: true
-                                height: 38
-                                radius: 9
-                                color: Theme.v_fill
-                                border.width: 1
-                                border.color: Theme.v_stroke
+                                spacing: 0
+
+                                Rectangle {
+                                    visible: btRow.index > 0
+                                    Layout.fillWidth: true
+                                    Layout.preferredHeight: 1
+                                    color: Theme.v_stroke
+                                }
 
                                 RowLayout {
-                                    anchors.fill: parent
-                                    anchors.leftMargin: 10
-                                    anchors.rightMargin: 10
-                                    spacing: 8
+                                    Layout.fillWidth: true
+                                    Layout.topMargin: 8
+                                    Layout.bottomMargin: 8
+                                    spacing: 10
 
-                                    IslandIcon { name: "bluetooth"; size: 13; tintColor: btRow.modelData.connected ? Theme.primary : Theme.text_hint }
+                                    IslandIcon { name: "bluetooth"; size: 16; tintColor: btRow.modelData.connected ? Theme.primary : Theme.text_hint }
 
                                     ColumnLayout {
                                         Layout.fillWidth: true
-                                        spacing: 0
+                                        spacing: 2
                                         Text {
                                             text: btRow.modelData.name || btRow.modelData.address || "Device"
                                             color: Theme.text
                                             font.family: Theme.font_family
-                                            font.pixelSize: 12
-                                            font.weight: Font.Medium
+                                            font.pixelSize: 13
+                                            font.weight: Font.DemiBold
                                             elide: Text.ElideRight
                                             Layout.fillWidth: true
                                         }
                                         Text {
                                             text: btRow.modelData.connected ? "Connected" : (btRow.modelData.paired ? "Paired · Disconnected" : "Disconnected")
-                                            color: Theme.text_secondary
+                                            color: Theme.text_hint
                                             font.family: Theme.font_family
-                                            font.pixelSize: 10
+                                            font.pixelSize: 11
                                         }
                                     }
 
                                     Text {
                                         text: (btRow.modelData.batteryPercent !== null && btRow.modelData.batteryPercent !== undefined)
                                             ? (btRow.modelData.batteryPercent + "%")
-                                            : "Battery unknown"
+                                            : ""
+                                        visible: text !== ""
                                         color: Theme.text_secondary
-                                        font.family: Theme.mono_family
+                                        font.family: Theme.font_family
                                         font.pixelSize: 11
                                     }
                                 }

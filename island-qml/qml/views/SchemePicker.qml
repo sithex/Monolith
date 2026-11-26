@@ -48,6 +48,17 @@ ColumnLayout {
         return Array.isArray(scheme.dots) ? scheme.dots : [Theme.surface, Theme.accent, Theme.text];
     }
 
+    function schemeLabel(scheme) {
+        let id = String(scheme.id || "");
+        let lbl = String(scheme.label || id);
+        if (id.indexOf("catppuccin-") === 0 && lbl.indexOf("Catppuccin") !== 0) return "Catppuccin " + lbl;
+        if (id.indexOf("gruvbox-") === 0 && lbl.indexOf("Gruvbox") !== 0) return "Gruvbox " + lbl;
+        if (id.indexOf("tokyo-night") === 0 && lbl.indexOf("Tokyo") !== 0) return "Tokyo Night " + lbl;
+        if (id.indexOf("rose-pine") === 0 && lbl.indexOf("Rosé") !== 0) return "Rosé Pine " + lbl;
+        if (id.indexOf("solarized-") === 0 && lbl.indexOf("Solarized") !== 0) return "Solarized " + lbl;
+        return lbl;
+    }
+
     function syncAfterPick(schemeId) {
         // Update live palette and push notch_scheme_set + optional hermes_theme_sync.
         Theme.select_scheme(schemeId);
@@ -87,47 +98,43 @@ ColumnLayout {
         readonly property var dotColors: root.dotsFor(schemeObj)
 
         Layout.fillWidth: true
-        Layout.preferredHeight: 44
+        Layout.preferredHeight: 60
         radius: 10
         color: picked ? Theme.v_fill_hi : (tileArea.containsMouse ? Theme.v_fill_hi : Theme.v_fill)
-        border.width: picked ? 1.5 : 1
+        border.width: picked ? 1.5 : 0.5
         border.color: picked ? Theme.accent : Theme.v_stroke
 
-        RowLayout {
-            anchors.fill: parent
-            anchors.leftMargin: 8
-            anchors.rightMargin: 8
-            spacing: 6
+        ColumnLayout {
+            anchors.centerIn: parent
+            width: parent.width - 12
+            spacing: 8
 
             Row {
-                spacing: -3
+                Layout.alignment: Qt.AlignHCenter
+                spacing: -4
                 Repeater {
                     model: tile.dotColors
                     Rectangle {
                         required property string modelData
-                        width: 10
-                        height: 10
-                        radius: 5
+                        width: 16
+                        height: 16
+                        radius: 8
                         color: modelData
-                        border.width: 1
+                        border.width: 2
                         border.color: Theme.background
                     }
                 }
             }
 
-            ColumnLayout {
+            Text {
                 Layout.fillWidth: true
-                spacing: 0
-
-                Text {
-                    text: tile.schemeObj.label || tile.schemeObj.id
-                    color: Theme.text
-                    font.family: Theme.font_family
-                    font.pixelSize: 11
-                    font.weight: Font.DemiBold
-                    elide: Text.ElideRight
-                    Layout.fillWidth: true
-                }
+                horizontalAlignment: Text.AlignHCenter
+                text: root.schemeLabel(tile.schemeObj)
+                color: Theme.text
+                font.family: Theme.font_family
+                font.pixelSize: 11
+                font.weight: Font.DemiBold
+                elide: Text.ElideRight
             }
         }
 
@@ -143,8 +150,8 @@ ColumnLayout {
     GridLayout {
         Layout.fillWidth: true
         columns: 4
-        columnSpacing: 6
-        rowSpacing: 6
+        columnSpacing: 8
+        rowSpacing: 8
 
         Repeater {
             model: root.monolithSchemes
@@ -162,15 +169,17 @@ ColumnLayout {
         font.family: Theme.font_family
         font.pixelSize: 11
         font.weight: Font.DemiBold
-        font.letterSpacing: 0.8
+        font.letterSpacing: 1.0
+        Layout.topMargin: 12
+        Layout.bottomMargin: 4
     }
 
     GridLayout {
         visible: root.communitySchemes.length > 0
         Layout.fillWidth: true
         columns: 4
-        columnSpacing: 6
-        rowSpacing: 6
+        columnSpacing: 8
+        rowSpacing: 8
 
         Repeater {
             model: root.communitySchemes
@@ -181,76 +190,69 @@ ColumnLayout {
         }
     }
 
-    // Custom 3-seed palette editor
-    Rectangle {
+    // Custom 3-seed palette editor (.scheme-custom)
+    RowLayout {
         visible: root.value === "custom"
         Layout.fillWidth: true
-        implicitHeight: customRow.implicitHeight + 16
-        radius: 10
-        color: Theme.v_fill
-        border.width: 1
-        border.color: Theme.v_stroke
+        Layout.topMargin: 8
+        Layout.leftMargin: 4
+        Layout.rightMargin: 4
+        Layout.bottomMargin: 4
+        spacing: 14
 
-        RowLayout {
-            id: customRow
-            anchors.fill: parent
-            anchors.margins: 8
-            spacing: 10
+        Repeater {
+            model: [
+                { key: "customAccent", label: "Accent", val: root.customSeeds.accent },
+                { key: "customBackground", label: "Background", val: root.customSeeds.background },
+                { key: "customText", label: "Text", val: root.customSeeds.text }
+            ]
 
-            Repeater {
-                model: [
-                    { key: "customAccent", label: "Accent", val: root.customSeeds.accent },
-                    { key: "customBackground", label: "Background", val: root.customSeeds.background },
-                    { key: "customText", label: "Text", val: root.customSeeds.text }
-                ]
+            RowLayout {
+                id: seedRow
+                required property var modelData
+                spacing: 8
+                Layout.fillWidth: true
 
-                RowLayout {
-                    id: seedRow
-                    required property var modelData
-                    spacing: 6
-                    Layout.fillWidth: true
-
-                    SettingsColorField {
-                        label: "Custom " + seedRow.modelData.label.toLowerCase() + " colour"
-                        value: seedRow.modelData.val
-                        fallback: seedRow.modelData.val
-                        allowClear: false
-                        recentColors: root.recentColors
-                        anchorRoot: root.anchorRoot
-                        onChangeColor: function(hex) {
-                            let p = {};
-                            p[seedRow.modelData.key] = hex;
-                            root.patchSetting(p);
-                            paletteSyncTimer.restart();
-                        }
-                        onRecentAdded: function(hex) { root.recentAdded(hex); }
+                SettingsColorField {
+                    label: "Custom " + seedRow.modelData.label.toLowerCase() + " colour"
+                    value: seedRow.modelData.val
+                    fallback: seedRow.modelData.val
+                    allowClear: false
+                    recentColors: root.recentColors
+                    anchorRoot: root.anchorRoot
+                    onChangeColor: function(hex) {
+                        let p = {};
+                        p[seedRow.modelData.key] = hex;
+                        root.patchSetting(p);
+                        paletteSyncTimer.restart();
                     }
+                    onRecentAdded: function(hex) { root.recentAdded(hex); }
+                }
 
-                    ColumnLayout {
-                        spacing: 0
-                        Text {
-                            text: seedRow.modelData.label
-                            color: Theme.text
-                            font.family: Theme.font_family
-                            font.pixelSize: 11
-                        }
-                        Text {
-                            text: seedRow.modelData.val
-                            color: Theme.text_hint
-                            font.family: Theme.mono_family
-                            font.pixelSize: 10
-                        }
+                ColumnLayout {
+                    spacing: 1
+                    Text {
+                        text: seedRow.modelData.label
+                        color: Theme.text
+                        font.family: Theme.font_family
+                        font.pixelSize: 13
+                    }
+                    Text {
+                        text: seedRow.modelData.val
+                        color: Theme.text_hint
+                        font.family: Theme.mono_family
+                        font.pixelSize: 11
                     }
                 }
             }
+        }
 
-            SettingsButton {
-                text: "Reset"
-                variant: "quiet"
-                onClicked: {
-                    root.patchSetting({ customAccent: "", customBackground: "", customText: "" });
-                    paletteSyncTimer.restart();
-                }
+        SettingsButton {
+            text: "Reset"
+            variant: "quiet"
+            onClicked: {
+                root.patchSetting({ customAccent: "", customBackground: "", customText: "" });
+                paletteSyncTimer.restart();
             }
         }
     }

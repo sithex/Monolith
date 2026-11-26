@@ -150,7 +150,7 @@ ColumnLayout {
         let strip = 30;
         let contentW = Math.max(W + 2 * (g + d), rowW) + 2 * pad;
         let hostW = Math.max(260, stageHost.width);
-        let sc = Math.min(1, (hostW - 4) / contentW, 240 / (colH + g + d + 2 * pad + strip));
+        let sc = Math.min(1, (hostW - 4) / contentW, 500 / (colH + g + d + 2 * pad + strip));
         let stW = Math.max(contentW, (hostW - 4) / Math.max(0.15, sc));
         let stH = H + g + d + 2 * pad + strip + Math.max(0, colH - H);
         let isl = { x: Math.round(stW / 2 - W / 2), y: strip + pad / 2, width: Math.round(W), height: Math.round(H) };
@@ -187,6 +187,7 @@ ColumnLayout {
 
     // ── CARD 1: SIDE BUTTONS ─────────────────────────────────────────────
     Rectangle {
+        objectName: "sideButtonsCard"
         Layout.fillWidth: true
         implicitHeight: sideCol.implicitHeight + 24
         radius: 16
@@ -220,10 +221,10 @@ ColumnLayout {
                 id: stageHost
                 Layout.fillWidth: true
                 Layout.preferredHeight: Math.max(150, Math.round(stageBox.stageH * stageBox.stageScale))
-                radius: 10
-                color: Theme.v_fill
-                border.width: 1
-                border.color: Theme.v_stroke
+                radius: 16
+                color: Qt.rgba(0, 0, 0, 0.25)
+                border.width: 0.5
+                border.color: Theme.v_stroke_hi
                 clip: true
 
                 onWidthChanged: root.refreshGeometry()
@@ -242,16 +243,29 @@ ColumnLayout {
                     x: Math.max(0, (stageHost.width - stageW * stageScale) / 2)
                     y: 0
 
-                    // Notch strip bar
+                    // Panel bar + Notch strip (.le-panel + .le-notch)
                     Rectangle {
-                        anchors.horizontalCenter: parent.horizontalCenter
+                        anchors.left: parent.left
+                        anchors.right: parent.right
                         anchors.top: parent.top
-                        width: 144
                         height: 22
-                        radius: 11
-                        color: Theme.raised
-                        border.width: 1
-                        border.color: Theme.border
+                        color: Qt.alpha(Theme.text, 0.04)
+
+                        Rectangle {
+                            anchors.horizontalCenter: parent.horizontalCenter
+                            anchors.top: parent.top
+                            width: 144
+                            height: 22
+                            color: "#000000"
+                            Rectangle {
+                                anchors.left: parent.left
+                                anchors.right: parent.right
+                                anchors.bottom: parent.bottom
+                                height: 18
+                                radius: 9
+                                color: "#000000"
+                            }
+                        }
                     }
 
                     // Miniature Island
@@ -260,41 +274,76 @@ ColumnLayout {
                         y: stageBox.islandRect.y
                         width: stageBox.islandRect.width
                         height: stageBox.islandRect.height
-                        radius: Math.min(28, Math.round(height * 0.14))
+                        radius: Math.min(28, Math.round(height * 0.34))
                         color: Theme.background
-                        border.width: 1.5
-                        border.color: Theme.border
+                        border.width: 1
+                        border.color: Theme.v_stroke_hi
 
                         ColumnLayout {
                             anchors.fill: parent
-                            anchors.margins: 18
-                            spacing: 10
+                            spacing: 0
 
                             RowLayout {
                                 Layout.fillWidth: true
-                                Text { text: "12:43"; color: Theme.text; font.family: Theme.font_family; font.pixelSize: 20; font.weight: Font.Bold }
-                                Text { text: "Hermes"; color: Theme.text_secondary; font.family: Theme.font_family; font.pixelSize: 18 }
+                                Layout.preferredHeight: 42
+                                Layout.leftMargin: 18
+                                Layout.rightMargin: 18
+                                spacing: 10
+                                Text { text: "12:43"; color: Theme.text; font.family: Theme.font_family; font.pixelSize: 14; font.weight: Font.DemiBold }
+                                Text { text: "Hermes"; color: Theme.text_secondary; font.family: Theme.font_family; font.pixelSize: 13 }
                                 Item { Layout.fillWidth: true }
+                                Text { text: "\u2212"; color: Theme.text_secondary; font.family: Theme.font_family; font.pixelSize: 18 }
                             }
 
                             RowLayout {
-                                spacing: 10
-                                IslandIcon { name: "terminal"; size: 22; tintColor: Theme.primary }
-                                Text { text: "Hermes"; color: Theme.text; font.family: Theme.font_family; font.pixelSize: 20; font.weight: Font.DemiBold }
+                                Layout.leftMargin: 18
+                                Layout.rightMargin: 18
+                                Layout.topMargin: 4
+                                Layout.bottomMargin: 10
+                                spacing: 8
+                                IslandIcon { name: "terminal"; size: 16; tintColor: Theme.accent }
+                                Text { text: "Hermes"; color: Theme.text; font.family: Theme.font_family; font.pixelSize: 16; font.weight: Font.Bold }
                             }
 
-                            Column {
-                                spacing: 6
-                                Repeater {
-                                    model: ["hermes › what shall we build today?", "◆ reading SPEC.md …", "✓ 3 files changed", "hermes ›"]
-                                    Text {
-                                        required property string modelData
-                                        required property int index
-                                        text: modelData
-                                        color: Theme.text_secondary
-                                        opacity: 1.0 - index * 0.15
-                                        font.family: Theme.mono_family
-                                        font.pixelSize: 14
+                            Rectangle {
+                                Layout.fillWidth: true
+                                Layout.fillHeight: true
+                                Layout.leftMargin: 14
+                                Layout.rightMargin: 14
+                                Layout.bottomMargin: 14
+                                radius: 14
+                                color: Qt.alpha(Theme.text, 0.035)
+
+                                Column {
+                                    anchors.fill: parent
+                                    anchors.margins: 12
+                                    spacing: 6
+                                    Repeater {
+                                        model: ["hermes › what shall we build today?", "◆ reading SPEC.md …", "✓ 3 files changed"]
+                                        Text {
+                                            required property string modelData
+                                            required property int index
+                                            text: modelData
+                                            color: Theme.text_secondary
+                                            opacity: 1.0 - index * 0.12
+                                            font.family: Theme.mono_family
+                                            font.pixelSize: 13
+                                        }
+                                    }
+                                    Row {
+                                        spacing: 4
+                                        Text {
+                                            text: "hermes ›"
+                                            color: Theme.text_secondary
+                                            font.family: Theme.mono_family
+                                            font.pixelSize: 13
+                                        }
+                                        Rectangle {
+                                            width: 8
+                                            height: 15
+                                            anchors.verticalCenter: parent.verticalCenter
+                                            color: Theme.accent
+                                        }
                                     }
                                 }
                             }
@@ -312,16 +361,18 @@ ColumnLayout {
                             width: modelData.rect.width
                             height: modelData.rect.height
                             radius: width / 2
-                            color: addArea.containsMouse ? Theme.v_fill_hi : Theme.v_fill_soft
-                            border.width: 2
-                            border.color: addArea.containsMouse ? Theme.primary : Theme.border
+                            transformOrigin: Item.Center
+                            scale: Math.max(1, 26 / Math.max(1, width * stageBox.stageScale))
+                            color: addArea.containsMouse ? Theme.v_hover : "transparent"
+                            border.width: 1.5
+                            border.color: Theme.accent
 
                             Text {
                                 anchors.centerIn: parent
                                 text: "+"
-                                color: Theme.text
+                                color: Theme.accent
                                 font.family: Theme.font_family
-                                font.pixelSize: Math.max(16, Math.round(parent.height * 0.55))
+                                font.pixelSize: Math.max(14, Math.round(parent.height * 0.55))
                                 font.weight: Font.Bold
                             }
 
@@ -369,14 +420,16 @@ ColumnLayout {
                             width: modelData.rect.width
                             height: modelData.rect.height
                             radius: width / 2
-                            color: chosen ? Theme.primary : Theme.raised
-                            border.width: chosen ? 2.5 : 1.5
-                            border.color: chosen ? Theme.text : Theme.border
+                            transformOrigin: Item.Center
+                            scale: Math.max(1, 26 / Math.max(1, width * stageBox.stageScale))
+                            color: chosen ? Theme.accent : Theme.background
+                            border.width: chosen ? 2 : 0.75
+                            border.color: chosen ? Theme.accent : Theme.v_stroke_hi
 
                             IslandIcon {
                                 anchors.centerIn: parent
                                 name: btnRect.btnModel ? root.actionIconFor(btnRect.btnModel.action) : "spark"
-                                size: Math.max(16, Math.round(parent.width * 0.5))
+                                size: Math.max(14, Math.round(parent.width * 0.54))
                                 tintColor: btnRect.chosen ? Theme.background : Theme.text
                             }
 
@@ -395,12 +448,12 @@ ColumnLayout {
                 Rectangle {
                     id: resizeHandle
                     visible: Boolean(root.geometry)
-                    width: 24
-                    height: 24
-                    radius: 12
-                    color: resizeArea.containsMouse || resizeArea.pressed ? Theme.primary : Theme.raised
-                    border.width: 1
-                    border.color: Theme.border
+                    width: 26
+                    height: 26
+                    radius: 13
+                    color: resizeArea.containsMouse || resizeArea.pressed ? Qt.alpha(Theme.accent, 0.32) : Qt.alpha(Theme.accent, 0.2)
+                    border.width: 1.5
+                    border.color: Theme.accent
                     x: Math.max(4, Math.min(stageHost.width - width - 4, stageBox.x + (stageBox.islandRect.x + stageBox.islandRect.width) * stageBox.stageScale - width / 2))
                     y: Math.max(4, Math.min(stageHost.height - height - 4, (stageBox.islandRect.y + stageBox.islandRect.height) * stageBox.stageScale - height / 2))
 
@@ -408,7 +461,7 @@ ColumnLayout {
                         anchors.centerIn: parent
                         name: "resize"
                         size: 13
-                        tintColor: resizeArea.containsMouse || resizeArea.pressed ? Theme.background : Theme.text
+                        tintColor: Theme.accent
                     }
 
                     MouseArea {
@@ -450,15 +503,16 @@ ColumnLayout {
                 // Live size pill during resize drag
                 Rectangle {
                     visible: root.draftSize !== null
-                    anchors.horizontalCenter: parent.horizontalCenter
+                    anchors.right: parent.right
                     anchors.bottom: parent.bottom
-                    anchors.bottomMargin: 8
+                    anchors.rightMargin: 10
+                    anchors.bottomMargin: 10
                     width: badgeTxt.implicitWidth + 16
                     height: 22
                     radius: 11
-                    color: Theme.raised
+                    color: Theme.background
                     border.width: 1
-                    border.color: Theme.primary
+                    border.color: Theme.accent
 
                     Text {
                         id: badgeTxt
@@ -472,64 +526,73 @@ ColumnLayout {
             }
 
             // Placed button chips grouped by side
-            Flow {
+            ColumnLayout {
                 visible: root.layout && Array.isArray(root.layout.buttons) && root.layout.buttons.length > 0
                 Layout.fillWidth: true
                 spacing: 6
 
                 Repeater {
                     model: ["left", "right", "bottom"]
-                    Row {
+                    RowLayout {
                         id: sideChipGroup
                         required property string modelData
                         readonly property var sideBtns: root.buttonsOnSide(modelData)
                         visible: sideBtns.length > 0
-                        spacing: 4
+                        Layout.fillWidth: true
+                        spacing: 8
 
                         Text {
-                            text: sideChipGroup.modelData.charAt(0).toUpperCase() + sideChipGroup.modelData.slice(1)
+                            Layout.preferredWidth: 52
+                            text: sideChipGroup.modelData.toUpperCase()
                             color: Theme.text_hint
                             font.family: Theme.font_family
-                            font.pixelSize: 10
-                            anchors.verticalCenter: parent.verticalCenter
+                            font.pixelSize: 11
+                            font.letterSpacing: 0.4
                         }
 
-                        Repeater {
-                            model: sideChipGroup.sideBtns
-                            Rectangle {
-                                id: chipRect
-                                required property var modelData
-                                readonly property bool picked: root.selectedId === modelData.id
-                                height: 24
-                                width: chipRow.implicitWidth + 14
-                                radius: 12
-                                color: picked ? Theme.v_fill_hi : Theme.v_fill
-                                border.width: 1
-                                border.color: picked ? Theme.accent : Theme.v_stroke
+                        Flow {
+                            Layout.fillWidth: true
+                            spacing: 6
 
-                                Row {
-                                    id: chipRow
-                                    anchors.centerIn: parent
-                                    spacing: 4
-                                    IslandIcon {
-                                        name: root.actionIconFor(chipRect.modelData.action)
-                                        size: 12
-                                        tintColor: Theme.text
-                                        anchors.verticalCenter: parent.verticalCenter
-                                    }
-                                    Text {
-                                        text: chipRect.modelData.label || root.actionLabelFor(chipRect.modelData.action)
-                                        color: Theme.text
-                                        font.family: Theme.font_family
-                                        font.pixelSize: 11
-                                        anchors.verticalCenter: parent.verticalCenter
-                                    }
-                                }
+                            Repeater {
+                                model: sideChipGroup.sideBtns
+                                Rectangle {
+                                    id: chipRect
+                                    required property var modelData
+                                    readonly property bool picked: root.selectedId === modelData.id
+                                    height: 26
+                                    width: chipRow.implicitWidth + 18
+                                    radius: 13
+                                    color: picked ? Qt.alpha(Theme.accent, 0.14) : Theme.v_fill
+                                    border.width: picked ? 1 : 0.5
+                                    border.color: picked ? Theme.accent : Theme.v_stroke
 
-                                MouseArea {
-                                    anchors.fill: parent
-                                    cursorShape: Qt.PointingHandCursor
-                                    onClicked: root.selectedId = (root.selectedId === chipRect.modelData.id) ? "" : chipRect.modelData.id
+                                    Row {
+                                        id: chipRow
+                                        anchors.left: parent.left
+                                        anchors.leftMargin: 8
+                                        anchors.verticalCenter: parent.verticalCenter
+                                        spacing: 6
+                                        IslandIcon {
+                                            name: root.actionIconFor(chipRect.modelData.action)
+                                            size: 14
+                                            tintColor: Theme.accent
+                                            anchors.verticalCenter: parent.verticalCenter
+                                        }
+                                        Text {
+                                            text: chipRect.modelData.label || root.actionLabelFor(chipRect.modelData.action)
+                                            color: Theme.text
+                                            font.family: Theme.font_family
+                                            font.pixelSize: 13
+                                            anchors.verticalCenter: parent.verticalCenter
+                                        }
+                                    }
+
+                                    MouseArea {
+                                        anchors.fill: parent
+                                        cursorShape: Qt.PointingHandCursor
+                                        onClicked: root.selectedId = (root.selectedId === chipRect.modelData.id) ? "" : chipRect.modelData.id
+                                    }
                                 }
                             }
                         }
@@ -672,6 +735,7 @@ ColumnLayout {
 
     // ── CARD 2: SIZE PRESETS & CUSTOM SLIDERS ────────────────────────────
     Rectangle {
+        objectName: "islandSizeCard"
         Layout.fillWidth: true
         implicitHeight: sizeCol.implicitHeight + 24
         radius: 16
@@ -719,36 +783,36 @@ ColumnLayout {
                         required property var modelData
                         readonly property bool picked: Boolean(!root.unchangedSizing && root.layout && root.layout.preset && root.layout.preset.type === modelData.type)
                         Layout.fillWidth: true
-                        height: 60
-                        radius: 10
-                        color: picked ? Theme.v_fill_hi : (tileMouse.containsMouse ? Theme.v_hover : Theme.v_fill)
-                        border.width: picked ? 1.5 : 1
+                        height: 82
+                        radius: 16
+                        color: picked ? Qt.alpha(Theme.accent, 0.12) : (tileMouse.containsMouse ? Theme.v_hover : Theme.v_fill)
+                        border.width: picked ? 1.5 : 0.5
                         border.color: picked ? Theme.accent : Theme.v_stroke
 
                         ColumnLayout {
                             anchors.centerIn: parent
-                            spacing: 2
+                            spacing: 4
 
                             IslandIcon {
                                 Layout.alignment: Qt.AlignHCenter
                                 name: presetTile.modelData.icon
-                                size: 15
-                                tintColor: presetTile.picked ? Theme.primary : Theme.text
+                                size: 20
+                                tintColor: presetTile.picked ? Theme.accent : Theme.text
                             }
                             Text {
                                 Layout.alignment: Qt.AlignHCenter
                                 text: presetTile.modelData.label
-                                color: Theme.text
+                                color: presetTile.picked ? Theme.accent : Theme.text
                                 font.family: Theme.font_family
-                                font.pixelSize: 11
-                                font.weight: Font.Medium
+                                font.pixelSize: 13
+                                font.weight: Font.DemiBold
                             }
                             Text {
                                 Layout.alignment: Qt.AlignHCenter
                                 text: presetTile.modelData.sub
                                 color: Theme.text_hint
                                 font.family: Theme.mono_family
-                                font.pixelSize: 9
+                                font.pixelSize: 11
                             }
                         }
 
@@ -780,9 +844,9 @@ ColumnLayout {
             RowLayout {
                 Layout.fillWidth: true
                 spacing: 12
-                Text { text: "Width"; color: Theme.text; font.family: Theme.font_family; font.pixelSize: 12; font.weight: Font.Medium; Layout.fillWidth: true }
+                Text { text: "Width"; color: Theme.text; font.family: Theme.font_family; font.pixelSize: 13; font.weight: Font.Normal; Layout.fillWidth: true }
                 SettingsRange {
-                    Layout.preferredWidth: 180
+                    Layout.preferredWidth: 260
                     minimumValue: 300
                     maximumValue: 1800
                     stepSize: 10
@@ -805,9 +869,9 @@ ColumnLayout {
             RowLayout {
                 Layout.fillWidth: true
                 spacing: 12
-                Text { text: "Maximum height"; color: Theme.text; font.family: Theme.font_family; font.pixelSize: 12; font.weight: Font.Medium; Layout.fillWidth: true }
+                Text { text: "Maximum height"; color: Theme.text; font.family: Theme.font_family; font.pixelSize: 13; font.weight: Font.Normal; Layout.fillWidth: true }
                 SettingsRange {
-                    Layout.preferredWidth: 180
+                    Layout.preferredWidth: 260
                     minimumValue: 240
                     maximumValue: 1280
                     stepSize: 10

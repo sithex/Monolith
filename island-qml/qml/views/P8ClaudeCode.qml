@@ -32,7 +32,7 @@ P8LiveCard {
         onAccepted: value => { root.result = value; root.error = ''; }
         onFailed: message => { root.error = message; }
     }
-    P8LiveHeader { title: 'Claude Code'; kind: 'claude'; tint: Theme.accent
+    P8LiveHeader { title: 'Claude Code'; kind: 'claude'; tint: F.CLAUDE
         P8LiveBadge { kind: 'estimate'; visible: root.sessions.length > 0; tip: F.VS_EST_TIP }
     }
     P8Text {

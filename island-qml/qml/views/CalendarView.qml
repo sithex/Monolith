@@ -37,10 +37,10 @@ Item {
             name: "Google",
             example: "https://calendar.google.com/calendar/ical/…/private-…/basic.ics",
             steps: [
-                "On a computer, open calendar.google.com.",
-                "Gear ⚙ → Settings → choose your calendar on the left.",
-                "Under “Integrate calendar”, copy “Secret address in iCal format” (ends in basic.ics).",
-                "Paste it below and press Connect."
+                "On a computer, open calendar.google.com (the phone app can’t show this link).",
+                "Click the gear ⚙ → Settings, then pick your calendar under “Settings for my calendars” on the left.",
+                "Scroll to “Integrate calendar” and copy “Secret address in iCal format” (it ends in basic.ics).",
+                "Paste it below and press Connect. Repeat “Change link” to switch calendars later."
             ]
         },
         outlook: {
@@ -218,10 +218,10 @@ Item {
             width: calScroll.width - 6
             spacing: 10
 
-            // Top toolbar: Prev/Month label/Next + Month|Agenda toggle + New local event
+            // Top toolbar: Prev/Month label/Next + Month / Agenda buttons
             RowLayout {
                 Layout.fillWidth: true
-                spacing: 6
+                spacing: 8
 
                 SettingsButton {
                     text: "‹"
@@ -236,7 +236,7 @@ Item {
                     text: root.monthLabel()
                     color: Theme.text
                     font.family: Theme.font_family
-                    font.pixelSize: 14
+                    font.pixelSize: 15
                     font.weight: Font.DemiBold
                 }
 
@@ -251,16 +251,18 @@ Item {
 
                 Item { Layout.fillWidth: true }
 
-                SettingsSegmented {
-                    value: root.viewMode
-                    options: [{ value: "month", label: "Month" }, { value: "agenda", label: "Agenda" }]
-                    onSelected: function(v) { root.viewMode = v; }
+                SettingsButton {
+                    text: "Month"
+                    variant: "secondary"
+                    pressedHighlight: root.viewMode === "month"
+                    onClicked: root.viewMode = "month"
                 }
 
                 SettingsButton {
-                    text: "New local event"
-                    variant: "primary"
-                    onClicked: root.eventSelection = "new"
+                    text: "Agenda"
+                    variant: "secondary"
+                    pressedHighlight: root.viewMode === "agenda"
+                    onClicked: root.viewMode = "agenda"
                 }
             }
 
@@ -303,12 +305,12 @@ Item {
             // Subscription banner / card
             Rectangle {
                 Layout.fillWidth: true
-                implicitHeight: subCol.implicitHeight + 16
-                radius: 14
+                implicitHeight: subCol.implicitHeight + 28
+                radius: 16
                 color: Theme.is_light && Theme.translucent
                     ? Qt.rgba(Qt.color(Theme.text).r, Qt.color(Theme.text).g, Qt.color(Theme.text).b, 0.06)
                     : Theme.v_fill
-                border.width: 1
+                border.width: 0.5
                 border.color: Theme.v_stroke
 
                 ColumnLayout {
@@ -316,8 +318,8 @@ Item {
                     anchors.left: parent.left
                     anchors.right: parent.right
                     anchors.top: parent.top
-                    anchors.margins: 8
-                    spacing: 6
+                    anchors.margins: 14
+                    spacing: 10
 
                     readonly property bool configured: Boolean(root.calendarData && root.calendarData.configured)
 
@@ -332,8 +334,8 @@ Item {
                         ColumnLayout {
                             Layout.fillWidth: true
                             spacing: 1
-                            Text { text: "Calendar subscription connected"; color: Theme.text; font.family: Theme.font_family; font.pixelSize: 12; font.weight: Font.Medium }
-                            Text { text: "Phone calendar · read-only · refreshes ~15 min"; color: Theme.text_secondary; font.family: Theme.font_family; font.pixelSize: 10 }
+                            Text { text: "Calendar subscription connected"; color: Theme.text; font.family: Theme.font_family; font.pixelSize: 13; font.weight: Font.DemiBold }
+                            Text { text: "Phone calendar · read-only · refreshes ~15 min"; color: Theme.text_secondary; font.family: Theme.font_family; font.pixelSize: 11 }
                         }
 
                         SettingsButton {
@@ -369,54 +371,65 @@ Item {
                         }
                     }
 
-                    // Collapsed "Connect your calendar" prompt if not configured
-                    RowLayout {
-                        visible: !subCol.configured && !root.subExpanded && !root.subEditing
-                        Layout.fillWidth: true
-                        spacing: 8
-
-                        IslandIcon { name: "calendar"; size: 14; tintColor: Theme.primary }
-                        ColumnLayout {
-                            Layout.fillWidth: true
-                            spacing: 1
-                            Text { text: "Connect your calendar"; color: Theme.text; font.family: Theme.font_family; font.pixelSize: 12; font.weight: Font.Medium }
-                            Text { text: "iCal (ICS) subscription · Google, Outlook, or iCloud"; color: Theme.text_secondary; font.family: Theme.font_family; font.pixelSize: 10 }
-                        }
-                        SettingsButton {
-                            text: "Set up"
-                            variant: "secondary"
-                            onClicked: root.subExpanded = true
-                        }
-                    }
-
-                    // Full subscription setup form
+                    // Full subscription setup form (shown directly when !configured or when editing)
                     ColumnLayout {
-                        visible: (!subCol.configured && root.subExpanded) || root.subEditing
+                        visible: !subCol.configured || root.subEditing
                         Layout.fillWidth: true
-                        spacing: 6
+                        spacing: 10
 
                         RowLayout {
                             Layout.fillWidth: true
-                            Text { text: "Connect iCal (ICS) subscription"; color: Theme.text; font.family: Theme.font_family; font.pixelSize: 12; font.weight: Font.DemiBold; Layout.fillWidth: true }
-                            SettingsSegmented {
-                                value: root.subProvider
-                                options: [{ value: "google", label: "Google" }, { value: "outlook", label: "Outlook" }, { value: "icloud", label: "iCloud" }]
-                                onSelected: function(p) { root.subProvider = p; }
+                            spacing: 10
+
+                            IslandIcon { name: "calendar"; size: 22; tintColor: Theme.error }
+
+                            ColumnLayout {
+                                Layout.fillWidth: true
+                                spacing: 1
+                                Text {
+                                    text: subCol.configured ? "Change calendar subscription" : "Connect your calendar"
+                                    color: Theme.text
+                                    font.family: Theme.font_family
+                                    font.pixelSize: 14
+                                    font.weight: Font.DemiBold
+                                }
+                                Text {
+                                    text: "iCal (ICS) subscription · read-only"
+                                    color: Theme.text_secondary
+                                    font.family: Theme.font_family
+                                    font.pixelSize: 11
+                                }
                             }
+                        }
+
+                        Text {
+                            text: "Shows your phone’s calendar here. Add an event on your phone and it appears on the island within about 15 minutes. It is one-way: events you create on the island stay on this PC. No password is shared; the private link is stored only on this PC and never shown again."
+                            color: Theme.text_secondary
+                            font.family: Theme.font_family
+                            font.pixelSize: 13
+                            lineHeight: 1.35
+                            wrapMode: Text.WordWrap
+                            Layout.fillWidth: true
+                        }
+
+                        SettingsSegmented {
+                            value: root.subProvider
+                            options: [{ value: "google", label: "Google" }, { value: "outlook", label: "Outlook" }, { value: "icloud", label: "iCloud" }]
+                            onSelected: function(p) { root.subProvider = p; }
                         }
 
                         ColumnLayout {
                             Layout.fillWidth: true
-                            spacing: 2
+                            spacing: 4
                             Repeater {
                                 model: root.providers[root.subProvider].steps
                                 Text {
                                     required property string modelData
                                     required property int index
                                     text: (index + 1) + ". " + modelData
-                                    color: Theme.text_secondary
+                                    color: Theme.text
                                     font.family: Theme.font_family
-                                    font.pixelSize: 10
+                                    font.pixelSize: 13
                                     wrapMode: Text.WordWrap
                                     Layout.fillWidth: true
                                 }
@@ -425,25 +438,25 @@ Item {
 
                         RowLayout {
                             Layout.fillWidth: true
-                            spacing: 6
+                            spacing: 8
                             Rectangle {
                                 Layout.fillWidth: true
-                                Layout.preferredHeight: 28
-                                radius: 8
+                                Layout.preferredHeight: 34
+                                radius: 10
                                 color: Qt.rgba(Qt.color(Theme.background).r, Qt.color(Theme.background).g, Qt.color(Theme.background).b, 0.55)
-                                border.width: 1
+                                border.width: 0.5
                                 border.color: subInput.activeFocus ? Theme.accent : Theme.v_stroke_hi
 
                                 TextInput {
                                     id: subInput
                                     anchors.fill: parent
-                                    anchors.leftMargin: 8
-                                    anchors.rightMargin: 8
+                                    anchors.leftMargin: 10
+                                    anchors.rightMargin: 10
                                     verticalAlignment: TextInput.AlignVCenter
                                     text: root.subUrlDraft
                                     color: Theme.text
                                     font.family: Theme.mono_family
-                                    font.pixelSize: 11
+                                    font.pixelSize: 12
                                     onTextEdited: {
                                         root.subUrlDraft = text;
                                         root.subError = "";
@@ -462,6 +475,7 @@ Item {
                             }
 
                             SettingsButton {
+                                Layout.preferredHeight: 34
                                 text: root.subBusy ? "Connecting…" : "Connect"
                                 variant: "primary"
                                 controlEnabled: !(root.subBusy || root.subUrlDraft.trim() === "")
@@ -469,12 +483,12 @@ Item {
                             }
 
                             SettingsButton {
+                                visible: root.subEditing
                                 text: "Cancel"
                                 variant: "quiet"
                                 controlEnabled: !root.subBusy
                                 onClicked: {
                                     root.subEditing = false;
-                                    root.subExpanded = false;
                                     root.subError = "";
                                 }
                             }
@@ -491,6 +505,20 @@ Item {
                         Layout.fillWidth: true
                     }
                 }
+            }
+
+            // Secondary action row below subscription card
+            RowLayout {
+                Layout.fillWidth: true
+                spacing: 8
+
+                SettingsButton {
+                    text: "New local event"
+                    variant: "secondary"
+                    onClicked: root.eventSelection = "new"
+                }
+
+                Item { Layout.fillWidth: true }
             }
 
             // Event editor panel (when new event or existing event is selected)
@@ -513,89 +541,116 @@ Item {
             }
 
             // ── MONTH GRID 7x6 ───────────────────────────────────────────
-            GridLayout {
+            Rectangle {
                 visible: root.viewMode === "month"
                 Layout.fillWidth: true
-                columns: 7
-                columnSpacing: 4
-                rowSpacing: 4
+                implicitHeight: monthGrid.implicitHeight
+                radius: 16
+                color: "transparent"
+                border.width: 1
+                border.color: Theme.v_stroke_hi
+                clip: true
 
-                Repeater {
-                    model: ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"]
-                    Text {
-                        required property string modelData
-                        Layout.fillWidth: true
-                        horizontalAlignment: Text.AlignHCenter
-                        text: modelData
-                        color: Theme.text_hint
-                        font.family: Theme.font_family
-                        font.pixelSize: 10
-                        font.weight: Font.DemiBold
-                    }
-                }
+                GridLayout {
+                    id: monthGrid
+                    anchors.left: parent.left
+                    anchors.right: parent.right
+                    anchors.top: parent.top
+                    columns: 7
+                    columnSpacing: 0
+                    rowSpacing: 0
 
-                Repeater {
-                    model: root.buildMonthDays()
-
-                    Rectangle {
-                        id: dayCell
-                        required property var modelData
-                        readonly property var dayEvents: root.agendaItems().filter(function(ev) {
-                            return ev.dayKeys.indexOf(modelData.key) >= 0;
-                        })
-
-                        Layout.fillWidth: true
-                        implicitHeight: Math.max(54, dayCol.implicitHeight + 8)
-                        radius: 8
-                        color: modelData.today ? Theme.v_fill_hi : (modelData.inMonth ? Theme.v_fill : Theme.v_fill_soft)
-                        opacity: modelData.inMonth ? 1.0 : 0.45
-                        border.width: 1
-                        border.color: modelData.today ? Theme.accent : Theme.v_stroke
-
-                        ColumnLayout {
-                            id: dayCol
-                            anchors.left: parent.left
-                            anchors.right: parent.right
-                            anchors.top: parent.top
-                            anchors.margins: 4
-                            spacing: 2
+                    Repeater {
+                        model: ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"]
+                        Rectangle {
+                            id: wdCell
+                            required property string modelData
+                            Layout.fillWidth: true
+                            Layout.preferredWidth: 1
+                            height: 31
+                            color: Theme.surface
 
                             Text {
-                                text: dayCell.modelData.label
-                                color: dayCell.modelData.today ? Theme.primary : Theme.text
+                                anchors.centerIn: parent
+                                text: wdCell.modelData
+                                color: Theme.text_hint
                                 font.family: Theme.font_family
-                                font.pixelSize: 10
-                                font.weight: dayCell.modelData.today ? Font.Bold : Font.Medium
+                                font.pixelSize: 11
+                                font.weight: Font.Normal
+                            }
+                        }
+                    }
+
+                    Repeater {
+                        model: root.buildMonthDays()
+
+                        Rectangle {
+                            id: dayCell
+                            required property var modelData
+                            required property int index
+                            readonly property var dayEvents: root.agendaItems().filter(function(ev) {
+                                return ev.dayKeys.indexOf(modelData.key) >= 0;
+                            })
+
+                            Layout.fillWidth: true
+                            Layout.preferredWidth: 1
+                            implicitHeight: Math.max(88, dayCol.implicitHeight + 8)
+                            color: modelData.today ? Qt.alpha(Theme.accent, 0.08) : "transparent"
+
+                            Rectangle {
+                                anchors.top: parent.top
+                                anchors.left: parent.left
+                                anchors.right: parent.right
+                                height: 1
+                                color: Theme.v_stroke
                             }
 
-                            Repeater {
-                                model: dayCell.dayEvents.slice(0, 3)
-                                Rectangle {
-                                    id: evBadge
-                                    required property var modelData
-                                    Layout.fillWidth: true
-                                    height: 16
-                                    radius: 4
-                                    color: modelData.allDay ? Theme.primary : Theme.raised
-                                    border.width: 1
-                                    border.color: Theme.border
+                            ColumnLayout {
+                                id: dayCol
+                                anchors.left: parent.left
+                                anchors.right: parent.right
+                                anchors.top: parent.top
+                                anchors.margins: 4
+                                spacing: 4
 
-                                    Text {
-                                        anchors.fill: parent
-                                        anchors.leftMargin: 3
-                                        anchors.rightMargin: 3
-                                        verticalAlignment: Text.AlignVCenter
-                                        text: evBadge.modelData.summary
-                                        color: evBadge.modelData.allDay ? Theme.background : Theme.text
-                                        font.family: Theme.font_family
-                                        font.pixelSize: 9
-                                        elide: Text.ElideRight
-                                    }
+                                Text {
+                                    Layout.leftMargin: 4
+                                    text: dayCell.modelData.label
+                                    color: dayCell.modelData.today ? Theme.accent : (dayCell.modelData.inMonth ? Theme.text : Theme.text_hint)
+                                    font.family: Theme.font_family
+                                    font.pixelSize: 11
+                                    font.weight: dayCell.modelData.today ? Font.DemiBold : Font.Normal
+                                }
 
-                                    MouseArea {
-                                        anchors.fill: parent
-                                        cursorShape: Qt.PointingHandCursor
-                                        onClicked: root.eventSelection = evBadge.modelData.instanceKey
+                                Repeater {
+                                    model: dayCell.dayEvents.slice(0, 3)
+                                    Rectangle {
+                                        id: evBadge
+                                        required property var modelData
+                                        Layout.fillWidth: true
+                                        height: 16
+                                        radius: 4
+                                        color: modelData.allDay ? Theme.primary : Theme.raised
+                                        border.width: 1
+                                        border.color: Theme.border
+
+                                        Text {
+                                            anchors.fill: parent
+                                            anchors.leftMargin: 3
+                                            anchors.rightMargin: 3
+                                            verticalAlignment: Text.AlignVCenter
+                                            text: evBadge.modelData.summary
+                                            color: evBadge.modelData.allDay ? Theme.background : Theme.text
+                                            font.family: Theme.font_family
+                                            font.pixelSize: 9
+                                            elide: Text.ElideRight
+                                        }
+
+                                        MouseArea {
+                                            anchors.fill: parent
+                                            cursorShape: Qt.PointingHandCursor
+                                            onClicked: root.eventSelection = evBadge.modelData.instanceKey
+                                        }
                                     }
                                 }
                             }

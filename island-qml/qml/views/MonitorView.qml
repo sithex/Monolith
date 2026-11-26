@@ -13,11 +13,46 @@ ColumnLayout {
     readonly property bool samplingRates: system.samples < 2 && system.error === ""
     readonly property bool hasRates: !samplingRates
     property bool processes: false
-    spacing: 10
-    RowLayout {
-        Layout.alignment: Qt.AlignHCenter
-        P8Button { text: "Overview"; selected: !root.processes; onClicked: root.processes = false }
-        P8Button { text: "Processes"; selected: root.processes; onClicked: root.processes = true }
+    spacing: 12
+    Rectangle {
+        Layout.alignment: Qt.AlignLeft
+        implicitWidth: tabRow.implicitWidth + 4
+        implicitHeight: 30
+        radius: 10
+        color: Theme.v_fill
+
+        RowLayout {
+            id: tabRow
+            anchors.fill: parent
+            anchors.margins: 2
+            spacing: 2
+
+            Repeater {
+                model: [{ label: "Overview", isProc: false }, { label: "Processes", isProc: true }]
+                Rectangle {
+                    id: monTab
+                    required property var modelData
+                    readonly property bool activeTab: root.processes === modelData.isProc
+                    Layout.preferredWidth: tabTxt.implicitWidth + 20
+                    Layout.fillHeight: true
+                    radius: 8
+                    color: activeTab ? Theme.v_fill_hi : (tabMa.containsMouse ? Theme.v_hover : "transparent")
+                    P8Text {
+                        id: tabTxt
+                        anchors.centerIn: parent
+                        text: monTab.modelData.label
+                        color: monTab.activeTab ? Theme.text : Theme.text_secondary
+                    }
+                    MouseArea {
+                        id: tabMa
+                        anchors.fill: parent
+                        hoverEnabled: true
+                        cursorShape: Qt.PointingHandCursor
+                        onClicked: root.processes = monTab.modelData.isProc
+                    }
+                }
+            }
+        }
     }
 
     P8Poll { id: system; command: "system_stats"; active: root.active && !root.processes }
@@ -33,17 +68,17 @@ ColumnLayout {
         ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
         ColumnLayout {
             width: overview.availableWidth
-            spacing: 10
+            spacing: 12
             P8Text {
                 Layout.fillWidth: true
                 wrapMode: Text.Wrap
-                muted: true
+                color: Theme.text_hint
                 text: system.value ? [system.value.hostname, system.value.platform, system.value.cpuCount == null ? "CPU count unavailable" : system.value.cpuCount + " CPUs"].filter(Boolean).join(" · ") : "Reading hardware…"
             }
             P8Text { visible: system.error !== ""; text: system.error; color: Theme.error; Layout.fillWidth: true; wrapMode: Text.Wrap }
             RowLayout {
                 Layout.fillWidth: true
-                spacing: 10
+                spacing: 12
                 P8Gauge {
                     Layout.fillWidth: true
                     Layout.preferredWidth: 1
@@ -72,35 +107,59 @@ ColumnLayout {
                 Layout.fillWidth: true
                 P8Text { text: "Load · 1 / 5 / 15 min"; font.weight: Font.DemiBold }
                 P8Text { text: system.value?.loadAverage?.map(n => n.toFixed(2)).join(" / ") ?? "Unavailable" }
-                P8Text { text: "Network · receive / send"; font.weight: Font.DemiBold }
+                P8Text { text: "Network · receive / send"; font.weight: Font.DemiBold; Layout.topMargin: 8 }
                 P8Text {
                     text: system.value?.network ? "↓ " + Metrics.bytes(system.value.network.rxBytesPerSecond) + "/s · ↑ " + Metrics.bytes(system.value.network.txBytesPerSecond) + "/s" : root.samplingRates ? "Sampling…" : "Unavailable"
                 }
-                P8Text { text: "All non-loopback interfaces, including virtual adapters."; muted: true; Layout.fillWidth: true; wrapMode: Text.Wrap }
+                P8Text { text: "All non-loopback interfaces, including virtual adapters."; color: Theme.text_hint; Layout.fillWidth: true; wrapMode: Text.Wrap }
             }
             P8Card {
                 Layout.fillWidth: true
                 P8Text { text: "Monolith cost"; font.weight: Font.DemiBold }
                 P8Text { visible: cost.error !== ""; text: cost.error; color: Theme.error; Layout.fillWidth: true; wrapMode: Text.Wrap }
-                Repeater {
-                    model: [
-                        ["Island tree CPU", Metrics.percent(cost.value?.cpu)],
-                        ["Proportional memory (PSS)", Metrics.bytes(cost.value?.pssBytes)],
-                        ["Wakeups / second", cost.value?.wakeups?.toFixed(1) ?? "–"],
-                        ["Processes / threads", cost.value ? cost.value.processes + " / " + cost.value.threads : "–"],
-                        ["Plasma CPU", Metrics.percent(cost.value?.plasmashellCpu)],
-                        ["KWin CPU", Metrics.percent(cost.value?.kwinCpu)]
-                    ]
-                    delegate: RowLayout {
-                        required property var modelData
-                        Layout.fillWidth: true
-                        P8Text { text: parent.modelData[0]; Layout.fillWidth: true }
-                        P8Text { text: parent.modelData[1]; font.weight: Font.DemiBold }
+                ColumnLayout {
+                    Layout.fillWidth: true
+                    spacing: 0
+                    Repeater {
+                        model: [
+                            ["Monolith CPU", cost.value ? cost.value.processes + " processes · " + cost.value.threads + " threads" : "Reading…", Metrics.costCpu(cost.value?.cpu)],
+                            ["Monolith memory (PSS)", "shared pages counted once", Metrics.costMemory(cost.value?.pssBytes)],
+                            ["Monolith wakeups", "context switches, all threads", Metrics.costWakeups(cost.value?.wakeups)],
+                            ["plasmashell CPU", "where the notch is drawn", Metrics.costCpu(cost.value?.plasmashellCpu)],
+                            ["kwin_wayland CPU", "compositing and blur", Metrics.costCpu(cost.value?.kwinCpu)]
+                        ]
+                        delegate: ColumnLayout {
+                            id: costRow
+                            required property var modelData
+                            required property int index
+                            Layout.fillWidth: true
+                            spacing: 0
+                            Rectangle {
+                                visible: costRow.index > 0
+                                Layout.fillWidth: true
+                                Layout.preferredHeight: 1
+                                color: Theme.border
+                            }
+                            RowLayout {
+                                Layout.fillWidth: true
+                                Layout.topMargin: 4
+                                Layout.bottomMargin: 4
+                                spacing: 12
+                                ColumnLayout {
+                                    Layout.fillWidth: true
+                                    Layout.preferredWidth: 100
+                                    spacing: 1
+                                    P8Text { text: costRow.modelData[0]; Layout.fillWidth: true }
+                                    P8Text { text: costRow.modelData[1]; color: Theme.text_hint; font.pixelSize: 11; Layout.fillWidth: true }
+                                }
+                                P8Text { text: costRow.modelData[2]; font.pixelSize: 22; font.features: ({ "tnum": 1 }); horizontalAlignment: Text.AlignRight }
+                            }
+                        }
                     }
                 }
                 P8Text {
-                    text: cost.value?.windowSecs > 0 ? "CPU is a share of one core · " + cost.value.windowSecs.toFixed(1) + " s sample" : "Waiting for a second sample…"
-                    muted: true; Layout.fillWidth: true; wrapMode: Text.Wrap
+                    text: cost.value?.windowSecs > 0 ? "Average of the last " + Math.round(cost.value.windowSecs) + " s, % of one core. Sampled only while this page is open." : "Averaging the last 10 s; the first reading takes a moment."
+                    color: Theme.text_hint; Layout.fillWidth: true; wrapMode: Text.Wrap
                 }
             }
         }

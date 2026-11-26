@@ -10,7 +10,7 @@ Item {
 
     property var pending: ({})
     readonly property string testMode: String(Backend.test_mode || "")
-    readonly property bool bootstrapAllowed: testMode === "" || testMode.indexOf("p7-") === 0
+    readonly property bool bootstrapAllowed: testMode === "" || testMode.indexOf("p7-") === 0 || testMode === "p8-render"
 
     signal backendEvent(string name, var payload)
 

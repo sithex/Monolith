@@ -3,6 +3,7 @@ import QtQuick
 import QtQuick.Layouts
 import com.monolith.island 1.0
 import "P8AiModel.js" as Ai
+import "P8LiveFormat.js" as F
 
 ColumnLayout {
     id: root
@@ -45,7 +46,7 @@ ColumnLayout {
                             visible: modelData > 0
                             radius: 2
                             Layout.fillWidth: true; Layout.fillHeight: true; Layout.preferredWidth: modelData ?? 0
-                            color: [Theme.accent, Theme.error, Theme.text_secondary][index]
+                            color: [F.GREEN, F.AMBER, Qt.alpha(Theme.text, 0.55)][index]
                         }
                     }
                 }
@@ -74,7 +75,7 @@ ColumnLayout {
                         P8Text { text: price.modelData.title; Layout.fillWidth: true; elide: Text.ElideRight; font.weight: Font.DemiBold }
                         P8Text { text: Ai.money(price.modelData.cost) }
                     }
-                    P8LiveMeter { Layout.fillWidth: true; barHeight: 3; value: 100*(price.modelData.cost ?? 0)/prices.peak; tint: price.modelData.family === 'claude' ? Theme.error : Theme.accent }
+                    P8LiveMeter { Layout.fillWidth: true; barHeight: 3; value: 100*(price.modelData.cost ?? 0)/prices.peak; tint: price.modelData.family === 'claude' ? F.CLAUDE : F.CODEX }
                     P8Text { text: price.modelData.detail; muted: true; Layout.fillWidth: true; elide: Text.ElideRight }
                 }
             }

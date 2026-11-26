@@ -19,8 +19,8 @@ Item {
     signal drafted(var draftVal) // number or null
     signal committed(real val, bool isFinal)
 
-    implicitHeight: 24
-    implicitWidth: showOutput ? 250 : 180
+    implicitHeight: 20
+    implicitWidth: showOutput ? 295 : 220
     opacity: controlEnabled ? 1.0 : 0.4
 
     property real draftValue: value
@@ -110,7 +110,7 @@ Item {
         id: trackWrap
         anchors.left: parent.left
         anchors.right: outputLabel.visible ? outputLabel.left : parent.right
-        anchors.rightMargin: outputLabel.visible ? 8 : 0
+        anchors.rightMargin: outputLabel.visible ? 12 : 0
         anchors.verticalCenter: parent.verticalCenter
         height: 20
 
@@ -131,21 +131,23 @@ Item {
             }
 
             Rectangle {
+                id: fillRect
                 anchors.left: parent.left
                 anchors.top: parent.top
                 anchors.bottom: parent.bottom
+                radius: Math.min(parent.radius, width / 2)
                 width: Math.max(0, parent.width * root.ratioFor(root.draftValue))
                 color: Theme.accent
             }
 
             Rectangle {
                 id: grip
-                readonly property real inset: 3
+                readonly property real inset: 4
                 width: 3
                 height: parent.height * 0.5
                 radius: 1.5
                 anchors.verticalCenter: parent.verticalCenter
-                x: inset + root.ratioFor(root.draftValue) * Math.max(0, parent.width - inset * 2) - width / 2
+                x: Math.max(inset, Math.min(parent.width - inset - width, fillRect.width - inset - width))
                 color: Theme.is_light ? "#ffffff" : Theme.background
             }
         }
@@ -176,11 +178,12 @@ Item {
         visible: root.showOutput
         anchors.right: parent.right
         anchors.verticalCenter: parent.verticalCenter
-        width: 68
+        width: 63
         horizontalAlignment: Text.AlignRight
         text: root.formatOut(root.draftValue)
         color: Theme.text_secondary
         font.family: Theme.font_family
         font.pixelSize: 13
+        font.features: ({ "tnum": 1 })
     }
 }

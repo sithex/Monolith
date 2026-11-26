@@ -8,7 +8,7 @@ Rectangle {
     implicitWidth: body.implicitWidth + 28
     radius: 16
     color: Theme.v_fill
-    border.width: 1
+    border.width: 0.5
     border.color: Theme.v_stroke
     ColumnLayout {
         id: body

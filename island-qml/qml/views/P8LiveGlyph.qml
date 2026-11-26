@@ -13,7 +13,7 @@ Item {
     Shape {
         width: 16
         height: 16
-        scale: 12 / 16
+        scale: Math.max(1, root.width) / 16
         transformOrigin: Item.TopLeft
         preferredRendererType: Shape.CurveRenderer
         ShapePath {

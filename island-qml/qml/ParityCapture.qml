@@ -242,7 +242,7 @@ Item {
                 }
             };
         case "palette":
-            return openView("launcher", {
+            return openView("terminal", {
                 needsRef: function () {
                     Shell.report_palette_open(true);
                     return Boolean(driver.cmdPalette);

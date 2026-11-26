@@ -28,7 +28,6 @@ Item {
     AppScroll {
         id: body
         anchors.fill: parent
-        maxHeight: 440
         AppCard {
             width: parent.width
             title: "Volume mixer"

@@ -24,14 +24,16 @@ Item {
     })
     readonly property bool handled: pages[Shell.view] !== undefined
     property bool closedExpired: false
-    // island.css/IslandSurface.tsx: the page sits in .app-pane (4px top/bottom padding, wider side insets per
-    // page), under topline 42 + title row 36 (0 under the native notch) + wrap bottom 10 + island border 2.
+    // Measure the space outside this pane in the destination layout, like IslandSurface.tsx:92–115.
+    // It excludes the pane's own padding (island.css:56–64).
+    required property real shellChrome
     readonly property var insets: ({
         launcher: { l: 3, r: 3, t: 4, b: 4 },
         music: { l: 10, r: 26, t: 4, b: 20 }
     })
     readonly property var inset: insets[Shell.view] || { l: 6, r: 6, t: 4, b: 4 }
-    readonly property int chrome: 54 + (Shell.has_native_pill ? 0 : 36) + inset.t + inset.b
+    readonly property real fitHeight: loader.item ? Math.ceil((loader.item as Item).implicitHeight + shellChrome + inset.t + inset.b) : 0
+    onFitHeightChanged: Qt.callLater(reportFit)
 
     visible: handled && Shell.mode !== "still"
 
@@ -51,12 +53,10 @@ Item {
     }
     property bool reported: false
     function reportFit() {
-        if (!handled || !loader.item) {
+        if (!handled || !loader.item || Shell.mode === "still")
             return;
-        }
         reported = true;
-        const h = Math.ceil((loader.item as Item).implicitHeight + chrome);
-        Qt.callLater(() => Shell.report_content_size(0, h, true));
+        Shell.report_content_size(0, fitHeight, true);
     }
 
     Timer {
@@ -87,6 +87,7 @@ Item {
                 if (root.handled) releaseTimer.restart();
             } else {
                 releaseTimer.stop();
+                Qt.callLater(root.reportFit);
                 if (root.closedExpired) {
                     root.closedExpired = false;
                     root.load();
@@ -106,13 +107,5 @@ Item {
         anchors.rightMargin: root.inset.r
         anchors.topMargin: root.inset.t
         anchors.bottomMargin: root.inset.b
-        onLoaded: root.reportFit()
-        Connections {
-            target: loader.item
-            ignoreUnknownSignals: true
-            function onImplicitHeightChanged() {
-                root.reportFit();
-            }
-        }
     }
 }

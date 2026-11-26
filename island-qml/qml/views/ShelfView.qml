@@ -20,7 +20,6 @@ Item {
     AppScroll {
         id: body
         anchors.fill: parent
-        maxHeight: 420
         Text {
             visible: root.items.length === 0
             width: parent.width

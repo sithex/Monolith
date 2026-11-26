@@ -350,10 +350,12 @@ Item {
                 enabled: opened
                 opacity: root.captureMorphMs < 0 ? revealOpacity
                     : opened ? root.revealEase(simulatedProgress) : 1 - root.revealEase(simulatedProgress)
+                // island.css:44,47 — 10px wrap padding plus the 1px shell border.
+                readonly property real wrapBottom: 10 + 1
                 x: (parent.width - width) / 2
                 y: topline.height + 1
                 width: Math.max(0, opened ? Shell.target_w - 22 : closingWidth)
-                height: Math.max(0, opened ? Shell.target_h - y - 11 : closingHeight)
+                height: Math.max(0, opened ? Shell.target_h - y - wrapBottom : closingHeight)
                 transform: Scale {
                     origin.x: viewPagerLoader.width / 2
                     xScale: viewPagerLoader.effectiveScale
@@ -426,6 +428,7 @@ Item {
                 sourceComponent: Component {
                     ViewPager {
                         viewData: p6Data
+                        outerChrome: viewPagerLoader.y + viewPagerLoader.wrapBottom
                         p8Notices: noticeState
                         savedSettingsState: root.savedSettingsState
                         savedCalendarState: root.savedCalendarState

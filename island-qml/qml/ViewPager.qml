@@ -9,6 +9,7 @@ Item {
     id: root
     property var viewData
     property var p8Notices: null
+    required property real outerChrome
 
     readonly property var schemes: ThemeCache.schemes(Theme)
 
@@ -361,6 +362,7 @@ Item {
             // P6 (lane B): launcher, music, notifications, timer, scratchpad, clipboard pages
             ViewHost {
                 anchors.fill: parent
+                shellChrome: root.outerChrome + stage.y
                 viewData: root.viewData
             }
 

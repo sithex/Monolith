@@ -17,7 +17,6 @@ Item {
     AppScroll {
         id: body
         anchors.fill: parent
-        maxHeight: 420
         AppCard {
             width: parent.width
             title: "Brightness"

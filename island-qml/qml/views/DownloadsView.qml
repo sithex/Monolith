@@ -62,7 +62,6 @@ Item {
     AppScroll {
         id: body
         anchors.fill: parent
-        maxHeight: 420
         Column {
             width: parent.width
             spacing: 8

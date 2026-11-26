@@ -3,15 +3,14 @@ import QtQuick
 import com.monolith.island 1.0
 
 // Scrolling page body shared by the app sub-views: children stack in a column with the 14px app gap
-// (.app-stack, island.css: the 4px/12px pane padding comes from ViewHost). implicitHeight follows the content
-// up to maxHeight, beyond that the page scrolls. Children arrive one after another (polish.css "Staggered
-// entry"): 30 ms apart (capped at 180 ms), each with the 200 ms page-in lift of 4 px.
+// (.app-stack, island.css: the pane padding comes from ViewHost). Report the full natural height;
+// the island preset caps the viewport, and the Flickable handles the overflow. Children arrive one
+// after another (polish.css "Staggered entry"): 30 ms apart (capped at 180 ms) with the 200 ms lift.
 Item {
     id: root
     default property alias content: col.data
-    property int maxHeight: 440
     property alias spacing: col.spacing
-    implicitHeight: Math.min(maxHeight, col.implicitHeight)
+    implicitHeight: col.implicitHeight
 
     // cubic-bezier(.23, 1, .32, 1) (--ease-out)
     function easeOut(t) {

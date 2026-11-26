@@ -133,7 +133,6 @@ Item {
     AppScroll {
         id: body
         anchors.fill: parent
-        maxHeight: 440
         ServiceNotice {
             width: parent.width
             visible: !root.m

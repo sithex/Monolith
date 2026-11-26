@@ -44,6 +44,11 @@ GROUP_EVENTS = {
 GROUP_PULL = {'C': ['system_stats', 'process_list', 'monolith_cost', 'ai_usage']}
 
 
+def voice_panel_fixture():
+    return dict(voicesAvailable=True, muteAvailable=True, muted=False,
+                active='necron4', choices=['necron4', 'friendly'])
+
+
 def _art():
     """The exact album-art data URL QML's P6Test uses, so both sides draw the same cover."""
     try:
@@ -104,7 +109,7 @@ def events(now, rev_base=REV_BASE, art=None):
                                phaseRemainingMs=0, round=1, stopwatchStatus='idle', elapsedMs=0, laps=[])),
         ('scratchpad-changed', dict(rev=r, available=True, detail='', dirty=False, notes=[
             dict(id='a', title='Ideas', body='Port the launcher drag-reorder after P7.', createdMs=now, updatedMs=now, pinned=True),
-            dict(id='b', title='Todo', body='Check album scheme on light skins', createdMs=now, updatedMs=now - 1000, pinned=False)])),
+            dict(id='b', title='Todo', body='Check album scheme on light skins', createdMs=now - 2000, updatedMs=now - 1000, pinned=False)])),
         ('mixer-changed', dict(rev=r, available=True, detail='', defaultSink='alsa_out.speakers', apps=[], sinks=[
             sink(1, 'alsa_out.speakers', 'Built-in Speakers', 72, 'running'),
             sink(2, 'alsa_out.hdmi', 'HDMI / DisplayPort', 35, 'idle')], streams=[
@@ -135,7 +140,7 @@ def events(now, rev_base=REV_BASE, art=None):
             output=dict(available=True, detail='', current='alsa_out.speakers', choices=[
                 dict(name='alsa_out.speakers', description='Built-in Speakers', muted=False),
                 dict(name='alsa_out.hdmi', description='HDMI / DisplayPort', muted=False)]),
-            network=dict(available=True, detail='', state='Connected', connectivity='Full', kind='Wi-Fi',
+            network=dict(available=True, detail='', state='connectedGlobal', connectivity='full', kind='wifi',
                          showWifi=True, wifiEnabled=True),
             tailscale=dict(available=True, detail='', backend='Running', selfName='desktop', onlineCount=2, peers=[
                 dict(hostName='laptop', online=True, os='linux', lastSeen=None, firstIp=None),

@@ -84,7 +84,6 @@ Item {
     AppScroll {
         id: body
         anchors.fill: parent
-        maxHeight: 542
         spacing: 14
 
         // .app-toolbar

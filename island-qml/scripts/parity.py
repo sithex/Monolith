@@ -159,7 +159,7 @@ def report(out, groups, skins, names=('Tauri', 'QML')):
                         continue
                     metric, a, b, d = compare(*paths, backdrop=backdrop)
                     if any(m.get('blank') for m in metas) or not metric['bbox_left'] or not metric['bbox_right']:
-                        row.update(status='EXCLUDED', unverified='blank canvas at grab time')
+                        row.update(status='EXCLUDED', unverified='empty or opaque X11 backing tile at grab time')
                         continue
                     xa, ya, xb, yb = metric['bbox_left']
                     ox, oy, *_ = metric['roi']

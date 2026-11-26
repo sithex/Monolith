@@ -92,7 +92,7 @@ Item {
         const hit = m.streams.filter(s => names.indexOf(s.appName.toLowerCase()) >= 0);
         return hit.length === 1 ? hit[0] : null;
     }
-    readonly property bool mpris: track && track.volumeWritable && track.volumePercent !== null && track.volumePercent !== undefined
+    readonly property bool mpris: Boolean(track && track.volumeWritable && track.volumePercent !== null && track.volumePercent !== undefined)
     readonly property real volume: mpris ? track.volumePercent : (stream && stream.volumePercent !== null ? Math.min(100, Math.max(0, stream.volumePercent)) : -1)
 
     function fmt(ms) {

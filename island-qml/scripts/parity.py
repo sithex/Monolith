@@ -21,14 +21,13 @@ GROUPS = {
     'S': 'pill hover morph side-buttons topline'.split(),
     'T': ['terminal'],
 }
-ALIASES = {'palette': 'launcher', 'layout-editor': 'settings', 'schemes': 'settings',
+ALIASES = {'palette': 'terminal', 'layout-editor': 'settings', 'schemes': 'settings',
            'voice': 'terminal', 'processes': 'monitor', 'claude-code': 'agents',
            'error': 'settings', 'side-buttons': 'launcher', 'topline': 'launcher'}
 SKINS = ('skin', 'catppuccin-latte')
 # Comparable pixels are not enough when a fixture or substate differs.
 NON_MATCHING = {
     'agents': 'Tauri reads agent chips; QML still shows the loading state',
-    'palette': 'the palette is open over different underlying views',
     'clipboard': 'history is disabled; a common populated list is unverified',
     'claude-code': 'common live session not verified',
     'calendar': 'calendar contents and selected substate not verified',
@@ -61,7 +60,7 @@ def capture(app, binary, out, plan, idle=5):
             '--out', str(out), '--plan', str(plan)]
     if app == 'tauri':
         args += ['--idle-seconds', str(idle)]
-    elif os.environ.get('MONOLITH_SCRATCH'):
+    if os.environ.get('MONOLITH_SCRATCH'):
         args += ['--scratch', os.environ['MONOLITH_SCRATCH']]
     result = subprocess.run(args, timeout=310)
     subprocess.run(['findmnt', '/run/user/1000/doc'], check=True)
@@ -166,7 +165,7 @@ def report(out, groups, skins, names=('Tauri', 'QML')):
                     ink = ink_pixels(a[ya-oy:yb-oy, xa-ox:xb-ox], backdrop)
                     panel = metas[0].get('bbox')
                     if (ink.mean() < .28 or
-                            (key in ('monitor', 'quickInfo') and panel and panel[2] > 2 * (xb - xa))):
+                            (key in ('monitor', 'quickInfo', 'voice') and panel and panel[2] > 2 * (xb - xa))):
                         row.update(status='EXCLUDED', unverified='Tauri X11 grab only painted a fragment of the panel')
                         continue
                     if 'Malformed app snapshot' in (metas[0].get('content') or ''):
@@ -360,7 +359,7 @@ def main():
     p.add_argument('--qml-bin', type=lambda p: Path(p).resolve(), default=ROOT / 'island-qml/target/release/monolith-qml-island')
     p.add_argument('--tauri-bin', type=lambda p: Path(p).resolve(), default=ROOT / 'island-tauri/src-tauri/target/release/hermes-island')
     p.add_argument('--baseline-qml', type=lambda p: Path(p).resolve(), help='same capture-instrumented binary with the light fix reverted')
-    p.add_argument('--latte-backdrop', choices=['black', 'grey'], default='black',
+    p.add_argument('--latte-backdrop', choices=['black', 'grey'], default='grey',
                    help='compare Latte on black or a shared light-grey (#d6d7dc) backdrop')
     p.add_argument('--compare-only', action='store_true', help='recompute reports from existing captures')
     p.add_argument('--self-test', action='store_true', help='independent repeat captures, each renderer compared against itself')

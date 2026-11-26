@@ -263,7 +263,6 @@ Item {
     AppScroll {
         id: body
         anchors.fill: parent
-        maxHeight: 542
         spacing: 12
         ServiceNotice {
             width: parent.width

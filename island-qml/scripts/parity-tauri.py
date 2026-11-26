@@ -37,7 +37,7 @@ import argparse, ctypes, glob, json, os, re, select, shutil, signal, socket, sub
 from pathlib import Path
 
 from parity_fixture import seed, verify
-from parity_data import tauri_inject_js
+from parity_data import tauri_inject_js, voice_panel_fixture
 
 CANVAS = (1280, 800)
 SENTINEL_SCROLLBACK = 4242          # valid settings value used as a "this is the fixture" marker
@@ -499,12 +499,20 @@ class Runner:
         self.settings_section(st, 'appearance', '[data-testid=layout-editor]', 'Appearance')
 
     def state_voice(self, st):
-        self.open_view('terminal')
-        self.settle(1.0)
-        box = self.rect('[data-testid=voice-controls]')
-        if box is None:
-            return self.fail(st['id'], 'voice controls not rendered (voice backend unavailable in the sandbox); not substituting another view')
-        self.shot(st['id'], view='terminal', target_bbox=box)
+        # Only the audited scratch WebKit UI sees this response. No helper or
+        # audio service is necessary, and no live voice settings are read.
+        self.reset_to_pill()
+        self.ev('window.__parityPull.voice_panel=' + esc(voice_panel_fixture()))
+        try:
+            self.open_view('terminal')
+            self.settle(1.0)
+            box = self.rect('[data-testid=voice-controls]')
+            if box is None:
+                return self.fail(st['id'], 'voice panel fixture not rendered')
+            self.shot(st['id'], view='terminal', target_bbox=box)
+        finally:
+            self.ev('delete window.__parityPull.voice_panel')
+            self.reset_to_pill()
 
     def state_terminal(self, st):
         self.open_view('terminal')

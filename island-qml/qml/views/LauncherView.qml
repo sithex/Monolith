@@ -40,9 +40,9 @@ Item {
     function send(opObj) {
         viewData.op("launcher_command", opObj);
     }
-    function columns(n, w) {
-        const fit = Math.max(1, Math.floor((w + 8) / 108));
-        return Math.max(1, Math.min(fit, n));
+    // Launcher.tsx:70–83: cap at five; a short last row does not recenter or resize the tiles.
+    function columns(w) {
+        return Math.max(1, Math.min(5, Math.floor((w + 8 + 1) / 108)));
     }
 
     implicitHeight: col.implicitHeight
@@ -64,7 +64,7 @@ Item {
         return Theme.is_light ? Qt.darker(t, 1.45) : t;
     }
     function gridIndex(grid, p, n) {
-        const cols = Math.max(1, Math.floor((grid.width + 8) / 108));
+        const cols = columns(grid.width);
         const c = Math.max(0, Math.min(cols - 1, Math.floor(p.x / 108)));
         const r = Math.max(0, Math.floor(p.y / 94));
         return Math.max(0, Math.min(n - 1, r * cols + c));
@@ -124,9 +124,10 @@ Item {
             }
         }
 
-        Flow {
+        Grid {
             id: shownGrid
-            width: Math.min(parent.width, root.columns(root.shown.length + 1, parent.width) * 108 - 8)
+            columns: root.columns(col.width)
+            width: columns * 108 - 8
             anchors.horizontalCenter: parent.horizontalCenter
             spacing: 8
 
@@ -170,10 +171,11 @@ Item {
                 color: root.dropZone === "hidden" ? Qt.alpha(Theme.text, 0.06) : (Theme.is_light ? Qt.alpha(Theme.text, 0.025) : "transparent")
                 border.width: root.dropZone === "hidden" ? 1 : 0
                 border.color: Qt.alpha(Theme.text, 0.35)
-                Flow {
+                Grid {
                     id: hiddenGrid
                     y: 6
-                    width: Math.min(parent.width, root.columns(root.hidden.length, parent.width) * 108 - 8)
+                    columns: shownGrid.columns
+                    width: shownGrid.width
                     anchors.horizontalCenter: parent.horizontalCenter
                     spacing: 8
                     Repeater {
@@ -260,6 +262,9 @@ Item {
                     color: Theme.text
                     font.family: Theme.font_family
                     font.pixelSize: 11
+                    font.weight: Font.Medium
+                    lineHeightMode: Text.FixedHeight
+                    lineHeight: 13.2
                 }
             }
 

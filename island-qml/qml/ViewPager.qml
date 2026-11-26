@@ -28,13 +28,11 @@ Item {
     // One writer for the current pane. Never activate a Loader just to measure it, and
     // never measure using the animated clipping rect. IslandSurface.tsx:92–115.
     readonly property real pageHeight: {
-        switch (Shell.view) {
-        case "monitor": return ((monitorSlot.item as MonitorView)?.implicitHeight ?? 0) + paneBlockPadding;
-        case "updates": return ((updatesSlot.item as UpdatesView)?.implicitHeight ?? 0) + paneBlockPadding;
-        case "agents": return ((agentsSlot.item as P8AgentRuns)?.naturalHeight ?? 0) + paneBlockPadding;
-        case "ai": return ((aiSlot.item as P8AiStats)?.naturalHeight ?? 0) + paneBlockPadding;
-        default: return viewHost.fitHeight;
-        }
+        const page = Shell.view === "monitor" ? monitorSlot.pageMeasure
+            : Shell.view === "updates" ? updatesSlot.pageMeasure
+            : Shell.view === "agents" ? agentsSlot.pageMeasure
+            : Shell.view === "ai" ? aiSlot.pageMeasure : 0;
+        return page > 0 ? page + paneBlockPadding : viewHost.fitHeight;
     }
     readonly property real fitHeight: pageHeight > 0 ? Math.ceil(outerChrome + stage.y + pageHeight) : 0
     readonly property real fitWidth: viewHost.fitWidth > 0 ? Math.ceil(viewHost.fitWidth + outerInlineChrome) : 0
@@ -70,6 +68,7 @@ Item {
     component ViewSlot: Loader {
         id: slot
         required property string viewName
+        property real pageMeasure: item ? (item as Item).implicitHeight : 0
         property bool pinActive: false
         property bool lingering: false
         property double _t0: 0
@@ -300,6 +299,7 @@ Item {
             ViewSlot {
                 id: aiSlot
                 viewName: "ai"
+                pageMeasure: item ? (item as P8AiStats).naturalHeight : 0
                 sourceComponent: Component {
                     P8AiStats {
                         active: Shell.view === "ai" && Shell.mode !== "still" && !Shell.game_mode && (Backend.test_mode === "" || Backend.test_mode === "p8-render")
@@ -311,6 +311,7 @@ Item {
             ViewSlot {
                 id: agentsSlot
                 viewName: "agents"
+                pageMeasure: item ? (item as P8AgentRuns).naturalHeight : 0
                 sourceComponent: Component {
                     P8AgentRuns {
                         active: Shell.view === "agents" && Shell.mode !== "still" && Backend.test_mode === ""

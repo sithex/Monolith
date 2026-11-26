@@ -31,7 +31,8 @@ Item {
     })
     readonly property var inset: insets[Shell.view] || { l: 6, r: 6, t: 4, b: 4 }
     readonly property real fitHeight: handled && loader.item ? (loader.item as Item).implicitHeight + inset.t + inset.b : 0
-    readonly property real fitWidth: Shell.view === "mixer" ? (loader.item as MixerView)?.naturalStripWidth + inset.l + inset.r || 0 : 0
+    readonly property real fitWidth: Shell.view === "mixer" && loader.item && (loader.item as MixerView)
+        ? (loader.item as MixerView).naturalStripWidth + inset.l + inset.r : 0
 
     visible: handled && Shell.mode !== "still"
 

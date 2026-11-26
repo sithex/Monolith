@@ -96,7 +96,7 @@ Item {
         border.width: 0.5
         border.color: Theme.border
 
-        readonly property real pressScale: Theme.reduce_motion ? 1 : root.dragging ? 1.06 : area.containsMouse ? 1.03 : 1
+        property real pressScale: Theme.reduce_motion ? 1 : root.dragging ? 1.06 : area.containsMouse ? 1.03 : 1
         property real stretchScale: Theme.reduce_motion ? 1 : 1 + Math.abs(root.stretch)
         property bool stretchDown: false
         transform: Scale {

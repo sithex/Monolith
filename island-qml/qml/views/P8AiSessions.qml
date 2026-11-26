@@ -65,18 +65,19 @@ ColumnLayout {
             P8LiveHeader { title: 'Priciest sessions'; kind: 'spend' }
             P8Text { text: 'No priced sessions'; muted: true; visible: prices.rows.length === 0 }
             Repeater {
-                model: prices.rows
+                model: prices.rows.map(r => r.id ?? r.title)
                 ColumnLayout {
                     id: price
-                    required property var modelData
+                    required property string modelData
+                    readonly property var row: prices.rows.find(r => (r.id ?? r.title) === modelData) ?? ({ title: modelData, cost: null, family: "", detail: "" })
                     Layout.fillWidth: true
                     RowLayout {
                         Layout.fillWidth: true
-                        P8Text { text: price.modelData.title; Layout.fillWidth: true; elide: Text.ElideRight; font.weight: Font.DemiBold }
-                        P8Text { text: Ai.money(price.modelData.cost) }
+                        P8Text { text: price.row.title; Layout.fillWidth: true; elide: Text.ElideRight; font.weight: Font.DemiBold }
+                        P8Text { text: Ai.money(price.row.cost) }
                     }
-                    P8LiveMeter { Layout.fillWidth: true; barHeight: 3; value: 100*(price.modelData.cost ?? 0)/prices.peak; tint: price.modelData.family === 'claude' ? F.CLAUDE : F.CODEX }
-                    P8Text { text: price.modelData.detail; muted: true; Layout.fillWidth: true; elide: Text.ElideRight }
+                    P8LiveMeter { Layout.fillWidth: true; barHeight: 3; value: 100*(price.row.cost ?? 0)/prices.peak; tint: price.row.family === 'claude' ? F.CLAUDE : F.CODEX }
+                    P8Text { text: price.row.detail; muted: true; Layout.fillWidth: true; elide: Text.ElideRight }
                 }
             }
         }
@@ -88,14 +89,15 @@ ColumnLayout {
             P8LiveHeader { title: 'Where sessions run'; kind: 'project' }
             P8Text { text: 'No recorded activity'; muted: true; visible: sources.rows.length === 0 }
             Repeater {
-                model: sources.rows
+                model: sources.rows.map(r => r.name)
                 RowLayout {
                     id: source
-                    required property var modelData
+                    required property string modelData
+                    readonly property var row: sources.rows.find(r => r.name === modelData) ?? ({ name: modelData, sessions: 0, cost: null })
                     Layout.fillWidth: true
-                    P8Text { text: source.modelData.name; Layout.fillWidth: true; elide: Text.ElideRight }
-                    P8LiveMeter { Layout.preferredWidth: 44; barHeight: 4; value: 100*source.modelData.sessions/sources.peak }
-                    P8Text { text: source.modelData.sessions + ' sessions · ' + Ai.money(source.modelData.cost); muted: true }
+                    P8Text { text: source.row.name; Layout.fillWidth: true; elide: Text.ElideRight }
+                    P8LiveMeter { Layout.preferredWidth: 44; barHeight: 4; value: 100*source.row.sessions/sources.peak }
+                    P8Text { text: source.row.sessions + ' sessions · ' + Ai.money(source.row.cost); muted: true }
                 }
             }
         }

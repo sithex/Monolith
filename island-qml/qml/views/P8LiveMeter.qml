@@ -23,7 +23,7 @@ Rectangle {
         height: parent.height
         radius: parent.radius
         color: root.tint
-        Behavior on width { enabled: !Theme.reduce_motion; NumberAnimation { duration: 300; easing.type: Easing.OutCubic } }
+        Behavior on width { enabled: !Theme.reduce_motion; NumberAnimation { duration: Math.round(280 / Math.max(0.5, Math.min(2, Theme.animation_speed / 100))); easing.type: Easing.BezierSpline; easing.bezierCurve: [0.23, 1, 0.32, 1, 1, 1] } }
     }
     Rectangle {
         visible: root.pace >= 0

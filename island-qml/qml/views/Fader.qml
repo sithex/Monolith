@@ -177,6 +177,8 @@ Item {
         id: area
         anchors.fill: parent
         hoverEnabled: true
+        // The grab lasts until release: the horizontal strip Flickable and the page swipe must never take it.
+        preventStealing: true
         cursorShape: pressed ? Qt.ClosedHandCursor : Qt.OpenHandCursor
         property real grabY: 0
         property real grabV: 0
@@ -222,7 +224,18 @@ Item {
         interval: 1200
         onTriggered: {
             root.direct = false;
-            root.draft = root.value;
+            if (!area.pressed)
+                root.draft = root.value;
+        }
+    }
+    // While held, a settled backend value must not pull the draft back; once released adopt it.
+    Connections {
+        target: area
+        function onPressedChanged() {
+            if (!area.pressed && !holdOff.running) {
+                root.direct = false;
+                root.draft = root.value;
+            }
         }
     }
 }

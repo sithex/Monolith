@@ -44,12 +44,12 @@ P8LiveCard {
             : !root.sessions.length ? 'No live Claude Code session (idle > '+root.live.idleHideMin+' min hidden)' : ''
     }
     Repeater {
-        model: root.sessions
+        model: root.sessions.map(s => s.id)   // keyed by s.id (ClaudeCodeCard.tsx): a poll keeps the expanded row
         delegate: ColumnLayout {
             id: session
-            required property var modelData
+            required property string modelData
             property bool expanded: false
-            readonly property var row: modelData
+            readonly property var row: root.sessions.find(s => s.id === modelData) ?? ({ id: modelData, status: "idle", since: null })
             Layout.fillWidth: true
             spacing: 4
             RowLayout {

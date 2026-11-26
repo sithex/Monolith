@@ -55,28 +55,30 @@ ColumnLayout {
         P8LiveHeader { title: shares.title; kind: shares.project ? 'project' : 'models'; Layout.bottomMargin: 2 }
         P8LiveText { text: 'No recorded activity'; hint: true; visible: shares.rows.length === 0; Layout.topMargin: 8 }
         Repeater {
-            model: shares.rows
+            model: shares.rows.map(r => r.name)   // keyed by name: equal rows keep their bars
             RowLayout {
                 id: shareRow
-                required property var modelData
+                required property string modelData
+                readonly property var rowData: shares.rows.find(r => r.name === modelData) ?? ({ name: modelData, family: "", cost: null })
                 Layout.fillWidth: true
                 Layout.preferredHeight: 19
                 spacing: 6
-                P8LiveText { text: shareRow.modelData.name; elide: Text.ElideRight; Layout.fillWidth: true; Layout.preferredWidth: 1 }
+                P8LiveText { text: shareRow.rowData.name; elide: Text.ElideRight; Layout.fillWidth: true; Layout.preferredWidth: 1 }
                 Rectangle {
                     Layout.preferredWidth: 44
                     Layout.preferredHeight: 4
                     radius: 2
                     color: "transparent"
                     Rectangle {
-                        width: Math.max(3, parent.width * (shareRow.modelData.cost ?? 0) / shares.peak)
+                        width: Math.max(3, parent.width * (shareRow.rowData.cost ?? 0) / shares.peak)
                         height: parent.height
                         radius: 2
-                        color: shares.project ? Qt.alpha(Theme.text, 0.85) : root.tint(shareRow.modelData.family)
+                        color: shares.project ? Qt.alpha(Theme.text, 0.85) : root.tint(shareRow.rowData.family)
+                        Behavior on width { enabled: !Theme.reduce_motion; NumberAnimation { duration: Math.round(280 / Math.max(0.5, Math.min(2, Theme.animation_speed / 100))); easing.type: Easing.BezierSpline; easing.bezierCurve: [0.23, 1, 0.32, 1, 1, 1] } }
                     }
                 }
                 P8LiveText {
-                    text: Ai.money(shareRow.modelData.cost)
+                    text: Ai.money(shareRow.rowData.cost)
                     hint: true
                     horizontalAlignment: Text.AlignRight
                     Layout.minimumWidth: 40
@@ -88,45 +90,47 @@ ColumnLayout {
         Layout.fillWidth: true
         spacing: 10
         Repeater {
-            model: root.projection.accounts
+            model: root.projection.accounts.map(a => a.id)   // keys only: equal lists never rebuild the cards
             P8LiveCard {
                 id: provider
-                required property var modelData
-                readonly property color famTint: root.tint(modelData.family)
+                required property string modelData
+                readonly property var acct: root.projection.accounts.find(a => a.id === modelData) ?? ({ id: modelData, name: '', family: '', plan: null, windows: [] })
+                readonly property color famTint: root.tint(acct.family)
                 Layout.fillWidth: true
                 Layout.preferredWidth: 1
                 Layout.fillHeight: true
                 Layout.minimumHeight: 96
                 P8LiveHeader {
                     Layout.fillWidth: true
-                    title: provider.modelData.name
-                    kind: provider.modelData.family
+                    title: provider.acct.name
+                    kind: provider.acct.family
                     tint: provider.famTint
-                    P8LiveBadge { text: provider.modelData.plan ?? ''; visible: text !== ''; tint: provider.famTint }
+                    P8LiveBadge { text: provider.acct.plan ?? ''; visible: text !== ''; tint: provider.famTint }
                     Rectangle {
                         width: 5; height: 5; radius: 2.5
                         color: provider.famTint
-                        visible: root.projection.running.some(r => r.family === provider.modelData.family)
+                        visible: root.projection.running.some(r => r.family === provider.acct.family)
                     }
                 }
                 Repeater {
-                    model: provider.modelData.windows
+                    model: provider.acct.windows.map(w => w.label)   // keyed by label: a poll never rebuilds a bar
                     ColumnLayout {
                         id: limit
-                        required property var modelData
+                        required property string modelData
                         required property int index
-                        readonly property bool overPace: index > 0 && modelData.used !== null && modelData.pace !== null && modelData.used / 100 > modelData.pace
+                        readonly property var win: provider.acct.windows[index] ?? ({ label: modelData, reset: null, used: null, pace: null })
+                        readonly property bool overPace: index > 0 && win.used !== null && win.pace !== null && win.used / 100 > win.pace
                         Layout.fillWidth: true
                         Layout.topMargin: index > 0 ? 4 : 0
                         spacing: 2
                         RowLayout {
                             Layout.fillWidth: true
                             spacing: 4
-                            P8LiveText { text: limit.modelData.label }
-                            P8LiveText { text: '⟳ ' + Ai.resetTime(limit.modelData.reset, root.now); hint: true }
+                            P8LiveText { text: limit.win.label }
+                            P8LiveText { text: '⟳ ' + Ai.resetTime(limit.win.reset, root.now); hint: true }
                             Item { Layout.fillWidth: true }
                             P8Text {
-                                text: limit.modelData.used === null ? '—' : Math.round(limit.modelData.used)+'%'
+                                text: limit.win.used === null ? '—' : Math.round(limit.win.used)+'%'
                                 font.pixelSize: 13
                                 font.weight: Font.DemiBold
                                 font.features: ({ "tnum": 1 })
@@ -136,18 +140,18 @@ ColumnLayout {
                         P8LiveMeter {
                             Layout.fillWidth: true
                             barHeight: 9
-                            value: limit.modelData.used ?? 0
-                            pace: limit.modelData.pace === null ? -1 : limit.modelData.pace*100
+                            value: limit.win.used ?? 0
+                            pace: limit.win.pace === null ? -1 : limit.win.pace*100
                             tint: limit.overPace ? F.AMBER : provider.famTint
-                            label: provider.modelData.name + ' ' + limit.modelData.label + ' usage'
+                            label: provider.acct.name + ' ' + limit.win.label + ' usage'
                         }
                     }
                 }
                 RowLayout {
-                    visible: provider.modelData.windows.length === 0
+                    visible: provider.acct.windows.length === 0
                     Layout.fillWidth: true
                     P8LiveText { text: 'Not connected'; hint: true; Layout.fillWidth: true }
-                    P8Button { text: 'Sign in'; onClicked: root.connectProvider(provider.modelData.id) }
+                    P8Button { text: 'Sign in'; onClicked: root.connectProvider(provider.acct.id) }
                 }
             }
         }
@@ -225,10 +229,11 @@ ColumnLayout {
             }
             P8LiveText { text: 'No active sessions'; hint: true; visible: root.projection.running.length === 0; Layout.topMargin: 8 }
             Repeater {
-                model: root.projection.running.slice(0,2)
+                model: root.projection.running.slice(0,2).map(r => r.project + "|" + r.model)   // keyed: a poll keeps the row
                 ColumnLayout {
                     id: run
-                    required property var modelData
+                    required property string modelData
+                    readonly property var rd: root.projection.running.find(r => r.project + "|" + r.model === modelData) ?? ({ family: "", project: "", model: "", start: 0, output: 0, cost: null })
                     required property int index
                     Layout.fillWidth: true
                     Layout.topMargin: index > 0 ? 4 : 0
@@ -236,11 +241,11 @@ ColumnLayout {
                     RowLayout {
                         Layout.fillWidth: true
                         spacing: 4
-                        P8LiveGlyph { kind: run.modelData.family; tint: root.tint(run.modelData.family); implicitWidth: 9; implicitHeight: 9 }
-                        P8LiveText { text: run.modelData.project; elide: Text.ElideRight; Layout.fillWidth: true; font.weight: Font.DemiBold }
-                        P8LiveText { text: root.clockStr(Math.max(0, root.now/1000 - run.modelData.start)); color: root.tint(run.modelData.family) }
+                        P8LiveGlyph { kind: run.rd.family; tint: root.tint(run.rd.family); implicitWidth: 9; implicitHeight: 9 }
+                        P8LiveText { text: run.rd.project; elide: Text.ElideRight; Layout.fillWidth: true; font.weight: Font.DemiBold }
+                        P8LiveText { text: root.clockStr(Math.max(0, root.now/1000 - run.rd.start)); color: root.tint(run.rd.family) }
                     }
-                    P8LiveText { Layout.fillWidth: true; elide: Text.ElideRight; hint: true; text: run.modelData.model + ' · ' + Ai.tokens(run.modelData.output) + ' written · ' + Ai.money(run.modelData.cost) }
+                    P8LiveText { Layout.fillWidth: true; elide: Text.ElideRight; hint: true; text: run.rd.model + ' · ' + Ai.tokens(run.rd.output) + ' written · ' + Ai.money(run.rd.cost) }
                 }
             }
         }
@@ -355,7 +360,7 @@ ColumnLayout {
                 Repeater {
                     model: root.projection.days.slice(-91)
                     Rectangle {
-                        required property var modelData
+                        required property string modelData
                         Layout.preferredWidth: 8; Layout.preferredHeight: 8
                         radius: 2
                         color: modelData.cost > 0 ? (Theme.is_light ? Theme.accent : "#ffffff") : (Theme.is_light ? Theme.v_fill_hi : Qt.rgba(1, 1, 1, 0.065))

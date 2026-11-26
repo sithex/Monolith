@@ -106,12 +106,33 @@ Item {
                             height: 252
                             color: Theme.is_light ? Qt.alpha(Theme.text, 0.12) : Qt.rgba(1, 1, 1, 0.12)
                         }
+                        // Keyed by stream index: a mixer event replaces the array, but strips that remain keep
+                        // their delegate (and any fader being dragged); only added/removed apps are created/destroyed.
+                        KeyedModel {
+                            id: streamKeys
+                        }
+                        Connections {
+                            target: root
+                            function onMChanged() {
+                                streamKeys.sync(root.m && root.m.available ? root.m.streams.map(s => s.index) : []);
+                            }
+                        }
+                        Component.onCompleted: streamKeys.sync(root.m && root.m.available ? root.m.streams.map(s => s.index) : [])
                         Repeater {
-                            model: root.m && root.m.available ? root.m.streams : []
+                            model: streamKeys
                             delegate: Strip {
-                                required property var modelData
-                                stream: modelData
-                                label: modelData.appName
+                                id: streamStrip
+                                required property int key
+                                readonly property var live: {
+                                    const list = root.m && root.m.available ? root.m.streams : [];
+                                    for (let i = 0; i < list.length; ++i) {
+                                        if (list[i].index === key)
+                                            return list[i];
+                                    }
+                                    return null;
+                                }
+                                stream: live
+                                label: live ? live.appName : ""
                                 width: strip.colW
                             }
                         }

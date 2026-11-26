@@ -194,6 +194,7 @@ Item {
             anchors.horizontalCenter: parent.horizontalCenter
             width: 32
             height: 32
+            id: muteBox
             readonly property bool muted: c.ch ? c.ch.muted : false
             Shape {
                 id: muteGlyph
@@ -203,13 +204,13 @@ Item {
                 scale: 15 / 24
                 preferredRendererType: Shape.CurveRenderer
                 ShapePath {
-                    strokeColor: muteGlyph.parent.muted ? Theme.error : (muteArea.containsMouse ? Theme.text : Theme.text_secondary)
+                    strokeColor: muteBox.muted ? Theme.error : (muteArea.containsMouse ? Theme.text : Theme.text_secondary)
                     strokeWidth: 1.8
                     fillColor: "transparent"
                     capStyle: ShapePath.RoundCap
                     joinStyle: ShapePath.RoundJoin
                     PathSvg {
-                        path: muteGlyph.parent.muted ? "M4 9h4l5-5v16l-5-5H4zM17 9l5 6m0-6-5 6" : "M4 9h4l5-5v16l-5-5H4zM17 8a6 6 0 0 1 0 8"
+                        path: muteBox.muted ? "M4 9h4l5-5v16l-5-5H4zM17 9l5 6m0-6-5 6" : "M4 9h4l5-5v16l-5-5H4zM17 8a6 6 0 0 1 0 8"
                     }
                 }
             }

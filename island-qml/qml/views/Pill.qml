@@ -1,5 +1,6 @@
 pragma ComponentBehavior: Bound
 import QtQuick
+import QtQuick.Controls.Basic as Controls
 import com.monolith.island 1.0
 
 // The island's default button (components/controls.css): 13px/1.2 text, 1px transparent border, 6px radius,
@@ -21,24 +22,21 @@ Rectangle {
     height: implicitHeight
     radius: 6
     opacity: enabledLook ? 1 : 0.4
-    scale: pillMouse.pressed && enabledLook ? 0.97 : 1
-    Behavior on scale {
-        enabled: !Theme.reduce_motion
-        NumberAnimation {
-            duration: 150
-            easing.type: Easing.BezierSpline
-            easing.bezierCurve: [0.23, 1, 0.32, 1, 1, 1]
-        }
+    scale: feedback.pressScale
+    ButtonFeedback {
+        id: feedback
+        anchors.fill: parent
+        down: pillMouse.down
+        keyboardFocus: pillMouse.visualFocus
+        corner: pill.radius
     }
-    readonly property bool hot: pillMouse.containsMouse && enabledLook
+    readonly property bool hot: pillMouse.hovered && enabledLook
     color: {
         if (primary)
             return hot ? Qt.tint(Theme.accent, Qt.rgba(0, 0, 0, 0.12)) : Theme.accent;
         if (danger)
             return Qt.alpha(Theme.error, hot ? 0.24 : 0.16);
-        if (quiet)
-            return "transparent";
-        return Theme.v_fill_hi;
+        return hot ? Theme.v_hover : quiet ? "transparent" : Theme.v_fill_hi;
     }
     border.width: 1
     border.color: "transparent"
@@ -54,12 +52,19 @@ Rectangle {
         lineHeightMode: Text.FixedHeight
         lineHeight: 15.6
     }
-    MouseArea {
+    Behavior on color {
+        enabled: !Theme.reduce_motion
+        ColorAnimation { duration: Math.round(150 / feedback.speed); easing.type: Easing.BezierSpline; easing.bezierCurve: [.25, .1, .25, 1, 1, 1] }
+    }
+    Controls.Button {
         id: pillMouse
         anchors.fill: parent
         hoverEnabled: true
         enabled: pill.enabledLook
-        cursorShape: Qt.PointingHandCursor
+        Accessible.name: pill.text
+        background: null
+        contentItem: null
+        HoverHandler { cursorShape: Qt.PointingHandCursor }
         onClicked: pill.clicked()
     }
 }

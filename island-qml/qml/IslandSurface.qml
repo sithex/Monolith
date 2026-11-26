@@ -45,6 +45,7 @@ Item {
         }
     }
 
+    readonly property alias viewData: p6Data
     readonly property alias notices: noticeState
     N.NoticeController {
         id: noticeState
@@ -333,7 +334,9 @@ Item {
                 id: viewPagerLoader
                 property bool lingering: false
                 property real revealOpacity: 0
-                property real revealScale: 1
+                property real openElapsed: 1
+                readonly property real openProgress: root.revealEase(Theme.reduce_motion
+                    ? openElapsed : (openElapsed - 0.25) / 0.75)
                 property real closingWidth: 0
                 property real closingHeight: 0
                 readonly property bool opened: Shell.mode === "large"
@@ -343,12 +346,12 @@ Item {
                     : opened ? (Theme.reduce_motion ? root.captureMorphMs / 120
                               : (root.captureMorphMs * speed - 75) / 225)
                              : root.captureMorphMs / (Theme.reduce_motion ? 120 : 140 / speed)
-                readonly property real effectiveScale: root.captureMorphMs < 0 ? revealScale
-                    : opened && !Theme.reduce_motion ? 0.94 + 0.06 * root.revealEase(simulatedProgress) : 1
+                readonly property real effectiveScale: opened && !Theme.reduce_motion
+                    ? 0.94 + 0.06 * (root.captureMorphMs < 0 ? openProgress : root.revealEase(simulatedProgress)) : 1
                 active: shouldLoad || lingering
                 visible: opened || opacity > 0
                 enabled: opened
-                opacity: root.captureMorphMs < 0 ? revealOpacity
+                opacity: root.captureMorphMs < 0 ? (opened ? openProgress : revealOpacity)
                     : opened ? root.revealEase(simulatedProgress) : 1 - root.revealEase(simulatedProgress)
                 // island.css:44,47 — 10px wrap padding plus the 1px shell border.
                 readonly property real wrapBottom: 10 + 1
@@ -365,11 +368,10 @@ Item {
                     openReveal.stop();
                     closeReveal.stop();
                     if (opened) {
-                        revealOpacity = 0;
-                        revealScale = Theme.reduce_motion ? 1 : 0.94;
+                        openElapsed = 0;
                         openReveal.start();
                     } else {
-                        revealScale = 1;
+                        revealOpacity = openProgress;
                         closeReveal.start();
                     }
                 }
@@ -383,23 +385,12 @@ Item {
                         revealOpacity = 1;
                     }
                 }
-                SequentialAnimation {
+                // Island.tsx:154–158: one frame clock with a keyframe at 25%,
+                // not a pause followed by a new animation group.
+                NumberAnimation {
                     id: openReveal
-                    PauseAnimation { duration: Theme.reduce_motion ? 0 : Math.round(75 / viewPagerLoader.speed) }
-                    ParallelAnimation {
-                        NumberAnimation {
-                            target: viewPagerLoader; property: "revealOpacity"; to: 1
-                            duration: Theme.reduce_motion ? 120 : Math.round(225 / viewPagerLoader.speed)
-                            easing.type: Easing.BezierSpline
-                            easing.bezierCurve: [0.23, 1, 0.32, 1, 1, 1]
-                        }
-                        NumberAnimation {
-                            target: viewPagerLoader; property: "revealScale"; to: 1
-                            duration: Theme.reduce_motion ? 0 : Math.round(225 / viewPagerLoader.speed)
-                            easing.type: Easing.BezierSpline
-                            easing.bezierCurve: [0.23, 1, 0.32, 1, 1, 1]
-                        }
-                    }
+                    target: viewPagerLoader; property: "openElapsed"; from: 0; to: 1
+                    duration: Theme.reduce_motion ? 120 : Math.round(300 / viewPagerLoader.speed)
                 }
                 NumberAnimation {
                     id: closeReveal

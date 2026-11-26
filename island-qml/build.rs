@@ -377,6 +377,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         "qml/Main.qml",
         "qml/BridgeSelfTest.qml",
         "qml/ShellTest.qml",
+        "qml/P11SProbe.qml",
+        "qml/views/ButtonFeedback.qml",
         "qml/IslandIcon.qml",
         "qml/Topline.qml",
         "qml/SideControls.qml",
@@ -500,6 +502,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             .file("src/bridge.rs")
             .qrc_resources([
                 "qml/ThemeCache.js",
+                "qml/IconMotion.js",
                 "qml/views/P8Metrics.js",
                 "qml/views/P8AgentLiveModel.js",
                 "qml/views/P8AgentLiveStore.js",

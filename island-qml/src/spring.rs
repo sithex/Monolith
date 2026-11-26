@@ -74,9 +74,10 @@ impl SpringParams {
     }
 
     /// Side-button emergence spring matching `SideControls.tsx` (`0.38s`, `zeta = 0.88`).
-    pub fn side_emergence(speed_percent: f64) -> Self {
-        let speed = clamp_speed(speed_percent);
-        let omega = (2.0 * PI) / (0.38 / speed);
+    pub fn side_emergence() -> Self {
+        // SideControls.tsx supplies physical stiffness/damping directly;
+        // only the hand-off (arrivalTime) depends on the global speed.
+        let omega = (2.0 * PI) / 0.38;
         Self {
             stiffness: omega * omega,
             damping: 2.0 * 0.88 * omega,
@@ -166,25 +167,36 @@ impl Spring1D {
             && self.velocity.abs() <= self.params.rest_speed
     }
 
-    /// Advances the spring by `dt_secs` using 1 ms sub-steps for frame-rate independence.
-    /// Returns `true` if still animating, `false` if settled onto target.
+    /// Sample the same damped oscillator as Framer, carrying velocity through retargets.
+    /// Advancing by elapsed time (not a numerical substep) also keeps the phase at
+    /// the next vsync after a dropped frame. Returns false when it snaps to rest.
     pub fn step(&mut self, dt_secs: f64) -> bool {
         if self.is_settled() {
             self.value = self.target;
             self.velocity = 0.0;
             return false;
         }
-        let mut remaining = dt_secs.clamp(0.0, 0.05);
-        const MAX_SUB_DT: f64 = 0.001;
-        while remaining > 0.0 {
-            let sub = remaining.min(MAX_SUB_DT);
-            let accel = (self.params.stiffness * (self.target - self.value)
-                - self.params.damping * self.velocity)
-                / self.params.mass;
-            self.velocity += accel * sub;
-            self.value += self.velocity * sub;
-            remaining -= sub;
-        }
+        let dt = dt_secs.max(0.0);
+        let w2 = self.params.stiffness / self.params.mass;
+        let decay_rate = self.params.damping / (2.0 * self.params.mass);
+        let discriminant = w2 - decay_rate * decay_rate;
+        let x = self.value - self.target;
+        let v = self.velocity;
+        let exp = (-decay_rate * dt).exp();
+        let (cos, sin_over_rate) = if discriminant > 1e-9 {
+            let wd = discriminant.sqrt();
+            let (sin, cos) = (wd * dt).sin_cos();
+            (exp * cos, exp * sin / wd)
+        } else if discriminant < -1e-9 {
+            let rate = (-discriminant).sqrt();
+            let slow = ((rate - decay_rate) * dt).exp();
+            let fast = (-(rate + decay_rate) * dt).exp();
+            ((slow + fast) * 0.5, (slow - fast) / (2.0 * rate))
+        } else {
+            (exp, exp * dt)
+        };
+        self.value = self.target + x * cos + (v + decay_rate * x) * sin_over_rate;
+        self.velocity = v * cos - (w2 * x + decay_rate * v) * sin_over_rate;
         if self.is_settled() {
             self.value = self.target;
             self.velocity = 0.0;

@@ -2,21 +2,39 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Layouts
 import QtQuick.Shapes
+import QtQuick.Effects
 import com.monolith.island 1.0
 
-// Now playing (NowPlaying.tsx + media-progress.ts): artwork, title/artist/album, progress, transport,
-// optional lyrics column. The Album scheme seed is sampled from the artwork and handed to Rust
-// (Theme.set_album_seed) which derives the palette.
+// Now playing: NowPlaying.tsx + media.css + motion-media.css + media-progress.ts.
+//   * single column (.now-playing, gap 14): header (artwork 108 + description), progress, transport, volume row;
+//   * lyrics stage (data-lyrics): player column (240..290 px) left, lyric stage right, 26 px apart. A pane narrower
+//     than 640 px (@container) stacks them: 96 px artwork row, then a 320 px stage.
+// The Album scheme seed is sampled from the artwork and handed to Rust (Theme.set_album_seed).
 Item {
     id: root
     required property var viewData
 
-    readonly property var track: viewData.media
-    readonly property var lyrics: viewData.lyrics
-    readonly property bool showLyricsStage: showLyrics && viewData.lyricsEnabled && lyrics && lyrics.lines && lyrics.lines.length > 0
-    property real nowMs: Date.now()
+    // Settings -> row jump (NowPlaying SettingsLink). The pager navigates; without a listener the Settings page just opens.
+    signal openSetting(string rowId)
 
-    implicitHeight: track ? (showLyricsStage ? 190 : player.implicitHeight) : 150
+    readonly property var track: viewData.media
+    readonly property bool lyricsEnabled: viewData.lyricsEnabled
+    // LyricsChanged, or a neutral model until the first sample arrives.
+    readonly property var lyr: viewData.lyrics ?? { status: lyricsEnabled ? "loading" : "off", lines: [], plain: null, activeIndex: null }
+    property bool showLyrics: viewData.lyricsEnabled
+    property real nowMs: Date.now()
+    readonly property real sp: Math.max(0.5, Math.min(2, Theme.animation_speed / 100))
+
+    // lyricsStageVisible(): the stage only exists when it has something to show (or the opt-in prompt).
+    readonly property bool stageContent: !lyricsEnabled || lyr.status === "synced" || !!lyr.plain
+    readonly property bool stage: track !== null && showLyrics && stageContent
+    readonly property bool noteLine: track !== null && showLyrics && lyricsEnabled && !stage
+    readonly property real pane: width > 0 ? width : 724
+    readonly property bool twoCol: stage && pane > 640
+    readonly property real playerW: twoCol ? 290 : pane
+    readonly property real stageH: twoCol ? Math.max(360, playerCol.implicitHeight) : 320
+
+    implicitHeight: track === null ? emptyCol.implicitHeight : (twoCol ? stageH : playerCol.implicitHeight + (stage ? 16 + stageH : 0))
 
     // player-name.ts friendlyPlayerName (the known-name table is a short list of the common players)
     function playerName(raw) {
@@ -34,7 +52,12 @@ Item {
             return "Player";
         return words.map(w => w.charAt(0).toUpperCase() + w.slice(1)).join(" ");
     }
-    property bool showLyrics: viewData.lyricsEnabled
+
+    // --- shared motion: --ease-out cubic-bezier(.23, 1, .32, 1) ---------------------------------------------------
+    readonly property var easeOut: [0.23, 1, 0.32, 1, 1, 1]
+    function setLyricsEnabled(on) {
+        viewData.call("settings_patch", { patch: { lyricsEnabled: on } });
+    }
 
     // media.css transport glyphs: 24-unit SVG paths filled with the button ink.
     component FillGlyph: Item {
@@ -60,6 +83,39 @@ Item {
                 strokeColor: "transparent"
                 PathSvg { path: fg.path }
             }
+        }
+    }
+
+    // The shared button family (controls.css): 13 px, 6 px radius, 4/12 padding, press scale .97.
+    component TextButton: Rectangle {
+        id: tb
+        property string text
+        property bool primary: false
+        signal clicked
+        implicitWidth: label.implicitWidth + 26
+        implicitHeight: 26
+        radius: 6
+        color: primary ? (ma.containsMouse ? Qt.darker(Theme.accent, 1.08) : Theme.accent) : (ma.containsMouse ? Theme.v_hover : Theme.v_fill_hi)
+        scale: ma.pressed ? 0.97 : 1
+        Behavior on scale {
+            enabled: !Theme.reduce_motion
+            NumberAnimation { duration: ma.pressed ? 120 / root.sp : 200 / root.sp; easing.type: Easing.BezierSpline; easing.bezierCurve: root.easeOut }
+        }
+        Text {
+            id: label
+            anchors.centerIn: parent
+            text: tb.text
+            color: tb.primary ? Theme.background : Theme.text
+            font.family: Theme.font_family
+            font.pixelSize: 13
+            font.weight: tb.primary ? Font.DemiBold : Font.Normal
+        }
+        MouseArea {
+            id: ma
+            anchors.fill: parent
+            hoverEnabled: true
+            cursorShape: Qt.PointingHandCursor
+            onClicked: tb.clicked()
         }
     }
 
@@ -103,8 +159,9 @@ Item {
         viewData.call("media_control", { cmd: cmd });
     }
 
+    // TrackProgress: the playhead samples a local clock every 250 ms while playing.
     Timer {
-        interval: 500
+        interval: 250
         repeat: true
         running: root.visible && root.track !== null && root.track.playing
         onTriggered: root.nowMs = Date.now()
@@ -176,421 +233,955 @@ Item {
         }
     }
 
-    // Empty state
+    // Empty(): .app-empty, padding 36 18, accent icon 32 px + 8, hint text.
     Column {
+        id: emptyCol
         visible: root.track === null
-        anchors.centerIn: parent
+        width: root.width
+        topPadding: 36
+        bottomPadding: 36
         spacing: 8
         IslandIcon {
             anchors.horizontalCenter: parent.horizontalCenter
             name: "music"
-            size: 28
-            tintColor: Theme.text_secondary
+            size: 32
+            tintColor: Theme.accent
         }
         Text {
             anchors.horizontalCenter: parent.horizontalCenter
-            text: "Nothing playing"
-            color: Theme.text
+            text: "No player · Your music appears here"
+            color: Theme.text_hint
             font.family: Theme.font_family
-            font.pixelSize: 15
-            font.weight: Font.DemiBold
-        }
-        Text {
-            anchors.horizontalCenter: parent.horizontalCenter
-            text: "Start a player and it shows up here."
-            color: Theme.text_secondary
-            font.family: Theme.font_family
-            font.pixelSize: 12
+            font.pixelSize: 14
         }
     }
 
-    RowLayout {
-        id: player
+    // .np-backdrop: the artwork blurred and saturated behind the whole page, faded out by a radial mask.
+    Item {
+        id: backdrop
+        visible: root.stage && root.track !== null && !!root.track.artUrl
+        x: -6
+        y: -6
+        z: -1
+        width: root.width + 12
+        height: root.height + 12
+        opacity: 0.34
+        Image {
+            id: backdropArt
+            visible: false
+            anchors.fill: parent
+            fillMode: Image.PreserveAspectCrop
+            sourceSize: Qt.size(48, 48)
+            source: root.track && root.track.artUrl ? root.track.artUrl : ""
+            smooth: true
+        }
+        // radial-gradient(ellipse at 30% 35%, #000 25%, transparent 78%), farthest-corner sizing:
+        // a unit circle gradient stretched to the ellipse radii.
+        Item {
+            id: backdropMask
+            visible: false
+            anchors.fill: parent
+            layer.enabled: true
+            Shape {
+                x: 0.3 * parent.width - 0.7 * parent.width * Math.SQRT2
+                y: 0.35 * parent.height - 0.65 * parent.height * Math.SQRT2
+                width: 100
+                height: 100
+                transformOrigin: Item.TopLeft
+                transform: Scale {
+                    xScale: 2 * 0.7 * backdropMask.width * Math.SQRT2 / 100
+                    yScale: 2 * 0.65 * backdropMask.height * Math.SQRT2 / 100
+                }
+                ShapePath {
+                    strokeColor: "transparent"
+                    fillGradient: RadialGradient {
+                        centerX: 50
+                        centerY: 50
+                        centerRadius: 50
+                        focalX: 50
+                        focalY: 50
+                        GradientStop { position: 0.25; color: "#ff000000" }
+                        GradientStop { position: 0.78; color: "#00000000" }
+                    }
+                    PathRectangle { x: 0; y: 0; width: 100; height: 100 }
+                }
+            }
+        }
+        MultiEffect {
+            anchors.fill: parent
+            source: backdropArt
+            blurEnabled: true
+            blurMax: 64
+            blur: 1.0
+            saturation: 0.6
+            maskEnabled: true
+            maskSource: backdropMask
+        }
+    }
+
+    // ---- player column ----------------------------------------------------------------------------------------------
+    ColumnLayout {
+        id: playerCol
         visible: root.track !== null
-        anchors.fill: parent
-        spacing: 22
+        x: 0
+        y: 0
+        width: root.playerW
+        spacing: 14
 
-        ColumnLayout {
-            Layout.preferredWidth: root.showLyricsStage ? 260 : -1
-            Layout.fillWidth: !root.showLyricsStage
-            Layout.alignment: Qt.AlignTop
-            spacing: 14
+        // .track-header: a row (artwork + description), or a column when the lyrics stage sits beside it.
+        GridLayout {
+            Layout.fillWidth: true
+            columns: root.twoCol ? 1 : 2
+            columnSpacing: 18
+            rowSpacing: 12
 
-            RowLayout {
-                spacing: 18
+            Item {
+                id: artBox
+                readonly property real side: root.twoCol ? Math.min(230, root.playerW) : (root.stage ? 96 : 108)
+                Layout.preferredWidth: side
+                Layout.preferredHeight: side
+                Layout.alignment: Qt.AlignTop | Qt.AlignLeft
+
+                // .artwork shadow (lyrics page): 0 14px 34px rgb(0 0 0 / .45)
                 Rectangle {
-                    id: artwork
-                    Layout.preferredWidth: root.showLyricsStage ? 150 : 108
-                    Layout.preferredHeight: Layout.preferredWidth
-                    radius: root.showLyricsStage ? 22 : 10
-                    color: Theme.is_light ? Qt.alpha(Theme.text, 0.067) : Qt.rgba(1, 1, 1, 0.067)
+                    id: artShadowSrc
+                    anchors.fill: parent
+                    radius: artFrame.radius
+                    color: "black"
+                    visible: root.twoCol
+                    layer.enabled: root.twoCol
+                    layer.effect: MultiEffect {
+                        shadowEnabled: true
+                        shadowColor: Qt.rgba(0, 0, 0, 0.45)
+                        shadowBlur: 1.0
+                        blurMax: 34
+                        shadowVerticalOffset: 14
+                    }
+                }
+                Rectangle {
+                    id: artFrame
+                    anchors.fill: parent
+                    radius: root.twoCol ? 16 : 10
+                    color: Qt.rgba(1, 1, 1, 0.065)
                     clip: true
                     IslandIcon {
                         anchors.centerIn: parent
                         name: "music"
                         size: 28
                         tintColor: Theme.text_secondary
-                        visible: art.status !== Image.Ready
                     }
+                    // ArtworkCrossfade: both covers share the box while one fades in and the other out (200 ms ease-out).
                     Image {
-                        id: art
+                        id: artA
                         anchors.fill: parent
                         fillMode: Image.PreserveAspectCrop
                         asynchronous: true
-                        source: root.track && root.track.artUrl ? root.track.artUrl : ""
-                        opacity: status === Image.Ready ? 1 : 0
-                        Behavior on opacity {
-                            enabled: !Theme.reduce_motion
-                            NumberAnimation { duration: 220 }
+                        opacity: 0
+                    }
+                    Image {
+                        id: artB
+                        anchors.fill: parent
+                        fillMode: Image.PreserveAspectCrop
+                        asynchronous: true
+                        opacity: 0
+                    }
+                    property bool frontIsA: true
+                    readonly property string want: root.track && root.track.artUrl ? root.track.artUrl : ""
+                    function fade(img, to) {
+                        const a = img === artA ? fadeA : fadeB;
+                        a.stop();
+                        a.to = to;
+                        if (Theme.reduce_motion) {
+                            img.opacity = to;
+                            return;
+                        }
+                        a.from = img.opacity;
+                        a.start();
+                    }
+                    function swap() {
+                        const incoming = frontIsA ? artB : artA;
+                        const outgoing = frontIsA ? artA : artB;
+                        fade(outgoing, 0);
+                        if (incoming.source.toString() !== "")
+                            fade(incoming, 1);
+                        frontIsA = !frontIsA;
+                    }
+                    onWantChanged: {
+                        const incoming = frontIsA ? artB : artA;
+                        incoming.source = want;
+                        if (want === "") {
+                            swap();
+                            return;
+                        }
+                        if (incoming.status === Image.Ready)
+                            swap();
+                        else
+                            pending = true;
+                    }
+                    property bool pending: false
+                    Connections {
+                        target: artA
+                        function onStatusChanged() {
+                            if (artFrame.pending && !artFrame.frontIsA && artA.status === Image.Ready) {
+                                artFrame.pending = false;
+                                artFrame.swap();
+                            }
                         }
                     }
-                }
-                // .track-description: source row (28), h2 22/600 with 7px margins, artist 14, album 11
-                ColumnLayout {
-                    visible: !root.showLyricsStage
-                    Layout.fillWidth: true
-                    spacing: 0
-                    Item {
-                        Layout.fillWidth: true
-                        Layout.preferredHeight: 28
-                        Row {
-                            anchors.left: parent.left
-                            anchors.verticalCenter: parent.verticalCenter
-                            spacing: 12
-                            Text {
-                                anchors.verticalCenter: parent.verticalCenter
-                                text: root.playerName(root.track ? root.track.player : "")
-                                color: Theme.text_hint
-                                font.family: Theme.font_family
-                                font.pixelSize: 11
-                                lineHeightMode: Text.FixedHeight
-                                lineHeight: 16.5
+                    Connections {
+                        target: artB
+                        function onStatusChanged() {
+                            if (artFrame.pending && artFrame.frontIsA && artB.status === Image.Ready) {
+                                artFrame.pending = false;
+                                artFrame.swap();
                             }
-                            // .music-indicator: five 3px bars, bounce while playing (850 ms alternate), rest at 3px
-                            Row {
-                                anchors.verticalCenter: parent.verticalCenter
-                                spacing: 2
-                                height: 18
-                                Repeater {
-                                    model: [850, 670, 1010, 730, 930]
-                                    delegate: Item {
-                                        id: bar
-                                        required property int modelData
-                                        required property int index
+                        }
+                    }
+                    Component.onCompleted: {
+                        if (want !== "") {
+                            artA.source = want;
+                            artA.opacity = 1;
+                        }
+                    }
+                    NumberAnimation {
+                        id: fadeA
+                        target: artA
+                        property: "opacity"
+                        duration: (Theme.reduce_motion ? 120 : 200) / root.sp
+                        easing.type: Easing.BezierSpline
+                        easing.bezierCurve: root.easeOut
+                    }
+                    NumberAnimation {
+                        id: fadeB
+                        target: artB
+                        property: "opacity"
+                        duration: (Theme.reduce_motion ? 120 : 200) / root.sp
+                        easing.type: Easing.BezierSpline
+                        easing.bezierCurve: root.easeOut
+                    }
+                }
+            }
+
+            // .track-description
+            ColumnLayout {
+                Layout.fillWidth: true
+                Layout.alignment: Qt.AlignTop
+                spacing: 0
+
+                // .track-source: player name, activity bars, settings shortcuts (margin-left: auto)
+                Item {
+                    Layout.fillWidth: true
+                    Layout.preferredHeight: 28
+                    Row {
+                        anchors.left: parent.left
+                        anchors.verticalCenter: parent.verticalCenter
+                        spacing: 12
+                        Text {
+                            anchors.verticalCenter: parent.verticalCenter
+                            text: root.playerName(root.track ? root.track.player : "")
+                            color: Theme.text_hint
+                            font.family: Theme.font_family
+                            font.pixelSize: 11
+                        }
+                        // .music-indicator: five 3 px bars, 23 x 18 box. Playing: each bar grows from the 3 px dot
+                        // (240 ms ease-out) and oscillates (scaleY .2 -> .85 -> .4 -> 1, alternate, own period + offset).
+                        Row {
+                            id: indicator
+                            anchors.verticalCenter: parent.verticalCenter
+                            spacing: 2
+                            height: 18
+                            Repeater {
+                                model: [
+                                    { d: 850, o: 0 },
+                                    { d: 670, o: 420 },
+                                    { d: 1010, o: 720 },
+                                    { d: 730, o: 180 },
+                                    { d: 930, o: 570 }
+                                ]
+                                delegate: Item {
+                                    id: bar
+                                    required property var modelData
+                                    width: 3
+                                    height: 18
+                                    readonly property bool on: root.track !== null && root.track.playing
+                                    // alternate cycle position 0..2 (negative CSS delay = start part-way through)
+                                    property real phase: modelData.o / modelData.d
+                                    readonly property real t: phase <= 1 ? phase : 2 - phase
+                                    // keyframes 0% .2, 35% .85, 65% .4, 100% 1 (ease-in-out between them)
+                                    function ease(u) {
+                                        return u * u * (3 - 2 * u);
+                                    }
+                                    readonly property real kf: t < 0.35 ? 0.2 + 0.65 * ease(t / 0.35)
+                                        : (t < 0.65 ? 0.85 - 0.45 * ease((t - 0.35) / 0.3) : 0.4 + 0.6 * ease((t - 0.65) / 0.35))
+                                    property real boxH: on ? 16 : 3
+                                    Behavior on boxH {
+                                        enabled: !Theme.reduce_motion
+                                        NumberAnimation { duration: 240; easing.type: Easing.OutQuad }
+                                    }
+                                    Item {
+                                        anchors.centerIn: parent
                                         width: 3
-                                        height: 18
-                                        readonly property bool on: root.track !== null && root.track.playing
-                                        property real h: 3
+                                        height: bar.boxH
+                                        clip: true
                                         Rectangle {
                                             anchors.centerIn: parent
                                             width: 3
-                                            height: bar.h
+                                            height: 16 * (Theme.reduce_motion ? 0.45 : bar.kf)
                                             radius: 2
                                             color: Theme.accent
                                         }
-                                        SequentialAnimation on h {
-                                            running: bar.on && !Theme.reduce_motion && root.visible
-                                            loops: Animation.Infinite
-                                            NumberAnimation { to: 16; duration: bar.modelData; easing.type: Easing.InOutSine }
-                                            NumberAnimation { to: 3; duration: bar.modelData; easing.type: Easing.InOutSine }
-                                        }
-                                        onOnChanged: if (!on) h = 3
                                     }
-                                }
-                            }
-                        }
-                        Row {
-                            anchors.right: parent.right
-                            anchors.verticalCenter: parent.verticalCenter
-                            spacing: 2
-                            Repeater {
-                                model: 2
-                                delegate: Rectangle {
-                                    width: 28
-                                    height: 28
-                                    radius: 6
-                                    color: gearMouse.containsMouse ? Theme.v_hover : "transparent"
-                                    IslandIcon {
-                                        anchors.centerIn: parent
-                                        name: "settings"
-                                        size: 16
-                                        tintColor: gearMouse.containsMouse ? Theme.text : Theme.text_secondary
-                                    }
-                                    MouseArea {
-                                        id: gearMouse
-                                        anchors.fill: parent
-                                        hoverEnabled: true
-                                        cursorShape: Qt.PointingHandCursor
-                                        onClicked: root.viewData.call("island_dispatch", { intent: { type: "selectView", view: "settings" } })
+                                    NumberAnimation on phase {
+                                        running: bar.on && !Theme.reduce_motion && root.visible
+                                        from: bar.modelData.o / bar.modelData.d
+                                        to: bar.modelData.o / bar.modelData.d + 2
+                                        duration: bar.modelData.d * 2
+                                        loops: Animation.Infinite
                                     }
                                 }
                             }
                         }
                     }
-                    Text {
-                        Layout.fillWidth: true
-                        Layout.topMargin: 7
-                        Layout.bottomMargin: 7
-                        text: root.track ? root.track.title : ""
-                        color: Theme.text
-                        font.family: Theme.font_family
-                        font.pixelSize: 22
-                        font.weight: Font.DemiBold
-                        font.letterSpacing: -0.4
-                        lineHeightMode: Text.FixedHeight
-                        lineHeight: 26.4
-                        wrapMode: Text.Wrap
-                        maximumLineCount: 2
-                        elide: Text.ElideRight
-                    }
-                    Text {
-                        Layout.fillWidth: true
-                        Layout.bottomMargin: 5
-                        text: root.track ? root.track.artist : ""
-                        color: Theme.text
-                        font.family: Theme.font_family
-                        font.pixelSize: 14
-                        lineHeightMode: Text.FixedHeight
-                        lineHeight: 21
-                        elide: Text.ElideRight
-                    }
-                    Text {
-                        Layout.fillWidth: true
-                        text: root.track ? root.track.album : ""
-                        color: Theme.text_hint
-                        font.family: Theme.font_family
-                        font.pixelSize: 11
-                        lineHeightMode: Text.FixedHeight
-                        lineHeight: 16.5
-                        elide: Text.ElideRight
+                    Row {
+                        anchors.right: parent.right
+                        anchors.verticalCenter: parent.verticalCenter
+                        spacing: 2
+                        Repeater {
+                            model: [
+                                { row: "lyricsEnabled", label: "Lyrics settings" },
+                                { row: "equalizerEnabled", label: "Equalizer settings" }
+                            ]
+                            delegate: Rectangle {
+                                id: gear
+                                required property var modelData
+                                width: 28
+                                height: 28
+                                radius: 6
+                                color: gearMouse.containsMouse ? Theme.v_hover : "transparent"
+                                scale: gearMouse.pressed ? 0.97 : 1
+                                Accessible.role: Accessible.Button
+                                Accessible.name: modelData.label
+                                IslandIcon {
+                                    anchors.centerIn: parent
+                                    name: "settings"
+                                    size: 16
+                                    tintColor: Theme.text_secondary
+                                }
+                                MouseArea {
+                                    id: gearMouse
+                                    anchors.fill: parent
+                                    hoverEnabled: true
+                                    cursorShape: Qt.PointingHandCursor
+                                    onClicked: {
+                                        root.openSetting(gear.modelData.row);
+                                        root.viewData.call("island_dispatch", { intent: { type: "selectView", view: "settings" } });
+                                    }
+                                }
+                            }
+                        }
                     }
                 }
-            }
-
-            ColumnLayout {
-                visible: root.showLyricsStage
-                Layout.fillWidth: true
-                spacing: 2
                 Text {
                     Layout.fillWidth: true
-                    text: root.track ? root.track.title : ""
+                    Layout.topMargin: root.stage ? 4 : 7
+                    Layout.bottomMargin: root.stage ? 4 : 7
+                    text: root.track ? (root.track.title || "Unknown title") : ""
                     color: Theme.text
                     font.family: Theme.font_family
-                    font.pixelSize: 15
+                    font.pixelSize: root.stage ? 18 : 22
                     font.weight: Font.DemiBold
-                    elide: Text.ElideRight
+                    lineHeightMode: Text.ProportionalHeight
+                    lineHeight: 1.2
+                    wrapMode: Text.WrapAtWordBoundaryOrAnywhere
                 }
                 Text {
                     Layout.fillWidth: true
-                    text: root.track ? root.track.artist : ""
-                    color: Theme.text_secondary
+                    Layout.bottomMargin: 5
+                    text: root.track ? (root.track.artist || "Unknown artist") : ""
+                    color: Theme.text
                     font.family: Theme.font_family
-                    font.pixelSize: 12
-                    elide: Text.ElideRight
+                    font.pixelSize: 14
+                    wrapMode: Text.WrapAtWordBoundaryOrAnywhere
+                }
+                Text {
+                    Layout.fillWidth: true
+                    text: root.track ? root.track.album : ""
+                    color: Theme.text_hint
+                    font.family: Theme.font_family
+                    font.pixelSize: 11
+                    wrapMode: Text.WrapAtWordBoundaryOrAnywhere
                 }
             }
+        }
 
-            // .track-progress: 4px bar (4px top pad) + time row 16.5
-            ColumnLayout {
+        // TrackProgress: <progress> 4 px (white .12 rail, accent fill), then the time row (tabular figures)
+        ColumnLayout {
+            Layout.fillWidth: true
+            spacing: 0
+            Item {
                 Layout.fillWidth: true
-                spacing: 0
-                Item {
-                    Layout.fillWidth: true
-                    Layout.preferredHeight: 8
+                Layout.preferredHeight: 8
+                visible: root.prog.position >= 0 && root.prog.length > 0
+                Rectangle {
+                    y: 4
+                    width: parent.width
+                    height: 4
+                    radius: 2
+                    color: Qt.rgba(1, 1, 1, 0.12)
+                    clip: true
                     Rectangle {
-                        y: 4
-                        width: parent.width
-                        height: 4
-                        radius: 2
-                        color: Theme.border
-                        clip: true
-                        Rectangle {
-                            width: root.prog.position >= 0 && root.prog.length > 0 ? parent.width * Math.min(1, root.prog.position / root.prog.length) : 0
-                            height: parent.height
-                            color: Theme.accent
-                        }
-                    }
-                    MouseArea {
-                        anchors.fill: parent
-                        anchors.topMargin: -4
-                        anchors.bottomMargin: -4
-                        enabled: root.track !== null && root.track.canControl && root.prog.length > 0
-                        cursorShape: Qt.PointingHandCursor
-                        onClicked: function (mouse) {
-                            root.media({ type: "seek", positionMs: Math.round(mouse.x / width * root.prog.length) });
-                        }
-                    }
-                }
-                RowLayout {
-                    Layout.fillWidth: true
-                    visible: root.prog.position >= 0
-                    Text {
-                        text: root.fmt(root.prog.position)
-                        color: Theme.text_hint
-                        font.family: Theme.font_family
-                        font.pixelSize: 11
-                        lineHeightMode: Text.FixedHeight
-                        lineHeight: 16.5
-                    }
-                    Item { Layout.fillWidth: true }
-                    Text {
-                        text: root.prog.length > 0 ? root.fmt(root.prog.length) : ""
-                        color: Theme.text_hint
-                        font.family: Theme.font_family
-                        font.pixelSize: 11
-                        lineHeightMode: Text.FixedHeight
-                        lineHeight: 16.5
+                        width: root.prog.position >= 0 && root.prog.length > 0 ? parent.width * Math.min(1, root.prog.position / root.prog.length) : 0
+                        height: parent.height
+                        color: Theme.accent
                     }
                 }
             }
-
-            // .transport: skip 46, main 58 (accent disc, background-ink glyph 28), gap 26 (18 with lyrics), pad 2
-            Row {
-                Layout.alignment: Qt.AlignHCenter
-                Layout.topMargin: 2
-                Layout.bottomMargin: 2
-                spacing: root.showLyricsStage ? 18 : 26
-                Repeater {
-                    model: [
-                        { cmd: "previous", big: false },
-                        { cmd: "playPause", big: true },
-                        { cmd: "next", big: false }
-                    ]
-                    delegate: Item {
-                        id: tbtn
-                        required property var modelData
-                        width: modelData.big ? 58 : 46
-                        height: modelData.big ? 58 : 46
-                        opacity: root.track && root.track.canControl ? 1 : 0.4
-                        scale: tmouse.pressed ? 0.94 : 1
-                        Behavior on scale {
-                            enabled: !Theme.reduce_motion
-                            NumberAnimation { duration: 150; easing.type: Easing.OutCubic }
-                        }
-                        Rectangle {
-                            anchors.fill: parent
-                            radius: width / 2
-                            color: tbtn.modelData.big ? (tmouse.containsMouse ? Qt.tint(Theme.text, Qt.alpha(Theme.accent, 0.12)) : Theme.text) : (tmouse.containsMouse ? Theme.v_hover : "transparent")
-                        }
-                        FillGlyph {
-                            anchors.centerIn: parent
-                            visible: !tbtn.modelData.big
-                            glyphSize: 25
-                            path: "M2.5 6.6v10.8a.9.9 0 0 0 1.43.73L11 13.05v4.35a.9.9 0 0 0 1.43.73l7.6-5.4a.9.9 0 0 0 0-1.46l-7.6-5.4A.9.9 0 0 0 11 6.6v4.35L3.93 5.87A.9.9 0 0 0 2.5 6.6z"
-                            flip: tbtn.modelData.cmd === "previous"
-                        }
-                        FillGlyph {
-                            anchors.centerIn: parent
-                            anchors.horizontalCenterOffset: root.track && root.track.playing ? 0 : 1
-                            visible: tbtn.modelData.big
-                            glyphSize: 28
-                            tint: Theme.background
-                            path: root.track && root.track.playing ? "M7.2 5h2.6c.66 0 1.2.54 1.2 1.2v11.6c0 .66-.54 1.2-1.2 1.2H7.2c-.66 0-1.2-.54-1.2-1.2V6.2C6 5.54 6.54 5 7.2 5zm7 0h2.6c.66 0 1.2.54 1.2 1.2v11.6c0 .66-.54 1.2-1.2 1.2h-2.6c-.66 0-1.2-.54-1.2-1.2V6.2c0-.66.54-1.2 1.2-1.2z" : "M8.5 5.4v13.2a1 1 0 0 0 1.52.86l10.4-6.6a1 1 0 0 0 0-1.72l-10.4-6.6A1 1 0 0 0 8.5 5.4z"
-                        }
-                        MouseArea {
-                            id: tmouse
-                            anchors.fill: parent
-                            hoverEnabled: true
-                            enabled: root.track && root.track.canControl
-                            cursorShape: Qt.PointingHandCursor
-                            onClicked: root.media({ type: tbtn.modelData.cmd })
-                        }
-                    }
-                }
+            Text {
+                visible: !(root.prog.position >= 0 && root.prog.length > 0)
+                text: "Position unavailable"
+                color: Theme.text_hint
+                font.family: Theme.font_family
+                font.pixelSize: 14
+                Layout.fillWidth: true
             }
-
-            // .player-volume: label, range (flex), % (min 34... 63 in the probe), lyrics toggle 30
             RowLayout {
                 Layout.fillWidth: true
-                spacing: 12
                 Text {
-                    text: "Volume"
+                    text: root.prog.position < 0 ? "Unknown" : root.fmt(root.prog.position)
                     color: Theme.text_hint
                     font.family: Theme.font_family
-                    font.pixelSize: 13
+                    font.pixelSize: 11
+                    font.features: ({ "tnum": 1 })
                     lineHeightMode: Text.FixedHeight
-                    lineHeight: 19.5
+                    lineHeight: 16.5
                 }
-                RangeBar {
-                    id: volRange
-                    Layout.fillWidth: true
-                    visible: root.volume >= 0
-                    value: Math.max(0, root.volume)
-                    onCommit: (v, final) => {
-                        if (root.mpris)
-                            root.media({ type: "volume", percent: Math.round(v) });
-                        else if (root.stream)
-                            root.viewData.applyOp("mixer_command", { type: "streamVolume", index: root.stream.index, percent: Math.round(v) }, "mixer", "stream:" + root.stream.index);
+                Item { Layout.fillWidth: true }
+                Text {
+                    text: root.prog.length < 0 ? "Unknown" : root.fmt(root.prog.length)
+                    color: Theme.text_hint
+                    font.family: Theme.font_family
+                    font.pixelSize: 11
+                    font.features: ({ "tnum": 1 })
+                    lineHeightMode: Text.FixedHeight
+                    lineHeight: 16.5
+                }
+            }
+        }
+
+        // .transport: skip 46 (glyph 25), main 58 (ink disc, glyph 28), gap 26 (18 beside the stage), padding 2 0
+        Row {
+            Layout.alignment: Qt.AlignHCenter
+            Layout.topMargin: 2
+            Layout.bottomMargin: 2
+            spacing: root.stage ? 18 : 26
+            Repeater {
+                model: [
+                    { cmd: "previous", big: false },
+                    { cmd: "playPause", big: true },
+                    { cmd: "next", big: false }
+                ]
+                delegate: Item {
+                    id: tbtn
+                    required property var modelData
+                    readonly property bool allowed: root.track !== null && root.track.canControl
+                        && (modelData.cmd === "previous" ? root.track.canGoPrevious !== false
+                            : modelData.cmd === "next" ? root.track.canGoNext !== false : true)
+                    width: modelData.big ? 58 : 46
+                    height: modelData.big ? 58 : 46
+                    opacity: allowed ? 1 : 0.4
+                    scale: tmouse.pressed && allowed && !Theme.reduce_motion ? 0.97 : 1
+                    Behavior on scale {
+                        enabled: !Theme.reduce_motion
+                        NumberAnimation { duration: tmouse.pressed ? 120 / root.sp : 200 / root.sp; easing.type: Easing.BezierSpline; easing.bezierCurve: root.easeOut }
                     }
-                }
-                Text {
-                    visible: root.volume < 0
-                    Layout.fillWidth: true
-                    text: "Unavailable for this player"
-                    color: Theme.text_hint
-                    font.family: Theme.font_family
-                    font.pixelSize: 13
-                }
-                Text {
-                    Layout.preferredWidth: 63
-                    horizontalAlignment: Text.AlignRight
-                    text: root.volume < 0 ? "" : Math.round(root.volume) + "%"
-                    color: Theme.text_secondary
-                    font.family: Theme.font_family
-                    font.pixelSize: 13
-                    lineHeightMode: Text.FixedHeight
-                    lineHeight: 19.5
-                }
-                Rectangle {
-                    Layout.preferredWidth: 30
-                    Layout.preferredHeight: 30
-                    radius: 6
-                    color: root.showLyrics ? Qt.rgba(1, 1, 1, 0.12) : (lyrMouse.containsMouse ? Theme.v_hover : "transparent")
-                    IslandIcon {
+                    Rectangle {
+                        anchors.fill: parent
+                        radius: width / 2
+                        color: tbtn.modelData.big
+                            ? (tmouse.containsMouse && tbtn.allowed ? Qt.tint(Theme.text, Qt.alpha(Theme.accent, 0.12)) : Theme.text)
+                            : (tmouse.containsMouse && tbtn.allowed ? Theme.v_hover : "transparent")
+                        Behavior on color {
+                            enabled: !Theme.reduce_motion
+                            ColorAnimation { duration: 150 / root.sp }
+                        }
+                    }
+                    FillGlyph {
                         anchors.centerIn: parent
-                        name: "quote"
-                        size: 17
-                        tintColor: root.showLyrics ? Theme.text : Theme.text_secondary
+                        visible: !tbtn.modelData.big
+                        glyphSize: 25
+                        path: "M2.5 6.6v10.8a.9.9 0 0 0 1.43.73L11 13.05v4.35a.9.9 0 0 0 1.43.73l7.6-5.4a.9.9 0 0 0 0-1.46l-7.6-5.4A.9.9 0 0 0 11 6.6v4.35L3.93 5.87A.9.9 0 0 0 2.5 6.6z"
+                        flip: tbtn.modelData.cmd === "previous"
                     }
+                    // Play and pause share the disc and cross-fade in place (opacity + scale .55, 200 ms ease-out).
+                    FillGlyph {
+                        id: playGlyph
+                        readonly property bool shown: !(root.track && root.track.playing)
+                        anchors.centerIn: parent
+                        anchors.horizontalCenterOffset: 1
+                        visible: tbtn.modelData.big
+                        glyphSize: 28
+                        tint: Theme.background
+                        opacity: shown ? 1 : 0
+                        scale: shown || Theme.reduce_motion ? 1 : 0.55
+                        path: "M8.5 5.4v13.2a1 1 0 0 0 1.52.86l10.4-6.6a1 1 0 0 0 0-1.72l-10.4-6.6A1 1 0 0 0 8.5 5.4z"
+                        Behavior on opacity {
+                            NumberAnimation { duration: (Theme.reduce_motion ? 120 : 200) / root.sp; easing.type: Easing.BezierSpline; easing.bezierCurve: root.easeOut }
+                        }
+                        Behavior on scale {
+                            enabled: !Theme.reduce_motion
+                            NumberAnimation { duration: 200 / root.sp; easing.type: Easing.BezierSpline; easing.bezierCurve: root.easeOut }
+                        }
+                    }
+                    FillGlyph {
+                        id: pauseGlyph
+                        readonly property bool shown: root.track !== null && root.track.playing
+                        anchors.centerIn: parent
+                        visible: tbtn.modelData.big
+                        glyphSize: 28
+                        tint: Theme.background
+                        opacity: shown ? 1 : 0
+                        scale: shown || Theme.reduce_motion ? 1 : 0.55
+                        path: "M7.2 5h2.6c.66 0 1.2.54 1.2 1.2v11.6c0 .66-.54 1.2-1.2 1.2H7.2c-.66 0-1.2-.54-1.2-1.2V6.2C6 5.54 6.54 5 7.2 5zm7 0h2.6c.66 0 1.2.54 1.2 1.2v11.6c0 .66-.54 1.2-1.2 1.2h-2.6c-.66 0-1.2-.54-1.2-1.2V6.2c0-.66.54-1.2 1.2-1.2z"
+                        Behavior on opacity {
+                            NumberAnimation { duration: (Theme.reduce_motion ? 120 : 200) / root.sp; easing.type: Easing.BezierSpline; easing.bezierCurve: root.easeOut }
+                        }
+                        Behavior on scale {
+                            enabled: !Theme.reduce_motion
+                            NumberAnimation { duration: 200 / root.sp; easing.type: Easing.BezierSpline; easing.bezierCurve: root.easeOut }
+                        }
+                    }
+                    Accessible.role: Accessible.Button
+                    Accessible.name: modelData.cmd === "playPause" ? (root.track && root.track.playing ? "Pause" : "Play") : (modelData.cmd === "next" ? "Next track" : "Previous track")
                     MouseArea {
-                        id: lyrMouse
+                        id: tmouse
                         anchors.fill: parent
                         hoverEnabled: true
+                        enabled: tbtn.allowed
                         cursorShape: Qt.PointingHandCursor
-                        onClicked: root.showLyrics = !root.showLyrics
+                        onClicked: root.media({ type: tbtn.modelData.cmd })
                     }
                 }
             }
         }
 
-        // Lyrics column (synced lines, active line emphasised)
-        ListView {
-            id: lyricList
-            visible: root.showLyricsStage
+        // .player-volume: label, range (flex), percentage, lyrics toggle
+        RowLayout {
             Layout.fillWidth: true
-            Layout.fillHeight: true
-            clip: true
-            model: root.showLyricsStage ? root.lyrics.lines : []
-            currentIndex: root.lyrics && root.lyrics.activeIndex !== null ? root.lyrics.activeIndex : -1
-            highlightRangeMode: ListView.ApplyRange
-            preferredHighlightBegin: height * 0.3
-            preferredHighlightEnd: height * 0.5
-            onCurrentIndexChanged: if (currentIndex >= 0) positionViewAtIndex(currentIndex, ListView.Center)
-            delegate: Text {
-                required property var modelData
-                required property int index
-                width: lyricList.width
-                text: modelData.text || "♪"
-                wrapMode: Text.Wrap
-                color: Theme.text
-                opacity: index === lyricList.currentIndex ? 1.0 : 0.4
+            spacing: 12
+            Text {
+                text: "Volume"
+                color: Theme.text_hint
                 font.family: Theme.font_family
-                font.pixelSize: index === lyricList.currentIndex ? 20 : 16
-                font.weight: Font.DemiBold
-                Behavior on opacity {
-                    enabled: !Theme.reduce_motion
-                    NumberAnimation { duration: 200 }
+                font.pixelSize: 13
+            }
+            RangeBar {
+                id: volRange
+                Layout.fillWidth: true
+                visible: root.volume >= 0
+                value: Math.max(0, root.volume)
+                onCommit: (v, final) => {
+                    if (root.mpris)
+                        root.media({ type: "volume", percent: Math.round(v) });
+                    else if (root.stream)
+                        root.viewData.applyOp("mixer_command", { type: "streamVolume", index: root.stream.index, percent: Math.round(v) }, "mixer", "stream:" + root.stream.index);
                 }
+            }
+            Text {
+                visible: root.volume < 0
+                Layout.fillWidth: true
+                text: "Unavailable for this player"
+                color: Theme.text_hint
+                font.family: Theme.font_family
+                font.pixelSize: 13
+            }
+            Text {
+                Layout.preferredWidth: 34
+                horizontalAlignment: Text.AlignRight
+                text: root.volume < 0 ? "" : Math.round(root.volume) + "%"
+                color: Theme.text_hint
+                font.family: Theme.font_family
+                font.pixelSize: 11
+                font.features: ({ "tnum": 1 })
+            }
+            Rectangle {
+                Layout.preferredWidth: 30
+                Layout.preferredHeight: 30
+                radius: 6
+                color: root.showLyrics ? Qt.rgba(1, 1, 1, 0.12) : (lyrMouse.containsMouse ? Theme.v_hover : "transparent")
+                scale: lyrMouse.pressed ? 0.97 : 1
+                Accessible.role: Accessible.Button
+                Accessible.name: root.showLyrics ? "Hide lyrics" : "Show lyrics"
+                Accessible.checked: root.showLyrics
+                IslandIcon {
+                    anchors.centerIn: parent
+                    name: "quote"
+                    size: 17
+                    tintColor: root.showLyrics ? Theme.text : Theme.text_secondary
+                }
+                MouseArea {
+                    id: lyrMouse
+                    anchors.fill: parent
+                    hoverEnabled: true
+                    cursorShape: Qt.PointingHandCursor
+                    onClicked: root.showLyrics = !root.showLyrics
+                }
+            }
+        }
+
+        // .np-lyrics-line: one quiet line when the track has no lyrics (replaces the stage)
+        RowLayout {
+            visible: root.noteLine
+            Layout.fillWidth: true
+            spacing: 12
+            Text {
+                Layout.fillWidth: true
+                text: root.lyr.status === "loading" ? "Loading lyrics…" : root.lyr.status === "instrumental" ? "Instrumental"
+                    : root.lyr.status === "error" ? "Lyrics lookup failed. Turn lyrics off and on to retry." : "No lyrics found for this track"
+                color: Theme.text_hint
+                font.family: Theme.font_family
+                font.pixelSize: 11
+                wrapMode: Text.Wrap
+            }
+            TextButton {
+                text: "Turn off"
+                onClicked: root.setLyricsEnabled(false)
+            }
+        }
+    }
+
+    // ---- lyrics stage (.np-lyrics) ----------------------------------------------------------------------------------
+    Item {
+        id: lyricsStage
+        visible: root.stage
+        x: root.twoCol ? root.playerW + 26 : 0
+        y: root.twoCol ? 0 : playerCol.implicitHeight + 16
+        width: root.twoCol ? root.pane - root.playerW - 26 : root.pane
+        height: root.stageH
+
+        // follow the song unless the user scrolled by hand (3.5 s hold)
+        property real userUntil: 0
+        readonly property bool synced: root.lyricsEnabled && root.lyr.status === "synced"
+        readonly property string contentKey: (root.track ? root.track.busName + ":" + (root.track.trackId ?? root.track.title) : "") + ":" + ready
+        readonly property bool ready: root.lyricsEnabled && (root.lyr.status === "synced" || !!root.lyr.plain)
+        readonly property real fontPx: Math.max(19, Math.min(28, 3.3 * root.pane / 100))
+
+        function scrollToActive(animate) {
+            const idx = root.lyr.activeIndex;
+            if (idx === null || idx === undefined || Date.now() < userUntil || lines.count === 0)
+                return;
+            const li = linesRepeater.itemAt(idx);
+            if (!li)
+                return;
+            const maxY = Math.max(0, scroller.contentHeight - scroller.height);
+            const target = Math.max(0, Math.min(maxY, scroller.topPad + li.y - scroller.height * 0.3));
+            scrollAnim.stop();
+            if (!animate || Theme.reduce_motion) {
+                scroller.contentY = target;
+                return;
+            }
+            scrollAnim.to = target;
+            scrollAnim.start();
+        }
+        Connections {
+            target: root
+            function onLyrChanged() {
+                Qt.callLater(() => lyricsStage.scrollToActive(true));
+            }
+        }
+        onHeightChanged: Qt.callLater(() => scrollToActive(false))
+
+        onContentKeyChanged: {
+            if (ready && !Theme.reduce_motion)
+                contentFade.restart();
+            else
+                content.opacity = 1;
+        }
+
+        Item {
+            id: scrollMask
+            visible: false
+            width: lyricsStage.width
+            height: scroller.height
+            layer.enabled: true
+            Rectangle {
+                anchors.fill: parent
+                gradient: Gradient {
+                    GradientStop { position: 0.0; color: "transparent" }
+                    GradientStop { position: 0.14; color: "black" }
+                    GradientStop { position: 0.78; color: "black" }
+                    GradientStop { position: 1.0; color: "transparent" }
+                }
+            }
+        }
+
+        Flickable {
+            id: scroller
+            x: 0
+            y: 0
+            width: parent.width
+            height: parent.height - (root.lyricsEnabled ? credit.height : 0)
+            clip: true
+            boundsBehavior: Flickable.StopAtBounds
+            flickableDirection: Flickable.VerticalFlick
+            // .np-lyrics-scroll padding: 26% 6px 55% 0 (percentages of the box width)
+            readonly property real topPad: 0.26 * width
+            readonly property real botPad: 0.55 * width
+            contentWidth: width
+            contentHeight: topPad + content.implicitHeight + botPad
+            layer.enabled: true
+            layer.effect: MultiEffect {
+                maskEnabled: true
+                maskSource: scrollMask
+            }
+            onMovementStarted: {
+                scrollAnim.stop();
+                lyricsStage.userUntil = Date.now() + 3500;
+            }
+            onContentHeightChanged: Qt.callLater(() => lyricsStage.scrollToActive(false))
+            NumberAnimation {
+                id: scrollAnim
+                target: scroller
+                property: "contentY"
+                duration: 420 / root.sp
+                easing.type: Easing.OutCubic
+            }
+
+            Item {
+                id: content
+                x: 0
+                y: scroller.topPad
+                width: scroller.width - 6
+                implicitHeight: root.lyricsEnabled && root.lyr.status === "synced" ? lines.implicitHeight
+                    : (root.lyricsEnabled && root.lyr.plain ? plain.implicitHeight : consent.implicitHeight)
+                height: implicitHeight
+                opacity: 1
+                NumberAnimation on opacity {
+                    id: contentFade
+                    running: false
+                    from: 0
+                    to: 1
+                    duration: 280 / root.sp
+                    easing.type: Easing.BezierSpline
+                    easing.bezierCurve: root.easeOut
+                }
+
+                // opt-in prompt while lyrics are off
+                Column {
+                    id: consent
+                    visible: !root.lyricsEnabled
+                    width: parent.width
+                    leftPadding: 12
+                    rightPadding: 12
+                    spacing: 14
+                    Text {
+                        width: Math.min(340, parent.width - 24)
+                        text: "Lyrics come from LRCLIB. Title, artist, album and duration are shared."
+                        color: Theme.text
+                        opacity: 0.8
+                        font.family: Theme.font_family
+                        font.pixelSize: 18
+                        font.weight: Font.DemiBold
+                        lineHeightMode: Text.ProportionalHeight
+                        lineHeight: 1.35
+                        wrapMode: Text.Wrap
+                    }
+                    TextButton {
+                        text: "Show lyrics"
+                        primary: true
+                        Accessible.name: "Enable lyrics from LRCLIB"
+                        onClicked: root.setLyricsEnabled(true)
+                    }
+                }
+
+                // .am-lyrics: big bold lines, the current one bright, the rest dimmed and softly blurred by distance
+                Column {
+                    id: lines
+                    property int count: root.lyr.lines ? root.lyr.lines.length : 0
+                    visible: root.lyricsEnabled && root.lyr.status === "synced"
+                    width: parent.width
+                    spacing: 0
+                    Repeater {
+                        id: linesRepeater
+                        model: lines.visible ? root.lyr.lines : []
+                        delegate: Item {
+                            id: li
+                            required property var modelData
+                            required property int index
+                            readonly property var active: root.lyr.activeIndex
+                            readonly property bool current: active !== null && active !== undefined && index === active
+                            readonly property real delta: active === null || active === undefined ? -1 : Math.abs(index - active)
+                            readonly property real dist: delta < 0 ? 2 : Math.min(4, delta)
+                            readonly property bool gap: String(modelData.text).trim() === ""
+                            readonly property bool seekable: root.track !== null && root.track.canControl && root.track.canSeek
+                            width: lines.width
+                            height: btn.height
+                            scale: current ? 1 : 0.965
+                            transformOrigin: Item.Left
+                            Behavior on scale {
+                                enabled: !Theme.reduce_motion
+                                NumberAnimation { duration: 700 / root.sp; easing.type: Easing.BezierSpline; easing.bezierCurve: [0.2, 0.9, 0.25, 1, 1, 1] }
+                            }
+                            // distance blur: blur(d * .5px), transitioned over .55 s, only drawn while non-zero
+                            property real blurPx: Theme.reduce_motion || current ? 0 : dist * 0.5
+                            Behavior on blurPx {
+                                enabled: !Theme.reduce_motion
+                                NumberAnimation { duration: 550 / root.sp; easing.type: Easing.InOutQuad }
+                            }
+                            layer.enabled: blurPx > 0.02
+                            layer.effect: MultiEffect {
+                                blurEnabled: true
+                                blurMax: 16
+                                blur: Math.min(1, li.blurPx * 1.5 / 16)
+                            }
+                            Item {
+                                id: btn
+                                width: parent.width
+                                height: lineText.implicitHeight + 14
+                                scale: lineMouse.pressed && li.seekable && !Theme.reduce_motion ? 0.97 : 1
+                                transformOrigin: Item.Left
+                                Behavior on scale {
+                                    enabled: !Theme.reduce_motion
+                                    NumberAnimation { duration: 120 / root.sp; easing.type: Easing.BezierSpline; easing.bezierCurve: root.easeOut }
+                                }
+                                readonly property bool hot: lineMouse.containsMouse && li.seekable
+                                opacity: li.current ? 1 : (hot ? 0.62 : 0.3)
+                                Behavior on opacity {
+                                    enabled: !Theme.reduce_motion
+                                    NumberAnimation { duration: 550 / root.sp; easing.type: Easing.InOutQuad }
+                                }
+                                Rectangle {
+                                    anchors.fill: parent
+                                    radius: 12
+                                    color: btn.hot ? Qt.rgba(1, 1, 1, 0.07) : "transparent"
+                                }
+                                Text {
+                                    id: lineText
+                                    visible: !li.gap
+                                    x: 12
+                                    y: 7
+                                    width: parent.width - 24
+                                    text: li.modelData.text
+                                    color: Theme.text
+                                    font.family: Theme.font_family
+                                    font.pixelSize: lyricsStage.fontPx
+                                    font.weight: 750
+                                    font.letterSpacing: -0.012 * lyricsStage.fontPx
+                                    lineHeightMode: Text.ProportionalHeight
+                                    lineHeight: 1.24
+                                    wrapMode: Text.WrapAtWordBoundaryOrAnywhere
+                                }
+                                // .am-dots: an instrumental break breathes as three dots while it is the current line
+                                Row {
+                                    id: dots
+                                    visible: li.gap
+                                    x: 12
+                                    y: 7 + 0.3 * lyricsStage.fontPx
+                                    spacing: 8
+                                    Repeater {
+                                        model: 3
+                                        delegate: Rectangle {
+                                            id: dot
+                                            required property int index
+                                            width: 0.34 * lyricsStage.fontPx
+                                            height: width
+                                            radius: width / 2
+                                            color: Theme.text
+                                            readonly property bool live: li.current && root.track !== null && root.track.playing && !Theme.reduce_motion
+                                            property real k: 0
+                                            opacity: live ? 0.35 + 0.65 * k : 0.55
+                                            scale: live ? 0.82 + 0.3 * k : 1
+                                            SequentialAnimation {
+                                                running: dot.live
+                                                loops: Animation.Infinite
+                                                PauseAnimation { duration: dot.index * 250 }
+                                                NumberAnimation { target: dot; property: "k"; from: 0; to: 1; duration: 750; easing.type: Easing.InOutSine }
+                                                NumberAnimation { target: dot; property: "k"; from: 1; to: 0; duration: 750; easing.type: Easing.InOutSine }
+                                            }
+                                        }
+                                    }
+                                    // the empty line keeps the text line's height
+                                }
+                                Component.onCompleted: if (li.gap) height = lyricsStage.fontPx * 1.24 + 14
+                                MouseArea {
+                                    id: lineMouse
+                                    anchors.fill: parent
+                                    hoverEnabled: true
+                                    enabled: li.seekable
+                                    cursorShape: Qt.PointingHandCursor
+                                    onClicked: {
+                                        lyricsStage.userUntil = 0;
+                                        root.media({ type: "seek", positionMs: li.modelData.timeMs });
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // .am-plain
+                Column {
+                    id: plain
+                    visible: root.lyricsEnabled && root.lyr.status !== "synced" && !!root.lyr.plain
+                    width: parent.width
+                    Repeater {
+                        model: plain.visible ? String(root.lyr.plain).split("\n") : []
+                        delegate: Text {
+                            required property string modelData
+                            x: 12
+                            width: plain.width - 24
+                            topPadding: 4
+                            bottomPadding: 4
+                            text: modelData === "" ? "\u00a0" : modelData
+                            color: Theme.text
+                            opacity: 0.82
+                            font.family: Theme.font_family
+                            font.pixelSize: Math.max(17, Math.min(24, 2.8 * root.pane / 100))
+                            font.weight: Font.Bold
+                            lineHeightMode: Text.ProportionalHeight
+                            lineHeight: 1.3
+                            wrapMode: Text.WrapAtWordBoundaryOrAnywhere
+                        }
+                    }
+                }
+            }
+        }
+
+        // .lyrics-credit
+        Row {
+            id: credit
+            visible: root.lyricsEnabled
+            x: 0
+            y: parent.height - height
+            width: parent.width
+            height: visible ? 6 + 26 : 0
+            leftPadding: 12
+            rightPadding: 12
+            topPadding: 6
+            spacing: 10
+            Text {
+                anchors.verticalCenter: undefined
+                y: 6 + (26 - implicitHeight) / 2
+                text: "Lyrics from LRCLIB"
+                color: Theme.text_hint
+                font.family: Theme.font_family
+                font.pixelSize: 11
+            }
+            Item {
+                width: Math.max(0, credit.width - 24 - 10 * 2 - creditNote.implicitWidth - off.implicitWidth)
+                height: 1
+            }
+            TextButton {
+                id: off
+                y: 6
+                text: "Turn off"
+                onClicked: root.setLyricsEnabled(false)
+            }
+            Text {
+                id: creditNote
+                visible: false
+                text: "Lyrics from LRCLIB"
+                font.family: Theme.font_family
+                font.pixelSize: 11
             }
         }
     }

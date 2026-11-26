@@ -481,7 +481,8 @@ Item {
                         visible: status === Loader.Ready
                         Layout.preferredWidth: {
                             if (rowItem.rangeTuple && !rowItem.isStepper) {
-                                return Math.min(220, Math.round(innerCol.width * 0.46)) + 12 + 63;
+                                let trackMax = innerCol.width > 0 ? Math.min(200, Math.round(innerCol.width * 0.44)) : 180;
+                                return Math.max(100, trackMax) + 12 + 63;
                             }
                             if (rowItem.rId === "displayId") return 220;
                             if (rowItem.rId === "openShortcut" || rowItem.rId === "paletteShortcut") return 220;
@@ -1042,8 +1043,13 @@ Item {
         }
     }
 
+    // .app-pane: margin-inline -6px; padding: 4px 12px (inside ViewPager's 11px body inset -> 6px visual pane inset)
     ColumnLayout {
         anchors.fill: parent
+        anchors.leftMargin: 6
+        anchors.rightMargin: 6
+        anchors.topMargin: 4
+        anchors.bottomMargin: 4
         spacing: 12
 
         // Search input bar
@@ -1226,26 +1232,44 @@ Item {
                 }
             }
 
-            // Right scrollable content pane
+            // Right scrollable content pane (.settings-content: margin-right -12px; padding: 2px 12px 12px 4px)
             Flickable {
                 id: contentScroll
                 Layout.fillWidth: true
                 Layout.minimumWidth: 120
                 Layout.preferredWidth: 420
                 Layout.fillHeight: true
+                Layout.rightMargin: -6
                 clip: true
+                boundsBehavior: Flickable.StopAtBounds
                 contentWidth: width
-                contentHeight: contentCol.implicitHeight + 12
+                contentHeight: contentCol.implicitHeight + 14
 
                 ScrollBar.vertical: ScrollBar {
+                    id: settingsVBar
                     policy: ScrollBar.AsNeeded
+                    width: 6
+                    anchors.right: contentScroll.right
+                    anchors.rightMargin: 2
+                    background: Item {}
+                    contentItem: Rectangle {
+                        implicitWidth: 4
+                        radius: 2
+                        color: Theme.v_stroke_hi
+                        visible: contentScroll.contentHeight > contentScroll.height
+                        opacity: settingsVBar.pressed ? 0.95 : (settingsVBar.hovered || settingsVBar.active ? 0.8 : 0.45)
+                        Behavior on opacity {
+                            enabled: !Theme.reduce_motion
+                            NumberAnimation { duration: 140; easing.type: Easing.OutCubic }
+                        }
+                    }
                 }
 
                 ColumnLayout {
                     id: contentCol
                     x: 4
                     y: 2
-                    width: contentScroll.width - 4
+                    width: Math.max(80, contentScroll.width - 16)
                     spacing: 14
 
                     readonly property bool searching: modelHelper.normalizeText(root.query) !== ""

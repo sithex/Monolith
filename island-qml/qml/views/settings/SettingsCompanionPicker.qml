@@ -253,6 +253,21 @@ ColumnLayout {
         return n;
     }
 
+    function visibleSections() {
+        let searched = searchedChars();
+        let groups = filterGroup === "All" ? groupNames : [filterGroup];
+        let out = [];
+        for (let gi = 0; gi < groups.length; ++gi) {
+            let gName = groups[gi];
+            let items = [];
+            for (let ci = 0; ci < searched.length; ++ci) {
+                if (searched[ci].group === gName) items.push(searched[ci]);
+            }
+            if (items.length > 0) out.push({ group: gName, items: items });
+        }
+        return out;
+    }
+
     function paintCharacter(ctx, width, height, charData, tintColor) {
         ctx.clearRect(0, 0, width, height);
         if (!charData) return;
@@ -316,7 +331,7 @@ ColumnLayout {
             ctx.fillStyle = "#b7b2a7";
             ctx.fillRect(0, 14, 2, 4);
             ctx.fillRect(18, 14, 2, 4);
-        } else if (Array.isArray(charData.layers)) {
+        } else if (charData.layers && charData.layers.length > 0) {
             let re = /M(\d+)\s+(\d+)h(\d+)v(\d+)/g;
             for (let li = 0; li < charData.layers.length; ++li) {
                 let layer = charData.layers[li];
@@ -334,49 +349,55 @@ ColumnLayout {
 
     readonly property var selectedChar: findChar(value)
 
-    // Current selected companion hero
-    Rectangle {
+    // Current selected companion hero (.companion-current + .companion-preview-large)
+    RowLayout {
         Layout.fillWidth: true
-        Layout.preferredHeight: 64
-        radius: 12
-        color: Theme.v_fill_soft
-        border.width: 1
-        border.color: Theme.border
+        spacing: 14
 
-        RowLayout {
-            anchors.fill: parent
-            anchors.margins: 10
-            spacing: 12
+        Rectangle {
+            Layout.preferredWidth: 96
+            Layout.preferredHeight: 96
+            radius: 10
+            color: "#000000"
 
             Canvas {
                 id: heroCanvas
-                Layout.preferredWidth: 44
-                Layout.preferredHeight: 44
+                width: 88
+                height: 88
+                anchors.centerIn: parent
                 property var charObj: root.selectedChar
-                property color tint: Theme.text
+                property color tint: "#f1ede4"
                 onCharObjChanged: requestPaint()
                 onTintChanged: requestPaint()
+                onWidthChanged: requestPaint()
+                onHeightChanged: requestPaint()
+                onVisibleChanged: if (visible) requestPaint()
+                Component.onCompleted: requestPaint()
                 onPaint: root.paintCharacter(getContext("2d"), width, height, charObj, tint)
             }
+        }
 
-            ColumnLayout {
+        ColumnLayout {
+            Layout.fillWidth: true
+            spacing: 2
+
+            Text {
+                text: root.selectedChar.name
+                color: Theme.text
+                font.family: Theme.font_family
+                font.pixelSize: 13
+                font.weight: Font.DemiBold
+                elide: Text.ElideRight
                 Layout.fillWidth: true
-                spacing: 2
+            }
 
-                Text {
-                    text: root.selectedChar.name
-                    color: Theme.text
-                    font.family: Theme.font_family
-                    font.pixelSize: 13
-                    font.weight: Font.DemiBold
-                }
-
-                Text {
-                    text: root.selectedChar.source ? (root.selectedChar.group + " · " + root.selectedChar.source) : root.selectedChar.group
-                    color: Theme.text_secondary
-                    font.family: Theme.font_family
-                    font.pixelSize: 11
-                }
+            Text {
+                text: root.selectedChar.source ? (root.selectedChar.group + " · " + root.selectedChar.source) : root.selectedChar.group
+                color: Theme.text_secondary
+                font.family: Theme.font_family
+                font.pixelSize: 11
+                elide: Text.ElideRight
+                Layout.fillWidth: true
             }
         }
     }
@@ -464,61 +485,107 @@ ColumnLayout {
         font.pixelSize: 12
     }
 
-    GridLayout {
+    ColumnLayout {
         Layout.fillWidth: true
-        columns: 3
-        columnSpacing: 8
-        rowSpacing: 8
+        spacing: 8
         visible: root.filteredChars().length > 0
 
+        readonly property bool showHeadings: root.filterGroup === "All" && root.query.trim() === ""
+        readonly property var sectionList: root.visibleSections()
+
         Repeater {
-            model: root.filteredChars()
-            Rectangle {
-                id: tile
+            model: parent.showHeadings ? parent.sectionList : [{ group: "", items: root.filteredChars() }]
+
+            ColumnLayout {
+                id: compSection
                 required property var modelData
-                readonly property bool chosen: root.value === modelData.id
+                required property int index
                 Layout.fillWidth: true
-                height: 68
-                radius: 10
-                color: chosen ? Theme.v_fill : (tileArea.containsMouse ? Theme.v_hover : Theme.v_fill_soft)
-                border.width: chosen ? 1.5 : 1
-                border.color: chosen ? Theme.primary : Theme.border
-                opacity: root.disabled ? 0.45 : 1.0
+                spacing: 6
 
-                ColumnLayout {
-                    anchors.centerIn: parent
-                    spacing: 4
-
-                    Canvas {
-                        Layout.alignment: Qt.AlignHCenter
-                        Layout.preferredWidth: 34
-                        Layout.preferredHeight: 34
-                        property var charObj: tile.modelData
-                        property color tint: Theme.text
-                        onCharObjChanged: requestPaint()
-                        onTintChanged: requestPaint()
-                        onPaint: root.paintCharacter(getContext("2d"), width, height, charObj, tint)
-                    }
-
-                    Text {
-                        Layout.alignment: Qt.AlignHCenter
-                        Layout.maximumWidth: tile.width - 10
-                        text: tile.modelData.name
-                        color: tile.chosen ? Theme.text : Theme.text_secondary
-                        font.family: Theme.font_family
-                        font.pixelSize: 10
-                        font.weight: tile.chosen ? Font.DemiBold : Font.Normal
-                        elide: Text.ElideRight
-                    }
+                Text {
+                    visible: compSection.modelData.group !== ""
+                    text: compSection.modelData.group
+                    color: Theme.text_secondary
+                    font.family: Theme.font_family
+                    font.pixelSize: 11
+                    font.capitalization: Font.AllUppercase
+                    font.letterSpacing: 0.66
+                    Layout.topMargin: compSection.index > 0 ? 4 : 0
+                    Layout.fillWidth: true
                 }
 
-                MouseArea {
-                    id: tileArea
-                    anchors.fill: parent
-                    hoverEnabled: true
-                    enabled: !root.disabled
-                    cursorShape: enabled ? Qt.PointingHandCursor : Qt.ArrowCursor
-                    onClicked: root.pickCharacter(tile.modelData.id)
+                GridLayout {
+                    Layout.fillWidth: true
+                    columns: 3
+                    columnSpacing: 6
+                    rowSpacing: 6
+
+                    Repeater {
+                        model: compSection.modelData.items
+                        Rectangle {
+                            id: tile
+                            required property var modelData
+                            readonly property bool chosen: root.value === modelData.id
+                            Layout.fillWidth: true
+                            Layout.preferredHeight: 88
+                            radius: 10
+                            color: chosen ? Theme.v_fill_hi : (tileArea.containsMouse ? Theme.v_hover : Theme.v_fill)
+                            border.width: 1
+                            border.color: chosen ? Theme.accent : "transparent"
+                            opacity: root.disabled ? 0.45 : 1.0
+
+                            ColumnLayout {
+                                anchors.centerIn: parent
+                                width: parent.width - 12
+                                spacing: 6
+
+                                Rectangle {
+                                    Layout.alignment: Qt.AlignHCenter
+                                    Layout.preferredWidth: 56
+                                    Layout.preferredHeight: 56
+                                    radius: 10
+                                    color: "#000000"
+
+                                    Canvas {
+                                        width: 52
+                                        height: 52
+                                        anchors.centerIn: parent
+                                        property var charObj: tile.modelData
+                                        property color tint: "#f1ede4"
+                                        onCharObjChanged: requestPaint()
+                                        onTintChanged: requestPaint()
+                                        onWidthChanged: requestPaint()
+                                        onHeightChanged: requestPaint()
+                                        onVisibleChanged: if (visible) requestPaint()
+                                        Component.onCompleted: requestPaint()
+                                        onPaint: root.paintCharacter(getContext("2d"), width, height, charObj, tint)
+                                    }
+                                }
+
+                                Text {
+                                    Layout.alignment: Qt.AlignHCenter
+                                    Layout.fillWidth: true
+                                    horizontalAlignment: Text.AlignHCenter
+                                    text: tile.modelData.name
+                                    color: tile.chosen ? Theme.text : Theme.text_secondary
+                                    font.family: Theme.font_family
+                                    font.pixelSize: 11
+                                    font.weight: tile.chosen ? Font.Medium : Font.Normal
+                                    elide: Text.ElideRight
+                                }
+                            }
+
+                            MouseArea {
+                                id: tileArea
+                                anchors.fill: parent
+                                hoverEnabled: true
+                                enabled: !root.disabled
+                                cursorShape: enabled ? Qt.PointingHandCursor : Qt.ArrowCursor
+                                onClicked: root.pickCharacter(tile.modelData.id)
+                            }
+                        }
+                    }
                 }
             }
         }

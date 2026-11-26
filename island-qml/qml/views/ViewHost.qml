@@ -24,8 +24,14 @@ Item {
     })
     readonly property bool handled: pages[Shell.view] !== undefined
     property bool closedExpired: false
-    // Chrome around the page: topline 42 + title row 36 + gap 8 + bottom 10 + card padding 2 * 12.
-    readonly property int chrome: 120
+    // island.css/IslandSurface.tsx: the page sits in .app-pane (4px top/bottom padding, wider side insets per
+    // page), under topline 42 + title row 36 (0 under the native notch) + wrap bottom 10 + island border 2.
+    readonly property var insets: ({
+        launcher: { l: 3, r: 3, t: 4, b: 4 },
+        music: { l: 10, r: 26, t: 4, b: 20 }
+    })
+    readonly property var inset: insets[Shell.view] || { l: 6, r: 6, t: 4, b: 4 }
+    readonly property int chrome: 54 + (Shell.has_native_pill ? 0 : 36) + inset.t + inset.b
 
     visible: handled && Shell.mode !== "still"
 
@@ -93,17 +99,13 @@ Item {
             load();
     }
 
-    Rectangle {
-        anchors.fill: parent
-        radius: 16
-        color: Theme.surface
-        border.width: 1
-        border.color: Theme.v_stroke
-    }
     Loader {
         id: loader
         anchors.fill: parent
-        anchors.margins: 12
+        anchors.leftMargin: root.inset.l
+        anchors.rightMargin: root.inset.r
+        anchors.topMargin: root.inset.t
+        anchors.bottomMargin: root.inset.b
         onLoaded: root.reportFit()
         Connections {
             target: loader.item

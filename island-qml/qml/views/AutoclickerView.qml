@@ -76,28 +76,50 @@ Item {
         property string title
         property string hint
         default property alias control: slot.data
+        // .ac-row: min-height 44, padding 6px 0, gap 12; a .5px rule between rows (not above the first).
         width: parent ? parent.width : 0
-        implicitHeight: Math.max(30, labels.implicitHeight)
+        implicitHeight: visible ? Math.max(44, labels.implicitHeight + 12, slot.height + 12) : 0
+        readonly property bool first: {
+            if (!parent)
+                return true;
+            for (let i = 0; i < parent.children.length; i++) {
+                const ch = parent.children[i];
+                if (ch.visible && ch.implicitHeight > 0)
+                    return ch === arow;
+            }
+            return true;
+        }
+        Rectangle {
+            visible: !arow.first
+            width: parent.width
+            height: 1
+            color: Theme.is_light ? Qt.alpha(Theme.text, 0.067) : Qt.rgba(1, 1, 1, 0.067)
+        }
         Column {
             id: labels
             anchors.verticalCenter: parent.verticalCenter
             width: parent.width - slot.width - 12
-            spacing: 1
+            spacing: 2
             Text {
                 text: arow.title
                 color: Theme.text
                 font.family: Theme.font_family
-                font.pixelSize: 12
+                font.pixelSize: 14
                 font.weight: Font.DemiBold
+                lineHeightMode: Text.FixedHeight
+                lineHeight: 21
             }
             Text {
                 visible: arow.hint !== ""
                 width: parent.width
                 text: arow.hint
                 wrapMode: Text.Wrap
+                elide: Text.ElideRight
                 color: Theme.text_hint
                 font.family: Theme.font_family
                 font.pixelSize: 11
+                lineHeightMode: Text.FixedHeight
+                lineHeight: 16.5
             }
         }
         Row {
@@ -138,14 +160,14 @@ Item {
             // Hero
             Rectangle {
                 width: parent.width
-                height: 64
+                height: 71
                 radius: 16
-                color: Theme.v_fill
-                border.width: 0.5
-                border.color: root.m && root.m.running ? Theme.accent : Theme.v_stroke
+                color: Theme.translucent ? (Theme.is_light ? Qt.alpha(Theme.text, 0.06) : Qt.rgba(1, 1, 1, 0.06)) : Theme.v_fill
+                border.width: 1 / Math.max(1, Screen.devicePixelRatio)
+                border.color: root.m && root.m.running ? Theme.accent : (Theme.translucent ? (Theme.is_light ? Qt.alpha(Theme.text, 0.08) : Qt.rgba(1, 1, 1, 0.08)) : Theme.v_stroke)
                 Rectangle {
                     id: dot
-                    x: 16
+                    x: 17
                     anchors.verticalCenter: parent.verticalCenter
                     width: 10
                     height: 10
@@ -153,16 +175,18 @@ Item {
                     color: root.m && root.m.running ? Theme.accent : Theme.v_track
                 }
                 Column {
-                    x: 36
+                    x: 39
                     anchors.verticalCenter: parent.verticalCenter
-                    width: parent.width - 36 - go.width - 28
+                    width: parent.width - 39 - go.width - 28
                     spacing: 2
                     Text {
                         text: !root.m || !root.m.running ? "Idle" : (root.m.starting ? "Starting… move the pointer into place" : (root.c.kind === "hold" ? "Holding" : "Clicking"))
                         color: Theme.text
                         font.family: Theme.font_family
-                        font.pixelSize: 14
+                        font.pixelSize: 15
                         font.weight: Font.DemiBold
+                        lineHeightMode: Text.FixedHeight
+                        lineHeight: 22.5
                     }
                     Text {
                         width: parent.width
@@ -184,9 +208,9 @@ Item {
                 AppButton {
                     id: go
                     anchors.right: parent.right
-                    anchors.rightMargin: 14
+                    anchors.rightMargin: 17
                     anchors.verticalCenter: parent.verticalCenter
-                    implicitWidth: 96
+                    implicitHeight: 32
                     text: root.m && root.m.running ? "Stop" : (root.c && root.c.startDelayS ? "Start in " + root.c.startDelayS + "s" : "Start")
                     variant: root.m && root.m.running ? "danger" : "primary"
                     enabledLook: root.m ? root.m.available : false
@@ -215,7 +239,8 @@ Item {
             // Hotkey card
             AppCard {
                 width: parent.width
-                gap: 10
+                gap: 0
+                padY: 4
                 ARow {
                     title: "Hotkey active"
                     hint: root.m && root.c ? root.hotkeyNote() : ""
@@ -238,7 +263,6 @@ Item {
                     hint: root.m && root.m.armed ? "Turn the hotkey off to record a new one" : ""
                     HotkeyField {
                         value: root.c ? root.c.hotkey : ""
-                        locked: root.m ? root.m.armed : false
                         onSaved: chord => root.set({ hotkey: chord })
                     }
                 }
@@ -274,7 +298,8 @@ Item {
             // Press card
             AppCard {
                 width: parent.width
-                gap: 10
+                gap: 0
+                padY: 4
                 ARow {
                     title: "Press"
                     Segmented {
@@ -336,7 +361,8 @@ Item {
                 spacing: 14
                 AppCard {
                     width: parent.width
-                    gap: 10
+                    gap: 0
+                    padY: 4
                     ARow {
                         visible: root.c && root.c.kind !== "hold"
                         title: "Randomize"
@@ -367,7 +393,8 @@ Item {
                 }
                 AppCard {
                     width: parent.width
-                    gap: 10
+                    gap: 0
+                    padY: 4
                     ARow {
                         title: "Stop after clicks"
                         hint: "0 = never"

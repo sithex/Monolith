@@ -33,21 +33,30 @@ Item {
         transform: Scale {
             origin.x: track.width / 2
             origin.y: track.height / 2
-            yScale: root.dragging ? 1.428571 : 1
+            // range.css: the rail swells 14 -> 20 px on hover / drag (--dur-press, --ease-out).
+            yScale: root.dragging || area.containsMouse ? 1.428571 : 1
+            Behavior on yScale {
+                enabled: !Theme.reduce_motion
+                NumberAnimation {
+                    duration: 120
+                    easing.type: Easing.BezierSpline
+                    easing.bezierCurve: [0.23, 1, 0.32, 1, 1, 1]
+                }
+            }
         }
         Rectangle {
             width: parent.width * root.ratio
             height: parent.height
             color: Theme.accent
-            Rectangle {
-                anchors.right: parent.right
-                anchors.verticalCenter: parent.verticalCenter
-                width: 3
-                height: parent.height * 0.5
-                radius: 1
-                color: Theme.background
-                visible: root.ratio > 0
-            }
+        }
+        // .pill-range-grip::after: 3 x 10 tick centred on 3 px + ratio * (width - 6).
+        Rectangle {
+            x: 3 + root.ratio * (root.width - 6) - 1.5
+            anchors.verticalCenter: parent.verticalCenter
+            width: 3
+            height: 10
+            radius: 1
+            color: Theme.background
         }
     }
     Timer {

@@ -1,22 +1,23 @@
 pragma ComponentBehavior: Bound
 import QtQuick
-import QtQuick.Layouts
 import com.monolith.island 1.0
 
-// Notifications history (NotificationsView.tsx): grouped by app, newest first, identical repeats folded
-// into a counted row (notification-groups.ts), per-row dismiss and Clear all.
+// Notifications history (NotificationsView.tsx + workshop-apps.css): toolbar (count, settings gear, Clear all),
+// then one group per app: head (bell, name, count, Dismiss all) and a list of rows on --ui-surface (radius 10,
+// padding 4 4 4 12): line (icon, title, x2 repeat, age, x button), body, passive action buttons.
 Item {
     id: root
     required property var viewData
 
-    readonly property var groups: groupNotifications(root.viewData.notifications)
+    readonly property var items: root.viewData.notifications || []
+    readonly property var groups: groupNotifications(items)
     property real nowMs: Date.now()
 
-    implicitHeight: Math.max(120, Math.min(420, list.contentHeight + 52))
+    implicitHeight: scroller.implicitHeight
 
     // notification-groups.ts
-    function groupNotifications(items) {
-        const sorted = (items || []).slice().sort((a, b) => b.receivedAt - a.receivedAt);
+    function groupNotifications(list) {
+        const sorted = list.slice().sort((a, b) => b.receivedAt - a.receivedAt);
         const order = [];
         const map = {};
         for (const item of sorted) {
@@ -43,30 +44,20 @@ Item {
         return order.map(g => ({ name: g.name, count: g.count, rows: g.rows }));
     }
 
-    // Flatten to header + row entries for one ListView
-    readonly property var flat: {
-        const out = [];
-        for (const g of groups) {
-            out.push({ kind: "header", name: g.name, count: g.count });
-            for (const r of g.rows)
-                out.push({ kind: "row", row: r });
-        }
-        return out;
-    }
-
+    // formatters.ts relativeAge
     function age(ts) {
         const s = Math.max(0, Math.floor((nowMs - ts) / 1000));
         if (s < 60)
-            return "now";
+            return "just now";
         if (s < 3600)
-            return Math.floor(s / 60) + "m";
+            return Math.floor(s / 60) + " min ago";
         if (s < 86400)
-            return Math.floor(s / 3600) + "h";
-        return Math.floor(s / 86400) + "d";
+            return Math.floor(s / 3600) + " hr ago";
+        return Math.floor(s / 86400) + " days ago";
     }
 
-    function dismiss(row) {
-        for (const id of row.ids)
+    function dismiss(ids) {
+        for (const id of ids)
             root.viewData.call("notifications_dismiss", { id: id });
     }
 
@@ -81,87 +72,279 @@ Item {
             root.viewData.notifications = items;
     })
 
-    RowLayout {
-        id: head
-        anchors.left: parent.left
-        anchors.right: parent.right
-        anchors.top: parent.top
-        height: 28
+    // Quiet text button (controls.css quiet variant): transparent, secondary text, hover fill.
+    component QuietButton: Rectangle {
+        id: qb
+        property string text
+        signal clicked
+        implicitWidth: qbText.implicitWidth + 26
+        implicitHeight: 25.6
+        radius: 6
+        color: qbMouse.containsMouse ? Theme.v_hover : "transparent"
         Text {
-            text: root.viewData.notifications.length === 0 ? "" : (root.viewData.notifications.length + (root.viewData.notifications.length === 1 ? " notification" : " notifications"))
-            color: Theme.text_secondary
+            id: qbText
+            anchors.centerIn: parent
+            text: qb.text
+            color: qbMouse.containsMouse ? Theme.text : Theme.text_secondary
             font.family: Theme.font_family
-            font.pixelSize: 12
+            font.pixelSize: 13
+            lineHeightMode: Text.FixedHeight
+            lineHeight: 15.6
         }
-        Item { Layout.fillWidth: true }
-        Rectangle {
-            visible: root.viewData.notifications.length > 0
-            Layout.preferredWidth: clearText.implicitWidth + 24
-            Layout.preferredHeight: 24
-            radius: 12
-            color: clearMouse.containsMouse ? Theme.v_hover : Theme.v_fill_soft
-            border.width: 1
-            border.color: Theme.v_stroke
+        MouseArea {
+            id: qbMouse
+            anchors.fill: parent
+            hoverEnabled: true
+            cursorShape: Qt.PointingHandCursor
+            onClicked: qb.clicked()
+        }
+    }
+
+    AppScroll {
+        id: scroller
+        anchors.fill: parent
+        maxHeight: 440
+        spacing: 14
+
+        // .app-toolbar
+        Item {
+            width: parent.width
+            height: 28
             Text {
-                id: clearText
-                anchors.centerIn: parent
-                text: "Clear all"
-                color: Theme.text
+                anchors.left: parent.left
+                anchors.verticalCenter: parent.verticalCenter
+                text: root.items.length + " notifications"
+                color: Theme.text_hint
                 font.family: Theme.font_family
-                font.pixelSize: 12
+                font.pixelSize: 14
+                lineHeightMode: Text.FixedHeight
+                lineHeight: 21
             }
-            MouseArea {
-                id: clearMouse
-                anchors.fill: parent
-                hoverEnabled: true
-                cursorShape: Qt.PointingHandCursor
-                onClicked: root.viewData.call("notifications_clear", {})
-            }
-        }
-    }
-
-    Text {
-        visible: root.viewData.notifications.length === 0
-        anchors.centerIn: parent
-        text: "You're all caught up"
-        color: Theme.text_secondary
-        font.family: Theme.font_family
-        font.pixelSize: 13
-    }
-
-    ListView {
-        id: list
-        anchors.left: parent.left
-        anchors.right: parent.right
-        anchors.top: head.bottom
-        anchors.bottom: parent.bottom
-        anchors.topMargin: 6
-        clip: true
-        spacing: 6
-        model: root.flat
-        delegate: Loader {
-            id: entry
-            required property var modelData
-            width: list.width
-            sourceComponent: modelData.kind === "header" ? headerComp : rowComp
-            Component {
-                id: headerComp
-                Text {
-                    topPadding: 4
-                    text: entry.modelData.name.toUpperCase() + (entry.modelData.count > 1 ? "  ·  " + entry.modelData.count : "")
-                    color: Theme.text_secondary
-                    font.family: Theme.font_family
-                    font.pixelSize: 11
-                    font.weight: Font.DemiBold
-                    font.letterSpacing: 0.4
+            Row {
+                anchors.right: parent.right
+                anchors.verticalCenter: parent.verticalCenter
+                spacing: 8
+                Rectangle {
+                    width: 28
+                    height: 28
+                    radius: 6
+                    color: gearMouse.containsMouse ? Theme.v_hover : "transparent"
+                    IslandIcon {
+                        anchors.centerIn: parent
+                        name: "settings"
+                        size: 16
+                        tintColor: gearMouse.containsMouse ? Theme.text : Theme.text_secondary
+                    }
+                    MouseArea {
+                        id: gearMouse
+                        anchors.fill: parent
+                        hoverEnabled: true
+                        cursorShape: Qt.PointingHandCursor
+                        onClicked: root.viewData.call("island_dispatch", { intent: { type: "selectView", view: "settings" } })
+                    }
+                }
+                Pill {
+                    anchors.verticalCenter: parent.verticalCenter
+                    text: "Clear all"
+                    enabledLook: root.items.length > 0
+                    onClicked: root.viewData.call("notifications_clear", {})
                 }
             }
-            Component {
-                id: rowComp
-                NotificationCard {
-                    row: entry.modelData.row
-                    onDismissRequested: root.dismiss(entry.modelData.row)
-                    nowMs: root.nowMs
+        }
+
+        Text {
+            visible: root.items.length === 0
+            width: parent.width
+            horizontalAlignment: Text.AlignHCenter
+            topPadding: 18
+            bottomPadding: 18
+            text: "All caught up"
+            color: Theme.text_hint
+            font.family: Theme.font_family
+            font.pixelSize: 13
+        }
+
+        Repeater {
+            model: root.groups
+            delegate: Column {
+                id: group
+                required property var modelData
+                width: parent.width
+                spacing: 4
+                // .notification-group-head
+                Item {
+                    width: parent.width
+                    height: 29.5
+                    Row {
+                        anchors.left: parent.left
+                        anchors.verticalCenter: parent.verticalCenter
+                        spacing: 8
+                        Row {
+                            anchors.verticalCenter: parent.verticalCenter
+                            spacing: 8
+                            IslandIcon {
+                                anchors.verticalCenter: parent.verticalCenter
+                                name: "bell"
+                                size: 17
+                                tintColor: Theme.text
+                            }
+                            Text {
+                                anchors.verticalCenter: parent.verticalCenter
+                                text: group.modelData.name
+                                color: Theme.text
+                                font.family: Theme.font_family
+                                font.pixelSize: 13
+                                font.weight: Font.DemiBold
+                                lineHeightMode: Text.FixedHeight
+                                lineHeight: 19.5
+                            }
+                        }
+                        Text {
+                            anchors.verticalCenter: parent.verticalCenter
+                            anchors.verticalCenterOffset: 3
+                            text: group.modelData.count
+                            color: Theme.text_hint
+                            font.family: Theme.font_family
+                            font.pixelSize: 11
+                        }
+                    }
+                    QuietButton {
+                        anchors.right: parent.right
+                        anchors.verticalCenter: parent.verticalCenter
+                        visible: group.modelData.count > 1
+                        text: "Dismiss all"
+                        onClicked: root.dismiss(group.modelData.rows.reduce((a, r) => a.concat(r.ids), []))
+                    }
+                }
+                Column {
+                    width: parent.width
+                    spacing: 4
+                    Repeater {
+                        model: group.modelData.rows
+                        delegate: Rectangle {
+                            id: nrow
+                            required property var modelData
+                            readonly property var item: modelData.item
+                            readonly property bool critical: item.urgency === "critical"
+                            width: (parent ? parent.width : 0)
+                            height: 8 + rowCol.implicitHeight
+                            radius: 10
+                            color: Theme.raised
+                            border.width: critical ? 1 : 0
+                            border.color: Theme.error
+                            Column {
+                                id: rowCol
+                                x: 12
+                                y: 4
+                                width: parent.width - 16
+                                // .notification-row-line (min-height 28, gap 8)
+                                Item {
+                                    width: parent.width
+                                    height: 28
+                                    Row {
+                                        anchors.left: parent.left
+                                        anchors.verticalCenter: parent.verticalCenter
+                                        spacing: 8
+                                        Rectangle {
+                                            visible: nrow.item.iconPng !== null && nrow.item.iconPng !== ""
+                                            width: 20
+                                            height: 20
+                                            radius: 4
+                                            anchors.verticalCenter: parent.verticalCenter
+                                            clip: true
+                                            color: "transparent"
+                                            Image {
+                                                anchors.fill: parent
+                                                source: nrow.item.iconPng ? "data:image/png;base64," + nrow.item.iconPng : ""
+                                                fillMode: Image.PreserveAspectFit
+                                            }
+                                        }
+                                        Text {
+                                            anchors.verticalCenter: parent.verticalCenter
+                                            text: nrow.item.title
+                                            color: Theme.text
+                                            font.family: Theme.font_family
+                                            font.pixelSize: 13
+                                            font.weight: Font.DemiBold
+                                            lineHeightMode: Text.FixedHeight
+                                            lineHeight: 19.5
+                                        }
+                                        Text {
+                                            visible: nrow.modelData.count > 1
+                                            anchors.verticalCenter: parent.verticalCenter
+                                            text: "×" + nrow.modelData.count
+                                            color: Theme.text_secondary
+                                            font.family: Theme.font_family
+                                            font.pixelSize: 11
+                                        }
+                                    }
+                                    Row {
+                                        anchors.right: parent.right
+                                        anchors.verticalCenter: parent.verticalCenter
+                                        spacing: 8
+                                        Text {
+                                            anchors.verticalCenter: parent.verticalCenter
+                                            text: root.age(nrow.item.receivedAt)
+                                            color: Theme.text_hint
+                                            font.family: Theme.font_family
+                                            font.pixelSize: 11
+                                        }
+                                        Rectangle {
+                                            width: 28
+                                            height: 28
+                                            radius: 6
+                                            color: xMouse.containsMouse ? Theme.v_hover : "transparent"
+                                            Text {
+                                                anchors.centerIn: parent
+                                                text: "×"
+                                                color: xMouse.containsMouse ? Theme.text : Theme.text_secondary
+                                                font.family: Theme.font_family
+                                                font.pixelSize: 15
+                                            }
+                                            MouseArea {
+                                                id: xMouse
+                                                anchors.fill: parent
+                                                hoverEnabled: true
+                                                cursorShape: Qt.PointingHandCursor
+                                                onClicked: root.dismiss(nrow.modelData.ids)
+                                            }
+                                        }
+                                    }
+                                }
+                                Item {
+                                    visible: nrow.item.body !== null && nrow.item.body !== ""
+                                    width: parent.width
+                                    height: bodyText.implicitHeight + 10
+                                    Text {
+                                        id: bodyText
+                                        width: parent.width - 12
+                                        text: nrow.item.body || ""
+                                        color: Theme.text_secondary
+                                        font.family: Theme.font_family
+                                        font.pixelSize: 13
+                                        lineHeightMode: Text.FixedHeight
+                                        lineHeight: 19.5
+                                        wrapMode: Text.Wrap
+                                        textFormat: Text.PlainText
+                                    }
+                                }
+                                // .app-footer: passive mirror, buttons disabled (0.4)
+                                Row {
+                                    visible: nrow.item.actions.length > 0
+                                    spacing: 8
+                                    bottomPadding: 8
+                                    Repeater {
+                                        model: nrow.item.actions
+                                        delegate: Pill {
+                                            required property var modelData
+                                            text: modelData.label
+                                            enabledLook: false
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
                 }
             }
         }

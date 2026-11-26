@@ -151,10 +151,16 @@ Item {
             Qt.callLater(root.show);
     }
 
-    // Shade
+    // Shade + dialog (command-palette.css): shade inset 42px 10px 12px with 8px padding, 16px radius; dialog
+    // width min(100%, 640), 16px radius, header/footer padding 10px 14px, body text line-height 1.5.
     Rectangle {
+        id: shade
         anchors.fill: parent
-        radius: 22
+        anchors.topMargin: 42
+        anchors.leftMargin: 10
+        anchors.rightMargin: 10
+        anchors.bottomMargin: 12
+        radius: 16
         color: Qt.rgba(Qt.color(Theme.background).r, Qt.color(Theme.background).g, Qt.color(Theme.background).b, 0.75)
         opacity: root.open ? 1 : 0
         Behavior on opacity {
@@ -167,216 +173,252 @@ Item {
         }
     }
 
-    Rectangle {
-        id: dialog
-        anchors.top: parent.top
-        anchors.topMargin: 8
-        anchors.horizontalCenter: parent.horizontalCenter
-        width: Math.min(parent.width - 16, 640)
-        height: Math.min(parent.height - 16, header.height + 48 + list.contentHeight + 12 + footer.height + 8)
-        radius: 22
-        color: Theme.background
-        border.width: 1
-        border.color: Theme.border
-        scale: root.open && !Theme.reduce_motion ? 1 : 0.98
-        transformOrigin: Item.Top
-        Behavior on scale {
-            enabled: !Theme.reduce_motion
-            NumberAnimation { duration: 150; easing.type: Easing.OutCubic }
-        }
-        MouseArea { anchors.fill: parent }
+    Item {
+        id: shadePad
+        anchors.fill: shade
+        anchors.margins: 8
+        opacity: shade.opacity
 
-        Item {
-            id: header
-            anchors.left: parent.left
-            anchors.right: parent.right
-            anchors.top: parent.top
-            height: 38
-            Text {
-                anchors.left: parent.left
-                anchors.leftMargin: 14
-                anchors.verticalCenter: parent.verticalCenter
-                text: "Command palette"
-                color: Theme.text_hint
-                font.family: Theme.font_family
-                font.pixelSize: 13
-            }
-            Text {
-                anchors.right: parent.right
-                anchors.rightMargin: 14
-                anchors.verticalCenter: parent.verticalCenter
-                text: "Esc"
-                color: Theme.text_hint
-                font.family: Theme.font_family
-                font.pixelSize: 11
-                MouseArea {
-                    anchors.fill: parent
-                    anchors.margins: -6
-                    cursorShape: Qt.PointingHandCursor
-                    onClicked: root.close()
-                }
-            }
+        // box-shadow: 0 12px 32px #0006 (approximated by two soft offset layers)
+        Rectangle {
+            x: dialog.x - 6
+            y: dialog.y + 6
+            width: dialog.width + 12
+            height: dialog.height + 12
+            radius: 22
+            color: "#14000000"
+        }
+        Rectangle {
+            x: dialog.x - 2
+            y: dialog.y + 9
+            width: dialog.width + 4
+            height: dialog.height
+            radius: 18
+            color: "#1e000000"
         }
 
         Rectangle {
-            id: inputBox
-            anchors.top: header.bottom
-            anchors.left: parent.left
-            anchors.right: parent.right
-            anchors.leftMargin: 12
-            anchors.rightMargin: 12
-            height: 40
-            radius: 12
-            color: Theme.surface
+            id: dialog
+            anchors.top: parent.top
+            anchors.horizontalCenter: parent.horizontalCenter
+            width: Math.min(parent.width, 640)
+            height: Math.min(parent.height, header.height + inputBox.height + 8 + list.contentHeight + 4 + footer.height + 2)
+            radius: 16
+            color: Theme.background
             border.width: 1
-            border.color: field.activeFocus ? Theme.accent : Theme.border
-            TextInput {
-                id: field
-                anchors.fill: parent
-                anchors.leftMargin: 10
-                anchors.rightMargin: 10
-                verticalAlignment: TextInput.AlignVCenter
-                maximumLength: 120
-                color: Theme.text
-                selectionColor: Theme.accent
-                font.family: Theme.font_family
-                font.pixelSize: 14
-                clip: true
-                text: root.query
-                onTextChanged: {
-                    root.query = text;
-                    root.selection = 0;
-                }
-                Keys.onPressed: function (event) {
-                    if (event.key === Qt.Key_Escape) {
-                        root.close();
-                    } else if (event.key === Qt.Key_Down || event.key === Qt.Key_Up || event.key === Qt.Key_Home || event.key === Qt.Key_End) {
-                        const name = event.key === Qt.Key_Down ? "Down" : event.key === Qt.Key_Up ? "Up" : event.key === Qt.Key_Home ? "Home" : "End";
-                        root.selection = root.nextSelection(root.selected, name, root.results.length);
-                        list.positionViewAtIndex(root.selection, ListView.Contain);
-                    } else if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter) {
-                        root.run(root.results[root.selected]);
-                    } else {
-                        return;
-                    }
-                    event.accepted = true;
-                }
+            border.color: Theme.border
+            scale: root.open && !Theme.reduce_motion ? 1 : 0.98
+            transformOrigin: Item.Top
+            Behavior on scale {
+                enabled: !Theme.reduce_motion
+                NumberAnimation { duration: 150; easing.type: Easing.OutCubic }
+            }
+            MouseArea { anchors.fill: parent }
+
+            Item {
+                id: header
+                anchors.left: parent.left
+                anchors.right: parent.right
+                anchors.top: parent.top
+                anchors.topMargin: 1
+                height: 45.6
                 Text {
-                    visible: field.text.length === 0
+                    anchors.left: parent.left
+                    anchors.leftMargin: 14
                     anchors.verticalCenter: parent.verticalCenter
-                    text: "Search pages, settings, actions…"
+                    text: "Command palette"
                     color: Theme.text_hint
-                    font: field.font
+                    font.family: Theme.font_family
+                    font.pixelSize: 13
+                }
+                AppButton {
+                    anchors.right: parent.right
+                    anchors.rightMargin: 14
+                    anchors.verticalCenter: parent.verticalCenter
+                    text: "Esc"
+                    onClicked: root.close()
                 }
             }
-        }
 
-        ListView {
-            id: list
-            anchors.top: inputBox.bottom
-            anchors.topMargin: 8
-            anchors.bottom: footer.top
-            anchors.left: parent.left
-            anchors.right: parent.right
-            anchors.leftMargin: 8
-            anchors.rightMargin: 8
-            clip: true
-            model: root.results
-            delegate: Rectangle {
-                id: rowItem
-                required property var modelData
-                required property int index
-                width: list.width
-                height: 44
-                radius: 12
-                color: index === root.selected ? Qt.tint(Theme.surface, Qt.rgba(Qt.color(Theme.accent).r, Qt.color(Theme.accent).g, Qt.color(Theme.accent).b, 0.14)) : "transparent"
+            Rectangle {
+                id: inputBox
+                anchors.top: header.bottom
+                anchors.left: parent.left
+                anchors.right: parent.right
+                anchors.leftMargin: 12
+                anchors.rightMargin: 12
+                height: 40
+                radius: 10
+                color: Theme.surface
                 border.width: 1
-                border.color: index === root.selected ? Qt.rgba(Qt.color(Theme.accent).r, Qt.color(Theme.accent).g, Qt.color(Theme.accent).b, 0.45) : "transparent"
-                Column {
-                    anchors.left: parent.left
-                    anchors.leftMargin: 10
-                    anchors.right: groupText.left
-                    anchors.rightMargin: 10
-                    anchors.verticalCenter: parent.verticalCenter
-                    spacing: 2
-                    Text {
-                        width: parent.width
-                        text: rowItem.modelData.label
-                        elide: Text.ElideRight
-                        color: Theme.text
-                        font.family: Theme.font_family
-                        font.pixelSize: 13
-                        font.weight: Font.DemiBold
+                border.color: Theme.border
+                Rectangle {
+                    visible: field.activeFocus
+                    anchors.fill: parent
+                    anchors.margins: -2
+                    radius: 12
+                    color: "transparent"
+                    border.width: 1
+                    border.color: Theme.accent
+                }
+                TextInput {
+                    id: field
+                    anchors.fill: parent
+                    anchors.leftMargin: 11
+                    anchors.rightMargin: 11
+                    verticalAlignment: TextInput.AlignVCenter
+                    maximumLength: 120
+                    color: Theme.text
+                    selectionColor: Theme.accent
+                    font.family: Theme.font_family
+                    font.pixelSize: 14
+                    clip: true
+                    text: root.query
+                    onTextChanged: {
+                        root.query = text;
+                        root.selection = 0;
+                    }
+                    Keys.onPressed: function (event) {
+                        if (event.key === Qt.Key_Escape) {
+                            root.close();
+                        } else if (event.key === Qt.Key_Down || event.key === Qt.Key_Up || event.key === Qt.Key_Home || event.key === Qt.Key_End) {
+                            const name = event.key === Qt.Key_Down ? "Down" : event.key === Qt.Key_Up ? "Up" : event.key === Qt.Key_Home ? "Home" : "End";
+                            root.selection = root.nextSelection(root.selected, name, root.results.length);
+                            list.positionViewAtIndex(root.selection, ListView.Contain);
+                        } else if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter) {
+                            root.run(root.results[root.selected]);
+                        } else {
+                            return;
+                        }
+                        event.accepted = true;
                     }
                     Text {
-                        visible: !!rowItem.modelData.detail
-                        width: parent.width
-                        text: rowItem.modelData.detail || ""
-                        elide: Text.ElideRight
+                        visible: field.text.length === 0
+                        anchors.verticalCenter: parent.verticalCenter
+                        text: "Search pages, settings, actions…"
+                        color: Theme.text_hint
+                        font: field.font
+                    }
+                }
+            }
+
+            ListView {
+                id: list
+                anchors.top: inputBox.bottom
+                anchors.topMargin: 8
+                anchors.bottom: footer.top
+                anchors.left: parent.left
+                anchors.right: parent.right
+                anchors.leftMargin: 8
+                anchors.rightMargin: 8
+                topMargin: 2
+                bottomMargin: 2
+                clip: true
+                model: root.results
+                delegate: Rectangle {
+                    id: rowItem
+                    required property var modelData
+                    required property int index
+                    width: list.width
+                    // 1px border + 8px/10px padding; strong 13px and small 11px at line-height 1.5, 4px gap.
+                    height: 18 + 19.5 + (modelData.detail ? 4 + 16.5 : 0)
+                    radius: 10
+                    color: index === root.selected ? Qt.tint(Theme.surface, Qt.rgba(Qt.color(Theme.accent).r, Qt.color(Theme.accent).g, Qt.color(Theme.accent).b, 0.14)) : "transparent"
+                    border.width: 1
+                    border.color: index === root.selected ? Qt.rgba(Qt.color(Theme.accent).r, Qt.color(Theme.accent).g, Qt.color(Theme.accent).b, 0.45) : "transparent"
+                    Column {
+                        anchors.left: parent.left
+                        anchors.leftMargin: 11
+                        anchors.right: groupText.left
+                        anchors.rightMargin: 10
+                        anchors.verticalCenter: parent.verticalCenter
+                        spacing: 4
+                        Text {
+                            width: parent.width
+                            text: rowItem.modelData.label
+                            elide: Text.ElideRight
+                            color: Theme.text
+                            font.family: Theme.font_family
+                            font.pixelSize: 13
+                            font.weight: Font.DemiBold
+                            lineHeightMode: Text.FixedHeight
+                            lineHeight: 19.5
+                        }
+                        Text {
+                            visible: !!rowItem.modelData.detail
+                            width: parent.width
+                            text: rowItem.modelData.detail || ""
+                            elide: Text.ElideRight
+                            color: Theme.text_hint
+                            font.family: Theme.font_family
+                            font.pixelSize: 11
+                            lineHeightMode: Text.FixedHeight
+                            lineHeight: 16.5
+                        }
+                    }
+                    Text {
+                        id: groupText
+                        anchors.right: parent.right
+                        anchors.rightMargin: 11
+                        anchors.verticalCenter: parent.verticalCenter
+                        text: rowItem.modelData.group
                         color: Theme.text_hint
                         font.family: Theme.font_family
                         font.pixelSize: 11
                     }
+                    MouseArea {
+                        anchors.fill: parent
+                        hoverEnabled: true
+                        onPositionChanged: root.selection = rowItem.index
+                        onClicked: root.run(rowItem.modelData)
+                    }
                 }
                 Text {
-                    id: groupText
-                    anchors.right: parent.right
-                    anchors.rightMargin: 10
+                    visible: root.results.length === 0
+                    anchors.left: parent.left
+                    anchors.leftMargin: 12
+                    anchors.top: parent.top
+                    anchors.topMargin: 24
+                    text: "No matching commands"
+                    color: Theme.text_hint
+                    font.family: Theme.font_family
+                    font.pixelSize: 13
+                }
+            }
+
+            Item {
+                id: footer
+                anchors.left: parent.left
+                anchors.right: parent.right
+                anchors.bottom: parent.bottom
+                anchors.bottomMargin: 1
+                height: 37.5
+                Rectangle {
+                    anchors.top: parent.top
+                    width: parent.width
+                    height: 1
+                    color: Theme.border
+                }
+                Text {
+                    anchors.left: parent.left
+                    anchors.leftMargin: 14
                     anchors.verticalCenter: parent.verticalCenter
-                    text: rowItem.modelData.group
+                    anchors.verticalCenterOffset: 0.5
+                    text: root.notice || "↑ ↓ Navigate · Enter Run · Esc Close"
                     color: Theme.text_hint
                     font.family: Theme.font_family
                     font.pixelSize: 11
                 }
-                MouseArea {
-                    anchors.fill: parent
-                    hoverEnabled: true
-                    onPositionChanged: root.selection = rowItem.index
-                    onClicked: root.run(rowItem.modelData)
+                Text {
+                    anchors.right: parent.right
+                    anchors.rightMargin: 14
+                    anchors.verticalCenter: parent.verticalCenter
+                    anchors.verticalCenterOffset: 0.5
+                    text: root.results.length + " shown"
+                    color: Theme.text_hint
+                    font.family: Theme.font_family
+                    font.pixelSize: 11
                 }
-            }
-            Text {
-                visible: root.results.length === 0
-                anchors.left: parent.left
-                anchors.leftMargin: 12
-                anchors.top: parent.top
-                anchors.topMargin: 20
-                text: "No matching commands"
-                color: Theme.text_hint
-                font.family: Theme.font_family
-                font.pixelSize: 13
-            }
-        }
-
-        Item {
-            id: footer
-            anchors.left: parent.left
-            anchors.right: parent.right
-            anchors.bottom: parent.bottom
-            height: 36
-            Rectangle {
-                anchors.top: parent.top
-                width: parent.width
-                height: 1
-                color: Theme.border
-            }
-            Text {
-                anchors.left: parent.left
-                anchors.leftMargin: 14
-                anchors.verticalCenter: parent.verticalCenter
-                text: root.notice || "↑ ↓ Navigate · Enter Run · Esc Close"
-                color: Theme.text_hint
-                font.family: Theme.font_family
-                font.pixelSize: 11
-            }
-            Text {
-                anchors.right: parent.right
-                anchors.rightMargin: 14
-                anchors.verticalCenter: parent.verticalCenter
-                text: root.results.length + " shown"
-                color: Theme.text_hint
-                font.family: Theme.font_family
-                font.pixelSize: 11
             }
         }
     }

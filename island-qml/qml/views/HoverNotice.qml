@@ -95,6 +95,7 @@ Item {
         anchors.right: parent.right
         anchors.top: parent.top
         anchors.leftMargin: 4
+        anchors.topMargin: 2
         anchors.rightMargin: 4
         implicitHeight: popupCard.visible ? popupCard.implicitHeight : col.implicitHeight
 
@@ -124,16 +125,20 @@ Item {
                     font.family: Theme.font_family
                     font.pixelSize: 11
                 }
+                // .approval-dismiss: quiet 24x24 button, --fs-title (15px) glyph at line-height 1, 6px radius.
                 Rectangle {
                     Layout.preferredWidth: 24
                     Layout.preferredHeight: 24
-                    radius: 8
+                    radius: 6
                     color: dmouse.containsMouse ? Theme.v_hover : "transparent"
                     Text {
                         anchors.centerIn: parent
                         text: "×"
                         color: Theme.text_secondary
-                        font.pixelSize: 16
+                        font.family: Theme.font_family
+                        font.pixelSize: 15
+                        lineHeightMode: Text.FixedHeight
+                        lineHeight: 15
                     }
                     MouseArea {
                         id: dmouse
@@ -148,16 +153,18 @@ Item {
             Rectangle {
                 visible: root.prompt !== null
                 Layout.fillWidth: true
-                radius: 12
+                // .approval-text: padding 7px 9px + 1px border, 10px radius, 13px/16px mono.
+                radius: 10
                 color: Qt.rgba(0, 0, 0, 0.28)
                 border.width: 1
                 border.color: Theme.border
-                implicitHeight: cmdText.implicitHeight + 14
+                implicitHeight: cmdText.implicitHeight + 16
                 Text {
                     id: cmdText
                     anchors.fill: parent
-                    anchors.margins: 7
-                    anchors.leftMargin: 9
+                    anchors.margins: 8
+                    anchors.leftMargin: 10
+                    anchors.rightMargin: 10
                     text: root.prompt ? root.prompt.text : ""
                     textFormat: Text.PlainText
                     wrapMode: Text.WrapAtWordBoundaryOrAnywhere
@@ -167,21 +174,16 @@ Item {
                     lineHeightMode: Text.FixedHeight
                     color: Theme.text
                     font.family: Theme.mono_family
-                    font.pixelSize: 12
+                    font.pixelSize: 13
                 }
             }
 
-            Text {
+            // .approval-expand: quiet button, align-self flex-start
+            AppButton {
                 visible: root.prompt !== null && (root.needsExpand(root.prompt.text) || root.prompt.textTruncated)
+                variant: "quiet"
                 text: root.expanded ? "Show less" : "Show all"
-                color: Theme.accent
-                font.family: Theme.font_family
-                font.pixelSize: 12
-                MouseArea {
-                    anchors.fill: parent
-                    cursorShape: Qt.PointingHandCursor
-                    onClicked: root.expanded = !root.expanded
-                }
+                onClicked: root.expanded = !root.expanded
             }
 
             Text {
@@ -194,12 +196,12 @@ Item {
                 elide: Text.ElideRight
             }
 
-            // Choices
+            // Choices (.approval-actions: gap 8, clarify = column gap 4; 32px buttons; once = primary, deny = danger)
             Flow {
                 id: choices
                 visible: root.prompt !== null && root.prompt.answerable
                 Layout.fillWidth: true
-                spacing: 6
+                spacing: root.prompt && root.prompt.kind === "clarify" ? 4 : 8
                 Repeater {
                     model: root.prompt && root.prompt.answerable ? root.prompt.choices : []
                     delegate: Rectangle {
@@ -207,24 +209,31 @@ Item {
                         required property var modelData
                         readonly property bool clarify: root.prompt && root.prompt.kind === "clarify"
                         readonly property bool live: root.armed && !root.pending
-                        width: clarify ? choices.width : Math.max(60, (choices.width - 6 * (root.prompt.choices.length - 1)) / root.prompt.choices.length)
+                        readonly property bool hov: chMouse.containsMouse && live
+                        readonly property string st: modelData.style
+                        width: clarify ? choices.width : Math.max(60, (choices.width - 8 * (root.prompt.choices.length - 1)) / root.prompt.choices.length)
                         height: 32
-                        radius: 10
-                        color: chMouse.containsMouse && live ? Theme.v_hover : Theme.v_fill_soft
-                        border.width: 1
-                        border.color: live ? root.styleColor(modelData.style) : Theme.v_stroke
-                        opacity: live ? 1 : 0.55
+                        radius: 6
+                        color: st === "once" ? (hov ? Qt.tint(Theme.accent, Qt.rgba(0, 0, 0, 0.12)) : Theme.accent)
+                             : st === "deny" ? Qt.alpha(Theme.error, hov ? 0.24 : 0.16)
+                             : (hov ? Theme.v_hover : Theme.v_fill_hi)
+                        opacity: root.pending ? 0.4 : (live ? 1 : 0.55)
+                        Behavior on opacity {
+                            enabled: !Theme.reduce_motion
+                            NumberAnimation { duration: 150; easing.type: Easing.OutCubic }
+                        }
                         Text {
                             anchors.fill: parent
-                            anchors.leftMargin: 10
-                            anchors.rightMargin: 10
+                            anchors.leftMargin: 13
+                            anchors.rightMargin: 13
                             horizontalAlignment: ch.clarify ? Text.AlignLeft : Text.AlignHCenter
                             verticalAlignment: Text.AlignVCenter
                             text: ch.modelData.label
                             elide: Text.ElideRight
-                            color: Theme.text
+                            color: ch.st === "once" ? Theme.background : (ch.st === "deny" ? Theme.error : Theme.text)
                             font.family: Theme.font_family
-                            font.pixelSize: 12
+                            font.pixelSize: 13
+                            font.weight: ch.st === "once" ? Font.DemiBold : Font.Normal
                         }
                         MouseArea {
                             id: chMouse
@@ -241,6 +250,7 @@ Item {
             RowLayout {
                 visible: root.waiting || (root.prompt !== null && !root.prompt.answerable)
                 Layout.fillWidth: true
+                spacing: 8
                 Text {
                     Layout.fillWidth: true
                     text: root.waiting ? "This prompt can only be answered in the terminal." : (root.prompt && root.prompt.note ? root.prompt.note : "Open the terminal to answer this")
@@ -249,28 +259,11 @@ Item {
                     font.pixelSize: 11
                     wrapMode: Text.Wrap
                 }
-                Rectangle {
-                    Layout.preferredWidth: openText.implicitWidth + 20
+                AppButton {
                     Layout.preferredHeight: 32
-                    radius: 10
-                    color: omouse.containsMouse ? Theme.v_hover : Theme.v_fill_soft
-                    border.width: 1
-                    border.color: Theme.v_stroke
-                    Text {
-                        id: openText
-                        anchors.centerIn: parent
-                        text: "Open terminal ↗"
-                        color: Theme.text
-                        font.family: Theme.font_family
-                        font.pixelSize: 12
-                    }
-                    MouseArea {
-                        id: omouse
-                        anchors.fill: parent
-                        hoverEnabled: true
-                        cursorShape: Qt.PointingHandCursor
-                        onClicked: Shell.select_view("terminal")
-                    }
+                    variant: "quiet"
+                    text: "Open terminal ↗"
+                    onClicked: Shell.select_view("terminal")
                 }
             }
         }

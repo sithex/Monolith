@@ -299,9 +299,12 @@ Item {
             ViewSlot {
                 id: aiSlot
                 viewName: "ai"
-                pageMeasure: item ? (item as P8AiStats).naturalHeight : 0
+                pageMeasure: 0
+                onItemChanged: if (!item) pageMeasure = 0
                 sourceComponent: Component {
                     P8AiStats {
+                        Component.onCompleted: aiSlot.pageMeasure = naturalHeight
+                        onNaturalHeightChanged: aiSlot.pageMeasure = naturalHeight
                         active: Shell.view === "ai" && Shell.mode !== "still" && !Shell.game_mode && (Backend.test_mode === "" || Backend.test_mode === "p8-render")
                         onFailure: message => root.p8Notices?.fail(message)
                     }
@@ -311,9 +314,12 @@ Item {
             ViewSlot {
                 id: agentsSlot
                 viewName: "agents"
-                pageMeasure: item ? (item as P8AgentRuns).naturalHeight : 0
+                pageMeasure: 0
+                onItemChanged: if (!item) pageMeasure = 0
                 sourceComponent: Component {
                     P8AgentRuns {
+                        Component.onCompleted: agentsSlot.pageMeasure = naturalHeight
+                        onNaturalHeightChanged: agentsSlot.pageMeasure = naturalHeight
                         active: Shell.view === "agents" && Shell.mode !== "still" && Backend.test_mode === ""
                     }
                 }

@@ -34,12 +34,12 @@ Item {
         onClicked: Shell.collapse()
     }
 
-    // island.css: 42px bar, 18px insets, 14px gap. At rest the
-    // standalone clock is the only child and sits in the middle.
+    // island.css:17 and polish.css:64: 42px bar, 18px insets plus
+    // the border, 14px gap. The standalone clock is the first flex item.
     RowLayout {
         anchors.fill: parent
-        anchors.leftMargin: 18
-        anchors.rightMargin: 18
+        anchors.leftMargin: 19
+        anchors.rightMargin: 19
         spacing: 14
         visible: Shell.mode !== "still"
 
@@ -60,7 +60,7 @@ Item {
                 id: title
                 anchors.centerIn: parent
                 text: "Hermes"
-                color: Theme.text_secondary
+                color: Theme.text
                 font.family: Theme.font_family
                 font.pixelSize: 13
             }
@@ -95,7 +95,7 @@ Item {
         width: notch ? Shell.native_pill_w : clockColumn.width + 2
         height: notch ? Shell.native_pill_h : clockColumn.height + 6
         x: notch ? (root.width - width) / 2 + Theme.companion_shift
-                 : Shell.mode === "still" ? (root.width - width) / 2 : 18
+                 : Shell.mode === "still" ? (root.width - width) / 2 : 19
         y: notch ? 0 : (root.height - height) / 2
         cursorShape: Qt.PointingHandCursor
         onClicked: Shell.open_home()
@@ -112,7 +112,7 @@ Item {
                 font.pixelSize: clockArea.notch ? (Theme.show_date ? 12 : 14) : 13
                 font.weight: clockArea.notch ? Font.Bold : Font.Normal
                 font.features: clockArea.notch ? ({}) : ({ "tnum": 1 })
-                height: clockArea.notch ? (Theme.show_date ? 14 : 18) : 15
+                height: clockArea.notch ? (Theme.show_date ? 14 : 18) : 15.6
                 verticalAlignment: Text.AlignVCenter
             }
             Text {
@@ -125,7 +125,7 @@ Item {
                 font.weight: clockArea.notch ? Font.DemiBold : Font.Normal
                 font.letterSpacing: clockArea.notch ? -0.25 : 0
                 font.features: ({ "tnum": 1 })
-                height: clockArea.notch ? 12 : 13
+                height: clockArea.notch ? 12 : 13.2
                 verticalAlignment: Text.AlignVCenter
             }
         }

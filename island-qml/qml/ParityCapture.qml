@@ -66,10 +66,13 @@ Item {
         refreshRefs();
         if (!plan.fixture)
             return;
+        const agentRuns = byName("agentRunsView");
         for (const e of plan.fixture.events) {
             viewData.applyEvent(e.event, e.payload);
             if (e.event === "updates-changed" && updates)
                 updates.apply(e.payload);
+            if (e.event === "agents-changed" && agentRuns)
+                agentRuns.apply(e.payload);
         }
         const pull = plan.fixture.pull;
         if (monitor) {
@@ -596,7 +599,10 @@ Item {
             if (row === "") {
                 driver.inject();
             } else if (driver.settingsView) {
-                driver.settingsView.jumpToSetting(row);
+                if (typeof driver.settingsView.scrollToSetting === "function")
+                    driver.settingsView.scrollToSetting(row, false);
+                else
+                    driver.settingsView.jumpToSetting(row); // compatibility until lane BC lands
             } else {
                 restart();
             }

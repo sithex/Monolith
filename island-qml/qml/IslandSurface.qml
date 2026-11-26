@@ -73,6 +73,58 @@ Item {
         }
     }
 
+    // surface.css:29,31: two outer box shadows, cut out under the glass.
+    // The 1.2 blur factor compensates for Qt's shorter non-Gaussian falloff.
+    Item {
+        id: outerShadow
+        readonly property int pad: 56
+        x: -pad
+        y: -pad
+        width: root.width + 2 * pad
+        height: root.height + 2 * pad
+        z: -2
+        visible: !Shell.is_notching
+        layer.enabled: visible
+        layer.effect: MultiEffect {
+            maskEnabled: true
+            maskInverted: true
+            maskSource: shadowMask
+        }
+        RectangularShadow {
+            x: outerShadow.pad
+            y: outerShadow.pad
+            width: root.width
+            height: root.height
+            radius: Shell.radius
+            blur: 28.8
+            color: Qt.rgba(0, 0, 0, .30)
+        }
+        RectangularShadow {
+            x: outerShadow.pad
+            y: outerShadow.pad
+            width: root.width
+            height: root.height
+            radius: Shell.radius
+            offset: Qt.vector2d(0, 10)
+            blur: 43.2
+            color: Qt.rgba(0, 0, 0, .42)
+        }
+        Item {
+            id: shadowMask
+            anchors.fill: parent
+            visible: false
+            layer.enabled: outerShadow.visible
+            Rectangle {
+                x: outerShadow.pad
+                y: outerShadow.pad
+                width: root.width
+                height: root.height
+                radius: Shell.radius
+                color: "white"
+            }
+        }
+    }
+
     // Native notch silhouette while morphing near top panel
     Shape {
         id: notchSkin
@@ -185,6 +237,7 @@ Item {
                 anchors.left: parent.left
                 anchors.right: parent.right
                 anchors.top: parent.top
+                anchors.topMargin: Shell.has_native_pill ? 0 : 1
             }
 
             readonly property bool hoverNoticeActive: Boolean((p6Data.approval && (p6Data.approval.prompt || p6Data.approval.waitingUnknown)) || p6Data.shownPopups.length > 0)
@@ -232,6 +285,7 @@ Item {
             }
             Loader {
                 anchors.fill: parent
+                z: 40 // island.css: .island-error sits above the active view.
                 active: noticeState.errorText !== ""
                 visible: active
                 sourceComponent: Component {

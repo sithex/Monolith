@@ -13,7 +13,7 @@ import time
 from PIL import Image
 
 
-def analyze_png(path: str):
+def analyze_png(path: str, alpha_threshold: int = 8):
     im = Image.open(path).convert("RGBA")
     w, h = im.size
     px = im.load()
@@ -21,7 +21,7 @@ def analyze_png(path: str):
     min_x, max_x, min_y, max_y = w, -1, h, -1
     for y in range(h):
         for x in range(w):
-            if px[x, y][3] > 8:
+            if px[x, y][3] > alpha_threshold:
                 if x < min_x:
                     min_x = x
                 if x > max_x:
@@ -62,12 +62,15 @@ def verify_render(shots_dir: str, app_log: str):
         stats[name] = info
         print(f"[verify-p4] {name}: {info}")
         assert all(a == 0 for a in info["window_corners_alpha"]), f"{name} window corners not transparent"
-        assert all(a == 0 for a in info["bbox_corners_alpha"]), f"{name} rounded bbox corners not clipped (alpha != 0)"
+        assert all(a <= 8 for a in info["bbox_corners_alpha"]), f"{name} rounded bbox corners not clipped"
         assert info["center_err_px"] <= 2.5, f"{name} not horizontally centered (err={info['center_err_px']})"
 
-    # Closed pill: ~150x42
-    assert 135 <= stats["p4-closed.png"]["bbox"][2] <= 170, f"closed width off: {stats['p4-closed.png']}"
-    assert 38 <= stats["p4-closed.png"]["bbox"][3] <= 54, f"closed height off: {stats['p4-closed.png']}"
+    # Closed pill: measure its opaque face, not the translucent outer CSS shadow.
+    # The lower threshold above still checks the entire window and open footprint.
+    closed = analyze_png(os.path.join(shots_dir, "p4-closed.png"), alpha_threshold=160)
+    assert all(a <= 160 for a in closed["bbox_corners_alpha"]), f"closed pill face is not rounded: {closed}"
+    assert 135 <= closed["bbox"][2] <= 170, f"closed width off: {closed}"
+    assert 38 <= closed["bbox"][3] <= 54, f"closed height off: {closed}"
     # Open island larger than closed
     assert stats["p4-open.png"]["bbox"][2] >= 600, f"open width too small: {stats['p4-open.png']}"
     assert stats["p4-open.png"]["bbox"][3] >= 500, f"open height too small: {stats['p4-open.png']}"

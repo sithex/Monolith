@@ -68,6 +68,11 @@ class Grabber:
         fn.restype, fn.argtypes = result, args
         return fn
 
+    class XErrorEvent(ctypes.Structure):
+        _fields_ = [('type', ctypes.c_int), ('display', ctypes.c_void_p),
+                    ('resource', ctypes.c_ulong), ('serial', ctypes.c_ulong),
+                    ('error_code', ctypes.c_ubyte), ('request_code', ctypes.c_ubyte)]
+
     class XImage(ctypes.Structure):
         _fields_ = [('width', ctypes.c_int), ('height', ctypes.c_int), ('xoffset', ctypes.c_int),
                     ('format', ctypes.c_int), ('data', ctypes.c_void_p), ('byte_order', ctypes.c_int),
@@ -95,11 +100,23 @@ class Grabber:
         self.lock = bind(x, 'XGrabServer', sint, ptr)
         self.unlock = bind(x, 'XUngrabServer', sint, ptr)
         self.flush = bind(x, 'XFlush', sint, ptr)
+        error_cb = ctypes.CFUNCTYPE(sint, ptr, p(self.XErrorEvent))
+
+        @error_cb
+        def remember_x_error(_display, event):
+            self.x_error = (event.contents.request_code, event.contents.error_code)
+            return 0
+
+        self.error_cb = remember_x_error  # keep the ctypes callback alive
+        self.x_error = None
+        bind(x, 'XSetErrorHandler', ptr, error_cb)(self.error_cb)
         sync = bind(x, 'XSync', sint, ptr, sint)
         # Redirect before GTK creates its window, so translucent pixels are
         # retained even over a 24-bit root. No external WM/compositor needed.
         bind(composite, 'XCompositeRedirectSubwindows', None, ptr, xid, sint)(self.dpy, self.root, 0)
         sync(self.dpy, 0)
+        if self.x_error:
+            raise RuntimeError(f'could not redirect private windows: {self.x_error}')
         self.window = None
         self.blank = Image.new('RGBA', CANVAS)
 
@@ -141,7 +158,12 @@ class Grabber:
                 raise RuntimeError('Tauri window is not 32-bit ARGB')
             im = self.get_image(self.dpy, self.window, 0, 0, w, h, 0xFFFFFFFFFFFFFFFF, 2)
             if not im:
-                raise RuntimeError('Tauri window XGetImage failed')
+                # BadMatch from X_GetImage means GTK was unmapped when the
+                # server lock was acquired. Keep the timestamp; retry as blank.
+                if self.x_error == (73, 8):
+                    self.x_error = None
+                    return self.blank
+                raise RuntimeError(f'Tauri window XGetImage failed: {self.x_error}')
             try:
                 c = im.contents
                 if c.bits_per_pixel != 32 or c.byte_order != 0:

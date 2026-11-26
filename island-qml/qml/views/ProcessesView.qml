@@ -167,7 +167,12 @@ ColumnLayout {
     ListView {
         id: list
         Layout.fillWidth: true
-        Layout.preferredHeight: root.rows.length > 0 ? Math.min(contentHeight, Math.max(120, root.height - 150)) : (emptyMsg.implicitHeight + 12)
+        Layout.fillHeight: true
+        // Measure the collapsed rows without creating offscreen delegates. A visible
+        // expanded row adds its own measured detail height, not the viewport height.
+        Layout.preferredHeight: root.rows.length > 0 ? root.rows.length * rowHeight + detailHeight : emptyMsg.implicitHeight + 12
+        readonly property real rowHeight: 46 // processes.css:13–18 (two text lines + 5px per edge)
+        property real detailHeight: 0
         clip: true
         spacing: 0
         model: root.rows
@@ -178,7 +183,11 @@ ColumnLayout {
             readonly property bool isOpen: root.expanded === modelData.key
             readonly property bool asking: root.pending?.key === modelData.key
             width: list.width
-            height: row.implicitHeight + 10
+            height: list.rowHeight + detailHeight
+            readonly property real detailHeight: isOpen ? detail.implicitHeight + row.spacing : 0
+            onDetailHeightChanged: if (isOpen) list.detailHeight = detailHeight
+            onIsOpenChanged: if (isOpen || !root.expanded) list.detailHeight = detailHeight
+            Component.onCompleted: if (isOpen) list.detailHeight = detailHeight
             radius: 10
             color: (entry.isOpen || rowHover.hovered) ? Theme.v_fill : "transparent"
             HoverHandler { id: rowHover }
@@ -257,8 +266,9 @@ ColumnLayout {
                     }
                 }
                 ColumnLayout {
+                    id: detail
                     Layout.fillWidth: true
-                    visible: root.expanded === entry.modelData.key
+                    visible: entry.isOpen
                     P8Text { text: entry.modelData.lead.command; Layout.fillWidth: true; wrapMode: Text.WrapAnywhere }
                     P8Text {
                         muted: true; Layout.fillWidth: true; wrapMode: Text.Wrap

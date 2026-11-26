@@ -22,6 +22,10 @@ ColumnLayout {
     readonly property var insights: Ai.insights(usageData, periods[periodIndex])
     readonly property bool usagePolling: usagePoll.active
     signal failure(string message)
+    // Natural content for the selected tab; hidden slots and clipped scroller bounds
+    // don't contribute (IslandSurface.tsx:92–103).
+    readonly property real naturalHeight: topTabs.implicitHeight + spacing + statsContent.implicitHeight
+        + (usage ? subTabs.implicitHeight + spacing : 0)
     spacing: 8
     P8Poll {
         id: usagePoll
@@ -33,6 +37,7 @@ ColumnLayout {
     P8LiveCall { id: bridge }
     Timer { interval: 1000; running: root.active; repeat: true; onTriggered: root.now = Date.now() }
     Rectangle {
+        id: topTabs
         Layout.alignment: Qt.AlignLeft
         implicitWidth: topTabsRow.implicitWidth + 4
         implicitHeight: 28
@@ -71,6 +76,7 @@ ColumnLayout {
         }
     }
     RowLayout {
+        id: subTabs
         visible: root.usage
         Layout.fillWidth: true
         spacing: 8

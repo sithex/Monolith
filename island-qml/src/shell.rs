@@ -857,6 +857,9 @@ impl ShellAnimator {
 
     pub fn set_state(&mut self, next: IslandState) {
         if next.view != self.shown_view {
+            // Measurements belong to the previously selected pane.
+            self.content_w = None;
+            self.content_h = None;
             if !self.going_back {
                 self.back_history.push(self.shown_view);
                 if self.back_history.len() > 24 {
@@ -1030,7 +1033,10 @@ impl ShellAnimator {
             && !withdrawing;
         self.previous_mode = self.state.mode;
         self.previous_palette = self.palette_open;
-        self.withdrawing = withdrawing;
+        // Repeated snapshots/viewport updates during the same close must not
+        // cancel the original lead or restart the side-controls tween.
+        self.withdrawing =
+            withdrawing || (self.withdrawing && self.state.mode != IslandMode::Large);
 
         if entering_still {
             self.still_elapsed_ms = 0.0;
@@ -1083,12 +1089,12 @@ impl ShellAnimator {
             self.width_spring.set_target(target_w);
             self.height_spring.params = SpringParams::axis_spring(cur_h, target_h, false, speed);
             self.height_spring.set_target(target_h);
-            self.spring_delay_left = if withdrawing {
+            if withdrawing {
                 // IslandSurface.tsx:158; this lead also pairs with the CSS delay.
-                WITHDRAW_LEAD
-            } else {
-                0.0
-            };
+                self.spring_delay_left = WITHDRAW_LEAD;
+            } else if !self.withdrawing {
+                self.spring_delay_left = 0.0;
+            }
 
             let active = self.state.mode == IslandMode::Large;
             if active {
@@ -1134,7 +1140,9 @@ impl ShellAnimator {
         let spring_dt = (dt - self.spring_delay_left).max(0.0);
         let mut springs_moving = self.spring_delay_left > 0.0;
         self.spring_delay_left = (self.spring_delay_left - dt).max(0.0);
-        if spring_dt > 0.0 && !self.settings.reduce_motion {
+        if self.spring_delay_left == 0.0 && !self.settings.reduce_motion {
+            // The bridge asks for a zero-dt snapshot after IPC updates. A
+            // snapshot must not advertise a moving spring as settled.
             let w_moving = self.width_spring.step(spring_dt);
             let h_moving = self.height_spring.step(spring_dt);
             springs_moving = w_moving || h_moving;
@@ -1168,6 +1176,9 @@ impl ShellAnimator {
         }
 
         self.morph_active = springs_moving || side_moving;
+        if !self.morph_active {
+            self.withdrawing = false;
+        }
         let cur_w = self.width_spring.value;
         let cur_h = self.height_spring.value;
 
@@ -1694,23 +1705,24 @@ mod tests {
         close.rev = 3;
         close.mode = IslandMode::Still;
         anim.set_state(close);
-
+        let open_width = anim.width_spring.value;
+        let open_height = anim.height_spring.value;
         let immediate = anim.step(0.016);
-        if let Some(r) = immediate.geometry_report {
-            assert!(!r.settled, "blur held for BLUR_RELEASE_MS");
-        }
-        let mut settled_seen = false;
-        for _ in 0..6 {
-            let f = anim.step(0.02);
-            if let Some(r) = f.geometry_report {
-                if r.settled {
-                    settled_seen = true;
-                    break;
-                }
-            }
-        }
+        assert!(!anim.side_interactive);
+        assert!(anim.side_progress < 1.0);
+        // A second snapshot while the close is in flight must not erase the 70 ms lead.
+        anim.set_state(anim.state.clone());
+        let _ = anim.step(0.050);
+        assert_eq!(anim.width_spring.value, open_width);
+        assert_eq!(anim.height_spring.value, open_height);
+        let after_release = anim.step(0.044);
+        assert!(anim.width_spring.value < open_width);
+        assert!(anim.height_spring.value < open_height);
+        assert!(anim.side_progress < f64::EPSILON);
+        assert!(!anim.step(0.0).arrived);
+        assert!(immediate.geometry_report.is_some_and(|r| !r.settled));
         assert!(
-            settled_seen,
+            after_release.geometry_report.is_some_and(|r| r.settled),
             "settled report must fire after BLUR_RELEASE_MS"
         );
     }

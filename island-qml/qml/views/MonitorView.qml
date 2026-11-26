@@ -65,8 +65,10 @@ ColumnLayout {
         visible: !root.processes
         clip: true
         contentWidth: availableWidth
+        Layout.preferredHeight: summary.implicitHeight
         ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
         ColumnLayout {
+            id: summary
             width: overview.availableWidth
             spacing: 12
             P8Text {

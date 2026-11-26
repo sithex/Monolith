@@ -1,6 +1,7 @@
 pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Shapes
+import QtQuick.Effects
 import com.monolith.island 1.0
 
 // Timer app (TimerApp.tsx, surface.css "Timer: ruler wheel"): tabs + start row, min/sec units, ruler wheel,
@@ -144,6 +145,26 @@ Item {
         property bool dragging: false
         height: 82
         clip: true
+        // surface.css:162 masks both ends of the entire wheel.
+        layer.enabled: true
+        layer.effect: MultiEffect {
+            maskEnabled: true
+            maskSource: fadeMask
+        }
+        Rectangle {
+            id: fadeMask
+            visible: false
+            width: ruler.width
+            height: ruler.height
+            layer.enabled: true
+            gradient: Gradient {
+                orientation: Gradient.Horizontal
+                GradientStop { position: 0; color: "transparent" }
+                GradientStop { position: 0.12; color: "white" }
+                GradientStop { position: 0.88; color: "white" }
+                GradientStop { position: 1; color: "transparent" }
+            }
+        }
         opacity: locked ? 0.45 : 1
         function settle(target) {
             const v = Math.max(minValue, Math.min(maxValue, target));
@@ -162,7 +183,7 @@ Item {
             id: settleAnim
             target: ruler
             property: "offset"
-            duration: 280
+            duration: Math.round(28000 / Math.max(50, Math.min(200, Theme.animation_speed)))
             easing.type: Easing.OutBack
             easing.overshoot: 0.5
         }
@@ -338,7 +359,7 @@ Item {
                         required property string modelData
                         readonly property bool on: root.unit === modelData
                         height: 26
-                        width: unitRow.implicitWidth + 26
+                        width: unitRow.implicitWidth + 24
                         radius: 16
                         opacity: root.status !== "idle" ? 0.4 : 1
                         color: on ? Qt.alpha(root.tone, 0.18) : Theme.v_fill
@@ -376,6 +397,7 @@ Item {
                 visible: root.tab === "timer"
                 width: parent.width
                 value: root.unit === "min" ? root.minutes : root.seconds
+                minValue: root.unit === "min" ? 1 : 0
                 maxValue: root.unit === "min" ? 180 : 59
                 locked: root.status !== "idle"
                 onPicked: v => {

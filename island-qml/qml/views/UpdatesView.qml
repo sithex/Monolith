@@ -256,8 +256,11 @@ ColumnLayout {
         visible: !root.unsupported && root.sections.length > 0
         clip: true
         contentWidth: availableWidth
+        contentHeight: packageList.implicitHeight
+        Layout.preferredHeight: contentHeight
         ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
         ColumnLayout {
+            id: packageList
             width: packagesScroll.availableWidth
             spacing: 16
             Repeater {

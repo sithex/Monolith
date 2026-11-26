@@ -12,6 +12,9 @@ ScrollView {
     property string notice: ''
     clip: true
     contentWidth: availableWidth
+    readonly property real naturalHeight: (chips.visible ? chips.implicitHeight : 0)
+        + (message.visible ? message.implicitHeight + (chips.visible ? body.spacing : 0) : 0)
+    contentHeight: naturalHeight
     ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
     function apply(data) {
         if (!data || typeof data.rev !== 'number') return;
@@ -50,10 +53,13 @@ ScrollView {
         return (h ? h + ':' : '') + pad2(m) + ':' + pad2(s % 60);
     }
     ColumnLayout {
+        id: body
         width: root.availableWidth
         spacing: 8
         Flow {
+            id: chips
             Layout.fillWidth: true
+            Layout.preferredHeight: implicitHeight
             spacing: 10
             visible: Boolean(root.snapshot?.available && (root.snapshot.chips.length > 0 || root.snapshot.overflow > 0))
 
@@ -65,7 +71,7 @@ ScrollView {
                     height: chipInner.implicitHeight + 16
                     width: Math.min(root.availableWidth, chipInner.implicitWidth + 24)
                     radius: 16
-                    color: chipMa.containsMouse ? Theme.v_hover : Theme.v_fill
+                    color: chipMa.containsMouse ? Theme.v_hover : Theme.surface
                     border.width: 1
                     border.color: Theme.border
 
@@ -122,6 +128,6 @@ ScrollView {
                 MouseArea { id: ovMa; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: root.notice = 'More active runs' }
             }
         }
-        P8Text { Layout.fillWidth: true; wrapMode: Text.Wrap; color: Theme.text_secondary; text: root.notice || (!root.snapshot ? 'Reading active runs…' : !root.snapshot.available ? root.snapshot.detail : !root.snapshot.chips.length && !root.snapshot.overflow ? 'No active runs reported' : '') }
+        P8Text { id: message; visible: text.length > 0; Layout.fillWidth: true; wrapMode: Text.Wrap; color: Theme.text_secondary; text: root.notice || (!root.snapshot ? 'Reading active runs…' : !root.snapshot.available ? root.snapshot.detail : !root.snapshot.chips.length && !root.snapshot.overflow ? 'No active runs reported' : '') }
     }
 }

@@ -24,16 +24,14 @@ Item {
     })
     readonly property bool handled: pages[Shell.view] !== undefined
     property bool closedExpired: false
-    // Measure the space outside this pane in the destination layout, like IslandSurface.tsx:92–115.
-    // It excludes the pane's own padding (island.css:56–64).
-    required property real shellChrome
+    // Pane padding (island.css:56–64); the pager adds the wrap and header separately.
     readonly property var insets: ({
         launcher: { l: 3, r: 3, t: 4, b: 4 },
         music: { l: 10, r: 26, t: 4, b: 20 }
     })
     readonly property var inset: insets[Shell.view] || { l: 6, r: 6, t: 4, b: 4 }
-    readonly property real fitHeight: loader.item ? Math.ceil((loader.item as Item).implicitHeight + shellChrome + inset.t + inset.b) : 0
-    onFitHeightChanged: Qt.callLater(reportFit)
+    readonly property real fitHeight: handled && loader.item ? (loader.item as Item).implicitHeight + inset.t + inset.b : 0
+    readonly property real fitWidth: Shell.view === "mixer" ? (loader.item as MixerView)?.naturalStripWidth + inset.l + inset.r || 0 : 0
 
     visible: handled && Shell.mode !== "still"
 
@@ -45,18 +43,7 @@ Item {
                 console.log("VIEW_LOAD_MS " + Shell.view + " " + (Date.now() - t0));
         } else {
             loader.source = "";
-            if (reported) {
-                reported = false;
-                Qt.callLater(() => Shell.report_content_size(0, 0, false));
-            }
         }
-    }
-    property bool reported: false
-    function reportFit() {
-        if (!handled || !loader.item || Shell.mode === "still")
-            return;
-        reported = true;
-        Shell.report_content_size(0, fitHeight, true);
     }
 
     Timer {
@@ -87,7 +74,6 @@ Item {
                 if (root.handled) releaseTimer.restart();
             } else {
                 releaseTimer.stop();
-                Qt.callLater(root.reportFit);
                 if (root.closedExpired) {
                     root.closedExpired = false;
                     root.load();

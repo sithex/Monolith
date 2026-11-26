@@ -1,6 +1,7 @@
 pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Shapes
+import QtQuick.Effects
 import com.monolith.island 1.0
 
 // iOS Control Centre fader (range.css, AppPrimitives.tsx Fader): 52 x 160 box with 8px padding, 46px slab
@@ -13,6 +14,8 @@ Item {
     property bool muted: false
     property real draft: value
     property bool direct: false
+    property real stretch: 0
+    readonly property real motionSpeed: Math.max(0.5, Math.min(2, Theme.animation_speed / 100))
     readonly property bool dragging: area.pressed
     signal commit(int value)
     implicitWidth: 52
@@ -83,15 +86,37 @@ Item {
         height: parent.height - 16
         radius: 16
         color: Theme.v_track
-        clip: true
+        // A rounded Rectangle's clip is rectangular in Qt Quick. Mask the fill
+        // and its glyph to the actual slab silhouette (range.css:52–62).
+        layer.enabled: true
+        layer.effect: MultiEffect {
+            maskEnabled: true
+            maskSource: roundMask
+        }
         border.width: 0.5
         border.color: Theme.border
-        transformOrigin: Item.Bottom
-        scale: root.dragging ? 1.06 : (area.containsMouse ? 1.03 : 1)
-        Behavior on scale {
+
+        readonly property real pressScale: Theme.reduce_motion ? 1 : root.dragging ? 1.06 : area.containsMouse ? 1.03 : 1
+        property real stretchScale: Theme.reduce_motion ? 1 : 1 + Math.abs(root.stretch)
+        property bool stretchDown: false
+        transform: Scale {
+            origin.x: slab.width / 2
+            origin.y: slab.stretchDown ? 0 : slab.height
+            xScale: slab.pressScale
+            yScale: slab.stretchScale
+        }
+        Behavior on pressScale {
             enabled: !Theme.reduce_motion
             NumberAnimation {
-                duration: 200
+                duration: Math.round(200 / root.motionSpeed)
+                easing.type: Easing.BezierSpline
+                easing.bezierCurve: [0.23, 1, 0.32, 1, 1, 1]
+            }
+        }
+        Behavior on stretchScale {
+            enabled: !root.dragging && !Theme.reduce_motion
+            NumberAnimation {
+                duration: Math.round(200 / root.motionSpeed)
                 easing.type: Easing.BezierSpline
                 easing.bezierCurve: [0.23, 1, 0.32, 1, 1, 1]
             }
@@ -102,9 +127,9 @@ Item {
             height: parent.height * Math.max(0, Math.min(1, root.draft / 100))
             color: root.muted ? Theme.text_hint : Theme.accent
             Behavior on height {
-                enabled: !root.direct && !Theme.reduce_motion
+                enabled: !root.dragging && !root.direct && !Theme.reduce_motion
                 NumberAnimation {
-                    duration: 200
+                    duration: Math.round(200 / root.motionSpeed)
                     easing.type: Easing.BezierSpline
                     easing.bezierCurve: [0.23, 1, 0.32, 1, 1, 1]
                 }
@@ -122,6 +147,14 @@ Item {
                    { d: "M17.2 7.2a6.8 6.8 0 0 1 0 9.6", opacity: root.waves >= 2 ? 1 : 0.25 },
                    { d: "M19.8 4.8a10.2 10.2 0 0 1 0 14.4", opacity: root.waves >= 3 ? 1 : 0.25 }]
         }
+    }
+    Rectangle {
+        id: roundMask
+        visible: false
+        width: slab.width
+        height: slab.height
+        radius: slab.radius
+        layer.enabled: true
     }
     Timer {
         id: throttle
@@ -160,13 +193,26 @@ Item {
             if (!moved && Math.abs(dy) < 3)
                 return;
             moved = true;
-            root.setLevel(grabV + dy / slab.height * 100);
+            const slabHeight = slab.height * slab.stretchScale;
+            const raw = grabV + dy / slabHeight * 100;
+            const over = (raw - Math.max(0, Math.min(100, raw))) / 100 * slabHeight;
+            slab.stretchDown = over < 0;
+            root.stretch = Math.sign(over) * 12 * (1 - Math.exp(-Math.abs(over) / 40)) / slabHeight;
+            root.setLevel(raw);
         }
         onReleased: m => {
+            root.stretch = 0;
             if (!moved)
                 root.setLevel((slab.y + slab.height - m.y) / slab.height * 100);
             throttle.stop();
             root.commit(Math.round(root.draft));
+        }
+        onCanceled: {
+            root.stretch = 0;
+            if (throttle.running) {
+                throttle.stop();
+                root.commit(Math.round(root.draft));
+            }
         }
         onWheel: w => root.setLevel(root.draft + (w.angleDelta.y > 0 ? 2 : -2))
     }

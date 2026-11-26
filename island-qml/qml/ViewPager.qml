@@ -10,6 +10,9 @@ Item {
     property var viewData
     property var p8Notices: null
     required property real outerChrome
+    // island.css:44: 10px horizontal wrap padding + the shell border on each edge.
+    readonly property real outerInlineChrome: 2 * (10 + 1)
+    readonly property real paneBlockPadding: 2 * 4 // island.css:56
 
     readonly property var schemes: ThemeCache.schemes(Theme)
 
@@ -21,6 +24,31 @@ Item {
     ]
 
     readonly property var labelsMap: ThemeCache.viewLabels(Shell)
+
+    // One writer for the current pane. Never activate a Loader just to measure it, and
+    // never measure using the animated clipping rect. IslandSurface.tsx:92–115.
+    readonly property real pageHeight: {
+        switch (Shell.view) {
+        case "monitor": return ((monitorSlot.item as MonitorView)?.implicitHeight ?? 0) + paneBlockPadding;
+        case "updates": return ((updatesSlot.item as UpdatesView)?.implicitHeight ?? 0) + paneBlockPadding;
+        case "agents": return ((agentsSlot.item as P8AgentRuns)?.naturalHeight ?? 0) + paneBlockPadding;
+        case "ai": return ((aiSlot.item as P8AiStats)?.naturalHeight ?? 0) + paneBlockPadding;
+        default: return viewHost.fitHeight;
+        }
+    }
+    readonly property real fitHeight: pageHeight > 0 ? Math.ceil(outerChrome + stage.y + pageHeight) : 0
+    readonly property real fitWidth: viewHost.fitWidth > 0 ? Math.ceil(viewHost.fitWidth + outerInlineChrome) : 0
+    function reportFit() {
+        if (Shell.mode === "large")
+            Shell.report_content_size(fitWidth, fitHeight, fitHeight > 0);
+    }
+    onFitHeightChanged: Qt.callLater(reportFit)
+    onFitWidthChanged: Qt.callLater(reportFit)
+    Connections {
+        target: Shell
+        function onModeChanged() { Qt.callLater(root.reportFit); }
+        function onViewChanged() { Qt.callLater(root.reportFit); }
+    }
 
     property var savedSettingsState: ({ currentTab: "general", query: "", contentY: 0, recentColors: [] })
     property var savedCalendarState: ({ contentY: 0 })
@@ -361,8 +389,8 @@ Item {
 
             // P6 (lane B): launcher, music, notifications, timer, scratchpad, clipboard pages
             ViewHost {
+                id: viewHost
                 anchors.fill: parent
-                shellChrome: root.outerChrome + stage.y
                 viewData: root.viewData
             }
 

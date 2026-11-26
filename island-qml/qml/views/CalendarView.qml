@@ -216,7 +216,7 @@ Item {
         ColumnLayout {
             id: calCol
             width: calScroll.width - 6
-            spacing: 10
+            spacing: 14 // workshop-apps.css:2 (.app-stack)
 
             // Top toolbar: Prev/Month label/Next + Month / Agenda buttons
             RowLayout {
@@ -544,18 +544,33 @@ Item {
             Rectangle {
                 visible: root.viewMode === "month"
                 Layout.fillWidth: true
-                implicitHeight: monthGrid.implicitHeight
+                implicitHeight: monthGrid.implicitHeight + 2
                 radius: 16
                 color: "transparent"
                 border.width: 1
                 border.color: Theme.v_stroke_hi
                 clip: true
 
+                // .month-grid clips its weekday strip to its rounded 1 px border.
+                Rectangle {
+                    anchors.left: parent.left
+                    anchors.right: parent.right
+                    anchors.top: parent.top
+                    anchors.margins: 1
+                    height: 32
+                    topLeftRadius: 15
+                    topRightRadius: 15
+                    bottomLeftRadius: 0
+                    bottomRightRadius: 0
+                    color: Theme.surface
+                }
+
                 GridLayout {
                     id: monthGrid
                     anchors.left: parent.left
                     anchors.right: parent.right
                     anchors.top: parent.top
+                    anchors.margins: 1
                     columns: 7
                     columnSpacing: 0
                     rowSpacing: 0
@@ -567,8 +582,8 @@ Item {
                             required property string modelData
                             Layout.fillWidth: true
                             Layout.preferredWidth: 1
-                            height: 31
-                            color: Theme.surface
+                            implicitHeight: 32 // workshop-apps.css:31, 11px × 1.5 + 2 × 8px
+                            color: "transparent"
 
                             Text {
                                 anchors.centerIn: parent
@@ -594,8 +609,8 @@ Item {
 
                             Layout.fillWidth: true
                             Layout.preferredWidth: 1
-                            implicitHeight: Math.max(88, dayCol.implicitHeight + 8)
-                            color: modelData.today ? Qt.alpha(Theme.accent, 0.08) : "transparent"
+                            implicitHeight: Math.max(calCol.width <= 420 ? 54 : 88, dayCol.implicitHeight + 9)
+                            color: "transparent"
 
                             Rectangle {
                                 anchors.top: parent.top

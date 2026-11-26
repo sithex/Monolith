@@ -445,7 +445,7 @@ Item {
 
                     ColumnLayout {
                         Layout.fillWidth: true
-                        spacing: 2
+                        spacing: 0 // surface.css:256–257
 
                         Text {
                             text: rowItem.rowSpec.label
@@ -453,6 +453,8 @@ Item {
                             font.family: Theme.font_family
                             font.pixelSize: 13
                             font.weight: Font.Normal
+                            lineHeightMode: Text.FixedHeight
+                            lineHeight: 19.5
                             Layout.fillWidth: true
                             wrapMode: Text.WordWrap
                         }
@@ -465,6 +467,8 @@ Item {
                             color: (rowItem.rId === "terminalFontFamily" && root.fontError !== "") ? Theme.error : Theme.text_secondary
                             font.family: Theme.font_family
                             font.pixelSize: 11
+                            lineHeightMode: Text.FixedHeight
+                            lineHeight: 14.3
                             Layout.fillWidth: true
                             wrapMode: Text.WordWrap
                         }

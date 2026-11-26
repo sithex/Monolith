@@ -19,6 +19,11 @@ Item {
         }
         return null;
     }
+    // data-fit-width: the strip's minimum child extent, not its stretched column widths.
+    readonly property real stripChrome: 2 * card.padding + 2 * strip.spacing + 1 // divider
+    readonly property real naturalStripWidth: m?.available ? stripChrome
+        + (master ? 72 : unavailableMaster.implicitWidth)
+        + (strip.n > 0 ? strip.n * 96 + (strip.n - 1) * strip.spacing : emptyStrip.implicitWidth) : 0
     implicitHeight: body.implicitHeight
 
     function send(opObj, key) {
@@ -29,6 +34,7 @@ Item {
         id: body
         anchors.fill: parent
         AppCard {
+            id: card
             width: parent.width
             title: "Volume mixer"
             ServiceNotice {
@@ -87,6 +93,7 @@ Item {
                             width: 72
                         }
                         Text {
+                            id: unavailableMaster
                             visible: root.master === null && root.m && root.m.available
                             text: "Master volume unavailable"
                             color: Theme.text_hint
@@ -109,6 +116,7 @@ Item {
                             }
                         }
                         Text {
+                            id: emptyStrip
                             visible: root.m && root.m.available && root.m.streams.length === 0
                             anchors.verticalCenter: parent.verticalCenter
                             leftPadding: 12

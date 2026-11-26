@@ -98,6 +98,8 @@ Window {
 
         SideControls {
             id: sideControls
+            viewData: surface.viewData
+            onFailed: error => surface.notices.fail(error)
         }
 
         IslandSurface {
@@ -113,6 +115,12 @@ Window {
         Loader {
             active: Backend.test_mode === "p8-render" && root.parityPlan !== null
             Component.onCompleted: if (active) setSource("ParityCapture.qml", {surface: surface, noticeController: surface.notices, win: root, plan: root.parityPlan})
+        }
+
+        // Lane S property probe; loaded only in an explicitly isolated test run.
+        Loader {
+            active: Backend.test_mode === "p11s-probe"
+            Component.onCompleted: if (active) setSource("P11SProbe.qml", { surface: surface, sides: sideControls, win: root })
         }
 
         Loader {

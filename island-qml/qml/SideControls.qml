@@ -1,157 +1,214 @@
 pragma ComponentBehavior: Bound
 import QtQuick
+import QtQuick.Controls.Basic as Controls
 import QtQuick.Shapes
 import com.monolith.island 1.0
 
 Item {
     id: root
     anchors.fill: parent
+    required property ViewData viewData
+    signal failed(var error)
+    readonly property var buttons: JSON.parse(Shell.side_buttons_json || "[]")
+    readonly property real speed: Math.max(.5, Math.min(2, Theme.animation_speed / 100))
 
-    readonly property var buttons: {
-        try {
-            return JSON.parse(Shell.side_buttons_json || "[]");
-        } catch (e) {
-            return [];
+    // side-actions.ts:43–71. Read the shared backend snapshots, not the click
+    // intent: a failed inhibitor request, unavailable mic, or player change
+    // must not leave a lit button behind.
+    function quickActive(type: string): bool {
+        const media = viewData.media;
+        switch (type) {
+        case "toggleDnd": return Shell.dnd;
+        case "toggleGameMode": return Shell.game_mode;
+        case "keepAwake": return !!viewData.tiles?.keepAwake?.on;
+        case "micMute": return !!viewData.toggles?.micMuted;
+        case "playPause": return !!(media?.nowPlaying ?? media)?.playing;
+        case "toggleAutoclicker": return !!viewData.autoclicker?.running;
+        default: return false;
+        }
+    }
+    function call(command: string, args: var, topic: string) {
+        viewData.call(command, args, function(ok, result) {
+            if (!ok) root.failed(result);
+            else if (topic && result) root.viewData.applyEvent(topic, result);
+        });
+    }
+    function run(action: var, wire: string) {
+        switch (action.type) {
+        case "launchDesktop":
+            call("desktop_app_launch", { desktopId: action.desktopId }, "");
+            break;
+        case "playPause": case "nextTrack": case "previousTrack":
+            call("media_control", { cmd: { type: action.type === "playPause" ? "playPause"
+                : action.type === "nextTrack" ? "next" : "previous" } }, "");
+            break;
+        case "micMute":
+            if (!viewData.toggles?.micAvailable) { failed("Microphone control unavailable"); break; }
+            call("toggles_command", { op: { type: "micMute", muted: !quickActive(action.type) } }, "toggles-changed");
+            break;
+        case "cyclePowerProfile":
+            call("toggles_command", { op: { type: "cycleProfile" } }, "toggles-changed");
+            break;
+        case "keepAwake":
+            // Tiles replies can contain the previous snapshot. The topic is
+            // updated after the inhibitor cookie changes; never overwrite it
+            // with the command reply if that reply arrives later.
+            call("tiles_command", { op: { type: "keepAwake", on: !quickActive(action.type), durationMs: null } }, "");
+            break;
+        case "screenshot": case "pickColour":
+            Shell.collapse();
+            call("tiles_command", { op: { type: action.type } }, "");
+            break;
+        case "toggleAutoclicker": {
+            const running = quickActive(action.type);
+            if (!running) Shell.collapse();
+            call("autoclicker_command", { op: { type: running ? "stop" : "start" } }, "autoclicker-changed");
+            break;
+        }
+        default: Shell.run_side_action(wire);
         }
     }
 
     Repeater {
         model: root.buttons.length
-
         delegate: Item {
             id: anchorItem
             required property int index
-            readonly property var btn: root.buttons[anchorItem.index] || ({})
-            x: anchorItem.btn.x || 0
-            y: anchorItem.btn.y || 0
-            width: anchorItem.btn.width || 38
-            height: anchorItem.btn.height || 38
-            visible: (anchorItem.btn.opacity || 0) > 0.001
+            readonly property var btn: root.buttons[index] || ({})
+            readonly property var action: JSON.parse(btn.actionJson || "{}")
+            readonly property bool lit: root.quickActive(action.type || "")
+            x: btn.x || 0
+            y: btn.y || 0
+            width: btn.width || 38
+            height: btn.height || 38
+            visible: (btn.opacity || 0) > 0.001
 
-            property bool hovered: false
-            property bool pressed: false
-
-            Connections {
-                target: Shell
-                function onModeChanged() {
-                    if (Shell.mode !== "large") {
-                        anchorItem.hovered = false;
-                        anchorItem.pressed = false;
-                    }
-                }
-            }
-
-            // Liquid drop neck connecting circle to island body
             Shape {
                 anchors.fill: parent
                 opacity: anchorItem.btn.opacity || 0
-                visible: (anchorItem.btn.neckPath || "") !== ""
+                visible: !!anchorItem.btn.neckPath
                 preferredRendererType: Shape.CurveRenderer
-
                 ShapePath {
                     fillColor: Theme.background
-                    strokeColor: "transparent"
                     strokeWidth: 0
-                    PathSvg {
-                        path: anchorItem.btn.neckPath || ""
-                    }
+                    PathSvg { path: anchorItem.btn.neckPath || "" }
                 }
             }
 
-            // Emerging circle button
             Item {
-                id: emergence
-                width: parent.width
-                height: parent.height
+                width: parent.width; height: parent.height
                 x: anchorItem.btn.poseX || 0
                 y: anchorItem.btn.poseY || 0
                 opacity: anchorItem.btn.opacity || 0
-                // The physical emergence poses come from the shell; only the
-                // pointer feedback is animated locally. Never ease the pose twice.
                 scale: anchorItem.btn.scale || 1
 
-                Rectangle {
-                    scale: anchorItem.pressed ? 0.97 : (anchorItem.hovered && anchorItem.btn.interactive ? 1.04 : 1.0)
-                    Behavior on scale {
-                        enabled: !Theme.reduce_motion
-                        NumberAnimation {
-                            duration: Math.round(20000 / Math.max(50, Math.min(200, Theme.animation_speed)))
-                            easing.type: Easing.BezierSpline
-                            easing.bezierCurve: [0.23, 1, 0.32, 1, 1, 1]
-                        }
-                    }
+                Controls.Button {
+                    id: face
+                    objectName: "side-" + (anchorItem.btn.icon || "spark")
                     anchors.fill: parent
-                    radius: width / 2
-                    color: {
-                        if (anchorItem.btn.lit) {
-                            if (anchorItem.pressed) return Qt.tint(Theme.accent, "#2e000000");
-                            if (anchorItem.hovered && anchorItem.btn.interactive) return Qt.tint(Theme.accent, "#29ffffff");
-                            return Theme.accent;
-                        }
-                        if (anchorItem.pressed) {
-                            return Qt.tint(Theme.background, Qt.rgba(Qt.color(Theme.accent).r, Qt.color(Theme.accent).g, Qt.color(Theme.accent).b, 0.22));
-                        }
-                        if (anchorItem.hovered && anchorItem.btn.interactive) {
-                            return Qt.tint(Theme.background, Qt.rgba(1, 1, 1, 0.18));
-                        }
-                        const bg = Qt.color(Theme.background);
-                        const alpha = Theme.translucent ? (1.0 - Theme.glass_strength) : 1.0;
-                        return Qt.rgba(bg.r, bg.g, bg.b, alpha);
+                    enabled: !!anchorItem.btn.interactive && Shell.mode === "large"
+                    hoverEnabled: true
+                    padding: 0
+                    Accessible.name: anchorItem.btn.label || ""
+                    readonly property bool hot: hovered && enabled
+                    readonly property bool held: down && enabled
+                    readonly property real targetScale: Theme.reduce_motion ? 1 : held ? .97 : hot ? 1.04 : 1
+                    // SPRING.snappy() = visualDuration .20/speed, bounce 0.
+                    property real springFrom: 1
+                    property real springTo: 1
+                    property real springTime: 0
+                    readonly property real phase: springTime * 2 * Math.PI * root.speed / 240
+                    scale: springTo + (springFrom - springTo) * Math.exp(-phase) * (1 + phase)
+                    onTargetScaleChanged: {
+                        const current = scale;
+                        lift.stop();
+                        springFrom = Theme.reduce_motion ? targetScale : current;
+                        springTo = targetScale;
+                        springTime = 0;
+                        if (visible && !Theme.reduce_motion && Math.abs(springTo - springFrom) > .0001)
+                            lift.start();
                     }
-                    border.width: 1
-                    border.color: {
-                        if (anchorItem.btn.lit) return "transparent";
-                        if (anchorItem.pressed) return Theme.accent;
-                        if (anchorItem.hovered && anchorItem.btn.interactive) {
-                            const ac = Qt.color(Theme.accent);
-                            return Qt.rgba(ac.r, ac.g, ac.b, 0.55);
+                    NumberAnimation {
+                        id: lift
+                        target: face; property: "springTime"; from: 0
+                        to: Math.round(480 / root.speed); duration: Math.round(480 / root.speed)
+                    }
+                    onClicked: {
+                        if (anchorItem.btn.isBack) Shell.go_back();
+                        else root.run(anchorItem.action, anchorItem.btn.actionJson || "{}");
+                    }
+                    HoverHandler { cursorShape: Qt.PointingHandCursor }
+                    background: Rectangle {
+                        id: disc
+                        radius: width / 2
+                        color: {
+                            if (anchorItem.lit)
+                                return face.held ? Qt.tint(Theme.accent, "#2e000000")
+                                    : face.hot ? Qt.tint(Theme.accent, "#29ffffff") : Theme.accent;
+                            if (face.held) return Qt.tint(Theme.background, Qt.alpha(Theme.accent, .22));
+                            if (face.hot) return Qt.tint(Theme.background, "#2effffff");
+                            return Qt.alpha(Theme.background, Theme.translucent ? 1 - Theme.glass_strength : 1);
                         }
-                        return Theme.v_stroke_hi;
-                    }
-                    Behavior on color {
-                        enabled: !Theme.reduce_motion
-                        ColorAnimation { duration: anchorItem.pressed ? 60 : 200; easing.type: Easing.InOutQuad }
-                    }
-                    Behavior on border.color {
-                        enabled: !Theme.reduce_motion
-                        ColorAnimation { duration: anchorItem.pressed ? 60 : 200; easing.type: Easing.InOutQuad }
-                    }
-
-                    IslandIcon {
-                        anchors.centerIn: parent
-                        name: anchorItem.btn.icon || "spark"
-                        active: !!anchorItem.btn.lit
-                        size: Math.min(20, parent.width * 0.46)
-                        tintColor: anchorItem.btn.lit ? Theme.background
-                            : (anchorItem.hovered && anchorItem.btn.interactive ? Theme.accent
-                               : Theme.is_light ? Qt.rgba(Qt.color(Theme.text).r, Qt.color(Theme.text).g, Qt.color(Theme.text).b, 0.9)
-                               : "#e6ffffff")
-                        scale: anchorItem.pressed ? 0.9 : (anchorItem.hovered && anchorItem.btn.interactive ? 1.08 : 1.0)
-
-                        Behavior on scale {
+                        border.width: .75
+                        border.color: anchorItem.lit ? "transparent" : face.held ? Theme.accent
+                            : face.hot ? Qt.alpha(Theme.accent, .55) : Theme.v_stroke_hi
+                        Behavior on color {
                             enabled: !Theme.reduce_motion
-                            NumberAnimation { duration: 180; easing.type: Easing.OutCubic }
+                            ColorAnimation { duration: face.held ? 60 : 200; easing.type: Easing.BezierSpline; easing.bezierCurve: [.25, .1, .25, 1, 1, 1] }
+                        }
+                        Behavior on border.color {
+                            enabled: !Theme.reduce_motion
+                            ColorAnimation { duration: face.held ? 60 : 200; easing.type: Easing.BezierSpline; easing.bezierCurve: [.25, .1, .25, 1, 1, 1] }
+                        }
+                        Rectangle {
+                            anchors.fill: parent; anchors.margins: -5
+                            radius: width / 2; color: "transparent"
+                            border.width: 2; border.color: Theme.accent
+                            visible: face.visualFocus
+                        }
+                        Rectangle {
+                            id: ring
+                            anchors.fill: parent; anchors.margins: -4
+                            radius: width / 2; color: "transparent"
+                            border.width: 1.5; border.color: Theme.accent
+                            property real pulse: 0
+                            scale: (anchorItem.lit ? 1 : .88) + .12 * pulse
+                            opacity: anchorItem.lit ? .5 - .38 * pulse : 0
+                            Behavior on opacity {
+                                enabled: !Theme.reduce_motion && !ringLoop.running
+                                NumberAnimation { duration: 300; easing.type: Easing.BezierSpline; easing.bezierCurve: [.23, 1, .32, 1, 1, 1] }
+                            }
+                            SequentialAnimation {
+                                id: ringLoop
+                                running: anchorItem.lit && Shell.mode === "large" && ring.visible && !Theme.reduce_motion
+                                onStopped: ring.pulse = 0
+                                PauseAnimation { duration: 350 }
+                                SequentialAnimation {
+                                    loops: Animation.Infinite
+                                    NumberAnimation { target: ring; property: "pulse"; from: 0; to: 1; duration: Math.round(1300 / root.speed); easing.type: Easing.BezierSpline; easing.bezierCurve: [.42, 0, .58, 1, 1, 1] }
+                                    NumberAnimation { target: ring; property: "pulse"; from: 1; to: 0; duration: Math.round(1300 / root.speed); easing.type: Easing.BezierSpline; easing.bezierCurve: [.42, 0, .58, 1, 1, 1] }
+                                }
+                            }
                         }
                     }
-
-                    MouseArea {
-                        anchors.fill: parent
-                        enabled: !!anchorItem.btn.interactive
-                        hoverEnabled: true
-                        cursorShape: Qt.PointingHandCursor
-                        onEntered: anchorItem.hovered = true
-                        onExited: {
-                            anchorItem.hovered = false;
-                            anchorItem.pressed = false;
-                        }
-                        onPressed: anchorItem.pressed = true
-                        onReleased: anchorItem.pressed = false
-                        onCanceled: anchorItem.pressed = false
-                        onClicked: {
-                            if (anchorItem.btn.isBack) {
-                                Shell.go_back();
-                            } else {
-                                Shell.run_side_action(anchorItem.btn.actionJson || "{}");
+                    contentItem: Item {
+                        IslandIcon {
+                            anchors.centerIn: parent
+                            name: anchorItem.btn.icon || "spark"
+                            centerInk: true
+                            hovered: face.hot
+                            active: anchorItem.lit
+                            size: Math.min(20, face.width * .46)
+                            tintColor: active ? Theme.background : face.hot ? Theme.accent
+                                : Theme.is_light ? Qt.alpha(Theme.text, .9) : "#e6ffffff"
+                            scale: face.held ? .9 : face.hot ? 1.08 : 1
+                            Behavior on scale {
+                                enabled: !Theme.reduce_motion
+                                NumberAnimation { duration: face.held ? 80 : 320; easing.type: Easing.BezierSpline; easing.bezierCurve: [.23, 1, .32, 1, 1, 1] }
+                            }
+                            Behavior on tintColor {
+                                enabled: !Theme.reduce_motion
+                                ColorAnimation { duration: face.held ? 60 : 200; easing.type: Easing.BezierSpline; easing.bezierCurve: [.25, .1, .25, 1, 1, 1] }
                             }
                         }
                     }

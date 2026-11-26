@@ -138,6 +138,11 @@ Item {
                 radius: Math.min(parent.radius, width / 2)
                 width: Math.max(0, parent.width * root.ratioFor(root.draftValue))
                 color: Theme.accent
+
+                Behavior on width {
+                    enabled: !root.dragging && !Theme.reduce_motion
+                    NumberAnimation { duration: 180; easing.type: Easing.OutCubic }
+                }
             }
 
             Rectangle {
@@ -164,7 +169,7 @@ Item {
                 root.applyDragX(mouse.x);
             }
             onPositionChanged: function(mouse) {
-                if (pressed) {
+                if (root.dragging) {
                     root.applyDragX(mouse.x);
                 }
             }

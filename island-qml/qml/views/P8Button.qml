@@ -13,7 +13,15 @@ Button {
     rightPadding: 11
     topPadding: 5
     bottomPadding: 5
-    opacity: enabled ? 1 : 0.45
+    opacity: enabled ? 1 : 0.4
+    scale: feedback.pressScale
+    ButtonFeedback {
+        id: feedback
+        anchors.fill: parent
+        down: control.down
+        keyboardFocus: control.visualFocus
+        corner: 8
+    }
     Accessible.role: Accessible.Button
     contentItem: P8Text {
         text: control.text
@@ -30,7 +38,9 @@ Button {
             : control.softDanger
                 ? Qt.alpha(Theme.error, control.down ? 0.24 : control.hovered ? 0.2 : 0.14)
                 : (control.down || control.selected ? Theme.v_fill_hi : control.hovered ? Theme.v_hover : Theme.v_fill_soft)
-        border.width: control.visualFocus ? 1.5 : 0
-        border.color: control.visualFocus ? Theme.accent : "transparent"
+        Behavior on color {
+            enabled: !Theme.reduce_motion
+            ColorAnimation { duration: Math.round(150 / feedback.speed); easing.type: Easing.BezierSpline; easing.bezierCurve: [.25, .1, .25, 1, 1, 1] }
+        }
     }
 }

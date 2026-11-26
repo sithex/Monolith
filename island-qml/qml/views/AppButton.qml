@@ -1,5 +1,6 @@
 pragma ComponentBehavior: Bound
 import QtQuick
+import QtQuick.Controls.Basic as Controls
 import com.monolith.island 1.0
 
 // Action button (components/controls.css): 13px/1.2 text, 4px 12px padding (25.6px tall), 6px radius,
@@ -17,17 +18,16 @@ Rectangle {
     implicitHeight: 25.6
     radius: 6
     opacity: enabledLook ? 1 : 0.4
-    scale: area.pressed && enabledLook ? 0.97 : 1
-    Behavior on scale {
-        enabled: !Theme.reduce_motion
-        NumberAnimation {
-            duration: 150
-            easing.type: Easing.BezierSpline
-            easing.bezierCurve: [0.23, 1, 0.32, 1, 1, 1]
-        }
+    scale: feedback.pressScale
+    ButtonFeedback {
+        id: feedback
+        anchors.fill: parent
+        down: area.down
+        keyboardFocus: area.visualFocus
+        corner: root.radius
     }
     color: {
-        const hov = area.containsMouse && enabledLook;
+        const hov = area.hovered && enabledLook;
         if (variant === "primary")
             return hov ? Qt.tint(Theme.accent, Qt.rgba(0, 0, 0, 0.12)) : Theme.accent;
         if (variant === "quiet")
@@ -47,12 +47,19 @@ Rectangle {
         lineHeightMode: Text.FixedHeight
         lineHeight: 15.6
     }
-    MouseArea {
+    Behavior on color {
+        enabled: !Theme.reduce_motion
+        ColorAnimation { duration: Math.round(150 / feedback.speed); easing.type: Easing.BezierSpline; easing.bezierCurve: [.25, .1, .25, 1, 1, 1] }
+    }
+    Controls.Button {
         id: area
         anchors.fill: parent
         hoverEnabled: true
         enabled: root.enabledLook
-        cursorShape: Qt.PointingHandCursor
+        Accessible.name: root.text
+        background: null
+        contentItem: null
+        HoverHandler { cursorShape: Qt.PointingHandCursor }
         onClicked: root.clicked()
     }
 }

@@ -760,7 +760,7 @@ impl ShellAnimator {
             height_spring: Spring1D::new(42.0, SpringParams::monolith_ui()),
             spring_delay_left: 0.0,
             side_progress: 0.0,
-            side_spring: Spring1D::new(0.0, SpringParams::side_emergence(100.0)),
+            side_spring: Spring1D::new(0.0, SpringParams::side_emergence()),
             side_delay_left: 0.0,
             side_withdraw_from: 0.0,
             side_withdraw_elapsed: 0.0,
@@ -1026,6 +1026,8 @@ impl ShellAnimator {
             self.previous_mode != self.state.mode && self.state.mode != IslandMode::Still;
         let entering_still =
             self.previous_mode != IslandMode::Still && self.state.mode == IslandMode::Still;
+        let entering_large =
+            self.previous_mode != IslandMode::Large && self.state.mode == IslandMode::Large;
         let withdrawing =
             self.previous_mode == IslandMode::Large && self.state.mode != IslandMode::Large;
         let palette_only = self.previous_palette != self.palette_open
@@ -1097,11 +1099,11 @@ impl ShellAnimator {
             }
 
             let active = self.state.mode == IslandMode::Large;
-            if active {
-                self.side_spring.params = SpringParams::side_emergence(speed);
+            if entering_large {
+                self.side_spring.params = SpringParams::side_emergence();
                 self.side_spring.set_target(1.0);
                 self.side_delay_left = arrival_time(cur_w, cur_h, target_w, target_h, speed);
-            } else {
+            } else if !active {
                 self.side_delay_left = 0.0;
                 if withdrawing {
                     self.side_withdraw_from = self.side_progress;
@@ -1129,7 +1131,7 @@ impl ShellAnimator {
     }
 
     pub fn step(&mut self, dt_secs: f64) -> ShellFrame {
-        let dt = dt_secs.clamp(0.0, 0.05);
+        let dt = dt_secs.max(0.0);
         self.dirty = false;
         let (target_w, target_h, _, eff_layout) = self.compute_targets();
 
@@ -1154,14 +1156,11 @@ impl ShellAnimator {
             self.side_progress = if active { 1.0 } else { 0.0 };
             self.side_interactive = active;
         } else if active {
-            if self.side_delay_left > 0.0 {
-                self.side_delay_left = (self.side_delay_left - dt).max(0.0);
-                side_moving = true;
-            } else {
-                side_moving = self.side_spring.step(dt);
-                self.side_progress = self.side_spring.value;
-            }
-            self.side_interactive = self.side_progress >= 0.985 || !side_moving;
+            let side_dt = (dt - self.side_delay_left).max(0.0);
+            self.side_delay_left = (self.side_delay_left - dt).max(0.0);
+            side_moving = self.side_delay_left > 0.0 || self.side_spring.step(side_dt);
+            self.side_progress = self.side_spring.value;
+            self.side_interactive |= self.side_progress >= 0.985 || !side_moving;
         } else {
             self.side_interactive = false;
             if self.side_progress > 0.0 {

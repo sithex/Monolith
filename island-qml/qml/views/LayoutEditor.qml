@@ -25,6 +25,9 @@ ColumnLayout {
     property string errorText: ""
     property var draftSize: null
     property bool unchangedSizing: false
+    property real frozenScale: -1
+    property real frozenStageH: -1
+    property int geomSeq: 0
 
     readonly property var presetSizes: ({
         compact: { width: 360, maxHeight: 420 },
@@ -150,7 +153,8 @@ ColumnLayout {
         let strip = 30;
         let contentW = Math.max(W + 2 * (g + d), rowW) + 2 * pad;
         let hostW = Math.max(260, stageHost.width);
-        let sc = Math.min(1, (hostW - 4) / contentW, 500 / (colH + g + d + 2 * pad + strip));
+        let liveScale = Math.min(1, (hostW - 4) / contentW, 500 / (colH + g + d + 2 * pad + strip));
+        let sc = root.frozenScale > 0 ? root.frozenScale : liveScale;
         let stW = Math.max(contentW, (hostW - 4) / Math.max(0.15, sc));
         let stH = H + g + d + 2 * pad + strip + Math.max(0, colH - H);
         let isl = { x: Math.round(stW / 2 - W / 2), y: strip + pad / 2, width: Math.round(W), height: Math.round(H) };
@@ -161,6 +165,7 @@ ColumnLayout {
         stageBox.islandRect = isl;
 
         if (!ipc.bootstrapAllowed) return;
+        const seq = ++root.geomSeq;
         ipc.invoke("layout_geometry", {
             query: {
                 island: isl,
@@ -169,7 +174,7 @@ ColumnLayout {
                 includeEmpty: true
             }
         }, function(ok, data) {
-            if (ok && data) root.geometry = data;
+            if (seq === root.geomSeq && ok && data) root.geometry = data;
         });
     }
 
@@ -220,7 +225,7 @@ ColumnLayout {
             Rectangle {
                 id: stageHost
                 Layout.fillWidth: true
-                Layout.preferredHeight: Math.max(150, Math.round(stageBox.stageH * stageBox.stageScale))
+                Layout.preferredHeight: root.frozenStageH > 0 ? root.frozenStageH : Math.max(150, Math.round(stageBox.stageH * stageBox.stageScale))
                 radius: 16
                 color: Qt.rgba(0, 0, 0, 0.25)
                 border.width: 0.5
@@ -468,35 +473,55 @@ ColumnLayout {
                         id: resizeArea
                         anchors.fill: parent
                         hoverEnabled: true
+                        preventStealing: true
                         cursorShape: Qt.SizeFDiagCursor
-                        property real startX: 0
-                        property real startY: 0
+                        property bool resizing: false
+                        property real startHostX: 0
+                        property real startHostY: 0
                         property var startSize: ({ width: 520, maxHeight: 640 })
 
+                        function commitResize() {
+                            if (!resizing) return;
+                            resizing = false;
+                            let finalSize = root.draftSize;
+                            root.frozenScale = -1;
+                            root.frozenStageH = -1;
+                            root.draftSize = null;
+                            if (!finalSize) {
+                                root.refreshGeometry();
+                                return;
+                            }
+                            let saved = root.savedSize();
+                            if (finalSize.width !== saved.width || finalSize.maxHeight !== saved.maxHeight || !root.layout.preset || root.layout.preset.type !== "custom") {
+                                root.sendOp({
+                                    type: "preset",
+                                    preset: { type: "custom", width: finalSize.width, maxHeight: finalSize.maxHeight }
+                                });
+                            }
+                        }
+
                         onPressed: function(mouse) {
-                            startX = mouse.x;
-                            startY = mouse.y;
+                            let pt = resizeArea.mapToItem(stageHost, mouse.x, mouse.y);
+                            startHostX = pt.x;
+                            startHostY = pt.y;
                             startSize = root.savedSize();
+                            root.frozenScale = Math.max(0.15, stageBox.stageScale);
+                            root.frozenStageH = stageHost.height;
+                            resizing = true;
                         }
                         onPositionChanged: function(mouse) {
-                            if (!pressed) return;
-                            let sc = Math.max(0.15, stageBox.stageScale);
-                            let dw = 2 * (mouse.x - startX) / sc;
-                            let dh = (mouse.y - startY) / sc;
+                            if (!resizing) return;
+                            let pt = resizeArea.mapToItem(stageHost, mouse.x, mouse.y);
+                            let sc = root.frozenScale > 0 ? root.frozenScale : Math.max(0.15, stageBox.stageScale);
+                            let dw = 2 * (pt.x - startHostX) / sc;
+                            let dh = (pt.y - startHostY) / sc;
                             root.draftSize = {
                                 width: root.snap(startSize.width + dw, 300, 1800),
                                 maxHeight: root.snap(startSize.maxHeight + dh, 240, 1280)
                             };
                         }
-                        onReleased: {
-                            if (!root.draftSize) return;
-                            let finalSize = root.draftSize;
-                            root.draftSize = null;
-                            root.sendOp({
-                                type: "preset",
-                                preset: { type: "custom", width: finalSize.width, maxHeight: finalSize.maxHeight }
-                            });
-                        }
+                        onReleased: commitResize()
+                        onCanceled: commitResize()
                     }
                 }
 
@@ -844,9 +869,9 @@ ColumnLayout {
             RowLayout {
                 Layout.fillWidth: true
                 spacing: 12
-                Text { text: "Width"; color: Theme.text; font.family: Theme.font_family; font.pixelSize: 13; font.weight: Font.Normal; Layout.fillWidth: true }
+                Text { text: "Width"; color: Theme.text; font.family: Theme.font_family; font.pixelSize: 13; font.weight: Font.Normal; wrapMode: Text.WordWrap; Layout.fillWidth: true; Layout.minimumWidth: 50 }
                 SettingsRange {
-                    Layout.preferredWidth: 260
+                    Layout.preferredWidth: sizeCol.width > 0 ? Math.min(220, Math.max(150, Math.round(sizeCol.width * 0.62))) : 170
                     minimumValue: 300
                     maximumValue: 1800
                     stepSize: 10
@@ -854,8 +879,16 @@ ColumnLayout {
                     value: root.savedSize().width
                     unit: "px"
                     onDrafted: function(v) {
-                        let s = root.savedSize();
-                        root.draftSize = (v === null) ? null : { width: v, maxHeight: s.maxHeight };
+                        if (v === null) {
+                            root.frozenScale = -1;
+                            root.frozenStageH = -1;
+                            root.draftSize = null;
+                        } else {
+                            if (root.frozenStageH < 0) root.frozenStageH = stageHost.height;
+                            if (root.frozenScale < 0) root.frozenScale = Math.max(0.15, stageBox.stageScale);
+                            let s = root.savedSize();
+                            root.draftSize = { width: v, maxHeight: s.maxHeight };
+                        }
                     }
                     onCommitted: function(val, isFinal) {
                         let s = root.savedSize();
@@ -869,9 +902,9 @@ ColumnLayout {
             RowLayout {
                 Layout.fillWidth: true
                 spacing: 12
-                Text { text: "Maximum height"; color: Theme.text; font.family: Theme.font_family; font.pixelSize: 13; font.weight: Font.Normal; Layout.fillWidth: true }
+                Text { text: "Maximum height"; color: Theme.text; font.family: Theme.font_family; font.pixelSize: 13; font.weight: Font.Normal; wrapMode: Text.WordWrap; Layout.fillWidth: true; Layout.minimumWidth: 50 }
                 SettingsRange {
-                    Layout.preferredWidth: 260
+                    Layout.preferredWidth: sizeCol.width > 0 ? Math.min(220, Math.max(150, Math.round(sizeCol.width * 0.62))) : 170
                     minimumValue: 240
                     maximumValue: 1280
                     stepSize: 10
@@ -879,8 +912,16 @@ ColumnLayout {
                     value: root.savedSize().maxHeight
                     unit: "px"
                     onDrafted: function(v) {
-                        let s = root.savedSize();
-                        root.draftSize = (v === null) ? null : { width: s.width, maxHeight: v };
+                        if (v === null) {
+                            root.frozenScale = -1;
+                            root.frozenStageH = -1;
+                            root.draftSize = null;
+                        } else {
+                            if (root.frozenStageH < 0) root.frozenStageH = stageHost.height;
+                            if (root.frozenScale < 0) root.frozenScale = Math.max(0.15, stageBox.stageScale);
+                            let s = root.savedSize();
+                            root.draftSize = { width: s.width, maxHeight: v };
+                        }
                     }
                     onCommitted: function(val, isFinal) {
                         let s = root.savedSize();

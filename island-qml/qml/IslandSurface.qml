@@ -45,6 +45,7 @@ Item {
         }
     }
 
+    readonly property alias viewData: p6Data
     readonly property alias notices: noticeState
     N.NoticeController {
         id: noticeState
@@ -333,23 +334,25 @@ Item {
                 id: viewPagerLoader
                 property bool lingering: false
                 property real revealOpacity: 0
-                property real revealScale: 1
+                property real openElapsed: 1
                 property real closingWidth: 0
                 property real closingHeight: 0
                 readonly property bool opened: Shell.mode === "large"
                 readonly property real speed: Math.max(50, Math.min(200, Theme.animation_speed)) / 100
                 readonly property bool shouldLoad: Shell.mode !== "still" || root.forceViewPager || String(Backend.test_mode).indexOf("p5-") === 0
-                readonly property real simulatedProgress: root.captureMorphMs < 0 ? 0
-                    : opened ? (Theme.reduce_motion ? root.captureMorphMs / 120
-                              : (root.captureMorphMs * speed - 75) / 225)
-                             : root.captureMorphMs / (Theme.reduce_motion ? 120 : 140 / speed)
-                readonly property real effectiveScale: root.captureMorphMs < 0 ? revealScale
-                    : opened && !Theme.reduce_motion ? 0.94 + 0.06 * root.revealEase(simulatedProgress) : 1
+                readonly property real openDuration: Theme.reduce_motion ? 120 : Math.round(300 / speed)
+                readonly property real elapsed: root.captureMorphMs < 0 ? openElapsed : root.captureMorphMs / openDuration
+                readonly property real eased: root.revealEase(elapsed)
+                // Island.tsx delegates opacity to WAAPI, which eases the effect before
+                // selecting the segment. Framer's JS scale eases within the segment instead.
+                readonly property real openingOpacity: Theme.reduce_motion ? eased : Math.max(0, (eased - 0.25) / 0.75)
+                readonly property real effectiveScale: opened && !Theme.reduce_motion
+                    ? 0.94 + 0.06 * root.revealEase((elapsed - 0.25) / 0.75) : 1
                 active: shouldLoad || lingering
                 visible: opened || opacity > 0
                 enabled: opened
-                opacity: root.captureMorphMs < 0 ? revealOpacity
-                    : opened ? root.revealEase(simulatedProgress) : 1 - root.revealEase(simulatedProgress)
+                opacity: opened ? openingOpacity : root.captureMorphMs < 0 ? revealOpacity
+                    : 1 - root.revealEase(root.captureMorphMs / (Theme.reduce_motion ? 120 : 140 / speed))
                 // island.css:44,47 — 10px wrap padding plus the 1px shell border.
                 readonly property real wrapBottom: 10 + 1
                 x: (parent.width - width) / 2
@@ -365,11 +368,10 @@ Item {
                     openReveal.stop();
                     closeReveal.stop();
                     if (opened) {
-                        revealOpacity = 0;
-                        revealScale = Theme.reduce_motion ? 1 : 0.94;
+                        openElapsed = 0;
                         openReveal.start();
                     } else {
-                        revealScale = 1;
+                        revealOpacity = openingOpacity;
                         closeReveal.start();
                     }
                 }
@@ -383,23 +385,12 @@ Item {
                         revealOpacity = 1;
                     }
                 }
-                SequentialAnimation {
+                // Island.tsx:154–158: one frame clock with a keyframe at 25%,
+                // not a pause followed by a new animation group.
+                NumberAnimation {
                     id: openReveal
-                    PauseAnimation { duration: Theme.reduce_motion ? 0 : Math.round(75 / viewPagerLoader.speed) }
-                    ParallelAnimation {
-                        NumberAnimation {
-                            target: viewPagerLoader; property: "revealOpacity"; to: 1
-                            duration: Theme.reduce_motion ? 120 : Math.round(225 / viewPagerLoader.speed)
-                            easing.type: Easing.BezierSpline
-                            easing.bezierCurve: [0.23, 1, 0.32, 1, 1, 1]
-                        }
-                        NumberAnimation {
-                            target: viewPagerLoader; property: "revealScale"; to: 1
-                            duration: Theme.reduce_motion ? 0 : Math.round(225 / viewPagerLoader.speed)
-                            easing.type: Easing.BezierSpline
-                            easing.bezierCurve: [0.23, 1, 0.32, 1, 1, 1]
-                        }
-                    }
+                    target: viewPagerLoader; property: "openElapsed"; from: 0; to: 1
+                    duration: viewPagerLoader.openDuration
                 }
                 NumberAnimation {
                     id: closeReveal

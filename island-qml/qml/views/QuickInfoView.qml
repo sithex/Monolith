@@ -11,6 +11,7 @@ Item {
     property bool active: true
     property var persistedState: null
     readonly property int preferredContentHeight: contentCol.implicitHeight + 12
+    implicitHeight: contentCol.implicitHeight + 12
 
     signal openWeatherLocationSettings()
 
@@ -135,16 +136,35 @@ Item {
     Flickable {
         id: qiScroll
         anchors.fill: parent
+        anchors.topMargin: 4
+        anchors.bottomMargin: 4
         clip: true
+        boundsBehavior: Flickable.StopAtBounds
         contentWidth: width
-        contentHeight: contentCol.implicitHeight + 12
+        contentHeight: contentCol.implicitHeight + 8
 
-        ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
+        ScrollBar.vertical: ScrollBar {
+            id: qiVBar
+            policy: ScrollBar.AsNeeded
+            width: 6
+            anchors.right: qiScroll.right
+            anchors.rightMargin: 2
+            background: Item {}
+            contentItem: Rectangle {
+                implicitWidth: 4
+                radius: 2
+                color: Theme.v_stroke_hi
+                visible: qiScroll.contentHeight > qiScroll.height
+                opacity: qiVBar.pressed ? 0.95 : (qiVBar.hovered || qiVBar.active ? 0.8 : 0.45)
+            }
+        }
 
         ColumnLayout {
             id: contentCol
-            width: qiScroll.width - 6
-            spacing: 10
+            x: 6
+            y: 0
+            width: Math.max(80, qiScroll.width - 18)
+            spacing: 14
 
             // ── CARD 1: WEATHER ──────────────────────────────────────────
             Rectangle {
@@ -179,7 +199,8 @@ Item {
                         spacing: 4
 
                         RowLayout {
-                            spacing: 10
+                            Layout.fillWidth: true
+                            spacing: 12
 
                             IslandIcon {
                                 name: root.weather ? root.weatherIconName(root.weather.code, root.weather.isDay) : "weather"
@@ -221,6 +242,8 @@ Item {
                             color: Theme.text
                             font.family: Theme.font_family
                             font.pixelSize: 13
+                            wrapMode: Text.WordWrap
+                            Layout.fillWidth: true
                             Layout.topMargin: 2
                         }
 
@@ -235,6 +258,8 @@ Item {
                             color: Theme.text_hint
                             font.family: Theme.font_family
                             font.pixelSize: 11
+                            wrapMode: Text.WordWrap
+                            Layout.fillWidth: true
                         }
                     }
 
@@ -305,11 +330,14 @@ Item {
                             color: Theme.text_secondary
                             font.family: Theme.font_family
                             font.pixelSize: 13
+                            wrapMode: Text.WordWrap
+                            Layout.fillWidth: true
                         }
 
                         RowLayout {
                             visible: Boolean(root.power && root.power.present)
-                            spacing: 10
+                            Layout.fillWidth: true
+                            spacing: 12
                             IslandIcon { name: "power"; size: 32; tintColor: Theme.accent }
                             Text {
                                 text: (root.power && root.power.percent !== null && root.power.percent !== undefined)
@@ -329,6 +357,8 @@ Item {
                             color: Theme.text_secondary
                             font.family: Theme.font_family
                             font.pixelSize: 13
+                            wrapMode: Text.WordWrap
+                            Layout.fillWidth: true
                         }
                     }
 
@@ -342,6 +372,8 @@ Item {
                             color: Theme.text_secondary
                             font.family: Theme.font_family
                             font.pixelSize: 13
+                            wrapMode: Text.WordWrap
+                            Layout.fillWidth: true
                         }
                     }
                 }
@@ -373,20 +405,43 @@ Item {
                         Layout.fillWidth: true
                     }
 
-                    Text {
+                    RowLayout {
                         visible: root.btServiceReason !== ""
-                        text: root.btServiceReason
-                        color: Theme.text_secondary
-                        font.family: Theme.font_family
-                        font.pixelSize: 13
+                        Layout.fillWidth: true
+                        spacing: 8
+                        IslandIcon { name: "bluetooth"; size: 16; tintColor: Theme.text_secondary }
+                        Text {
+                            text: root.btServiceReason
+                            color: Theme.text_secondary
+                            font.family: Theme.font_family
+                            font.pixelSize: 13
+                            wrapMode: Text.WordWrap
+                            Layout.fillWidth: true
+                        }
                     }
 
-                    Text {
+                    ColumnLayout {
                         visible: root.btServiceReason === "" && root.bluetoothDevices.length === 0
-                        text: "No Bluetooth devices"
-                        color: Theme.text_secondary
-                        font.family: Theme.font_family
-                        font.pixelSize: 13
+                        Layout.fillWidth: true
+                        Layout.topMargin: 4
+                        Layout.bottomMargin: 4
+                        spacing: 6
+                        IslandIcon {
+                            Layout.alignment: Qt.AlignHCenter
+                            name: "bluetooth"
+                            size: 20
+                            tintColor: Theme.text_secondary
+                        }
+                        Text {
+                            Layout.alignment: Qt.AlignHCenter
+                            Layout.fillWidth: true
+                            horizontalAlignment: Text.AlignHCenter
+                            text: "No Bluetooth devices"
+                            color: Theme.text_secondary
+                            font.family: Theme.font_family
+                            font.pixelSize: 13
+                            wrapMode: Text.WordWrap
+                        }
                     }
 
                     ColumnLayout {
@@ -441,8 +496,7 @@ Item {
                                     Text {
                                         text: (btRow.modelData.batteryPercent !== null && btRow.modelData.batteryPercent !== undefined)
                                             ? (btRow.modelData.batteryPercent + "%")
-                                            : ""
-                                        visible: text !== ""
+                                            : "Battery unknown"
                                         color: Theme.text_secondary
                                         font.family: Theme.font_family
                                         font.pixelSize: 11

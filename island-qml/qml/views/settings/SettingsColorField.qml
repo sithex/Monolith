@@ -82,29 +82,79 @@ Item {
         };
     }
 
-    function gridPaletteColors() {
-        let colors = [];
-        for (let i = 0; i < 12; ++i) {
-            let g = Math.round(255 * (1 - i / 11));
-            let hx = g.toString(16).toUpperCase();
-            if (hx.length === 1) hx = "0" + hx;
-            colors.push("#" + hx + hx + hx);
-        }
-        let hues = [0, 22, 42, 56, 95, 145, 180, 208, 228, 265, 295, 330];
-        let sats = [0.42, 0.56, 0.72, 0.88, 0.96, 0.96, 0.96, 0.94, 0.92, 0.90, 0.88];
-        let vals = [0.98, 0.95, 0.92, 0.88, 0.84, 0.76, 0.66, 0.55, 0.44, 0.34, 0.24];
-        for (let r = 0; r < 11; ++r) {
-            for (let c = 0; c < 12; ++c) {
-                colors.push(hsvToHex(hues[c], sats[r], vals[r]));
-            }
-        }
-        return colors;
-    }
+    readonly property var appleGridColors: [
+        "#FFFFFF", "#EBEBEB", "#D6D6D6", "#C2C2C2", "#ADADAD", "#999999", "#858585", "#707070", "#5C5C5C", "#474747", "#333333", "#000000",
+        "#003366", "#336699", "#3366CC", "#003399", "#000099", "#0000CC", "#000066", "#333366", "#663399", "#660099", "#330066", "#330033",
+        "#006699", "#0099CC", "#0066CC", "#0033CC", "#0000FF", "#3333FF", "#333399", "#6633CC", "#9933CC", "#9900CC", "#6600CC", "#660066",
+        "#0099CC", "#00CCFF", "#0099FF", "#0066FF", "#3366FF", "#6666FF", "#6666CC", "#9966CC", "#CC66FF", "#CC33FF", "#9900FF", "#990099",
+        "#33CCCC", "#66FFFF", "#33CCFF", "#3399FF", "#6699FF", "#9999FF", "#9999CC", "#CC99FF", "#FF99FF", "#FF66FF", "#CC00FF", "#CC00CC",
+        "#66CCCC", "#99FFFF", "#66CCFF", "#6699FF", "#99CCFF", "#CCCCFF", "#CC99CC", "#FFCCFF", "#FF99FF", "#FF66FF", "#FF33FF", "#FF00FF",
+        "#99CCCC", "#CCFFFF", "#99CCFF", "#9999FF", "#CCCCFF", "#FFFFFF", "#FFCCFF", "#FF99FF", "#FF66FF", "#FF00FF", "#CC00CC", "#990099",
+        "#CCFFCC", "#FFFFCC", "#FFFF99", "#FFFF66", "#FFFF33", "#FFFF00", "#FFCC00", "#FF9900", "#FF6600", "#FF3300", "#FF0000", "#CC0000",
+        "#99FF99", "#CCFF99", "#CCCC66", "#CCCC33", "#CCCC00", "#CC9900", "#CC6600", "#CC3300", "#CC0000", "#990000", "#660000", "#330000",
+        "#66FF66", "#99FF66", "#99CC66", "#99CC33", "#999900", "#996600", "#993300", "#990000", "#660000", "#330000", "#000000", "#000000",
+        "#33FF33", "#66FF33", "#66CC33", "#669933", "#666600", "#663300", "#660000", "#330000", "#000000", "#000000", "#000000", "#000000",
+        "#00FF00", "#33FF00", "#33CC00", "#339900", "#336600", "#333300", "#330000", "#000000", "#000000", "#000000", "#000000", "#000000"
+    ]
 
-    readonly property var gridColors: pickerPopup.visible ? gridPaletteColors() : []
+    readonly property var gridColors: pickerPopup.visible ? appleGridColors : []
+
+    property real dockedAnchorY: 200
+    property string dockedSide: "right"
+
+    function computeDock() {
+        const panelW = 280;
+        const gap = 14;
+        const margin = 8;
+        const ov = pickerPopup.parent;
+        const vw = ov ? ov.width : (Shell.viewport_w || 1180);
+        const vh = ov ? ov.height : (Shell.viewport_h || 800);
+        const w = Math.max(1, Math.min(panelW, vw - 2 * margin));
+        const h = Math.max(1, Math.min(420, Math.max(240, pickerPopup.implicitHeight || 396), vh - 2 * margin));
+        const clampX = function(vx) { return Math.max(margin, Math.min(vx, vw - w - margin)); };
+        const clampY = function(vy) { return Math.max(margin, Math.min(vy, vh - h - margin)); };
+
+        const islX = Number(Shell.panel_x || 0);
+        const islY = Number(Shell.panel_y || 0);
+        const islW = Number(Shell.panel_w || 0);
+        const islH = Number(Shell.panel_h || 0);
+        if (islW <= 0 || islH <= 0) {
+            return { x: clampX(vw - w - margin), y: margin, width: w, side: "inside" };
+        }
+        let left = islX;
+        let right = islX + islW;
+        const islRight = right;
+        const islBottom = islY + islH;
+        try {
+            const btns = JSON.parse(Shell.side_buttons_json || "[]");
+            for (let i = 0; i < btns.length; ++i) {
+                const b = btns[i];
+                if (!b || Number(b.y) >= islBottom) continue;
+                const bx = Number(b.x || 0);
+                const bw = Number(b.width || 0);
+                if (bx >= islRight - 1) right = Math.max(right, bx + bw);
+                if (bx + bw <= left + 1) left = Math.min(left, bx);
+            }
+        } catch (e) {}
+
+        const ay = dockedAnchorY;
+        const y = clampY(Math.max(islY, Math.min(ay - 70, islBottom - h)));
+        if (right + gap + w <= vw - margin) {
+            return { x: right + gap, y: y, width: w, side: "right" };
+        }
+        if (left - gap - w >= margin) {
+            return { x: left - gap - w, y: y, width: w, side: "left" };
+        }
+        return { x: clampX(islRight - w - 12), y: y, width: w, side: "inside" };
+    }
 
     function openPicker() {
         if (disabled) return;
+        const ov = Overlay.overlay;
+        if (ov) {
+            let pt = swatchBtn.mapToItem(ov, swatchBtn.width / 2, swatchBtn.height / 2);
+            dockedAnchorY = pt.y;
+        }
         let hsv = hexToHsv(effectiveHex);
         pickerPopup.tabIndex = 0;
         pickerPopup.hue = hsv.h;
@@ -112,6 +162,13 @@ Item {
         pickerPopup.val = hsv.v;
         pickerPopup.hexDraft = effectiveHex;
         pickerPopup.open();
+    }
+
+    Connections {
+        target: Shell
+        function onModeChanged() {
+            if (Shell.mode !== "large" && pickerPopup.visible) pickerPopup.close();
+        }
     }
 
     Row {
@@ -162,19 +219,11 @@ Item {
         focus: true
         closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
         padding: 12
-        width: 256
-        parent: root.anchorRoot ? root.anchorRoot : Overlay.overlay
-        x: {
-            if (!parent) return 0;
-            let pos = root.mapToItem(parent, 0, 0);
-            return Math.max(8, Math.min(parent.width - width - 8, pos.x - width + swatchBtn.width));
-        }
-        y: {
-            if (!parent) return 0;
-            let pos = root.mapToItem(parent, 0, swatchBtn.height + 6);
-            if (pos.y + implicitHeight <= parent.height - 8) return pos.y;
-            return Math.max(8, pos.y - swatchBtn.height - implicitHeight - 12);
-        }
+        parent: Overlay.overlay
+        readonly property var dockPos: root.computeDock()
+        width: dockPos.width
+        x: dockPos.x
+        y: dockPos.y
 
         property int tabIndex: 0
         property real hue: 220

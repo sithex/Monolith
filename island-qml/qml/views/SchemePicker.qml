@@ -27,25 +27,73 @@ ColumnLayout {
     readonly property var monolithSchemes: catalog.filter(function(s) { return s.group !== "community"; })
     readonly property var communitySchemes: catalog.filter(function(s) { return s.group === "community"; })
 
-    readonly property var customSeeds: ({
-        accent: normalizeHexOr(settings && settings.customAccent, "#769bff"),
-        background: normalizeHexOr(settings && settings.customBackground, "#141418"),
-        text: normalizeHexOr(settings && settings.customText, "#f3f4f8")
+    readonly property var greenDefaults: ({
+        background: "#080d0a",
+        surface: "#121c15",
+        accent: "#80ff36",
+        text: "#d8e2d7"
     })
+
+    readonly property var customSeeds: ({
+        accent: normalizeHexOr(settings && settings.customAccent, greenDefaults.accent),
+        background: normalizeHexOr(settings && settings.customBackground, greenDefaults.background),
+        text: normalizeHexOr(settings && settings.customText, greenDefaults.text)
+    })
+
+    function hexRgb(hex) {
+        let h = normalizeHexOr(hex, "#000000").slice(1);
+        return [parseInt(h.slice(0, 2), 16), parseInt(h.slice(2, 4), 16), parseInt(h.slice(4, 6), 16)];
+    }
+
+    function mixHex(a, b, amount) {
+        let x = hexRgb(a);
+        let y = hexRgb(b);
+        let parts = [];
+        for (let i = 0; i < 3; ++i) {
+            let v = Math.round(x[i] + (y[i] - x[i]) * amount);
+            let s = Math.max(0, Math.min(255, v)).toString(16);
+            parts.push(s.length === 1 ? "0" + s : s);
+        }
+        return "#" + parts.join("");
+    }
+
+    function hexLuma(hex) {
+        let c = hexRgb(hex);
+        return (0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]) / 255.0;
+    }
+
+    readonly property var customPal: {
+        let bg = customSeeds.background.toLowerCase();
+        let ac = customSeeds.accent.toLowerCase();
+        let light = hexLuma(bg) > 0.55;
+        let autoTx = light
+            ? mixHex("#16181a", ac, 0.06)
+            : (bg === greenDefaults.background && ac === greenDefaults.accent ? greenDefaults.text : mixHex("#eceef1", ac, 0.06));
+        let tx = normalizeHexOr(settings && settings.customText, autoTx).toLowerCase();
+        return {
+            background: bg,
+            surface: mixHex(mixHex(bg, tx, light ? 0.05 : 0.065), ac, 0.035),
+            accent: ac,
+            text: tx
+        };
+    }
 
     function normalizeHexOr(val, fallback) {
         let s = String(val || "").trim();
-        return /^#[0-9a-fA-F]{6}$/.test(s) ? s : fallback;
+        return /^#[0-9a-fA-F]{6}$/.test(s) ? s.toLowerCase() : fallback;
     }
 
     function dotsFor(scheme) {
+        if (!scheme) return [greenDefaults.surface, greenDefaults.accent, greenDefaults.text];
         if (scheme.id === "custom") {
-            return [customSeeds.background, customSeeds.accent, customSeeds.text];
+            return [customPal.surface, customPal.accent, customPal.text];
         }
-        if (scheme.id === "album") {
-            return [Theme.surface, Theme.accent, Theme.text];
+        // QML Repeater wraps model arrays in QVariantList/QJSValue where Array.isArray() is false.
+        let d = scheme.dots;
+        if (d && d.length >= 3) {
+            return [String(d[0]), String(d[1]), String(d[2])];
         }
-        return Array.isArray(scheme.dots) ? scheme.dots : [Theme.surface, Theme.accent, Theme.text];
+        return [String(scheme.surface || "#222222"), String(scheme.accent || "#dddddd"), String(scheme.text || "#dddddd")];
     }
 
     function schemeLabel(scheme) {
@@ -120,7 +168,7 @@ ColumnLayout {
                         height: 16
                         radius: 8
                         color: modelData
-                        border.width: 2
+                        border.width: 1.5
                         border.color: Theme.background
                     }
                 }

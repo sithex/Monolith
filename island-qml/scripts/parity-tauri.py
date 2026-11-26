@@ -5,7 +5,7 @@
 
 plan.json  {"scheme": "skin" | "catppuccin-latte", "width": 760, "height": 640,
             "states": [{"id": "settings", "view": "settings"}, ...]}
-Output     <out>/<id>.png (1280x800, the private Xvfb root), <out>/meta.json, <out>/measurements.json,
+Output     <out>/<id>.png (1280x800 RGBA), <out>/meta.json, <out>/measurements.json,
            morph frames <out>/open-080.png ... close-600.png when the plan asks for `morph`.
 meta.json  {id: {bbox:[x,y,w,h], baseline?, ...}}; a state that could not be captured gets
            {error: "..."} and NO png. Nothing is ever captured under a different label.
@@ -55,7 +55,23 @@ def log(*a):
 
 # --------------------------------------------------------------------------------------- X11 grabbing
 class Grabber:
-    """XGetImage of the private root window (~10 ms for 1280x800; `import` is ~150 ms)."""
+    """Read the redirected GTK window's premultiplied ARGB, not the Xvfb root."""
+
+    Xid = ctypes.c_ulong
+    Int = ctypes.c_int
+    UInt = ctypes.c_uint
+    Ptr = ctypes.c_void_p
+
+    @staticmethod
+    def bind(lib, name, result, *args):
+        fn = getattr(lib, name)
+        fn.restype, fn.argtypes = result, args
+        return fn
+
+    class XErrorEvent(ctypes.Structure):
+        _fields_ = [('type', ctypes.c_int), ('display', ctypes.c_void_p),
+                    ('resource', ctypes.c_ulong), ('serial', ctypes.c_ulong),
+                    ('error_code', ctypes.c_ubyte), ('request_code', ctypes.c_ubyte)]
 
     class XImage(ctypes.Structure):
         _fields_ = [('width', ctypes.c_int), ('height', ctypes.c_int), ('xoffset', ctypes.c_int),
@@ -65,52 +81,125 @@ class Grabber:
                     ('bits_per_pixel', ctypes.c_int)]
 
     def __init__(self):
+        from PIL import Image
         x = ctypes.CDLL('libX11.so.6')
-        x.XOpenDisplay.restype = ctypes.c_void_p
-        x.XOpenDisplay.argtypes = [ctypes.c_char_p]
-        x.XDefaultRootWindow.restype = ctypes.c_ulong
-        x.XDefaultRootWindow.argtypes = [ctypes.c_void_p]
-        x.XGetImage.restype = ctypes.POINTER(self.XImage)
-        x.XGetImage.argtypes = [ctypes.c_void_p, ctypes.c_ulong, ctypes.c_int, ctypes.c_int, ctypes.c_uint,
-                                ctypes.c_uint, ctypes.c_ulong, ctypes.c_int]
-        x.XFree.argtypes = [ctypes.c_void_p]
-        x.XSync.argtypes = [ctypes.c_void_p, ctypes.c_int]
-        self.x = x
-        self.dpy = x.XOpenDisplay(os.environ['DISPLAY'].encode())
+        composite = ctypes.CDLL('libXcomposite.so.1')
+        ptr, xid, sint, uint = self.Ptr, self.Xid, self.Int, self.UInt
+        p = ctypes.POINTER
+        bind = self.bind
+        self.dpy = bind(x, 'XOpenDisplay', ptr, ctypes.c_char_p)(os.environ['DISPLAY'].encode())
         if not self.dpy:
             raise RuntimeError('XOpenDisplay failed for the private display')
-        self.root = x.XDefaultRootWindow(self.dpy)
+        self.root = bind(x, 'XDefaultRootWindow', xid, ptr)(self.dpy)
+        self.query = bind(x, 'XQueryTree', sint, ptr, xid, p(xid), p(xid), p(p(xid)), p(uint))
+        self.geometry = bind(x, 'XGetGeometry', sint, ptr, xid, p(xid), p(sint), p(sint),
+                             p(uint), p(uint), p(uint), p(uint))
+        self.get_image = bind(x, 'XGetImage', p(self.XImage), ptr, xid, sint, sint, uint, uint, xid, sint)
+        self.free = bind(x, 'XFree', sint, ptr)
+        self.destroy_image = bind(x, 'XDestroyImage', sint, p(self.XImage))
+        self.lock = bind(x, 'XGrabServer', sint, ptr)
+        self.unlock = bind(x, 'XUngrabServer', sint, ptr)
+        self.flush = bind(x, 'XFlush', sint, ptr)
+        error_cb = ctypes.CFUNCTYPE(sint, ptr, p(self.XErrorEvent))
+
+        @error_cb
+        def remember_x_error(_display, event):
+            self.x_error = (event.contents.request_code, event.contents.error_code)
+            return 0
+
+        self.error_cb = remember_x_error  # keep the ctypes callback alive
+        self.x_error = None
+        bind(x, 'XSetErrorHandler', ptr, error_cb)(self.error_cb)
+        sync = bind(x, 'XSync', sint, ptr, sint)
+        # Redirect before GTK creates its window, so translucent pixels are
+        # retained even over a 24-bit root. No external WM/compositor needed.
+        bind(composite, 'XCompositeRedirectSubwindows', None, ptr, xid, sint)(self.dpy, self.root, 0)
+        sync(self.dpy, 0)
+        if self.x_error:
+            raise RuntimeError(f'could not redirect private windows: {self.x_error}')
+        self.window = None
+        self.blank = Image.new('RGBA', CANVAS)
+
+    def window_geometry(self, window):
+        root, x, y = self.Xid(), self.Int(), self.Int()
+        w, h, border, depth = (self.UInt() for _ in range(4))
+        if not self.geometry(self.dpy, window, root, x, y, w, h, border, depth):
+            raise RuntimeError('XGetGeometry failed')
+        return x.value + border.value, y.value + border.value, w.value, h.value, depth.value
+
+    def locate(self):
+        root, parent, children, count = self.Xid(), self.Xid(), ctypes.POINTER(self.Xid)(), self.UInt()
+        if not self.query(self.dpy, self.root, root, parent, children, count):
+            raise RuntimeError('XQueryTree failed')
+        try:
+            matches = []
+            candidates = []
+            for window in children[:count.value]:
+                geo = self.window_geometry(window)
+                candidates.append((window, geo))
+                _, _, w, h, depth = geo
+                if w > 150 and h > 150 and depth == 32:
+                    matches.append(window)
+            if len(matches) != 1:
+                raise RuntimeError(f'expected one Tauri ARGB window, found {matches}; candidates={candidates}')
+            self.window = matches[0]
+        finally:
+            self.free(children)
 
     def grab(self):
-        """-> (width, height, bytes_per_line, bytes) in BGRX."""
-        w, h = CANVAS
-        im = self.x.XGetImage(self.dpy, self.root, 0, 0, w, h, 0xFFFFFFFFFFFFFFFF, 2)
-        if not im:
-            raise RuntimeError('XGetImage failed')
-        c = im.contents
-        if c.bits_per_pixel != 32:
-            raise RuntimeError(f'unexpected depth {c.bits_per_pixel}bpp')
-        raw = ctypes.string_at(c.data, c.bytes_per_line * c.height)
-        out = (c.width, c.height, c.bytes_per_line, raw)
-        self.x.XFree(c.data)
-        self.x.XFree(ctypes.cast(im, ctypes.c_void_p))
-        return out
-
-
-def to_image(frame):
-    from PIL import Image
-    w, h, bpl, raw = frame
-    return Image.frombuffer('RGB', (w, h), raw, 'raw', 'BGRX', bpl, 1)
+        from PIL import Image
+        # Prevent a GTK remap between querying geometry and reading pixels.
+        self.lock(self.dpy)
+        try:
+            if self.window is None:
+                self.locate()
+            ox, oy, w, h, depth = self.window_geometry(self.window)
+            if depth != 32:
+                raise RuntimeError('Tauri window is not 32-bit ARGB')
+            im = self.get_image(self.dpy, self.window, 0, 0, w, h, 0xFFFFFFFFFFFFFFFF, 2)
+            if not im:
+                # BadMatch from X_GetImage means GTK was unmapped when the
+                # server lock was acquired. Keep the timestamp; retry as blank.
+                if self.x_error == (73, 8):
+                    self.x_error = None
+                    return self.blank
+                raise RuntimeError(f'Tauri window XGetImage failed: {self.x_error}')
+            try:
+                c = im.contents
+                if c.bits_per_pixel != 32 or c.byte_order != 0:
+                    raise RuntimeError('expected little-endian 32-bpp pixels')
+                raw = ctypes.string_at(c.data, c.bytes_per_line * c.height)
+                size, stride = (c.width, c.height), c.bytes_per_line
+            finally:
+                self.destroy_image(im)
+        finally:
+            self.unlock(self.dpy)
+            self.flush(self.dpy)
+        # Pillow calls premultiplied RGBA 'RGBa'. Unpremultiply before saving
+        # so parity.py can put both renderers over the same flat background.
+        frame = Image.frombytes('RGBA', size, raw, 'raw', 'BGRA', stride, 1)
+        frame = Image.merge('RGBa', frame.split()).convert('RGBA')
+        canvas = self.blank.copy()
+        canvas.paste(frame, (ox, oy))
+        return canvas
 
 
 def save_png(frame, path):
-    to_image(frame).save(path, 'PNG', compress_level=3)
+    frame.save(path, 'PNG', compress_level=3)
+
+
+def valid_morph_frame(frame):
+    # The canvas border itself is synthetic; look just inside the GTK
+    # window. A real shell (including its shadow) cannot reach both edges.
+    left, _, right, _ = frame.getbbox() or (0, 0, 0, 0)
+    return 0 < right - left < 1180
 
 
 def diff_bbox(frame, ref):
-    """Bounding box [x,y,w,h] of pixels that differ between two frames, or None."""
+    """Painted bounds of a window grab (or change between two window grabs)."""
     from PIL import ImageChops
-    box = ImageChops.difference(to_image(frame), to_image(ref)).getbbox()
+    delta = ImageChops.difference(frame, ref)
+    box = delta.point(lambda value: 0 if value <= 3 else value).getbbox(alpha_only=False)
     return None if box is None else [box[0], box[1], box[2] - box[0], box[3] - box[1]]
 
 
@@ -217,7 +306,7 @@ class Runner:
     def __init__(self, g, args, plan, out):
         self.g, self.args, self.plan, self.out = g, args, plan, out
         self.ev, self.dispatch, self.app, self.base = g['ev'], g['dispatch'], g['app'], g['base']
-        self.grab = Grabber()
+        self.grab = g['P9A_GRABBER']
         self.meta, self.frames_log = {}, {}
         self.reference = None
         self.fixture_ms = plan.get('fixtureMs', int(time.time() * 1000))
@@ -231,7 +320,7 @@ class Runner:
         for _ in range(tries):
             time.sleep(step)
             cur = self.grab.grab()
-            if cur[3] == prev[3]:
+            if cur == prev:
                 return cur, True
             prev = cur
         return prev, False
@@ -287,7 +376,7 @@ class Runner:
         if any(s['id'] not in ('settings', 'layout-editor', 'schemes') for s in self.plan['states']):
             self.inject()
         frame, _ = self.settle(1.5)
-        self.reference = self.g['P9A_BLANK']
+        self.reference = self.grab.blank
         self.idle_frame = frame
         if args.probe:
             self.open_view(args.probe_view)
@@ -295,8 +384,7 @@ class Runner:
             save_png(frame, out / 'probe.png')
             print('PROBE', json.dumps(self.ev(args.probe)), 'bbox', diff_bbox(frame, self.reference), flush=True)
             return
-        self.origin = (0, 0)
-        self.locate_origin()
+        self.origin = self.grab.window_geometry(self.grab.window)[:2]
         measurements = {'scheme': self.plan['scheme'], 'xvfb': f'{CANVAS[0]}x{CANVAS[1]}', 'host': 'Xvfb software rendering'}
         states = self.plan.get('states', [])
         wanted = [s for s in states if not args.only or s['id'] in args.only]
@@ -325,11 +413,6 @@ class Runner:
         (out / 'measurements.json').write_text(json.dumps(measurements, indent=1))
         bad = [k for k, v in self.meta.items() if 'error' in v]
         log('captured', len(self.meta) - len(bad), 'states;', 'errors:', bad or 'none', '->', out)
-
-    def locate_origin(self):
-        r = self.ev(SETTLE_JS)
-        self.origin = (0, 0)
-        self.origin_note = r
 
     def verify_isolation(self):
         """Fail closed: the app must be on OUR data dir and OUR settings, never the user's."""
@@ -377,7 +460,7 @@ class Runner:
     # -- helpers for recipes -----------------------------------------------------------------------------
     def island_rect(self):
         r = self.ev(SETTLE_JS)
-        return None if not r else [round(r['x']), round(r['y']), round(r['w']), round(r['h'])]
+        return None if not r else [round(r['x'] + self.origin[0]), round(r['y'] + self.origin[1]), round(r['w']), round(r['h'])]
 
     def key(self, key, ctrl=False):
         return self.ev('(()=>{const o={key:%s,ctrlKey:%s,bubbles:true,cancelable:true};window.dispatchEvent(new KeyboardEvent("keydown",o));return true})()' % (esc(key), 'true' if ctrl else 'false'))
@@ -522,26 +605,65 @@ class Runner:
 
     # -- morph: open/close frames at nominal times --------------------------------------------------------
     def morph_frames(self, direction):
-        """Frames at NOMINAL_MS after the intent returned. Timing is from time.perf_counter(), recorded per frame."""
+        """Sample X11 at nominal offsets from the webview's morph start, not IPC dispatch."""
         if direction == 'open':
             self.open_view('terminal')
             self.settle(1.2)
-            self.reset_to_pill()
+            start, _ = self.reset_to_pill()
+            expected = 'still'
         else:
+            # In the isolated X11 reference, reopening immediately after the
+            # preceding morph can leave only the terminal cursor painted.
+            self.reset_to_pill()
             self.open_view('terminal')
-            self.settle(1.2)
-            if diff_bbox(self.grab.grab(), self.reference) is None:
-                raise RuntimeError('close morph: island not visible before the collapse intent; refusing to label frames')
-        self.ev('(()=>{window.__ft=[];let l=performance.now();const f=t=>{window.__ft.push(t-l);l=t;if(window.__ft.length<400)requestAnimationFrame(f)};requestAnimationFrame(f);return true})()')
-        t0 = time.perf_counter()
-        self.dispatch({'type': 'pin'} if direction == 'open' else {'type': 'collapse'})
-        out = {}
-        for ms in NOMINAL_MS:
+            start, _ = self.settle(1.2)
+            expected = 'large'
+        panel, painted = self.island_rect(), self.view_bbox(start)
+        state = self.shell_state()
+        if (not state or state[0] != expected or not panel or not painted
+                or painted[2] < panel[2] * .8 or painted[3] < panel[3] * .8):
+            raise RuntimeError(f'{direction} morph: invalid start pose: state={state}, panel={panel}, painted={painted}')
+        intent = {'type': 'pin' if direction == 'open' else 'collapse'}
+        # Resolve the epoch from the mutation itself in the same eval that
+        # dispatches the action. Waiting for IPC completion first can miss
+        # several frames (especially when X11 is changing its input region).
+        epoch = self.ev('''new Promise((resolve,reject)=>{
+            const root=document.querySelector('.island');
+            window.__ft=[];
+            const observer=new MutationObserver(()=>{
+                if(root.dataset.morphing!=='true')return;
+                observer.disconnect();
+                clearTimeout(timeout);
+                let last=performance.now();
+                resolve(performance.timeOrigin+last);
+                const frame=t=>{window.__ft.push(t-last);last=t;if(window.__ft.length<400)requestAnimationFrame(frame)};
+                requestAnimationFrame(frame);
+            });
+            observer.observe(root,{attributes:true,attributeFilter:['data-morphing']});
+            const timeout=setTimeout(()=>{observer.disconnect();reject(new Error('no observed morph start'))},1500);
+            window.__TAURI_INTERNALS__.invoke('island_dispatch',{intent:%s}).catch(reject);
+        })''' % esc(intent))
+        # The zero sample is the verified start pose. By the time the observer's
+        # acknowledgement makes it back across IPC the first animation frame
+        # might already be on screen.
+        out = {0: (start, 0.0)}
+        t0 = time.perf_counter() - (time.time() - epoch / 1000)
+        for ms in NOMINAL_MS[1:]:
             delay = t0 + ms / 1000 - time.perf_counter()
             if delay > 0:
                 time.sleep(delay)  # one timed frame deadline, not polling
+            grab_start = time.perf_counter()
             fr = self.grab.grab()
-            out[ms] = (fr, round((time.perf_counter() - t0) * 1000, 1))
+            sample_time = (grab_start + time.perf_counter()) / 2
+            # Focus hand-back can leave the full GTK backing tile opaque black.
+            # If it does, take the first valid paint within 65 ms of the
+            # deadline and preserve its true timestamp. Do not substitute an
+            # endpoint or silently compare an opaque tile.
+            while not valid_morph_frame(fr) and time.perf_counter() < t0 + (ms + 65) / 1000:
+                grab_start = time.perf_counter()
+                fr = self.grab.grab()
+                sample_time = (grab_start + time.perf_counter()) / 2
+            out[ms] = (fr, round((sample_time - t0) * 1000, 1))
         ft = self.ev('window.__ft') or []
         return out, ft
 
@@ -554,11 +676,11 @@ class Runner:
             for ms, (fr, actual) in frames.items():
                 name = f'{direction}-{ms:03d}'
                 save_png(fr, self.out / f'{name}.png')
-                info[name] = {'nominal_ms': ms, 'actual_ms': actual, 'bbox': diff_bbox(fr, self.reference), 'png': f'{name}.png'}
-                if info[name]['bbox'] is None:
-                    info[name]['blank'] = True      # genuinely empty canvas at this instant (window remap during collapse), not a failed grab
+                valid = valid_morph_frame(fr)
+                info[name] = {'nominal_ms': ms, 'actual_ms': actual, 'bbox': diff_bbox(fr, self.reference) if valid else None,
+                              'png': f'{name}.png', 'blank': not valid}
             self.settle(0.5)
-        self.meta[sid] = {'frames': sorted(info), 'bbox': info['open-600']['bbox'], 'note': 'open-/close- PNGs; timing = grab time since intent returned'}
+        self.meta[sid] = {'frames': sorted(info), 'bbox': info['open-600']['bbox'], 'note': 'open-/close- PNGs; timing = grab time since observed webview morph start'}
         self.meta.update({k: {'bbox': v['bbox'], 'png': v['png'], 'nominal_ms': v['nominal_ms'], 'actual_ms': v['actual_ms'],
                               'morph': True, **({'blank': True} if v.get('blank') else {})} for k, v in info.items()})
         self.morph_ft = ft_stats(all_ft)
@@ -766,7 +888,7 @@ def main():
             def __exit__(self, *a):
                 return False
         scope['P9A_TMP'] = P9A_TMP
-        scope['P9A_BLANK'] = Grabber().grab()   # the empty private canvas, before the island exists
+        scope['P9A_GRABBER'] = Grabber()  # redirect before the island maps
         try:
             exec(compile(src, str(skill), 'exec'), scope)
         except SystemExit as e:

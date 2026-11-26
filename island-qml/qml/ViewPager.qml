@@ -84,25 +84,27 @@ Item {
     // IslandShell chrome: header (back/terminal icon + animated view title + spacer)
     ColumnLayout {
         anchors.fill: parent
-        spacing: 8
+        spacing: 0
 
         Item {
             id: titleRow
             Layout.fillWidth: true
-            Layout.preferredHeight: 36
-            // Under the native notch the title row shares the top clock strip cleanly
+            Layout.preferredHeight: Shell.has_native_pill ? 42 : 36
+            // The wrap is already inset 10 px on both sides (island.css).
             Layout.topMargin: Shell.has_native_pill ? -42 : 0
             z: 2
 
             RowLayout {
                 anchors.fill: parent
-                anchors.leftMargin: Shell.has_native_pill ? 10 : 12
-                anchors.rightMargin: Shell.has_native_pill ? 58 : 12
+                anchors.leftMargin: Shell.has_native_pill ? 10 : 0
+                anchors.rightMargin: Shell.has_native_pill ? 58 : 4
                 spacing: 8
 
                 MouseArea {
+                    id: homeButton
                     Layout.preferredWidth: 28
                     Layout.preferredHeight: 28
+                    hoverEnabled: true
                     cursorShape: Shell.is_home ? Qt.ArrowCursor : Qt.PointingHandCursor
                     onClicked: {
                         if (!Shell.is_home) {
@@ -112,14 +114,14 @@ Item {
 
                     Rectangle {
                         anchors.fill: parent
-                        radius: 8
-                        color: parent.containsMouse && !Shell.is_home ? Theme.v_hover : "transparent"
+                        radius: 6
+                        color: homeButton.containsMouse ? Theme.v_hover : "transparent"
 
                         IslandIcon {
                             anchors.centerIn: parent
                             name: Shell.is_home ? "terminal" : "back"
-                            size: 16
-                            tintColor: Theme.text
+                            size: 15 // controls.css:36–37
+                            tintColor: homeButton.containsMouse ? Theme.text : Theme.text_secondary
                         }
                     }
                 }
@@ -157,6 +159,33 @@ Item {
 
                 Item { Layout.fillWidth: true }
 
+                // Launcher.tsx:86–92: edit mode starts from the title bar.
+                Rectangle {
+                    visible: Shell.view === "launcher" && !!root.viewData && !root.viewData.launcher.editing
+                    Layout.preferredWidth: editLabel.implicitWidth + 26
+                    Layout.preferredHeight: 26
+                    radius: 6
+                    color: editMouse.containsMouse ? Theme.v_hover : Theme.v_fill_hi
+                    Accessible.role: Accessible.Button
+                    Accessible.name: "Edit apps"
+                    Accessible.onPressAction: root.viewData?.op("launcher_command", { type: "begin" })
+
+                    Text {
+                        id: editLabel
+                        anchors.centerIn: parent
+                        text: "Edit"
+                        font.family: Theme.font_family
+                        font.pixelSize: 13
+                        color: Theme.text
+                    }
+                    MouseArea {
+                        id: editMouse
+                        anchors.fill: parent
+                        cursorShape: Qt.PointingHandCursor
+                        hoverEnabled: true
+                        onClicked: root.viewData?.op("launcher_command", { type: "begin" })
+                    }
+                }
                 VoiceControls {
                     active: Shell.view === "terminal" && Shell.mode === "large"
                     anchorRoot: root
@@ -210,6 +239,10 @@ Item {
                 viewName: "terminal"
                 pinActive: String(Backend.test_mode).indexOf("p5-") === 0
                 visible: Shell.view === "terminal" && Shell.mode === "large"
+                // island.css: padding inside the terminal pane, in addition to the wrap.
+                anchors.leftMargin: 6
+                anchors.rightMargin: 6
+                anchors.bottomMargin: 8
                 sourceComponent: Component {
                     TerminalView {}
                 }
@@ -256,11 +289,11 @@ Item {
                 }
             }
 
-            // Content card skeleton for active view (real views arrive in P5-P10)
+            // Fallback only for unknown pages; known pages already own this pane.
             Loader {
                 id: paneCardLoader
                 anchors.fill: parent
-                active: Shell.mode !== "still" && !["terminal", "settings", "calendar", "quickInfo", "monitor", "updates", "ai", "agents"].includes(Shell.view)
+                active: Shell.mode !== "still" && !root.allViews.includes(Shell.view)
                 visible: active
                 sourceComponent: Component {
                     Rectangle {

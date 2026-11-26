@@ -2,6 +2,7 @@
 """Run the isolated Monolith parity captures, or compare saved captures (Pillow + NumPy)."""
 import argparse
 import json
+import os
 from pathlib import Path
 import re
 import subprocess
@@ -47,6 +48,11 @@ def dump(path, data):
     path.write_text(json.dumps(data, indent=2, allow_nan=False) + '\n')
 
 
+def saved_backdrop(base):
+    plan = base / 'plan.json'
+    return read(plan).get('backdrop', '#000000') if plan.exists() else '#000000'
+
+
 def capture(app, binary, out, plan, idle=5):
     out.mkdir(parents=True, exist_ok=True)
     for stale in ('meta.json', 'measurements.json', 'fixture-readback.json'):
@@ -55,8 +61,12 @@ def capture(app, binary, out, plan, idle=5):
             '--out', str(out), '--plan', str(plan)]
     if app == 'tauri':
         args += ['--idle-seconds', str(idle)]
+    elif os.environ.get('MONOLITH_SCRATCH'):
+        args += ['--scratch', os.environ['MONOLITH_SCRATCH']]
     result = subprocess.run(args, timeout=310)
     subprocess.run(['findmnt', '/run/user/1000/doc'], check=True)
+    if not (out / 'meta.json').is_file():
+        raise RuntimeError(f'{app} capture produced no metadata (rc={result.returncode}); see {out}')
     meta = read(out / 'meta.json')
     if not (out / 'fixture-readback.json').is_file():
         raise RuntimeError(f'{app} did not verify the scratch settings/layout: {out}')
@@ -65,17 +75,22 @@ def capture(app, binary, out, plan, idle=5):
     return meta
 
 
-def rgb(path):
+def rgb(path, backdrop='#000000'):
     im = Image.open(path).convert('RGBA')
     # QML's window is narrower than its private output. Keep output-centred
     # coordinates; do not rescale or independently centre the island crops.
-    canvas = Image.new('RGBA', SIZE, (0, 0, 0, 255))
+    canvas = Image.new('RGBA', SIZE, backdrop)
     canvas.alpha_composite(im, ((SIZE[0] - im.width) // 2, 0))
     return np.asarray(canvas.convert('RGB'))
 
 
-def box(image):
-    yy, xx = np.nonzero(np.any(image > 7, axis=2))
+def ink_pixels(image, backdrop):
+    rgb = np.array([int(backdrop[i:i+2], 16) for i in (1, 3, 5)])
+    return np.any(np.abs(image.astype(np.int16) - rgb) > 7, axis=2)
+
+
+def box(image, backdrop='#000000'):
+    yy, xx = np.nonzero(ink_pixels(image, backdrop))
     if not len(xx):
         return None
     return [int(xx.min()), int(yy.min()), int(xx.max()) + 1, int(yy.max()) + 1]
@@ -87,9 +102,9 @@ def union(a, b):
     return [min(a[0], b[0]), min(a[1], b[1]), max(a[2], b[2]), max(a[3], b[3])]
 
 
-def compare(left, right):
-    a, b = rgb(left), rgb(right)
-    abox, bbox = box(a), box(b)
+def compare(left, right, backdrop='#000000'):
+    a, b = rgb(left, backdrop), rgb(right, backdrop)
+    abox, bbox = box(a, backdrop), box(b, backdrop)
     x, y, r, t = union(abox, bbox)
     a, b = a[y:t, x:r], b[y:t, x:r]
     d = np.abs(a.astype(np.int16) - b)
@@ -123,6 +138,7 @@ def report(out, groups, skins, names=('Tauri', 'QML')):
     rows, sizes = [], {}
     for skin in skins:
         base = out / skin
+        backdrop = saved_backdrop(base)
         dirs = [base / 'tauri', base / 'qml']
         ma, mb = [read(d / 'meta.json') for d in dirs]
         sizes[skin] = {name: read(d / 'measurements.json') for name, d in zip(names, dirs)}
@@ -141,13 +157,13 @@ def report(out, groups, skins, names=('Tauri', 'QML')):
                         row['unverified'] = '; '.join(f'{n}: {m.get("error", "missing image")}' for n, p, m in zip(names, paths, metas)
                                                       if 'error' in m or not p.is_file())
                         continue
-                    metric, a, b, d = compare(*paths)
+                    metric, a, b, d = compare(*paths, backdrop=backdrop)
                     if any(m.get('blank') for m in metas) or not metric['bbox_left'] or not metric['bbox_right']:
-                        row.update(status='EXCLUDED', unverified='blank canvas at grab time')
+                        row.update(status='EXCLUDED', unverified='empty or opaque X11 backing tile at grab time')
                         continue
                     xa, ya, xb, yb = metric['bbox_left']
                     ox, oy, *_ = metric['roi']
-                    ink = np.max(a[ya-oy:yb-oy, xa-ox:xb-ox], axis=2) > 7
+                    ink = ink_pixels(a[ya-oy:yb-oy, xa-ox:xb-ox], backdrop)
                     panel = metas[0].get('bbox')
                     if (ink.mean() < .28 or
                             (key in ('monitor', 'quickInfo') and panel and panel[2] > 2 * (xb - xa))):
@@ -174,7 +190,8 @@ def report(out, groups, skins, names=('Tauri', 'QML')):
     rows.sort(key=lambda r: (r['group'], {'COMPARED': 0, 'UNVERIFIED': 1, 'EXCLUDED': 2}[r['status']],
                              -r.get('mean_abs_rgb', -1), r['state'], r['skin']))
     dump(out / 'summary.json', {'schema': 1, 'threshold': THRESHOLD, 'rows': rows, 'measurements': sizes})
-    md = ['# Monolith P9 parity', '', 'Unscaled RGB comparisons on black, centred on the output.',
+    md = ['# Monolith P9 parity', '', 'Unscaled RGB comparisons, centred on the output.',
+          'Backdrops: ' + ', '.join(f'{skin}: {saved_backdrop(out / skin)}' for skin in skins) + '.',
           'ROI = union of visible pixels; bbox = [left, top, right, bottom), in output pixels.',
           f'MAE is on 0–255 RGB; threshold uses max channel > {THRESHOLD}. Diff image amplified 4×.',
           'Null baseline offset means there was no verified like-for-like text run.', '',
@@ -296,16 +313,41 @@ def contact(out, groups):
                 path = out / skin / 'qml' / f'{sid}.png'
                 draw.text((x + 5, y + 4), f'{sid} • {"default" if j == 0 else "Latte"}', fill='white')
                 if path.exists():
-                    a = rgb(path)
-                    l, t, r, b = box(a) or [0, 0, *SIZE]
+                    backdrop = saved_backdrop(out / skin)
+                    a = rgb(path, backdrop)
+                    l, t, r, b = box(a, backdrop) or [0, 0, *SIZE]
                     im = Image.fromarray(a[t:b, l:r]); im.thumbnail((w - 10, h - 25))
                     image.paste(im, (x + (w - im.width) // 2, y + 23))
         image.save(out / f'contact-{name}.png')
 
 
-def write_plan(path, skin, groups, states=None, measure=True):
+def contact_pairs(out, groups, rows):
+    """Tauri/QML pairs for each skin, preserving the same output origin per pair."""
+    indexed = {(r['group'], r['state'], r['skin']): r for r in rows}
+    w, h = 460, 208
+    for group in groups:
+        states = [key for sid in GROUPS[group] for key in (
+            [f'{d}-{t:03d}' for d in ('open', 'close') for t in TIMES] if sid == 'morph' else [sid])]
+        sheet = Image.new('RGB', (2 * w, h * len(states)), '#24252a')
+        draw = ImageDraw.Draw(sheet)
+        for i, state in enumerate(states):
+            for j, skin in enumerate(SKINS):
+                x, y = j * w, i * h
+                row = indexed[group, state, skin]
+                draw.text((x + 5, y + 4), f'{state} / {skin} / {row["status"]}', fill='white')
+                if 'pair' in row:
+                    with Image.open(out / row['pair']) as im:
+                        im.thumbnail((w - 10, h - 25))
+                        sheet.paste(im, (x + (w - im.width) // 2, y + 23))
+                else:
+                    draw.text((x + 5, y + 30), row.get('unverified', '')[:70], fill='white')
+        sheet.save(out / f'contact-pairs-{group}.png')
+
+
+def write_plan(path, skin, groups, states=None, measure=True, backdrop='#000000'):
     ids = states or [sid for g in groups for sid in GROUPS[g]]
     dump(path, {'scheme': skin, 'width': 760, 'height': 640,
+                'backdrop': backdrop,
                 'fixtureMs': int(time.time() * 1000),
                 'measure': {'idleSec': 5} if measure else False,
                 'states': [{'id': sid, 'view': ALIASES.get(sid, sid)} for sid in ids]})
@@ -318,6 +360,8 @@ def main():
     p.add_argument('--qml-bin', type=lambda p: Path(p).resolve(), default=ROOT / 'island-qml/target/release/monolith-qml-island')
     p.add_argument('--tauri-bin', type=lambda p: Path(p).resolve(), default=ROOT / 'island-tauri/src-tauri/target/release/hermes-island')
     p.add_argument('--baseline-qml', type=lambda p: Path(p).resolve(), help='same capture-instrumented binary with the light fix reverted')
+    p.add_argument('--latte-backdrop', choices=['black', 'grey'], default='black',
+                   help='compare Latte on black or a shared light-grey (#d6d7dc) backdrop')
     p.add_argument('--compare-only', action='store_true', help='recompute reports from existing captures')
     p.add_argument('--self-test', action='store_true', help='independent repeat captures, each renderer compared against itself')
     p.add_argument('--check-light', type=lambda p: Path(p).resolve(), help='check a Latte Settings capture in an output directory')
@@ -350,8 +394,15 @@ def main():
         base = out / skin
         base.mkdir(exist_ok=True)
         plan = base / 'plan.json'
-        write_plan(plan, skin, groups)
-        capture('tauri', args.tauri_bin, base / 'tauri', plan)
+        backdrop = '#d6d7dc' if skin == 'catppuccin-latte' and args.latte_backdrop == 'grey' else '#000000'
+        write_plan(plan, skin, groups, backdrop=backdrop)
+        tauri_meta = capture('tauri', args.tauri_bin, base / 'tauri', plan)
+        if 'S' in groups:
+            data = read(plan)
+            data['morphTimes'] = {direction: {str(ms): m['actual_ms'] for ms in TIMES
+                if (m := tauri_meta.get(f'{direction}-{ms:03d}', {})).get('actual_ms') is not None}
+                for direction in ('open', 'close')}
+            dump(plan, data)
         capture('qml', args.qml_bin, base / 'qml', plan)
         fixture_a, fixture_b = (read(base / app / 'fixture-readback.json') for app in ('tauri', 'qml'))
         if fixture_a != fixture_b:
@@ -359,10 +410,11 @@ def main():
         if args.baseline_qml:
             before = out / 'before' / skin
             before.mkdir(parents=True, exist_ok=True)
-            write_plan(before / 'plan.json', skin, groups, measure=False)
+            dump(before / 'plan.json', {**read(plan), 'measure': False})
             capture('qml', args.baseline_qml, before / 'qml', before / 'plan.json')
-    report(out, groups, SKINS)
+    rows = report(out, groups, SKINS)
     contact(out, groups)
+    contact_pairs(out, groups, rows)
     if (out / 'before').is_dir():
         contrast_report(out / 'before', out, out)
 

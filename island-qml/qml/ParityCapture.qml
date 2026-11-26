@@ -16,7 +16,7 @@ import com.monolith.island 1.0
 Item {
     id: driver
 
-    required property Item surface
+    required property IslandSurface surface
     required property var noticeController
     required property var win
 
@@ -66,10 +66,13 @@ Item {
         refreshRefs();
         if (!plan.fixture)
             return;
+        const agentRuns = byName("agentRunsView");
         for (const e of plan.fixture.events) {
             viewData.applyEvent(e.event, e.payload);
             if (e.event === "updates-changed" && updates)
                 updates.apply(e.payload);
+            if (e.event === "agents-changed" && agentRuns)
+                agentRuns.apply(e.payload);
         }
         const pull = plan.fixture.pull;
         if (monitor) {
@@ -596,7 +599,10 @@ Item {
             if (row === "") {
                 driver.inject();
             } else if (driver.settingsView) {
-                driver.settingsView.jumpToSetting(row);
+                if (typeof driver.settingsView.scrollToSetting === "function")
+                    driver.settingsView.scrollToSetting(row, false);
+                else
+                    driver.settingsView.jumpToSetting(row); // compatibility until lane BC lands
             } else {
                 restart();
             }
@@ -608,6 +614,7 @@ Item {
         id: morphTask
         property string kind: "open"
         property int waited: 0
+        property var startFrame: null
         property var out: ({ open: {}, close: {} })
         function begin() {
             kind = "open";
@@ -625,6 +632,7 @@ Item {
         function restart() {
             n = 0;
             issued = false;
+            driver.surface.captureMorphMs = -1;
             driver.win.parityManual = true;
             if (morphTask.kind === "open") {
                 resetOnce();
@@ -642,12 +650,19 @@ Item {
         }
         onTriggered: {
             n += 1;
-            Shell.step(0.016);
             const open = morphTask.kind === "open";
             if (!issued) {
+                Shell.step(0.016);
                 // wait for the start state to settle, then fire the action
                 const settled = open ? (Shell.mode === "still" && !Shell.animating) : (Shell.mode === "large" && !Shell.animating);
                 if (settled && n > 6) {
+                    const name = (open ? "open" : "close") + "-000.png";
+                    morphTask.startFrame = {
+                        file: Shell.grab_window_png(driver.outPath(name)) ? name : null,
+                        actualMs: 0, mode: Shell.mode, view: Shell.view,
+                        panel: [Math.round(Shell.panel_x), Math.round(Shell.panel_y), Math.round(Shell.panel_w), Math.round(Shell.panel_h)],
+                        animating: false
+                    };
                     issued = true;
                     n = 0;
                     if (open)
@@ -680,12 +695,18 @@ Item {
         const kind = morphTask.kind;
         const stepS = 0.005;
         let elapsedMs = 0;
-        const files = {};
-        for (const target of morphTimes) {
-            while (elapsedMs < target) {
+        const files = { "0": morphTask.startFrame };
+        const referenceTimes = driver.plan.morphTimes?.[kind] || ({});
+        const ordered = morphTimes.filter(target => target > 0).map(target => ({ target: target,
+            ms: Math.max(0, Math.round((referenceTimes[String(target)] ?? target) / 5) * 5) }));
+        ordered.sort((a, b) => a.ms - b.ms);
+        for (const sample of ordered) {
+            const target = sample.target;
+            while (elapsedMs < sample.ms) {
                 Shell.step(stepS);
                 elapsedMs += 5;
             }
+            driver.surface.captureMorphMs = elapsedMs;
             const name = kind + "-" + ("000" + target).slice(-3) + ".png";
             const ok = Shell.grab_window_png(outPath(name));
             files[String(target)] = {
@@ -695,6 +716,7 @@ Item {
             };
         }
         morphTask.out[kind] = files;
+        driver.surface.captureMorphMs = -1;
         // run it out so the next phase starts settled
         for (let i = 0; i < 600 && Shell.animating; ++i)
             Shell.step(0.016);

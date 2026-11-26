@@ -24,6 +24,24 @@ pub const MIN_FIT_HEIGHT: f64 = 80.0;
 pub const SWIPE_SLOP: f64 = 10.0;
 pub const FLICK_VELOCITY: f64 = 0.3;
 
+// Complement of cubic-bezier(.23, 1, .32, 1), from motion-profile.ts.
+fn remaining_ease_out(t: f64) -> f64 {
+    if t <= 0.0 || t >= 1.0 {
+        return 1.0 - t.clamp(0.0, 1.0);
+    }
+    let (mut lo, mut hi) = (0.0, 1.0);
+    for _ in 0..16 {
+        let p = (lo + hi) * 0.5;
+        let q = 1.0 - p;
+        if 3.0 * q * q * p * 0.23 + 3.0 * q * p * p * 0.32 + p * p * p < t {
+            lo = p;
+        } else {
+            hi = p;
+        }
+    }
+    (1.0_f64 - (lo + hi) * 0.5).powi(3)
+}
+
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct RectF {
     pub x: f64,
@@ -684,6 +702,8 @@ pub struct ShellAnimator {
     side_progress: f64,
     side_spring: Spring1D,
     side_delay_left: f64,
+    side_withdraw_from: f64,
+    side_withdraw_elapsed: f64,
     side_interactive: bool,
     withdrawing: bool,
     previous_mode: IslandMode,
@@ -742,6 +762,8 @@ impl ShellAnimator {
             side_progress: 0.0,
             side_spring: Spring1D::new(0.0, SpringParams::side_emergence(100.0)),
             side_delay_left: 0.0,
+            side_withdraw_from: 0.0,
+            side_withdraw_elapsed: 0.0,
             side_interactive: false,
             withdrawing: false,
             previous_palette: false,
@@ -1062,7 +1084,8 @@ impl ShellAnimator {
             self.height_spring.params = SpringParams::axis_spring(cur_h, target_h, false, speed);
             self.height_spring.set_target(target_h);
             self.spring_delay_left = if withdrawing {
-                WITHDRAW_LEAD / (speed.clamp(50.0, 200.0) / 100.0)
+                // IslandSurface.tsx:158; this lead also pairs with the CSS delay.
+                WITHDRAW_LEAD
             } else {
                 0.0
             };
@@ -1074,6 +1097,10 @@ impl ShellAnimator {
                 self.side_delay_left = arrival_time(cur_w, cur_h, target_w, target_h, speed);
             } else {
                 self.side_delay_left = 0.0;
+                if withdrawing {
+                    self.side_withdraw_from = self.side_progress;
+                    self.side_withdraw_elapsed = 0.0;
+                }
                 self.side_interactive = false;
             }
             self.morph_active = (target_w - cur_w).abs() > 0.25
@@ -1104,13 +1131,12 @@ impl ShellAnimator {
             self.still_elapsed_ms += dt * 1000.0;
         }
 
-        let mut springs_moving = false;
-        if self.spring_delay_left > 0.0 {
-            self.spring_delay_left = (self.spring_delay_left - dt).max(0.0);
-            springs_moving = true;
-        } else if !self.settings.reduce_motion {
-            let w_moving = self.width_spring.step(dt);
-            let h_moving = self.height_spring.step(dt);
+        let spring_dt = (dt - self.spring_delay_left).max(0.0);
+        let mut springs_moving = self.spring_delay_left > 0.0;
+        self.spring_delay_left = (self.spring_delay_left - dt).max(0.0);
+        if spring_dt > 0.0 && !self.settings.reduce_motion {
+            let w_moving = self.width_spring.step(spring_dt);
+            let h_moving = self.height_spring.step(spring_dt);
             springs_moving = w_moving || h_moving;
         }
 
@@ -1131,9 +1157,10 @@ impl ShellAnimator {
         } else {
             self.side_interactive = false;
             if self.side_progress > 0.0 {
-                let speed = self.speed().clamp(50.0, 200.0) / 100.0;
-                let step = dt / (WITHDRAW_SECONDS / speed).max(0.01);
-                self.side_progress = (self.side_progress - step).max(0.0);
+                // SideControls.tsx:114: unscaled 110 ms with EASE_OUT.
+                self.side_withdraw_elapsed += dt;
+                let t = (self.side_withdraw_elapsed / WITHDRAW_SECONDS).min(1.0);
+                self.side_progress = self.side_withdraw_from * remaining_ease_out(t);
                 self.side_spring.value = self.side_progress;
                 self.side_spring.velocity = 0.0;
                 side_moving = self.side_progress > 0.0;
@@ -1509,6 +1536,14 @@ pub fn swipe_velocity_spring(velocity: f64, duration_s: f64) -> (Spring1D, f64) 
 mod tests {
     use super::*;
     use crate::core::contract::workspace::{LayoutButton, LayoutModel};
+
+    #[test]
+    fn side_withdrawal_uses_css_ease_out() {
+        assert_eq!(remaining_ease_out(0.0), 1.0);
+        assert!((remaining_ease_out(0.5) - 0.034).abs() < 0.005);
+        assert!(remaining_ease_out(0.75) < 0.005);
+        assert_eq!(remaining_ease_out(1.0), 0.0);
+    }
 
     fn test_layout() -> LayoutChanged {
         LayoutChanged {

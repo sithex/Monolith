@@ -20,6 +20,27 @@ from parity_fixture import SETTINGS, layout
 HERE = Path(__file__).resolve().parent
 
 
+def reveal_error(frames):
+    """Fit one frame epoch to both Tauri reveal curves at speed 125.
+
+    Island.tsx:154–158; WebKit applies effect easing before keyframe
+    offsets for native opacity. Framer's JS scale eases per segment.
+    """
+    wall = np.array([f['wall'] - frames[0]['wall'] for f in frames])
+    mask = wall <= 260
+    wall = wall[mask]
+    opacity = np.array([f['opacity'] for f in frames])[mask]
+    zoom = (np.array([f['contentScale'] for f in frames])[mask] - .94) / .06
+    assert len(wall) >= 8, 'not enough rendered opening samples'
+    u = np.linspace(0., 1., 1001)
+    x = 3 * (1-u)**2 * u * .23 + 3 * (1-u) * u**2 * .32 + u**3
+    y = 1 - (1-u)**3
+    elapsed = (wall[None, :] - np.arange(-32, 33)[:, None]) / 240
+    expected_opacity = np.maximum(0, (np.interp(elapsed, x, y) - .25) / .75)
+    expected_zoom = np.interp((elapsed - .25) / .75, x, y)
+    return float(np.sqrt(np.min(np.mean((opacity-expected_opacity)**2 + (zoom-expected_zoom)**2, axis=1) / 2)))
+
+
 def screensaver():
     from gi.repository import Gio, GLib
     bus = Gio.bus_get_sync(Gio.BusType.SESSION, None)
@@ -175,13 +196,15 @@ def main():
         y, x = np.where(np.max(abs(crop[:, :, :3] - bg), axis=2) > 70)
         offset = [l + (int(x.min()) + int(x.max()) + 1) / 2 - cx,
                   t + (int(y.min()) + int(y.max()) + 1) / 2 - cy]
+        reveal_rmse = reveal_error(frames)
         report = dict(firstChangedMs=changed['wall'] - click_ms, inkOffsetPx=offset,
+                      revealRmse=round(reveal_rmse, 4), revealMatches=reveal_rmse <= .075,
                       caffeine=lit and unlit and inhibited and released,
                       iconFeedback=hover and press and any(abs(r['pose'][2]) > 5 for r in feedback),
                       frames=frames, feedback=feedback)
         (out / 'report.json').write_text(json.dumps(report, indent=2))
         print({k: v for k, v in report.items() if k not in ('frames', 'feedback')}, flush=True)
-        return 0 if max(map(abs, offset)) <= .5 and report['caffeine'] and report['iconFeedback'] else 1
+        return 0 if max(map(abs, offset)) <= .5 and all(report[k] for k in ('caffeine', 'iconFeedback', 'revealMatches')) else 1
     finally:
         for process in reversed(procs):
             if process.poll() is None:

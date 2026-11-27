@@ -1,6 +1,5 @@
 pragma ComponentBehavior: Bound
 import QtQuick
-pragma ComponentBehavior: Bound
 import QtQuick.Layouts
 import com.monolith.island 1.0
 import "P8LiveFormat.js" as F

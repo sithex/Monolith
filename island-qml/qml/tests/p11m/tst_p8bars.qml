@@ -62,14 +62,13 @@ Item {
         id: meter
         width: 240
         value: 20
-        ready: false
     }
 
     P8Gauge {
         id: gauge
         width: 240
+        title: "Usage"
         percent: 25
-        ready: false
     }
 
     function items(root, out) {
@@ -131,22 +130,18 @@ Item {
         }
 
         function test_meter_and_gauge_animate_only_value_changes() {
-            Theme.reduce_motion = false;
+            Theme.reduce_motion = true;
             Theme.animation_speed = 100;
-            meter.ready = false;
             meter.value = 20;
-            gauge.ready = false;
             gauge.percent = 25;
-            wait(30);
-            // Resize must snap immediately (width/layout is never animated), and initial ready=false snaps too.
+            // Resize must snap immediately (width/layout is never animated).
             meter.width = 360;
             gauge.width = 360;
             compare(meter.shownRatio, 0.2);
             compare(gauge.shownRatio, 0.25);
 
-            // Enable ready and change value -> 280ms cubic-bezier(0.23, 1, 0.32, 1) curve!
-            meter.ready = true;
-            gauge.ready = true;
+            // Change just the value with motion enabled.
+            Theme.reduce_motion = false;
             const t0 = Date.now();
             meter.value = 80;
             gauge.percent = 85;

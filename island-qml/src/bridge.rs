@@ -129,13 +129,17 @@ pub fn apply_region_via_qt(
     if !qt_running() {
         return Ok(());
     }
+    let input_flat = flatten_rect_list(input_logical);
+    let blur_flat = flatten_rect_list(blur_logical);
+    if qobject::is_qt_gui_thread() {
+        qobject::apply_mask_and_blur(&input_flat, &blur_flat);
+        return Ok(());
+    }
     let qt = QT_THREAD
         .lock()
         .map_err(|_| IslandError::internal("qt thread slot poisoned"))?
         .clone()
         .ok_or_else(|| IslandError::unavailable("Qt GUI thread not initialized"))?;
-    let input_flat = flatten_rect_list(input_logical);
-    let blur_flat = flatten_rect_list(blur_logical);
     let (tx, rx) = std::sync::mpsc::channel();
     qt.queue(move |_| {
         qobject::apply_mask_and_blur(&input_flat, &blur_flat);
@@ -241,7 +245,32 @@ pub fn on_window_pointer_left() {
     }
 }
 
+fn apply_geometry_sync(host: &Arc<AppHost>, rep: &GeometryReport) {
+    let Ok(mut ctl) = host.region.lock() else {
+        return;
+    };
+    let current = host.actor.handle.state();
+    if rep.state_rev != current.rev || rep.mode != current.mode {
+        return;
+    }
+    match ctl.report(rep) {
+        Ok(ack) => {
+            drop(ctl);
+            if ack.applied {
+                host.nudge_native();
+            }
+        }
+        Err(error) => {
+            tracing::warn!(%error, "synchronous region report failed");
+        }
+    }
+}
+
 fn schedule_geometry_drain(host: Arc<AppHost>, report: GeometryReport) {
+    if qt_running() && qobject::is_qt_gui_thread() {
+        apply_geometry_sync(&host, &report);
+        return;
+    }
     if let Ok(mut pending) = PENDING_GEOMETRY.lock() {
         *pending = Some(report);
     }
@@ -289,6 +318,7 @@ pub mod qobject {
     unsafe extern "C++" {
         include!("qt_app.h");
         pub fn create_qapplication() -> bool;
+        pub fn is_qt_gui_thread() -> bool;
         pub fn exec_qapplication() -> i32;
         pub fn exit_qapplication(code: i32);
         pub fn destroy_qapplication();
@@ -847,10 +877,12 @@ fn sync_theme_properties(
             "h24"
         },
     ));
-    let clock_col = if settings.panel_clock_color.trim().is_empty() {
-        eff.surface.as_str()
-    } else {
+    let clock_col = if is_hex(&settings.panel_clock_color) {
         settings.panel_clock_color.as_str()
+    } else if is_hex(&settings.background) {
+        settings.background.as_str()
+    } else {
+        eff.surface.as_str()
     };
     theme
         .as_mut()
@@ -858,10 +890,10 @@ fn sync_theme_properties(
     theme
         .as_mut()
         .set_notch_border_enabled(settings.notch_border_enabled);
-    let nbc = if settings.notch_border_color.trim().is_empty() {
-        eff.accent.as_str()
-    } else {
+    let nbc = if is_hex(&settings.notch_border_color) {
         settings.notch_border_color.as_str()
+    } else {
+        eff.accent.as_str()
     };
     theme.as_mut().set_notch_border_color(QString::from(nbc));
     theme
@@ -870,6 +902,40 @@ fn sync_theme_properties(
     theme
         .as_mut()
         .set_notch_border_width(settings.notch_border_width);
+
+    // Sync NotchScheme onto AppHost so native_host status.json / panel_style_script
+    // publish appearanceReady: true (skin or resolved scheme palette), never Pending.
+    if let Some(host) = INSTALLED_HOST.get() {
+        let next_scheme = match &resolved.scheme_roles {
+            Some(roles) => crate::core::services::palette::NotchScheme::Palette(Box::new(
+                crate::core::contract::palette::Palette {
+                    name: resolved.wire_id.clone(),
+                    background: roles.background.clone(),
+                    accent: roles.accent.clone(),
+                    text: roles.text.clone(),
+                    primary: roles.primary.clone(),
+                    dim: roles.dim.clone(),
+                    border: roles.border.clone(),
+                    surface: roles.surface.clone(),
+                    error: roles.error.clone(),
+                },
+            )),
+            None => crate::core::services::palette::NotchScheme::Skin,
+        };
+        let scheme_changed = if let Ok(mut slot) = host.services.scheme_palette.lock() {
+            if *slot != next_scheme {
+                *slot = next_scheme;
+                true
+            } else {
+                false
+            }
+        } else {
+            false
+        };
+        if scheme_changed {
+            host.nudge_native();
+        }
+    }
 
     let companion_here = settings.companion_enabled
         && (settings.companion_monitor.is_empty() || settings.companion_monitor == native_output);

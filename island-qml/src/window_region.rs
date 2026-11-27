@@ -111,6 +111,19 @@ pub struct QtRegionController<B: RegionBackend> {
     pill_exclusion: Option<RoundedRect>,
 }
 
+fn inset_blur_rect(r: RoundedRect, inset: f64) -> RoundedRect {
+    if r.width <= inset * 2.0 + 2.0 || r.height <= inset * 2.0 + 2.0 {
+        return r;
+    }
+    RoundedRect {
+        x: r.x + inset,
+        y: r.y + inset,
+        width: r.width - inset * 2.0,
+        height: r.height - inset * 2.0,
+        radius: (r.radius - inset).max(0.0),
+    }
+}
+
 impl<B: RegionBackend> QtRegionController<B> {
     pub fn new(backend: B, native_pill: bool, pill_exclusion: Option<RoundedRect>) -> Self {
         Self {
@@ -186,8 +199,16 @@ impl<B: RegionBackend> QtRegionController<B> {
             });
         }
 
+        let blur_inset = 1.0 / report.scale.max(1.0);
+        let blur_rects: Vec<RoundedRect> = report
+            .rects
+            .iter()
+            .copied()
+            .map(|r| inset_blur_rect(r, blur_inset))
+            .collect();
         let measured = region_rows(&report.rects, report.mode, report.scale, false)?;
-        let collapsed = if self.native_pill && report.mode == IslandMode::Still {
+        let measured_blur = region_rows(&blur_rects, report.mode, report.scale, false)?;
+        let collapsed_input = if self.native_pill && report.mode == IslandMode::Still {
             Some(region_rows(
                 report.rects.get(1..).unwrap_or_default(),
                 report.mode,
@@ -197,23 +218,33 @@ impl<B: RegionBackend> QtRegionController<B> {
         } else {
             None
         };
-
-        let blur = if report.settled {
-            collapsed.clone().unwrap_or_else(|| measured.clone())
+        let collapsed_blur = if self.native_pill && report.mode == IslandMode::Still {
+            Some(region_rows(
+                blur_rects.get(1..).unwrap_or_default(),
+                report.mode,
+                report.scale,
+                false,
+            )?)
         } else {
-            measured
+            None
         };
 
-        let input = if let Some(cards) = collapsed {
+        let blur = if report.settled {
+            collapsed_blur.unwrap_or(measured_blur)
+        } else {
+            measured_blur
+        };
+
+        let input = if let Some(cards) = collapsed_input {
             if let Some(pill) = self.pill_exclusion {
                 subtract_rect(&cards, pill, report.scale)?
             } else {
                 cards
             }
         } else if let Some(pill) = self.pill_exclusion {
-            subtract_rect(&blur, pill, report.scale)?
+            subtract_rect(&measured, pill, report.scale)?
         } else {
-            blur.clone()
+            measured
         };
 
         let input_norm = normalize_rows(&input);

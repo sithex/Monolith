@@ -26,6 +26,7 @@
 #include <QRegion>
 #include <QScreen>
 #include <QString>
+#include <QSurfaceFormat>
 #include <QSystemTrayIcon>
 #include <QThread>
 #include <QTimer>
@@ -175,6 +176,10 @@ bool create_qapplication() {
     if (QCoreApplication::instance() != nullptr) {
         return true;
     }
+    QQuickWindow::setDefaultAlphaBuffer(true);
+    QSurfaceFormat fmt = QSurfaceFormat::defaultFormat();
+    fmt.setAlphaBufferSize(8);
+    QSurfaceFormat::setDefaultFormat(fmt);
     g_app = std::make_unique<QApplication>(g_argc, g_argv);
     if (!g_app) {
         return false;
@@ -219,6 +224,10 @@ bool set_clipboard_text(rust::Str text) {
     return true;
 }
 
+bool is_qt_gui_thread() {
+    return g_app && QThread::currentThread() == g_app->thread();
+}
+
 rust::String current_thread_id_str() {
     const QString s = QString::number(reinterpret_cast<quintptr>(QThread::currentThreadId()), 16);
     const QByteArray utf8 = s.toUtf8();
@@ -229,6 +238,7 @@ bool attach_root_window(QQmlApplicationEngine &engine) {
     const auto objs = engine.rootObjects();
     for (QObject *obj : objs) {
         if (auto *win = qobject_cast<QQuickWindow *>(obj)) {
+            win->setColor(Qt::transparent);
             g_window = win;
             g_observer = new WindowObserver(win);
             win->installEventFilter(g_observer);

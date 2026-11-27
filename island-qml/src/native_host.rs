@@ -29,8 +29,8 @@ use std::{
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 
-pub const OVERLAY_WIDTH: u32 = 1180;
-pub const OVERLAY_HEIGHT: u32 = 800;
+pub const OVERLAY_WIDTH: u32 = 1960;
+pub const OVERLAY_HEIGHT: u32 = 1360;
 
 const HEARTBEAT: Duration = Duration::from_secs(2);
 const STATUS_REFRESH: Duration = Duration::from_millis(3500);
@@ -48,6 +48,61 @@ pub struct NativeHost {
     panel: Mutex<Option<PanelSocket>>,
     stop: mpsc::SyncSender<StatusMsg>,
     worker: Mutex<Option<JoinHandle<()>>>,
+}
+
+fn qdbus_program() -> std::path::PathBuf {
+    if let Some(over) = std::env::var_os("MONOLITH_TEST_QDBUS") {
+        return std::path::PathBuf::from(over);
+    }
+    const CANDIDATES: [&str; 4] = [
+        "/usr/bin/qdbus6",
+        "/usr/lib/qt6/bin/qdbus",
+        "/usr/bin/qdbus-qt6",
+        "/usr/lib64/qt6/bin/qdbus",
+    ];
+    CANDIDATES
+        .iter()
+        .map(std::path::PathBuf::from)
+        .find(|p| p.exists())
+        .unwrap_or_else(|| std::path::PathBuf::from(CANDIDATES[0]))
+}
+
+pub fn panel_style_payload(raw: &Value) -> Value {
+    let keys = [
+        "appearanceReady",
+        "background",
+        "accent",
+        "text",
+        "dim",
+        "showDate",
+        "stealth",
+        "notchBorder",
+        "notchWidth",
+        "companion",
+        "companionCharacter",
+        "companionReactive",
+        "companionFrozen",
+        "companionMonitor",
+        "waitingPulse",
+        "copyProgress",
+        "shelf",
+        "hoverPeek",
+        "hoverDelay",
+        "live",
+    ];
+    Value::Object(
+        keys.into_iter()
+            .filter_map(|key| raw.get(key).map(|v| (key.to_owned(), v.clone())))
+            .collect(),
+    )
+}
+
+pub fn panel_style_script(targets: &[(u32, u32)], style: &Value) -> String {
+    let encoded = json!(style.to_string());
+    let targets = json!(targets.iter().map(|(p, w)| [*p, *w]).collect::<Vec<_>>());
+    format!(
+        "var t={targets};var n=0;panels().forEach(function(p){{p.widgets().forEach(function(w){{if(!t.some(function(x){{return x[0]===p.id&&x[1]===w.id}}))return;if(['local.hermes.island.notch3','local.hermes.island.notch2','local.hermes.island.notch'].indexOf(w.type)<0)return;w.currentConfigGroup=['General'];w.writeConfig('notchAppearance',{encoded});w.reloadConfig();n++;}})}});print('notch-style-applied '+n);"
+    )
 }
 
 fn legacy_mode_name(mode: IslandMode) -> &'static str {
@@ -398,9 +453,12 @@ impl NativeHost {
             .name("monolith-native-status".into())
             .spawn(move || {
                 let mut anchor = initial_anchor;
+                let mut extra_anchors: Vec<Anchor> = Vec::new();
+                let mut anchors_loaded = false;
                 let mut last_write = Instant::now();
                 let mut last_live = initial_live;
                 let mut last_body = Value::Null;
+                let mut last_panel_style = Value::Null;
                 let mut last_status_write: Option<Instant> = None;
 
                 'worker: loop {
@@ -432,7 +490,10 @@ impl NativeHost {
                     }
 
                     let desktop = std::env::var("XDG_CURRENT_DESKTOP").ok();
-                    if moved && !is_test && anchor::plasma_session(desktop.as_deref()) {
+                    let plasma_active = anchor::plasma_session(desktop.as_deref());
+                    let allow_panel_push =
+                        (!is_test && plasma_active) || std::env::var_os("MONOLITH_TEST_QDBUS").is_some();
+                    if moved && !is_test && plasma_active {
                         if let Ok(fresh) = crate::core::runtime::block_on(
                             anchor::discover_at_startup(anchor::STARTUP_WAIT),
                         ) {
@@ -456,6 +517,15 @@ impl NativeHost {
                                     anchor = Some(fresh);
                                 }
                             }
+                        }
+                        if let Ok((all, _)) = anchor::discover_all() {
+                            extra_anchors = all;
+                            anchors_loaded = true;
+                        }
+                    } else if !anchors_loaded && !is_test && plasma_active {
+                        anchors_loaded = true;
+                        if let Ok((all, _)) = anchor::discover_all() {
+                            extra_anchors = all;
                         }
                     }
 
@@ -481,6 +551,42 @@ impl NativeHost {
                                 } else {
                                     last_body = body;
                                     last_status_write = Some(Instant::now());
+                                }
+                            }
+                        }
+                        let style = panel_style_payload(&next);
+                        if allow_panel_push
+                            && style["appearanceReady"] == true
+                            && style != last_panel_style
+                        {
+                            let mut targets: Vec<(u32, u32)> = anchor
+                                .iter()
+                                .chain(extra_anchors.iter())
+                                .filter(|a| a.native)
+                                .map(|a| (a.panel, a.widget))
+                                .collect();
+                            targets.sort_unstable();
+                            targets.dedup();
+                            if !targets.is_empty() {
+                                let mut command = std::process::Command::new(qdbus_program());
+                                command.args([
+                                    "org.kde.plasmashell",
+                                    "/PlasmaShell",
+                                    "org.kde.PlasmaShell.evaluateScript",
+                                    &panel_style_script(&targets, &style),
+                                ]);
+                                match crate::core::services::process::run_bounded(
+                                    command,
+                                    Duration::from_secs(1),
+                                    4096,
+                                    false,
+                                ) {
+                                    Ok(_) => {
+                                        last_panel_style = style;
+                                    }
+                                    Err(error) => {
+                                        tracing::debug!(%error, "Native notch appearance push unavailable")
+                                    }
                                 }
                             }
                         }

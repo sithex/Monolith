@@ -198,28 +198,38 @@ Item {
     Component.onDestruction: viewData.call("media_set_visible", { visible: false })
 
     // Artwork -> album seed. A 24x24 downsample is binned by hue; the most vivid dominant bin wins.
-    Image {
-        id: probe
-        visible: false
-        source: root.track && root.track.artUrl ? root.track.artUrl : ""
-        sourceSize: Qt.size(24, 24)
-        asynchronous: true
-        onStatusChanged: if (status === Image.Ready) sampler.requestPaint()
-    }
     Canvas {
         id: sampler
-        visible: false
+        // A hidden Canvas does not process requestPaint. Keep it out of the visual
+        // composition with opacity instead, and use Canvas's URL-based image cache.
+        opacity: 0
         width: 24
         height: 24
+        readonly property string artwork: root.visible && root.track ? root.track.artUrl || "" : ""
+        property string cachedArtwork: ""
+        function updateArtwork() {
+            if (!available || artwork === cachedArtwork)
+                return;
+            if (cachedArtwork)
+                unloadImage(cachedArtwork);
+            cachedArtwork = artwork;
+            Theme.set_album_seed("");
+            if (cachedArtwork) {
+                loadImage(cachedArtwork);
+                if (isImageLoaded(cachedArtwork))
+                    requestPaint();
+            }
+        }
+        onArtworkChanged: updateArtwork()
+        onAvailableChanged: updateArtwork()
+        onImageLoaded: if (cachedArtwork && isImageLoaded(cachedArtwork)) requestPaint()
         onPaint: {
+            if (!root.visible || !cachedArtwork || !isImageLoaded(cachedArtwork))
+                return;
             const ctx = getContext("2d");
             ctx.clearRect(0, 0, 24, 24);
-            if (probe.status !== Image.Ready) {
-                Theme.set_album_seed("");
-                return;
-            }
             // tokens/album.ts pickAlbumColour: bin by HSL hue (12 x 30 deg), weight s^2 * (1 - |l - .5| * 1.6).
-            ctx.drawImage(probe, 0, 0, 24, 24);
+            ctx.drawImage(cachedArtwork, 0, 0, 24, 24);
             const d = ctx.getImageData(0, 0, 24, 24).data;
             const bins = [];
             for (let b = 0; b < 12; ++b)

@@ -97,8 +97,8 @@ Item {
 
         function test_transport_variants_and_quiet_turn_off() {
             // Find transport buttons (skip 46x46, main 58x58) and "Turn off" TextButton (26px tall, transparent quiet).
-            const mainBtns = host.walk(mv, it => it.width === 58 && it.height === 58 && it.activeFocusOnTab !== undefined);
-            const skipBtns = host.walk(mv, it => it.width === 46 && it.height === 46 && it.activeFocusOnTab !== undefined);
+            const mainBtns = host.walk(mv, it => it.width === 58 && it.height === 58 && it.allowed === true);
+            const skipBtns = host.walk(mv, it => it.width === 46 && it.height === 46 && it.allowed === true);
             verify(mainBtns.length === 1, "one 58x58 main transport button");
             verify(skipBtns.length === 2, "two 46x46 skip buttons");
             const mainRect = host.walk(mainBtns[0], it => it.radius === 29 && it.color !== undefined)[0];

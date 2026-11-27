@@ -847,12 +847,10 @@ fn sync_theme_properties(
             "h24"
         },
     ));
-    let clock_col = if is_hex(&settings.panel_clock_color) {
-        settings.panel_clock_color.as_str()
-    } else if is_hex(&settings.background) {
-        settings.background.as_str()
-    } else {
+    let clock_col = if settings.panel_clock_color.trim().is_empty() {
         eff.surface.as_str()
+    } else {
+        settings.panel_clock_color.as_str()
     };
     theme
         .as_mut()
@@ -860,10 +858,10 @@ fn sync_theme_properties(
     theme
         .as_mut()
         .set_notch_border_enabled(settings.notch_border_enabled);
-    let nbc = if is_hex(&settings.notch_border_color) {
-        settings.notch_border_color.as_str()
-    } else {
+    let nbc = if settings.notch_border_color.trim().is_empty() {
         eff.accent.as_str()
+    } else {
+        settings.notch_border_color.as_str()
     };
     theme.as_mut().set_notch_border_color(QString::from(nbc));
     theme
@@ -872,40 +870,6 @@ fn sync_theme_properties(
     theme
         .as_mut()
         .set_notch_border_width(settings.notch_border_width);
-
-    // Sync NotchScheme onto AppHost so native_host status.json / panel_style_script
-    // publish appearanceReady: true (skin or resolved scheme palette), never Pending.
-    if let Some(host) = INSTALLED_HOST.get() {
-        let next_scheme = match &resolved.scheme_roles {
-            Some(roles) => crate::core::services::palette::NotchScheme::Palette(Box::new(
-                crate::core::contract::palette::Palette {
-                    name: resolved.wire_id.clone(),
-                    background: roles.background.clone(),
-                    accent: roles.accent.clone(),
-                    text: roles.text.clone(),
-                    primary: roles.primary.clone(),
-                    dim: roles.dim.clone(),
-                    border: roles.border.clone(),
-                    surface: roles.surface.clone(),
-                    error: roles.error.clone(),
-                },
-            )),
-            None => crate::core::services::palette::NotchScheme::Skin,
-        };
-        let scheme_changed = if let Ok(mut slot) = host.services.scheme_palette.lock() {
-            if *slot != next_scheme {
-                *slot = next_scheme;
-                true
-            } else {
-                false
-            }
-        } else {
-            false
-        };
-        if scheme_changed {
-            host.nudge_native();
-        }
-    }
 
     let companion_here = settings.companion_enabled
         && (settings.companion_monitor.is_empty() || settings.companion_monitor == native_output);

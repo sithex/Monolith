@@ -14,7 +14,6 @@ void destroy_qapplication();
 bool register_font_bytes(rust::Slice<const uint8_t> data);
 
 bool set_clipboard_text(rust::Str text);
-bool is_qt_gui_thread();
 rust::String current_thread_id_str();
 
 bool attach_root_window(QQmlApplicationEngine &engine);

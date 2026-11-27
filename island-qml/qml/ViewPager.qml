@@ -31,7 +31,8 @@ Item {
         const page = Shell.view === "monitor" ? monitorSlot.pageMeasure
             : Shell.view === "updates" ? updatesSlot.pageMeasure
             : Shell.view === "agents" ? agentsSlot.pageMeasure
-            : Shell.view === "ai" ? aiSlot.pageMeasure : 0;
+            : Shell.view === "ai" ? aiSlot.pageMeasure
+            : Shell.view === "quickInfo" ? quickInfoSlot.pageMeasure : 0;
         return page > 0 ? page + paneBlockPadding : viewHost.fitHeight;
     }
     readonly property real fitHeight: pageHeight > 0 ? Math.ceil(outerChrome + stage.y + pageHeight) : 0

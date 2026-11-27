@@ -129,17 +129,13 @@ pub fn apply_region_via_qt(
     if !qt_running() {
         return Ok(());
     }
-    let input_flat = flatten_rect_list(input_logical);
-    let blur_flat = flatten_rect_list(blur_logical);
-    if qobject::is_qt_gui_thread() {
-        qobject::apply_mask_and_blur(&input_flat, &blur_flat);
-        return Ok(());
-    }
     let qt = QT_THREAD
         .lock()
         .map_err(|_| IslandError::internal("qt thread slot poisoned"))?
         .clone()
         .ok_or_else(|| IslandError::unavailable("Qt GUI thread not initialized"))?;
+    let input_flat = flatten_rect_list(input_logical);
+    let blur_flat = flatten_rect_list(blur_logical);
     let (tx, rx) = std::sync::mpsc::channel();
     qt.queue(move |_| {
         qobject::apply_mask_and_blur(&input_flat, &blur_flat);
@@ -245,32 +241,7 @@ pub fn on_window_pointer_left() {
     }
 }
 
-fn apply_geometry_sync(host: &Arc<AppHost>, rep: &GeometryReport) {
-    let Ok(mut ctl) = host.region.lock() else {
-        return;
-    };
-    let current = host.actor.handle.state();
-    if rep.state_rev != current.rev || rep.mode != current.mode {
-        return;
-    }
-    match ctl.report(rep) {
-        Ok(ack) => {
-            drop(ctl);
-            if ack.applied {
-                host.nudge_native();
-            }
-        }
-        Err(error) => {
-            tracing::warn!(%error, "synchronous region report failed");
-        }
-    }
-}
-
 fn schedule_geometry_drain(host: Arc<AppHost>, report: GeometryReport) {
-    if qt_running() && qobject::is_qt_gui_thread() {
-        apply_geometry_sync(&host, &report);
-        return;
-    }
     if let Ok(mut pending) = PENDING_GEOMETRY.lock() {
         *pending = Some(report);
     }
@@ -318,7 +289,6 @@ pub mod qobject {
     unsafe extern "C++" {
         include!("qt_app.h");
         pub fn create_qapplication() -> bool;
-        pub fn is_qt_gui_thread() -> bool;
         pub fn exec_qapplication() -> i32;
         pub fn exit_qapplication(code: i32);
         pub fn destroy_qapplication();

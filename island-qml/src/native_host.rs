@@ -30,7 +30,7 @@ use std::{
 };
 
 pub const OVERLAY_WIDTH: u32 = 1960;
-pub const OVERLAY_HEIGHT: u32 = 1360;
+pub const OVERLAY_HEIGHT: u32 = 800;
 
 const HEARTBEAT: Duration = Duration::from_secs(2);
 const STATUS_REFRESH: Duration = Duration::from_millis(3500);

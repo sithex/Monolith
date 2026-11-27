@@ -493,27 +493,6 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     prepare_openrunde_fonts(&manifest_dir, &out_dir)?;
     generate_icon_glyphs_rs(&manifest_dir, &out_dir)?;
 
-    let frag_src = PathBuf::from(&manifest_dir).join("qml/shaders/outer_shadow.frag");
-    println!("cargo::rerun-if-changed={}", frag_src.display());
-    let qsb_out = PathBuf::from(&out_dir).join("outer_shadow.frag.qsb");
-    let qsb_bin = std::env::var("QT_QSB").unwrap_or_else(|_| "/usr/lib/qt6/bin/qsb".to_string());
-    let qsb_status = std::process::Command::new(&qsb_bin)
-        .args(["--qt6", "-o"])
-        .arg(&qsb_out)
-        .arg(&frag_src)
-        .status()?;
-    if !qsb_status.success() {
-        return Err(format!("qsb failed with status {qsb_status}").into());
-    }
-    let qrc_out = PathBuf::from(&out_dir).join("shaders.qrc");
-    fs::write(
-        &qrc_out,
-        format!(
-            "<RCC><qresource prefix=\"/qt/qml/com/monolith/island\"><file alias=\"qml/shaders/outer_shadow.frag.qsb\">{}</file></qresource></RCC>\n",
-            qsb_out.display()
-        ),
-    )?;
-
     let mut builder =
         CxxQtBuilder::new_qml_module(QmlModule::new("com.monolith.island").qml_files(qml_files))
             .qt_module("Gui")
@@ -521,7 +500,6 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             .qt_module("QuickControls2")
             .qt_module("Widgets")
             .file("src/bridge.rs")
-            .qrc(&qrc_out)
             .qrc_resources([
                 "qml/ThemeCache.js",
                 "qml/IconMotion.js",

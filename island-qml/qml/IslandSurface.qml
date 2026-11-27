@@ -2,7 +2,6 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Effects
 import QtQuick.Shapes
-import QtQuick.Window
 import com.monolith.island 1.0
 import "notices" as N
 
@@ -52,11 +51,10 @@ Item {
         id: noticeState
     }
 
-    readonly property real pxStep: 1.0 / Math.max(1.0, Screen.devicePixelRatio || 1.0)
-    x: Math.round(Shell.panel_x / pxStep) * pxStep
-    y: Math.round(Shell.panel_y / pxStep) * pxStep
-    width: Math.round(Shell.panel_w / pxStep) * pxStep
-    height: Math.round(Shell.panel_h / pxStep) * pxStep
+    x: Shell.panel_x
+    y: Shell.panel_y
+    width: Shell.panel_w
+    height: Shell.panel_h
     visible: !(Shell.panel_anchor && Shell.mode === "still" && Shell.arrived)
     opacity: Shell.hand_off_fade
 
@@ -76,20 +74,56 @@ Item {
         }
     }
 
-    // surface.css:29,31: two outer box shadows, cut out under the glass via single-pass SDF shader
-    // (avoids multi-layer FBO reallocations and padded texture artifacts during morph/expand).
-    ShaderEffect {
+    // surface.css:29,31: two outer box shadows, cut out under the glass.
+    // The 1.2 blur factor compensates for Qt's shorter non-Gaussian falloff.
+    Item {
         id: outerShadow
-        readonly property real pad: 56
-        readonly property size boxSize: Qt.size(Math.max(1, root.width), Math.max(1, root.height))
-        readonly property real radius: Shell.radius
+        readonly property int pad: 56
         x: -pad
         y: -pad
         width: root.width + 2 * pad
         height: root.height + 2 * pad
         z: -2
-        visible: !Shell.is_notching && root.width > 1 && root.height > 1
-        fragmentShader: "qrc:/qt/qml/com/monolith/island/qml/shaders/outer_shadow.frag.qsb"
+        visible: !Shell.is_notching
+        layer.enabled: visible
+        layer.effect: MultiEffect {
+            maskEnabled: true
+            maskInverted: true
+            maskSource: shadowMask
+        }
+        RectangularShadow {
+            x: outerShadow.pad
+            y: outerShadow.pad
+            width: root.width
+            height: root.height
+            radius: Shell.radius
+            blur: 28.8
+            color: Qt.rgba(0, 0, 0, .30)
+        }
+        RectangularShadow {
+            x: outerShadow.pad
+            y: outerShadow.pad
+            width: root.width
+            height: root.height
+            radius: Shell.radius
+            offset: Qt.vector2d(0, 10)
+            blur: 43.2
+            color: Qt.rgba(0, 0, 0, .42)
+        }
+        Item {
+            id: shadowMask
+            anchors.fill: parent
+            visible: false
+            layer.enabled: outerShadow.visible
+            Rectangle {
+                x: outerShadow.pad
+                y: outerShadow.pad
+                width: root.width
+                height: root.height
+                radius: Shell.radius
+                color: "white"
+            }
+        }
     }
 
     // Native notch silhouette while morphing near top panel
@@ -133,8 +167,8 @@ Item {
         layer.effect: MultiEffect {
             maskEnabled: true
             maskSource: surfaceMask
-            maskThresholdMin: 0.0
-            maskSpreadAtMin: 1.0
+            maskThresholdMin: 0.5
+            maskSpreadAtMin: 0.0
         }
 
         // surface.css: a border-box ramp from 26 to 146 px on both skins.

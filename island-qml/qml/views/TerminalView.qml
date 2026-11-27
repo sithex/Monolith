@@ -182,7 +182,7 @@ Item {
     readonly property bool fullGate: Backend.test_mode === "p5-terminal-full"
     property size acknowledgedGrid
     Loader {
-        active: Backend.test_mode === "p5-terminal" || root.fullGate || Backend.test_mode === "p5-terminal-rapid"
+        active: Backend.test_mode === "p5-terminal" || root.fullGate || Backend.test_mode === "p5-terminal-rapid" || Backend.test_mode === "p12t-repro"
         sourceComponent: TerminalGate {
             ready: root.readyGeometry
             pid: root.pid
@@ -194,6 +194,7 @@ Item {
             scrollControl: scrollbar
             notice: root.notice
             quickExits: root.quickExits
+            ansiCount: root.ansi.length
         }
     }
 

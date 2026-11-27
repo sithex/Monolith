@@ -18,8 +18,11 @@ Item {
     required property ScrollBar scrollControl
     required property string notice
     required property int quickExits
+    property int ansiCount: 0
+    property int p12tGrabCount: 0
     readonly property bool rapid: Backend.test_mode === "p5-terminal-rapid"
     readonly property bool full: Backend.test_mode === "p5-terminal-full"
+    readonly property bool p12t: Backend.test_mode === "p12t-repro"
     property int firstPid: 0
     property int startedRuns: 0
     property int openCount: 0
@@ -81,7 +84,42 @@ Item {
         target: gate.terminal
         function onSelectionCopied() { if (gate.full) console.log("P5_COPIED"); }
         function onLinkActivated(uri) { if (gate.full) console.log("P5_ACTIVATED", uri); }
-        function onImageUpdated() { if (gate.full) gate.checkProtocolImage(); }
+        function onImageUpdated() {
+            if (gate.full) gate.checkProtocolImage();
+            if (gate.p12t) p12tPoll.restart();
+        }
+    }
+    Timer {
+        id: p12tPoll
+        interval: 250
+        repeat: false
+        onTriggered: {
+            if (!gate.p12t)
+                return;
+            if (!gate.ready || gate.grid.width < 10) {
+                console.log("P12T_NOT_READY", gate.ready, gate.grid.width, Theme.scheme_id);
+                p12tPoll.restart();
+                return;
+            }
+            let lines = [];
+            for (let r = 0; r < gate.grid.height; ++r) {
+                const s = gate.terminal.displayedLine(r).replace(/\s+$/, "");
+                if (s.length > 0) lines.push(r + ":" + s);
+            }
+            const seq = ++gate.p12tGrabCount;
+            const tag = "P12T_" + seq + "_" + Theme.scheme_id + "_" + Math.round(gate.grid.width) + "x" + Math.round(gate.grid.height);
+            Shell.grab_window_png("p12t-" + seq + "-" + Theme.scheme_id + ".png");
+            console.log("P12T_STATE " + JSON.stringify({
+                seq: seq, tag: tag, scheme: Theme.scheme_id, cols: gate.grid.width, rows: gate.grid.height,
+                ansiLen: gate.ansiCount, lines: lines
+            }));
+            if (seq === 1 && Theme.scheme_id !== "catppuccin-latte") {
+                Theme.select_scheme("catppuccin-latte");
+                Shell.select_view("settings");
+            } else if (Theme.scheme_id === "catppuccin-latte" && seq === 2) {
+                console.log("P12T_REOPEN_DONE");
+            }
+        }
     }
     Connections {
         target: gate.scrollControl

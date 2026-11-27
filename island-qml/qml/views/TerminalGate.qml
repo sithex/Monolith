@@ -43,7 +43,14 @@ Item {
         if (inputReady && (openCount === 0 || (openCount === 1 && reopening)))
             console.log("P5_OPEN", ++openCount, pid);
     }
-    onClosedChanged: if (closed && reopenPending) Qt.callLater(reopenWhenSettled)
+    onClosedChanged: {
+        if (closed && reopenPending)
+            Qt.callLater(reopenWhenSettled);
+        if (p12t && closed && p12tGrabCount === 1) {
+            Theme.select_scheme("catppuccin-latte");
+            console.log("P12T_COLLAPSED", Theme.scheme_id);
+        }
+    }
     function reopenWhenSettled() {
         // Shell mode and animation are published separately in the same step.
         if (!closed || !reopenPending)
@@ -86,40 +93,28 @@ Item {
         function onLinkActivated(uri) { if (gate.full) console.log("P5_ACTIVATED", uri); }
         function onImageUpdated() {
             if (gate.full) gate.checkProtocolImage();
-            if (gate.p12t) p12tPoll.restart();
+            gate.captureReopen();
         }
     }
-    Timer {
-        id: p12tPoll
-        interval: 250
-        repeat: false
-        onTriggered: {
-            if (!gate.p12t)
-                return;
-            if (!gate.ready || gate.grid.width < 10) {
-                console.log("P12T_NOT_READY", gate.ready, gate.grid.width, Theme.scheme_id);
-                p12tPoll.restart();
-                return;
-            }
-            let lines = [];
-            for (let r = 0; r < gate.grid.height; ++r) {
-                const s = gate.terminal.displayedLine(r).replace(/\s+$/, "");
-                if (s.length > 0) lines.push(r + ":" + s);
-            }
-            const seq = ++gate.p12tGrabCount;
-            const tag = "P12T_" + seq + "_" + Theme.scheme_id + "_" + Math.round(gate.grid.width) + "x" + Math.round(gate.grid.height);
-            Shell.grab_window_png("p12t-" + seq + "-" + Theme.scheme_id + ".png");
-            console.log("P12T_STATE " + JSON.stringify({
-                seq: seq, tag: tag, scheme: Theme.scheme_id, cols: gate.grid.width, rows: gate.grid.height,
-                ansiLen: gate.ansiCount, lines: lines
-            }));
-            if (seq === 1 && Theme.scheme_id !== "catppuccin-latte") {
-                Theme.select_scheme("catppuccin-latte");
-                Shell.select_view("settings");
-            } else if (Theme.scheme_id === "catppuccin-latte" && seq === 2) {
-                console.log("P12T_REOPEN_DONE");
-            }
+    onReadyChanged: if (p12t && ready) Qt.callLater(captureReopen)
+    Component.onDestruction: if (p12t) console.log("P12T_VIEW_DESTROYED")
+
+    function captureReopen() {
+        if (!p12t || !ready || p12tGrabCount)
+            return;
+        let lines = [];
+        for (let row = 0; row < grid.height; ++row) {
+            const line = terminal.displayedLine(row).replace(/\s+$/, "");
+            lines.push(line);
         }
+        if (!lines.some(line => line.includes("P12T_INPUT_READY")))
+            return;
+        ++p12tGrabCount;
+        Shell.grab_window_png("p12t-" + Theme.scheme_id + ".png");
+        console.log("P12T_STATE " + JSON.stringify({scheme: Theme.scheme_id, pid: pid,
+                    cols: grid.width, rows: grid.height, ansiLen: ansiCount, lines: lines}));
+        if (Theme.scheme_id !== "catppuccin-latte")
+            Qt.callLater(Shell.collapse);
     }
     Connections {
         target: gate.scrollControl

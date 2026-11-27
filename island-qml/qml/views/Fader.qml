@@ -17,11 +17,23 @@ Item {
     property real stretch: 0
     readonly property real motionSpeed: Math.max(0.5, Math.min(2, Theme.animation_speed / 100))
     readonly property bool dragging: area.pressed
-    signal commit(int value)
+    property int holdTarget: -1
+    signal commit(int value, bool final)
     implicitWidth: 52
     implicitHeight: 160
-    onValueChanged: if (!area.pressed && !holdOff.running)
-        draft = value
+    activeFocusOnTab: true
+    onValueChanged: {
+        if (area.pressed)
+            return;
+        if (holdTarget >= 0) {
+            if (Math.abs(value - holdTarget) > 1)
+                return;
+            holdTarget = -1;
+            holdOff.stop();
+        }
+        direct = false;
+        draft = value;
+    }
 
     // SVG-stroke glyph on a 24 unit grid (round caps and joins), shared with the mute button.
     component StrokeGlyph: Item {
@@ -79,6 +91,15 @@ Item {
     readonly property bool covered: draft >= 16
 
     Rectangle {
+        visible: root.activeFocus
+        anchors.fill: slab
+        anchors.margins: -4
+        radius: slab.radius + 4
+        color: "transparent"
+        border.width: 2
+        border.color: Theme.accent
+    }
+    Rectangle {
         id: slab
         anchors.horizontalCenter: parent.horizontalCenter
         y: 8
@@ -92,6 +113,8 @@ Item {
         layer.effect: MultiEffect {
             maskEnabled: true
             maskSource: roundMask
+            maskThresholdMin: 0.0
+            maskSpreadAtMin: 1.0
         }
         border.width: 0.5
         border.color: Theme.border
@@ -159,19 +182,36 @@ Item {
     Timer {
         id: throttle
         interval: 33
-        onTriggered: root.commit(Math.round(root.draft))
+        onTriggered: root.commit(Math.round(root.draft), false)
     }
-    function setLevel(v) {
+    function setLevel(v, immediateFinal) {
         v = Math.max(0, Math.min(100, Math.round(v)));
         direct = true;
+        holdTarget = v;
         holdOff.restart();
+        if (immediateFinal) {
+            throttle.stop();
+            draft = v;
+            root.commit(v, true);
+            return;
+        }
         if (v === draft)
             return;
         draft = v;
         if (!throttle.running) {
-            root.commit(v);
+            root.commit(v, false);
             throttle.start();
         }
+    }
+    Keys.onUpPressed: e => { setLevel(draft + 2, true); e.accepted = true; }
+    Keys.onRightPressed: e => { setLevel(draft + 2, true); e.accepted = true; }
+    Keys.onDownPressed: e => { setLevel(draft - 2, true); e.accepted = true; }
+    Keys.onLeftPressed: e => { setLevel(draft - 2, true); e.accepted = true; }
+    Keys.onPressed: e => {
+        if (e.key === Qt.Key_PageUp) { setLevel(draft + 10, true); e.accepted = true; }
+        else if (e.key === Qt.Key_PageDown) { setLevel(draft - 10, true); e.accepted = true; }
+        else if (e.key === Qt.Key_Home) { setLevel(0, true); e.accepted = true; }
+        else if (e.key === Qt.Key_End) { setLevel(100, true); e.accepted = true; }
     }
     MouseArea {
         id: area
@@ -187,6 +227,7 @@ Item {
             grabY = m.y;
             grabV = root.draft;
             moved = false;
+            root.direct = true;
         }
         onPositionChanged: m => {
             if (!pressed)
@@ -200,39 +241,49 @@ Item {
             const over = (raw - Math.max(0, Math.min(100, raw))) / 100 * slabHeight;
             slab.stretchDown = over < 0;
             root.stretch = Math.sign(over) * 12 * (1 - Math.exp(-Math.abs(over) / 40)) / slabHeight;
-            root.setLevel(raw);
+            root.setLevel(raw, false);
         }
         onReleased: m => {
             root.stretch = 0;
-            if (!moved)
-                root.setLevel((slab.y + slab.height - m.y) / slab.height * 100);
+            if (!moved) {
+                root.setLevel((slab.y + slab.height - m.y) / slab.height * 100, true);
+                return;
+            }
             throttle.stop();
-            root.commit(Math.round(root.draft));
+            const finalV = Math.round(root.draft);
+            root.holdTarget = finalV;
+            holdOff.restart();
+            root.commit(finalV, true);
         }
         onCanceled: {
             root.stretch = 0;
-            if (throttle.running) {
-                throttle.stop();
-                root.commit(Math.round(root.draft));
-            }
+            throttle.stop();
+            const finalV = Math.round(root.draft);
+            root.holdTarget = finalV;
+            holdOff.restart();
+            root.commit(finalV, true);
         }
-        onWheel: w => root.setLevel(root.draft + (w.angleDelta.y > 0 ? 2 : -2))
+        onWheel: w => root.setLevel(root.draft + (w.angleDelta.y > 0 ? 2 : -2), true)
     }
-    // Settle window: keep the local value until the backend catches up (or 1.2 s pass).
+    // Settle window: keep the local value until the backend catches up (or 1.2 s pass after release).
     Timer {
         id: holdOff
         interval: 1200
         onTriggered: {
+            if (area.pressed) {
+                holdOff.restart();
+                return;
+            }
+            root.holdTarget = -1;
             root.direct = false;
-            if (!area.pressed)
-                root.draft = root.value;
+            root.draft = root.value;
         }
     }
-    // While held, a settled backend value must not pull the draft back; once released adopt it.
+    // While held, a settled backend value must not pull the draft back.
     Connections {
         target: area
         function onPressedChanged() {
-            if (!area.pressed && !holdOff.running) {
+            if (!area.pressed && !holdOff.running && root.holdTarget < 0) {
                 root.direct = false;
                 root.draft = root.value;
             }

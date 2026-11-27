@@ -86,28 +86,45 @@ Item {
         }
     }
 
-    // The shared button family (controls.css): 13 px, 6 px radius, 4/12 padding, press scale .97.
+    // The shared button family (controls.css): 13 px (11 px for .lyrics-off), 6 px radius, 4/12 padding, press scale .97.
     component TextButton: Rectangle {
         id: tb
         property string text
         property bool primary: false
+        property bool quiet: false
         signal clicked
         implicitWidth: label.implicitWidth + 26
         implicitHeight: 26
         radius: 6
-        color: primary ? (ma.containsMouse ? Qt.darker(Theme.accent, 1.08) : Theme.accent) : (ma.containsMouse ? Theme.v_hover : Theme.v_fill_hi)
-        scale: ma.pressed ? 0.97 : 1
+        activeFocusOnTab: true
+        color: primary
+            ? (ma.containsMouse ? Qt.tint(Theme.accent, Qt.rgba(0, 0, 0, 0.12)) : Theme.accent)
+            : (quiet ? (ma.containsMouse ? Theme.v_hover : "transparent")
+                     : (ma.containsMouse ? Theme.v_hover : Theme.v_fill_hi))
+        scale: ma.pressed && !Theme.reduce_motion ? 0.97 : 1
         Behavior on scale {
             enabled: !Theme.reduce_motion
             NumberAnimation { duration: ma.pressed ? 120 / root.sp : 200 / root.sp; easing.type: Easing.BezierSpline; easing.bezierCurve: root.easeOut }
         }
+        Behavior on color {
+            enabled: !Theme.reduce_motion
+            ColorAnimation { duration: 150 / root.sp }
+        }
+        ButtonFeedback {
+            anchors.fill: parent
+            down: ma.pressed
+            keyboardFocus: tb.activeFocus
+            corner: tb.radius
+        }
+        Keys.onSpacePressed: e => { tb.clicked(); e.accepted = true; }
+        Keys.onReturnPressed: e => { tb.clicked(); e.accepted = true; }
         Text {
             id: label
             anchors.centerIn: parent
             text: tb.text
-            color: tb.primary ? Theme.background : Theme.text
+            color: tb.primary ? Theme.background : (tb.quiet && !ma.containsMouse ? Theme.text_secondary : Theme.text)
             font.family: Theme.font_family
-            font.pixelSize: 13
+            font.pixelSize: tb.quiet ? 11 : 13
             font.weight: tb.primary ? Font.DemiBold : Font.Normal
         }
         MouseArea {
@@ -145,7 +162,16 @@ Item {
         if (byPid.length === 1)
             return byPid[0];
         const names = [track.player.toLowerCase(), track.player.split(".")[0].toLowerCase()];
-        const hit = m.streams.filter(s => names.indexOf(s.appName.toLowerCase()) >= 0);
+        const hit = m.streams.filter(s => {
+            if (names.indexOf(s.appName.toLowerCase()) >= 0)
+                return true;
+            if (s.binary) {
+                const base = String(s.binary).split("/").pop().toLowerCase();
+                if (names.indexOf(base) >= 0)
+                    return true;
+            }
+            return false;
+        });
         return hit.length === 1 ? hit[0] : null;
     }
     readonly property bool mpris: Boolean(track && track.volumeWritable && track.volumePercent !== null && track.volumePercent !== undefined)
@@ -192,43 +218,46 @@ Item {
                 Theme.set_album_seed("");
                 return;
             }
+            // tokens/album.ts pickAlbumColour: bin by HSL hue (12 x 30 deg), weight s^2 * (1 - |l - .5| * 1.6).
             ctx.drawImage(probe, 0, 0, 24, 24);
             const d = ctx.getImageData(0, 0, 24, 24).data;
             const bins = [];
             for (let b = 0; b < 12; ++b)
                 bins.push({ w: 0, r: 0, g: 0, b: 0 });
-            for (let i = 0; i < d.length; i += 4) {
-                const r = d[i], g = d[i + 1], bl = d[i + 2], a = d[i + 3];
-                if (a < 128)
+            let total = 0, pixels = 0;
+            for (let i = 0; i + 3 < d.length; i += 4) {
+                if (d[i + 3] < 128)
                     continue;
-                const mx = Math.max(r, g, bl), mn = Math.min(r, g, bl);
-                const sat = mx === 0 ? 0 : (mx - mn) / mx;
-                if (sat < 0.25 || mx < 40)
+                pixels++;
+                const r = d[i], g = d[i + 1], bl = d[i + 2];
+                const rn = r / 255, gn = g / 255, bn = bl / 255;
+                const mx = Math.max(rn, gn, bn), mn = Math.min(rn, gn, bn);
+                const l = (mx + mn) / 2, dd = mx - mn;
+                if (dd === 0)
                     continue;
-                let h;
-                const dd = mx - mn;
-                if (mx === r)
-                    h = ((g - bl) / dd + 6) % 6;
-                else if (mx === g)
-                    h = (bl - r) / dd + 2;
-                else
-                    h = (r - g) / dd + 4;
-                const bin = bins[Math.min(11, Math.floor(h * 2))];
-                const wgt = sat * mx;
+                const s = dd / (1 - Math.abs(2 * l - 1));
+                if (s < 0.18 || l < 0.08 || l > 0.94)
+                    continue;
+                const h = mx === rn ? ((gn - bn) / dd + 6) % 6 : mx === gn ? (bn - rn) / dd + 2 : (rn - gn) / dd + 4;
+                const wgt = s * s * (1 - Math.abs(l - 0.5) * 1.6);
+                if (wgt <= 0)
+                    continue;
+                const bin = bins[Math.floor(h * 2) % 12];
                 bin.w += wgt;
                 bin.r += r * wgt;
                 bin.g += g * wgt;
                 bin.b += bl * wgt;
+                total += wgt;
             }
-            let best = null;
-            for (const b of bins)
-                if (b.w > 0 && (!best || b.w > best.w))
-                    best = b;
-            if (!best) {
+            if (!pixels || total < pixels * 0.004) {
                 Theme.set_album_seed("");
                 return;
             }
-            const hex = v => ("0" + Math.round(v / best.w).toString(16)).slice(-2);
+            let best = bins[0];
+            for (const b of bins)
+                if (b.w > best.w)
+                    best = b;
+            const hex = v => ("0" + Math.max(0, Math.min(255, Math.round(v / best.w))).toString(16)).slice(-2);
             Theme.set_album_seed("#" + hex(best.r) + hex(best.g) + hex(best.b));
         }
     }
@@ -275,36 +304,26 @@ Item {
             source: root.track && root.track.artUrl ? root.track.artUrl : ""
             smooth: true
         }
-        // radial-gradient(ellipse at 30% 35%, #000 25%, transparent 78%), farthest-corner sizing:
-        // a unit circle gradient stretched to the ellipse radii.
-        Item {
+        // radial-gradient(ellipse at 30% 35%, #000 25%, transparent 78%), farthest-corner sizing.
+        Canvas {
             id: backdropMask
             visible: false
-            anchors.fill: parent
+            width: 256
+            height: 256
             layer.enabled: true
-            Shape {
-                x: 0.3 * parent.width - 0.7 * parent.width * Math.SQRT2
-                y: 0.35 * parent.height - 0.65 * parent.height * Math.SQRT2
-                width: 100
-                height: 100
-                transformOrigin: Item.TopLeft
-                transform: Scale {
-                    xScale: 2 * 0.7 * backdropMask.width * Math.SQRT2 / 100
-                    yScale: 2 * 0.65 * backdropMask.height * Math.SQRT2 / 100
-                }
-                ShapePath {
-                    strokeColor: "transparent"
-                    fillGradient: RadialGradient {
-                        centerX: 50
-                        centerY: 50
-                        centerRadius: 50
-                        focalX: 50
-                        focalY: 50
-                        GradientStop { position: 0.25; color: "#ff000000" }
-                        GradientStop { position: 0.78; color: "#00000000" }
-                    }
-                    PathRectangle { x: 0; y: 0; width: 100; height: 100 }
-                }
+            Component.onCompleted: requestPaint()
+            onPaint: {
+                const ctx = getContext("2d");
+                ctx.clearRect(0, 0, width, height);
+                ctx.save();
+                ctx.translate(0.3 * width, 0.35 * height);
+                ctx.scale(0.7 * width * Math.SQRT2, 0.65 * height * Math.SQRT2);
+                const g = ctx.createRadialGradient(0, 0, 0, 0, 0, 1);
+                g.addColorStop(0.25, "rgba(0,0,0,1)");
+                g.addColorStop(0.78, "rgba(0,0,0,0)");
+                ctx.fillStyle = g;
+                ctx.fillRect(-2, -2, 4, 4);
+                ctx.restore();
             }
         }
         MultiEffect {
@@ -316,6 +335,8 @@ Item {
             saturation: 0.6
             maskEnabled: true
             maskSource: backdropMask
+            maskThresholdMin: 0.0
+            maskSpreadAtMin: 1.0
         }
     }
 
@@ -362,7 +383,7 @@ Item {
                     id: artFrame
                     anchors.fill: parent
                     radius: root.twoCol ? 16 : 10
-                    color: Qt.rgba(1, 1, 1, 0.065)
+                    color: Theme.v_fill
                     clip: true
                     IslandIcon {
                         anchors.centerIn: parent
@@ -557,25 +578,40 @@ Item {
                                 width: 28
                                 height: 28
                                 radius: 6
+                                activeFocusOnTab: true
                                 color: gearMouse.containsMouse ? Theme.v_hover : "transparent"
-                                scale: gearMouse.pressed ? 0.97 : 1
+                                scale: gearMouse.pressed && !Theme.reduce_motion ? 0.97 : 1
+                                Behavior on scale {
+                                    enabled: !Theme.reduce_motion
+                                    NumberAnimation { duration: (gearMouse.pressed ? 120 : 200) / root.sp; easing.type: Easing.BezierSpline; easing.bezierCurve: root.easeOut }
+                                }
+                                ButtonFeedback {
+                                    anchors.fill: parent
+                                    down: gearMouse.pressed
+                                    keyboardFocus: gear.activeFocus
+                                    corner: gear.radius
+                                }
                                 Accessible.role: Accessible.Button
                                 Accessible.name: modelData.label
+                                function trigger() {
+                                    root.openSetting(gear.modelData.row);
+                                    Shell.select_view("settings");
+                                }
+                                Keys.onSpacePressed: e => { trigger(); e.accepted = true; }
+                                Keys.onReturnPressed: e => { trigger(); e.accepted = true; }
                                 IslandIcon {
                                     anchors.centerIn: parent
                                     name: "settings"
-                                    size: 16
-                                    tintColor: Theme.text_secondary
+                                    size: 15
+                                    hovered: gearMouse.containsMouse
+                                    tintColor: gearMouse.containsMouse ? Theme.text : Theme.text_secondary
                                 }
                                 MouseArea {
                                     id: gearMouse
                                     anchors.fill: parent
                                     hoverEnabled: true
                                     cursorShape: Qt.PointingHandCursor
-                                    onClicked: {
-                                        root.openSetting(gear.modelData.row);
-                                        root.viewData.call("island_dispatch", { intent: { type: "selectView", view: "settings" } });
-                                    }
+                                    onClicked: gear.trigger()
                                 }
                             }
                         }
@@ -627,7 +663,7 @@ Item {
                     width: parent.width
                     height: 4
                     radius: 2
-                    color: Qt.rgba(1, 1, 1, 0.12)
+                    color: Theme.is_light ? Qt.alpha(Theme.text, 0.12) : Qt.rgba(1, 1, 1, 0.12)
                     clip: true
                     Rectangle {
                         width: root.prog.position >= 0 && root.prog.length > 0 ? parent.width * Math.min(1, root.prog.position / root.prog.length) : 0
@@ -688,12 +724,21 @@ Item {
                             : modelData.cmd === "next" ? root.track.canGoNext !== false : true)
                     width: modelData.big ? 58 : 46
                     height: modelData.big ? 58 : 46
+                    activeFocusOnTab: allowed
                     opacity: allowed ? 1 : 0.4
                     scale: tmouse.pressed && allowed && !Theme.reduce_motion ? 0.97 : 1
                     Behavior on scale {
                         enabled: !Theme.reduce_motion
                         NumberAnimation { duration: tmouse.pressed ? 120 / root.sp : 200 / root.sp; easing.type: Easing.BezierSpline; easing.bezierCurve: root.easeOut }
                     }
+                    ButtonFeedback {
+                        anchors.fill: parent
+                        down: tmouse.pressed && tbtn.allowed
+                        keyboardFocus: tbtn.activeFocus
+                        corner: tbtn.width / 2
+                    }
+                    Keys.onSpacePressed: e => { if (tbtn.allowed) { root.media({ type: tbtn.modelData.cmd }); e.accepted = true; } }
+                    Keys.onReturnPressed: e => { if (tbtn.allowed) { root.media({ type: tbtn.modelData.cmd }); e.accepted = true; } }
                     Rectangle {
                         anchors.fill: parent
                         radius: width / 2
@@ -779,11 +824,11 @@ Item {
                 Layout.fillWidth: true
                 visible: root.volume >= 0
                 value: Math.max(0, root.volume)
-                onCommit: (v, final) => {
+                onCommit: (v, isFinal) => {
                     if (root.mpris)
                         root.media({ type: "volume", percent: Math.round(v) });
                     else if (root.stream)
-                        root.viewData.applyOp("mixer_command", { type: "streamVolume", index: root.stream.index, percent: Math.round(v) }, "mixer", "stream:" + root.stream.index);
+                        root.viewData.applyOp("mixer_command", { type: "streamVolume", index: root.stream.index, percent: Math.round(v) }, "mixer", "stream:" + root.stream.index, isFinal);
                 }
             }
             Text {
@@ -804,11 +849,29 @@ Item {
                 font.features: ({ "tnum": 1 })
             }
             Rectangle {
+                id: lyrBtn
                 Layout.preferredWidth: 30
                 Layout.preferredHeight: 30
                 radius: 6
-                color: root.showLyrics ? Qt.rgba(1, 1, 1, 0.12) : (lyrMouse.containsMouse ? Theme.v_hover : "transparent")
-                scale: lyrMouse.pressed ? 0.97 : 1
+                activeFocusOnTab: true
+                color: root.showLyrics ? (Theme.is_light ? Qt.alpha(Theme.text, 0.12) : Qt.rgba(1, 1, 1, 0.12)) : (lyrMouse.containsMouse ? Theme.v_hover : "transparent")
+                scale: lyrMouse.pressed && !Theme.reduce_motion ? 0.97 : 1
+                Behavior on scale {
+                    enabled: !Theme.reduce_motion
+                    NumberAnimation { duration: (lyrMouse.pressed ? 120 : 200) / root.sp; easing.type: Easing.BezierSpline; easing.bezierCurve: root.easeOut }
+                }
+                Behavior on color {
+                    enabled: !Theme.reduce_motion
+                    ColorAnimation { duration: 150 / root.sp }
+                }
+                ButtonFeedback {
+                    anchors.fill: parent
+                    down: lyrMouse.pressed
+                    keyboardFocus: lyrBtn.activeFocus
+                    corner: lyrBtn.radius
+                }
+                Keys.onSpacePressed: e => { root.showLyrics = !root.showLyrics; e.accepted = true; }
+                Keys.onReturnPressed: e => { root.showLyrics = !root.showLyrics; e.accepted = true; }
                 Accessible.role: Accessible.Button
                 Accessible.name: root.showLyrics ? "Hide lyrics" : "Show lyrics"
                 Accessible.checked: root.showLyrics
@@ -816,7 +879,8 @@ Item {
                     anchors.centerIn: parent
                     name: "quote"
                     size: 17
-                    tintColor: root.showLyrics ? Theme.text : Theme.text_secondary
+                    hovered: lyrMouse.containsMouse
+                    tintColor: root.showLyrics || lyrMouse.containsMouse ? Theme.text : Theme.text_secondary
                 }
                 MouseArea {
                     id: lyrMouse
@@ -844,6 +908,7 @@ Item {
             }
             TextButton {
                 text: "Turn off"
+                quiet: true
                 onClicked: root.setLyricsEnabled(false)
             }
         }
@@ -1021,8 +1086,8 @@ Item {
                                 enabled: !Theme.reduce_motion
                                 NumberAnimation { duration: 700 / root.sp; easing.type: Easing.BezierSpline; easing.bezierCurve: [0.2, 0.9, 0.25, 1, 1, 1] }
                             }
-                            // distance blur: blur(d * .5px), transitioned over .55 s, only drawn while non-zero
-                            property real blurPx: Theme.reduce_motion || current ? 0 : dist * 0.5
+                            // distance blur: blur(d * .5px), transitioned over .55 s, only drawn while non-zero (hover clears blur).
+                            property real blurPx: Theme.reduce_motion || current || btn.hot ? 0 : dist * 0.5
                             Behavior on blurPx {
                                 enabled: !Theme.reduce_motion
                                 NumberAnimation { duration: 550 / root.sp; easing.type: Easing.InOutQuad }
@@ -1046,13 +1111,12 @@ Item {
                                 readonly property bool hot: lineMouse.containsMouse && li.seekable
                                 opacity: li.current ? 1 : (hot ? 0.62 : 0.3)
                                 Behavior on opacity {
-                                    enabled: !Theme.reduce_motion
-                                    NumberAnimation { duration: 550 / root.sp; easing.type: Easing.InOutQuad }
+                                    NumberAnimation { duration: (Theme.reduce_motion ? 120 : 550) / root.sp; easing.type: Easing.InOutQuad }
                                 }
                                 Rectangle {
                                     anchors.fill: parent
                                     radius: 12
-                                    color: btn.hot ? Qt.rgba(1, 1, 1, 0.07) : "transparent"
+                                    color: btn.hot ? (Theme.is_light ? Qt.alpha(Theme.text, 0.07) : Qt.rgba(1, 1, 1, 0.07)) : "transparent"
                                 }
                                 Text {
                                     id: lineText
@@ -1174,6 +1238,7 @@ Item {
                 id: off
                 y: 6
                 text: "Turn off"
+                quiet: true
                 onClicked: root.setLyricsEnabled(false)
             }
             Text {

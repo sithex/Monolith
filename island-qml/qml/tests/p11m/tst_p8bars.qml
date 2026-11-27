@@ -1,10 +1,13 @@
+pragma ComponentBehavior: Bound
 import QtQuick
 import QtTest
+import com.monolith.island 1.0
 import "../../views"
 import "../../views/P8AiModel.js" as Ai
 import "../../views/P8Fixtures.js" as Fx
 
-// P11-M: three poll cycles (equal data, brand-new objects, new clock) must keep every card / bar item alive.
+// P11-M / P12-M: three poll cycles (equal data, brand-new objects, new clock) must keep every card, bar,
+// heatmap cell, KV row and step chip alive across all P8 views; P8LiveMeter/P8Gauge only animate on value changes.
 Item {
     id: host
     width: 700
@@ -20,6 +23,55 @@ Item {
         now: host.now
     }
 
+    P8AiSessions {
+        id: sess
+        width: 700
+        projection: Ai.insights(host.usage, "today")
+        periodLabel: "Today"
+    }
+
+    P8ClaudeCode {
+        id: cc
+        width: 700
+        active: true
+        now: host.now
+        fixture: host.usage.claude
+    }
+
+    P8AgentLive {
+        id: agLive
+        width: 700
+        active: true
+        historyPage: false
+        now: host.now
+        fixture: host.usage.live
+        claudeFixture: host.usage.claude
+    }
+
+    P8AgentHistory {
+        id: agHist
+        width: 700
+        active: true
+        now: host.now
+        result: host.usage.live
+        blocks: host.usage.live.blocks
+        claude: host.usage.claude
+    }
+
+    P8LiveMeter {
+        id: meter
+        width: 240
+        value: 20
+        ready: false
+    }
+
+    P8Gauge {
+        id: gauge
+        width: 240
+        percent: 25
+        ready: false
+    }
+
     function items(root, out) {
         for (let i = 0; i < root.children.length; ++i) {
             out.push(root.children[i]);
@@ -28,29 +80,91 @@ Item {
         return out;
     }
 
+    function easeOutVal(p) {
+        if (p <= 0) return 0;
+        if (p >= 1) return 1;
+        let lo = 0, hi = 1;
+        for (let k = 0; k < 20; ++k) {
+            const u = 0.5 * (lo + hi);
+            const x = 3 * (1 - u) * (1 - u) * u * 0.23 + 3 * (1 - u) * u * u * 0.32 + u * u * u;
+            if (x < p) lo = u; else hi = u;
+        }
+        const u = 0.5 * (lo + hi);
+        return 1 - Math.pow(1 - u, 3);
+    }
+
     TestCase {
         name: "P8Bars"
         when: windowShown
-        function test_no_regeneration_over_three_polls() {
-            wait(50);
-            const before = host.items(ov, []);
-            const names = before.map(it => String(it).replace(/_QMLTYPE.*|\(0x.*/, ""));
-            verify(before.length > 20, "overview built (" + before.length + " items)");
+
+        function checkThreePolls(label, item) {
+            const before = host.items(item, []);
+            verify(before.length > 10, label + " built (" + before.length + ")");
             for (let k = 1; k <= 3; ++k) {
                 host.now = host.now + 30000;
                 host.usage = Fx.ai(host.now);
                 wait(30);
             }
-            console.log("PROJ", JSON.stringify(ov.projection.accounts[0].windows), host.now);
-            const after = new Set(host.items(ov, []));
+            const after = new Set(host.items(item, []));
             let lost = 0;
             for (const it of before)
                 if (!after.has(it))
                     lost++;
-            const kinds = {};
-            before.forEach((it, i) => { if (!after.has(it)) kinds[names[i]] = (kinds[names[i]] || 0) + 1; });
-            console.log("LOST", lost, "of", before.length, JSON.stringify(kinds));
-            compare(lost, 0, "items re-created by polling");
+            compare(lost, 0, label + " items re-created by polling (" + lost + "/" + before.length + ")");
+        }
+
+        function test_no_regeneration_over_three_polls() {
+            Theme.reduce_motion = true;
+            wait(50);
+            checkThreePolls("P8AiOverview", ov);
+            checkThreePolls("P8AiSessions", sess);
+            checkThreePolls("P8ClaudeCode", cc);
+            checkThreePolls("P8AgentLive", agLive);
+            checkThreePolls("P8AgentHistory", agHist);
+
+            // Verify P8AiOverview Activity 91-day heatmap cells are populated (catches string/object modelData bug).
+            const all = host.items(ov, []);
+            const coloredCells = all.filter(it => it.width === 8 && it.height === 8 && it.radius === 2 && it.color !== undefined);
+            compare(coloredCells.length, 91, "all 91 activity heatmap cells rendered");
+            const activeCells = coloredCells.filter(c => !Qt.colorEqual(c.color, Theme.v_fill_soft));
+            verify(activeCells.length > 20, "heatmap cells carry real day cost colors (" + activeCells.length + ")");
+        }
+
+        function test_meter_and_gauge_animate_only_value_changes() {
+            Theme.reduce_motion = false;
+            Theme.animation_speed = 100;
+            meter.ready = false;
+            meter.value = 20;
+            gauge.ready = false;
+            gauge.percent = 25;
+            wait(30);
+            // Resize must snap immediately (width/layout is never animated), and initial ready=false snaps too.
+            meter.width = 360;
+            gauge.width = 360;
+            compare(meter.shownRatio, 0.2);
+            compare(gauge.shownRatio, 0.25);
+
+            // Enable ready and change value -> 280ms cubic-bezier(0.23, 1, 0.32, 1) curve!
+            meter.ready = true;
+            gauge.ready = true;
+            const t0 = Date.now();
+            meter.value = 80;
+            gauge.percent = 85;
+            const samples = [];
+            for (let f = 0; f < 20; ++f) {
+                wait(16);
+                samples.push({ dt: Date.now() - t0, m: meter.shownRatio, g: gauge.shownRatio });
+            }
+            verify(Math.abs(meter.shownRatio - 0.8) < 0.02, "meter settled at 0.8 (got " + meter.shownRatio + ")");
+            verify(Math.abs(gauge.shownRatio - 0.85) < 0.02, "gauge settled at 0.85 (got " + gauge.shownRatio + ")");
+            let sq = 0;
+            for (const s of samples) {
+                const e = host.easeOutVal(Math.max(0, Math.min(1, s.dt / 280)));
+                sq += Math.pow((s.m - (0.2 + 0.6 * e)) / 0.6, 2) + Math.pow((s.g - (0.25 + 0.6 * e)) / 0.6, 2);
+            }
+            const rmse = Math.sqrt(sq / (2 * samples.length));
+            verify(rmse < 0.16, "meter/gauge value curve matches 280ms ease-out (rmse=" + rmse + ")");
+            Theme.reduce_motion = true;
         }
     }
 }

@@ -26,8 +26,8 @@ Item {
         + (strip.n > 0 ? strip.n * 96 + (strip.n - 1) * strip.spacing : emptyStrip.implicitWidth) : 0
     implicitHeight: body.implicitHeight
 
-    function send(opObj, key) {
-        viewData.applyOp("mixer_command", opObj, "mixer", key || null);
+    function send(opObj, key, sticky) {
+        viewData.applyOp("mixer_command", opObj, "mixer", key || null, !!sticky);
     }
 
     AppScroll {
@@ -160,7 +160,7 @@ Item {
         property string label
         property bool isMaster: false
         readonly property var ch: sink || stream
-        readonly property real vol: ch && ch.volumePercent !== null ? ch.volumePercent : -1
+        readonly property real vol: ch && ch.volumePercent !== null && ch.volumePercent !== undefined ? ch.volumePercent : -1
         spacing: 8
         height: 268
         Item {
@@ -169,8 +169,19 @@ Item {
             Row {
                 anchors.centerIn: parent
                 spacing: 6
+                Image {
+                    id: appIcon
+                    anchors.verticalCenter: parent.verticalCenter
+                    width: 15
+                    height: 15
+                    visible: !c.isMaster && !!c.stream && !!c.stream.iconPng && status === Image.Ready
+                    source: !c.isMaster && c.stream && c.stream.iconPng ? c.stream.iconPng : ""
+                    fillMode: Image.PreserveAspectFit
+                    smooth: true
+                }
                 IslandIcon {
                     anchors.verticalCenter: parent.verticalCenter
+                    visible: !appIcon.visible
                     name: c.isMaster ? "volume" : "music"
                     size: 15
                     tintColor: Theme.text_secondary
@@ -190,11 +201,12 @@ Item {
             }
         }
         Fader {
+            id: fader
             anchors.horizontalCenter: parent.horizontalCenter
             visible: c.vol >= 0
             value: Math.min(100, Math.max(0, c.vol))
             muted: c.ch ? c.ch.muted : false
-            onCommit: v => root.send(c.sink ? { type: "sinkVolume", name: c.sink.name, percent: v } : { type: "streamVolume", index: c.stream.index, percent: v }, c.sink ? "sink:" + c.sink.name : "stream:" + c.stream.index)
+            onCommit: (v, isFinal) => root.send(c.sink ? { type: "sinkVolume", name: c.sink.name, percent: v } : { type: "streamVolume", index: c.stream.index, percent: v }, c.sink ? "sink:" + c.sink.name : "stream:" + c.stream.index, isFinal)
         }
         Text {
             visible: c.vol < 0
@@ -212,18 +224,47 @@ Item {
             height: 20
             horizontalAlignment: Text.AlignHCenter
             verticalAlignment: Text.AlignVCenter
-            text: c.vol < 0 ? "—" : Math.round(c.vol) + "%"
+            text: c.vol < 0 ? "—" : Math.round(fader.draft) + "%"
             color: Theme.text_secondary
             font.family: Theme.font_family
             font.pixelSize: 13
             font.weight: Font.DemiBold
         }
-        Item {
+        Rectangle {
             anchors.horizontalCenter: parent.horizontalCenter
             width: 32
             height: 32
+            radius: 6
             id: muteBox
             readonly property bool muted: c.ch ? c.ch.muted : false
+            activeFocusOnTab: true
+            color: muteArea.containsMouse ? Theme.v_hover : "transparent"
+            scale: muteArea.pressed && !Theme.reduce_motion ? 0.97 : 1
+            Behavior on scale {
+                enabled: !Theme.reduce_motion
+                NumberAnimation { duration: (muteArea.pressed ? 120 : 200) / Math.max(0.5, Math.min(2, Theme.animation_speed / 100)); easing.type: Easing.BezierSpline; easing.bezierCurve: [0.23, 1, 0.32, 1, 1, 1] }
+            }
+            Behavior on color {
+                enabled: !Theme.reduce_motion
+                ColorAnimation { duration: 150 / Math.max(0.5, Math.min(2, Theme.animation_speed / 100)) }
+            }
+            ButtonFeedback {
+                anchors.fill: parent
+                down: muteArea.pressed
+                keyboardFocus: muteBox.activeFocus
+                corner: muteBox.radius
+            }
+            function toggleMute() {
+                if (c.sink)
+                    root.send({ type: "sinkMute", name: c.sink.name, muted: !c.sink.muted });
+                else if (c.stream)
+                    root.send({ type: "streamMute", index: c.stream.index, muted: !c.stream.muted });
+            }
+            Keys.onSpacePressed: e => { toggleMute(); e.accepted = true; }
+            Keys.onReturnPressed: e => { toggleMute(); e.accepted = true; }
+            Accessible.role: Accessible.Button
+            Accessible.name: "Mute " + c.label
+            Accessible.checked: muteBox.muted
             Shape {
                 id: muteGlyph
                 anchors.centerIn: parent
@@ -247,7 +288,7 @@ Item {
                 anchors.fill: parent
                 hoverEnabled: true
                 cursorShape: Qt.PointingHandCursor
-                onClicked: root.send(c.sink ? { type: "sinkMute", name: c.sink.name, muted: !c.sink.muted } : { type: "streamMute", index: c.stream.index, muted: !c.stream.muted })
+                onClicked: muteBox.toggleMute()
             }
         }
     }

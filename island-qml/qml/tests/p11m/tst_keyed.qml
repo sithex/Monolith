@@ -1,3 +1,4 @@
+pragma ComponentBehavior: Bound
 import QtQuick
 import QtTest
 import "../../views"
@@ -11,11 +12,15 @@ Item {
     property var streams: [{ index: 3 }, { index: 7 }]
     property int created: 0
 
+    component KeyedItem: Item {
+        required property int key
+        Component.onCompleted: host.created++
+    }
     KeyedModel { id: keyed }
     Repeater {
         id: keyedRep
         model: keyed
-        delegate: Item { required property int key; Component.onCompleted: host.created++ }
+        delegate: KeyedItem {}
     }
     Repeater {
         id: arrayRep
@@ -41,8 +46,8 @@ Item {
             host.streams = [{ index: 7 }, { index: 9 }];
             keyed.sync(host.streams.map(s => s.index));
             compare(keyedRep.count, 2);
-            compare(keyedRep.itemAt(0).key, 7);
-            compare(keyedRep.itemAt(1).key, 9);
+            compare((keyedRep.itemAt(0) as KeyedItem).key, 7);
+            compare((keyedRep.itemAt(1) as KeyedItem).key, 9);
             compare(host.created, 3);
         }
     }

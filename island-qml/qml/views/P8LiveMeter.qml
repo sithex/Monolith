@@ -18,12 +18,17 @@ Rectangle {
     Accessible.role: Accessible.ProgressBar
     Accessible.name: label
     Accessible.description: Math.round(value) + " %"
+    readonly property real ratio: Math.max(0, Math.min(100, root.value)) / 100
+    property real shownRatio: ratio
+    Behavior on shownRatio {
+        enabled: !Theme.reduce_motion
+        NumberAnimation { duration: Math.round(280 / Math.max(0.5, Math.min(2, Theme.animation_speed / 100))); easing.type: Easing.BezierSpline; easing.bezierCurve: [0.23, 1, 0.32, 1, 1, 1] }
+    }
     Rectangle {
-        width: parent.width * Math.max(0, Math.min(100, root.value)) / 100
+        width: parent.width * root.shownRatio
         height: parent.height
         radius: parent.radius
         color: root.tint
-        Behavior on width { enabled: !Theme.reduce_motion; NumberAnimation { duration: Math.round(280 / Math.max(0.5, Math.min(2, Theme.animation_speed / 100))); easing.type: Easing.BezierSpline; easing.bezierCurve: [0.23, 1, 0.32, 1, 1, 1] } }
     }
     Rectangle {
         visible: root.pace >= 0

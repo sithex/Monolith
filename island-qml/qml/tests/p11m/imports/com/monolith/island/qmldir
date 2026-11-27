@@ -1,2 +1,5 @@
 module com.monolith.island
 singleton Theme 1.0 Theme.qml
+singleton Shell 1.0 Shell.qml
+singleton Backend 1.0 Backend.qml
+IslandIcon 1.0 IslandIcon.qml

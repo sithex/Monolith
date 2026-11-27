@@ -29,15 +29,16 @@ ColumnLayout {
         property bool vertical: false
         spacing: 2
         Repeater {
-            model: split.parts
+            model: ['claude', 'codex', 'other']
             Rectangle {
-                required property var modelData
+                required property string modelData
                 required property int index
-                visible: modelData > 0
+                readonly property real partVal: split.parts[index] ?? 0
+                visible: partVal > 0
                 radius: 2
-                color: root.tint(['claude', 'codex', 'other'][index])
+                color: root.tint(modelData)
                 Layout.fillWidth: true
-                Layout.preferredWidth: modelData ?? 0
+                Layout.preferredWidth: partVal
                 Layout.fillHeight: true
             }
         }
@@ -70,11 +71,13 @@ ColumnLayout {
                     radius: 2
                     color: "transparent"
                     Rectangle {
-                        width: Math.max(3, parent.width * (shareRow.rowData.cost ?? 0) / shares.peak)
+                        readonly property real targetRatio: Math.max(3 / 44, (shareRow.rowData.cost ?? 0) / shares.peak)
+                        property real shownRatio: targetRatio
+                        Behavior on shownRatio { enabled: !Theme.reduce_motion; NumberAnimation { duration: Math.round(280 / Math.max(0.5, Math.min(2, Theme.animation_speed / 100))); easing.type: Easing.BezierSpline; easing.bezierCurve: [0.23, 1, 0.32, 1, 1, 1] } }
+                        width: Math.max(3, parent.width * shownRatio)
                         height: parent.height
                         radius: 2
                         color: shares.project ? Qt.alpha(Theme.text, 0.85) : root.tint(shareRow.rowData.family)
-                        Behavior on width { enabled: !Theme.reduce_motion; NumberAnimation { duration: Math.round(280 / Math.max(0.5, Math.min(2, Theme.animation_speed / 100))); easing.type: Easing.BezierSpline; easing.bezierCurve: [0.23, 1, 0.32, 1, 1, 1] } }
                     }
                 }
                 P8LiveText {
@@ -254,24 +257,27 @@ ColumnLayout {
         id: trend
         Layout.fillWidth: true
         Layout.minimumHeight: 118
-        readonly property real peak: Math.max(.001, ...root.projection.buckets.map(b => b.cost ?? 0))
+        readonly property var bucketsList: root.projection.buckets
+        readonly property real peak: Math.max(.001, ...bucketsList.map(b => b.cost ?? 0))
         P8LiveHeader {
             Layout.fillWidth: true
             title: 'Trend'; kind: 'trend'
             P8LiveText { text: root.periodLabel + ' · ' + Ai.money(root.projection.cost); hint: true }
         }
-        P8LiveText { text: 'Trend unavailable'; hint: true; visible: root.projection.buckets.length === 0; Layout.topMargin: 8 }
+        P8LiveText { text: 'Trend unavailable'; hint: true; visible: trend.bucketsList.length === 0; Layout.topMargin: 8 }
         RowLayout {
             spacing: 4
-            visible: root.projection.buckets.length > 0
+            visible: trend.bucketsList.length > 0
             Layout.fillWidth: true
             Layout.preferredHeight: 59
             Repeater {
-                model: root.projection.buckets
+                model: trend.bucketsList.map((b, i) => String(b.key) + '#' + i)
                 Item {
                     id: slot
-                    required property var modelData
-                    readonly property var partsList: slot.modelData.parts ?? [0, 0, 0]
+                    required property string modelData
+                    required property int index
+                    readonly property var bucket: trend.bucketsList[index] ?? ({ key: "", cost: 0, tokens: 0, parts: [0, 0, 0] })
+                    readonly property var partsList: bucket.parts ?? [0, 0, 0]
                     readonly property real pOther: Math.max(0, partsList[2] ?? 0)
                     readonly property real pCodex: Math.max(0, partsList[1] ?? 0)
                     readonly property real pClaude: Math.max(0, partsList[0] ?? 0)
@@ -282,7 +288,7 @@ ColumnLayout {
                         id: barTrack
                         anchors.bottom: parent.bottom
                         width: parent.width
-                        height: Math.max(2, parent.height * (slot.modelData.cost ?? 0) / trend.peak)
+                        height: Math.max(2, parent.height * (slot.bucket.cost ?? 0) / trend.peak)
                         topLeftRadius: 3
                         topRightRadius: 3
                         bottomLeftRadius: 0
@@ -294,20 +300,17 @@ ColumnLayout {
                             anchors.top: parent.top
                             spacing: 0
                             Repeater {
-                                model: [
-                                    { fam: 'other', val: slot.pOther },
-                                    { fam: 'codex', val: slot.pCodex },
-                                    { fam: 'claude', val: slot.pClaude }
-                                ]
+                                model: ['other', 'codex', 'claude']
                                 Rectangle {
-                                    required property var modelData
+                                    required property string modelData
                                     required property int index
+                                    readonly property real segVal: index === 0 ? slot.pOther : (index === 1 ? slot.pCodex : slot.pClaude)
                                     readonly property bool isTop: index === slot.topSegIdx
-                                    readonly property real segH: barTrack.height * modelData.val / slot.partDenom
-                                    visible: modelData.val > 0
+                                    readonly property real segH: barTrack.height * segVal / slot.partDenom
+                                    visible: segVal > 0
                                     width: parent.width
                                     height: segH
-                                    color: root.tint(modelData.fam)
+                                    color: root.tint(modelData)
                                     topLeftRadius: isTop ? Math.min(3, segH) : 0
                                     topRightRadius: isTop ? Math.min(3, segH) : 0
                                     bottomLeftRadius: 0
@@ -316,17 +319,25 @@ ColumnLayout {
                             }
                         }
                     }
-                    Accessible.name: String(modelData.key) + ' · ' + Ai.money(modelData.cost) + ' · ' + Ai.tokens(modelData.tokens) + ' tokens'
+                    Accessible.name: String(slot.bucket.key) + ' · ' + Ai.money(slot.bucket.cost) + ' · ' + Ai.tokens(slot.bucket.tokens) + ' tokens'
                 }
             }
         }
         RowLayout {
             Layout.fillWidth: true
             Layout.topMargin: 4
-            visible: root.projection.buckets.length > 0
+            visible: trend.bucketsList.length > 0
             Repeater {
-                model: root.periodLabel === 'Today' ? ['12 AM','12 PM','11 PM'] : [0, Math.floor(root.projection.buckets.length/2), root.projection.buckets.length-1].map(i => root.projection.buckets[i]?.key ?? '')
-                P8LiveText { required property var modelData; required property int index; Layout.fillWidth: true; horizontalAlignment: [Text.AlignLeft,Text.AlignHCenter,Text.AlignRight][index]; hint: true; text: String(modelData) }
+                model: 3
+                P8LiveText {
+                    required property int index
+                    readonly property var labels: root.periodLabel === 'Today' ? ['12 AM', '12 PM', '11 PM']
+                        : [0, Math.floor(trend.bucketsList.length / 2), trend.bucketsList.length - 1].map(i => trend.bucketsList[i]?.key ?? '')
+                    Layout.fillWidth: true
+                    horizontalAlignment: [Text.AlignLeft, Text.AlignHCenter, Text.AlignRight][index]
+                    hint: true
+                    text: String(labels[index] ?? '')
+                }
             }
         }
     }
@@ -356,16 +367,19 @@ ColumnLayout {
                 flow: GridLayout.TopToBottom
                 rows: 7
                 rowSpacing: 4; columnSpacing: 4
+                readonly property var recentDays: root.projection.days.slice(-91)
                 readonly property real peak: Math.max(.001, ...root.projection.days.map(b => b.cost ?? 0))
                 Repeater {
-                    model: root.projection.days.slice(-91)
+                    model: grid.recentDays.map((d, i) => String(d.key ?? i) + '#' + i)
                     Rectangle {
                         required property string modelData
+                        required property int index
+                        readonly property var day: grid.recentDays[index] ?? ({ key: "", cost: 0, sessions: 0 })
                         Layout.preferredWidth: 8; Layout.preferredHeight: 8
                         radius: 2
-                        color: modelData.cost > 0 ? (Theme.is_light ? Theme.accent : "#ffffff") : (Theme.is_light ? Theme.v_fill_hi : Qt.rgba(1, 1, 1, 0.065))
-                        opacity: modelData.cost > 0 ? .15 + .8*Math.sqrt(modelData.cost/grid.peak) : 1
-                        Accessible.name: String(modelData.key) + ' · ' + Ai.money(modelData.cost) + ' · ' + modelData.sessions + ' sessions'
+                        color: day.cost > 0 ? (Theme.is_light ? Theme.accent : "#ffffff") : (Theme.is_light ? Theme.v_fill_hi : Qt.rgba(1, 1, 1, 0.065))
+                        opacity: day.cost > 0 ? .15 + .8 * Math.sqrt(day.cost / grid.peak) : 1
+                        Accessible.name: String(day.key) + ' · ' + Ai.money(day.cost) + ' · ' + day.sessions + ' sessions'
                     }
                 }
             }

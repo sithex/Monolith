@@ -101,12 +101,13 @@ ColumnLayout {
         }
     }
     Repeater {
-        model: root.historyPage ? [] : (root.v.alerts ?? []).slice(0,4)
+        model: root.historyPage ? 0 : Math.min(4, (root.v.alerts ?? []).length)
         P8LiveCard {
             id: alert
-            required property var modelData
+            required property int index
+            readonly property var item: (root.v.alerts ?? [])[index] ?? ({})
             Layout.fillWidth: true
-            P8Text { text: alert.modelData.text ?? ''; color: Theme.error; Layout.fillWidth: true; wrapMode: Text.Wrap }
+            P8Text { text: alert.item.text ?? ''; color: Theme.error; Layout.fillWidth: true; wrapMode: Text.Wrap }
         }
     }
     P8LiveCard {
@@ -160,25 +161,29 @@ ColumnLayout {
         }
     }
     P8LiveCard {
+        id: agentsCard
         Layout.fillWidth: true
         visible: !root.historyPage && root.hasSession
+        readonly property var rows: [...(root.v.agents?.main ? [root.v.agents.main] : []), ...(root.v.agents?.subs ?? [])]
         P8LiveHeader { title: 'Agents'; kind: 'agents' }
         Repeater {
-            model: [...(root.v.agents?.main ? [root.v.agents.main] : []), ...(root.v.agents?.subs ?? [])]
+            model: agentsCard.rows.map((a, i) => (a.role ?? 'Hermes') + '#' + i)
             delegate: ColumnLayout {
                 id: agent
-                required property var modelData
+                required property string modelData
+                required property int index
+                readonly property var row: agentsCard.rows[index] ?? ({})
                 property bool expanded: false
                 Layout.fillWidth: true
                 RowLayout {
                     Layout.fillWidth: true
                     P8LiveLink { text: agent.expanded ? '▾' : '▸'; Accessible.name: 'Expand agent'; onClicked: agent.expanded = !agent.expanded }
-                    P8LiveDot { status: agent.modelData.status ?? 'idle' }
-                    P8Text { text: agent.modelData.role ?? 'Hermes'; Layout.fillWidth: true; elide: Text.ElideRight; font.weight: Font.DemiBold }
-                    P8Text { text: agent.modelData.model ?? ''; muted: true }
-                    P8Text { text: F.usd(agent.modelData.cost) }
+                    P8LiveDot { status: agent.row.status ?? 'idle' }
+                    P8Text { text: agent.row.role ?? 'Hermes'; Layout.fillWidth: true; elide: Text.ElideRight; font.weight: Font.DemiBold }
+                    P8Text { text: agent.row.model ?? ''; muted: true }
+                    P8Text { text: F.usd(agent.row.cost) }
                 }
-                P8LiveKv { visible: agent.expanded; entries: [['status',agent.modelData.status ?? 'idle'],['context',F.pct(agent.modelData.ctx?.pct)],['input',F.tok(agent.modelData.tokens?.input)],['output',F.tok(agent.modelData.tokens?.output)]] }
+                P8LiveKv { visible: agent.expanded; entries: [['status', agent.row.status ?? 'idle'], ['context', F.pct(agent.row.ctx?.pct)], ['input', F.tok(agent.row.tokens?.input)], ['output', F.tok(agent.row.tokens?.output)]] }
             }
         }
     }

@@ -10,6 +10,7 @@ Item {
     height: 300
 
     property var commits: []
+    property var commitFinals: []
     property int nCommits: 0
     property real backend: 20
 
@@ -26,8 +27,10 @@ Item {
             Fader {
                 id: fader
                 value: host.backend
-                onCommit: v => {
-                    host.commits = host.commits.concat([v]); host.nCommits += 1;
+                onCommit: (v, isFinal) => {
+                    host.commits = host.commits.concat([v]);
+                    host.commitFinals = host.commitFinals.concat([isFinal]);
+                    host.nCommits += 1;
                     // a late, stale backend reply: lags the drag by 8 points
                     echo.stale = v - 8;
                     echo.restart();
@@ -47,8 +50,11 @@ Item {
         when: windowShown
 
         function init() {
-            host.commits = []; host.nCommits = 0;
+            host.commits = []; host.commitFinals = []; host.nCommits = 0;
+            echo.stop();
             host.backend = 20;
+            fader.holdTarget = -1;
+            fader.direct = false;
             fader.draft = 20;
             flick.contentX = 0;
         }
@@ -84,6 +90,7 @@ Item {
             compare(flick.contentX, 0);
             verify(host.nCommits > 3, "commits while dragging");
             compare(host.commits[host.commits.length - 1], Math.round(fader.draft), "final value flushed on release");
+            compare(host.commitFinals[host.commitFinals.length - 1], true, "release emits final=true");
         }
 
         function test_pause_mid_drag_does_not_snap_back() {
@@ -92,7 +99,31 @@ Item {
 
         function test_tap_jumps_to_level() {
             mouseClick(fader, 26, 80);
-            tryCompare(fader, "draft", Math.round((152 - 80) / 144 * 100), 500);
+            const want = Math.round((152 - 80) / 144 * 100);
+            tryCompare(fader, "draft", want, 500);
+            // P12-M: tap must commit once with final=true and hold against stale echo.
+            compare(host.nCommits, 1, "tap emits single commit");
+            compare(host.commitFinals[0], true, "tap commit is final");
+            host.backend = want - 10;
+            wait(50);
+            compare(fader.draft, want, "stale echo ignored while holdTarget active");
+            host.backend = want;
+            wait(50);
+            compare(fader.holdTarget, -1, "matching echo clears holdTarget");
+        }
+
+        function test_keyboard_step_and_focus() {
+            fader.forceActiveFocus();
+            verify(fader.activeFocus, "fader accepts tab/focus");
+            keyClick(Qt.Key_Right);
+            compare(fader.draft, 22);
+            compare(host.commits[host.commits.length - 1], 22);
+            keyClick(Qt.Key_PageUp);
+            compare(fader.draft, 32);
+            keyClick(Qt.Key_End);
+            compare(fader.draft, 100);
+            keyClick(Qt.Key_Home);
+            compare(fader.draft, 0);
         }
     }
 }

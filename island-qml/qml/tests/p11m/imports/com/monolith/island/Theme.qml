@@ -20,4 +20,8 @@ QtObject {
     property bool reduce_motion: true
     property bool is_light: false
     property string font_family: "Noto Sans"
+    property string lastAlbumSeed: ""
+    function set_album_seed(hex) {
+        lastAlbumSeed = String(hex || "");
+    }
 }

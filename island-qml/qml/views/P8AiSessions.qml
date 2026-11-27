@@ -39,13 +39,13 @@ ColumnLayout {
                 RowLayout {
                     Layout.fillWidth: true; Layout.preferredHeight: 6; spacing: 2
                     Repeater {
-                        model: root.projection.parts ?? []
+                        model: 3
                         Rectangle {
-                            required property var modelData
                             required property int index
-                            visible: modelData > 0
+                            readonly property real partVal: (root.projection.parts ?? [])[index] ?? 0
+                            visible: partVal > 0
                             radius: 2
-                            Layout.fillWidth: true; Layout.fillHeight: true; Layout.preferredWidth: modelData ?? 0
+                            Layout.fillWidth: true; Layout.fillHeight: true; Layout.preferredWidth: partVal
                             color: [F.GREEN, F.AMBER, Qt.alpha(Theme.text, 0.55)][index]
                         }
                     }

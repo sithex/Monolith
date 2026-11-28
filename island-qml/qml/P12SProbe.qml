@@ -14,13 +14,13 @@ Item {
     property bool ready: false
     property var lastLit: ({})
 
-    function names(item: Item, out: var): var {
+    function names(item: var, out: var): var {
         if (item.objectName) out.push(item.objectName + ":" + (item.lit));
         for (const child of item.children)
             names(child, out);
         return out;
     }
-    function faces(item: Item, out: var): var {
+    function faces(item: var, out: var): var {
         if (item.objectName && item.objectName.indexOf("side-") === 0 && item.lit !== undefined)
             out.push(item);
         for (const child of item.children)

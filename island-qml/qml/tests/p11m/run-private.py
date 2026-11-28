@@ -39,6 +39,8 @@ def main():
         test_dir.mkdir(parents=True)
         shutil.copyfile(HERE / args.test, test_dir / args.test)
         shutil.copytree(args.views, base / 'qml' / 'views')
+        for js in HERE.parents[1].glob('*.js'):  # shared JS libraries views import as "../X.js" (IconMotion.js, ThemeCache.js)
+            shutil.copyfile(js, base / 'qml' / js.name)
         with sp.Popen(['dbus-daemon', '--session', '--nofork', '--nosyslog',
                        f'--address={env["DBUS_SESSION_BUS_ADDRESS"]}'], env=env) as bus:
             try:

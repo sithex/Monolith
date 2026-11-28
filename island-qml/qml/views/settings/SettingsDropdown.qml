@@ -48,6 +48,7 @@ Item {
                 name: root.iconName
                 size: 14
                 tintColor: Theme.text
+                hovered: triggerMouse.containsMouse
             }
 
             Text {

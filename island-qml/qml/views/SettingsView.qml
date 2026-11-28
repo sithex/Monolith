@@ -1138,6 +1138,7 @@ Item {
                             section: compactTab.modelData.id
                             size: 12
                             tintColor: compactTab.selected ? Theme.accent : Theme.text_secondary
+                            hovered: compactArea.containsMouse
                             anchors.verticalCenter: parent.verticalCenter
                         }
                         Text {
@@ -1150,7 +1151,9 @@ Item {
                     }
 
                     MouseArea {
+                        id: compactArea
                         anchors.fill: parent
+                        hoverEnabled: true
                         cursorShape: Qt.PointingHandCursor
                         onClicked: root.selectTab(compactTab.modelData.id)
                     }
@@ -1208,6 +1211,7 @@ Item {
                                 section: railBtn.modelData.id
                                 size: 20
                                 tintColor: railBtn.selected ? Theme.accent : (railArea.containsMouse ? Theme.text : Theme.text_secondary)
+                                hovered: railArea.containsMouse
                             }
 
                             Text {

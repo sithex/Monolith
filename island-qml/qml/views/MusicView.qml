@@ -345,8 +345,8 @@ Item {
             saturation: 0.6
             maskEnabled: true
             maskSource: backdropMask
-            maskThresholdMin: 0.0
-            maskSpreadAtMin: 1.0
+            maskThresholdMin: 0.5
+            maskSpreadAtMin: 0.2
         }
     }
 
@@ -390,11 +390,28 @@ Item {
                     }
                 }
                 Rectangle {
+                    id: artMask
+                    visible: false
+                    width: artFrame.width
+                    height: artFrame.height
+                    radius: artFrame.radius
+                    layer.enabled: true
+                }
+                Rectangle {
                     id: artFrame
                     anchors.fill: parent
                     radius: root.twoCol ? 16 : 10
                     color: Theme.v_fill
                     clip: true
+                    // A rounded Rectangle's clip is rectangular in Qt Quick: mask the covers to the real
+                    // silhouette (media.css:3-4,44-45: --radius-lg / --radius-3xl on .artwork and its image).
+                    layer.enabled: true
+                    layer.effect: MultiEffect {
+                        maskEnabled: true
+                        maskSource: artMask
+                        maskThresholdMin: 0.5
+                        maskSpreadAtMin: 0.2
+                    }
                     IslandIcon {
                         anchors.centerIn: parent
                         name: "music"

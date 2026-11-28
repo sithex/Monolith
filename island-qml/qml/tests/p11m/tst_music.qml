@@ -166,6 +166,22 @@ Item {
             compare(Shell.lastView, "settings");
         }
 
+        function test_artwork_corners_are_rounded() {
+            // media.css:3-4: .artwork 108x108 with --radius-lg (10px) clipping the cover image.
+            const redPng = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4z8AAAAMBAQDJ/pLvAAAAAElFTkSuQmCC";
+            vd.lyricsEnabled = false;
+            vd.media = Object.assign({}, vd.media, { artUrl: redPng });
+            wait(500);
+            const frames = host.walk(mv, it => it.width === 108 && it.height === 108 && it.radius === 10 && it.clip === true);
+            compare(frames.length, 1, "artwork frame found");
+            const img = grabImage(frames[0].parent);
+            const red = (x, y) => img.red(x, y) > 200 && img.green(x, y) < 60;
+            // grabImage paints on an opaque white backdrop: a rounded corner shows white, a square one shows the cover.
+            verify(!red(1, 1) && !red(106, 1) && !red(1, 106) && !red(106, 106), "all four corners are cut round, not painted with the cover");
+            verify(red(10, 54) && red(54, 1) && red(54, 106), "edge midpoints carry the cover");
+            verify(img.red(54, 54) > 200 && img.green(54, 54) < 60, "centre shows the cover (r=" + img.red(54, 54) + " g=" + img.green(54, 54) + ")");
+        }
+
         function test_album_sampler_hsl_bins() {
             // Vivid red 1x1 PNG data URL -> pickAlbumColour must emit red hex seed (#..)
             const redPng = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4z8AAAAMBAQDJ/pLvAAAAAElFTkSuQmCC";

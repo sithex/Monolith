@@ -10,6 +10,7 @@ Scenarios: paused-nolyrics, playing-synced, paused-synced, playing-plain, notfou
 import argparse
 import importlib.util
 import json
+import os
 import struct
 import sys
 import time
@@ -69,7 +70,7 @@ def main():
     ap.add_argument('--scheme', default='')
     ap.add_argument('--width', type=int, default=760)
     ap.add_argument('--height', type=int, default=640)
-    ap.add_argument('--scratch', default=str(Path.home() / '.hermes/cache/scratch/p11m/pq'))
+    ap.add_argument('--scratch', default=str(Path(os.environ.get('MONOLITH_SCRATCH', str(Path.home() / '.hermes/cache/scratch/p11m'))) / 'pq'))
     a = ap.parse_args()
     out = Path(a.out)
     out.mkdir(parents=True, exist_ok=True)

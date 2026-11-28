@@ -113,8 +113,8 @@ Item {
         layer.effect: MultiEffect {
             maskEnabled: true
             maskSource: roundMask
-            maskThresholdMin: 0.0
-            maskSpreadAtMin: 1.0
+            maskThresholdMin: 0.5
+            maskSpreadAtMin: 0.2
         }
         border.width: 0.5
         border.color: Theme.border

@@ -112,6 +112,34 @@ Item {
             compare(fader.holdTarget, -1, "matching echo clears holdTarget");
         }
 
+        function test_slab_corners_are_rounded() {
+            // range.css:52-62: the fader slab is 46px wide with 16px corners and its fill is clipped to that silhouette.
+            fader.draft = 100;
+            fader.direct = true;
+            wait(300);
+            function find(it) {
+                if (it.width === 46 && it.radius === 16)
+                    return it;
+                for (const c of it.children) {
+                    const r = find(c);
+                    if (r)
+                        return r;
+                }
+                return null;
+            }
+            const slab = find(fader);
+            verify(slab !== null, "slab found");
+            const img = grabImage(fader);
+            const p = slab.mapToItem(fader, 0, 0);
+            const bg = [img.red(1, 1), img.green(1, 1), img.blue(1, 1)];
+            const px = (x, y) => [img.red(x, y), img.green(x, y), img.blue(x, y)];
+            const same = (a, b) => Math.abs(a[0] - b[0]) + Math.abs(a[1] - b[1]) + Math.abs(a[2] - b[2]) < 80;
+            const x0 = Math.round(p.x), y0 = Math.round(p.y);
+            verify(same(px(x0 + 1, y0 + 1), bg), "slab top-left corner shows the backdrop, not the fill: " + px(x0 + 1, y0 + 1) + " vs " + bg);
+            verify(same(px(x0 + 44, y0 + 1), bg), "slab top-right corner shows the backdrop");
+            verify(!same(px(x0 + 23, y0 + 40), bg), "slab body is painted");
+        }
+
         function test_keyboard_step_and_focus() {
             fader.forceActiveFocus();
             verify(fader.activeFocus, "fader accepts tab/focus");

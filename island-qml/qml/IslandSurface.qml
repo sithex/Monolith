@@ -30,6 +30,32 @@ Item {
     property var savedCalendarState: ({ contentY: 0 })
     property var savedQuickInfoState: ({ contentY: 0 })
 
+    // P12-T: the Hermes terminal outlives the pager's release timers, like Tauri's always-mounted
+    // TerminalView (TerminalView.tsx:19-20,63-81): rebuilding the emulator from raw PTY replay
+    // at another grid corrupts cursor-relative TUI output. Loaded on first demand only; while
+    // detached it sits invisible under this holder, and is adopted by the pager's terminal slot.
+    QtObject {
+        id: terminalKeeper
+        property bool wanted: false
+        property Item slot: null
+        function demand() { wanted = true; }
+        function attach(target: Item) {
+            slot = target;
+            if (terminalLoader.item) (terminalLoader.item as Item).parent = target;
+        }
+        function detach() {
+            slot = null;
+            if (terminalLoader.item) (terminalLoader.item as Item).parent = terminalLoader;
+        }
+    }
+    Loader {
+        id: terminalLoader
+        visible: false
+        active: terminalKeeper.wanted
+        sourceComponent: Component { TerminalView {} }
+        onLoaded: if (terminalKeeper.slot) (item as Item).parent = terminalKeeper.slot
+    }
+
     // P6 (lane B): shared latest-value state for the view pages
     ViewData {
         id: p6Data
@@ -412,6 +438,9 @@ Item {
                     interval: 4200
                     repeat: false
                     onTriggered: {
+                        terminalKeeper.detach();
+                        if (Backend.test_mode === "p12t-repro")
+                            console.log("P12T_PAGER_RELEASED");
                         viewPagerLoader.lingering = false;
                         Shell.release_caches();
                     }
@@ -421,6 +450,7 @@ Item {
                         viewData: p6Data
                         outerChrome: viewPagerLoader.y + viewPagerLoader.wrapBottom
                         p8Notices: noticeState
+                        terminalHost: terminalKeeper
                         savedSettingsState: root.savedSettingsState
                         savedCalendarState: root.savedCalendarState
                         savedQuickInfoState: root.savedQuickInfoState

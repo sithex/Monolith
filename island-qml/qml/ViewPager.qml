@@ -9,6 +9,7 @@ Item {
     id: root
     property var viewData
     property var p8Notices: null
+    property var terminalHost: null
     required property real outerChrome
     // island.css:44: 10px horizontal wrap padding + the shell border on each edge.
     readonly property real outerInlineChrome: 2 * (10 + 1)
@@ -262,17 +263,22 @@ Item {
                 }
             }
 
-            ViewSlot {
+            // The TerminalView itself is retained by IslandSurface (terminalKeeper) and adopted here.
+            Item {
                 id: terminalSlot
-                viewName: "terminal"
-                pinActive: String(Backend.test_mode).indexOf("p5-") === 0
+                readonly property bool shouldShow: (Shell.mode !== "still" && Shell.view === "terminal")
+                    || String(Backend.test_mode).indexOf("p5-") === 0
+                anchors.fill: parent
                 visible: Shell.view === "terminal" && Shell.mode === "large"
                 // island.css: padding inside the terminal pane, in addition to the wrap.
                 anchors.leftMargin: 6
                 anchors.rightMargin: 6
                 anchors.bottomMargin: 8
-                sourceComponent: Component {
-                    TerminalView {}
+                onShouldShowChanged: if (shouldShow) root.terminalHost?.demand()
+                Component.onCompleted: {
+                    if (shouldShow)
+                        root.terminalHost?.demand();
+                    root.terminalHost?.attach(terminalSlot);
                 }
             }
 

@@ -8,6 +8,8 @@ import "../ThemeCache.js" as ThemeCache
 Item {
     id: root
     objectName: "terminalView"
+    // Retained across pager releases and reparented by IslandSurface (P12-T).
+    anchors.fill: parent
     property int attachRequest: 0
     property int restartRequest: 0
     property int settingsRequest: 0
@@ -15,6 +17,10 @@ Item {
     property int resizeRequest: 0
     property int inputRequest: 0
     property int pid: 0
+    property int snapshots: 0
+    property int resizes: 0
+    // Last grid the PTY was told about; unchanged grids are not re-sent (TerminalView.tsx:98-111).
+    property size sentGrid: Qt.size(0, 0)
     property bool running: false
     property bool attached: false
     property double startedAt: 0
@@ -122,6 +128,8 @@ Item {
                 const event = JSON.parse(payload);
                 if (event.type === "snapshot") {
                     root.attached = true;
+                    root.snapshots++;
+                    root.sentGrid = Qt.size(0, 0);
                     display.resetTerminal();
                     root.pid = event.pid ?? 0;
                     root.running = event.running;
@@ -195,6 +203,8 @@ Item {
             notice: root.notice
             quickExits: root.quickExits
             ansiCount: root.ansi.length
+            snapshots: root.snapshots
+            resizes: root.resizes
         }
     }
 
@@ -216,6 +226,13 @@ Item {
                 return;
             lastColumns = Math.max(2, Math.min(500, display.columns));
             lastLines = Math.max(2, Math.min(200, display.lines));
+            if (root.sentGrid.width === lastColumns && root.sentGrid.height === lastLines) {
+                if (root.fullGate)
+                    root.acknowledgedGrid = Qt.size(lastColumns, lastLines);
+                return;
+            }
+            root.sentGrid = Qt.size(lastColumns, lastLines);
+            root.resizes++;
             root.resizeRequest = Backend.invoke("terminal_resize", JSON.stringify({cols: lastColumns, rows: lastLines}));
         }
     }

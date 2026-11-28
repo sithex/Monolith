@@ -14,6 +14,9 @@ Item {
     width: 760
     height: 600
 
+    // var-typed aliases: the test stubs add lastAlbumSeed / lastView, the real singletons do not (qmllint)
+    readonly property var dynTheme: Theme
+    readonly property var dynShell: Shell
     property var calls: []
     property var ops: []
 
@@ -82,8 +85,8 @@ Item {
         function init() {
             Theme.reduce_motion = false;
             Theme.animation_speed = 100;
-            Theme.lastAlbumSeed = "";
-            Shell.lastView = "";
+            host.dynTheme.lastAlbumSeed = "";
+            host.dynShell.lastView = "";
             host.calls = [];
             host.ops = [];
             vd.lyricsEnabled = true;
@@ -163,7 +166,7 @@ Item {
             const gears = host.walk(mv, it => it.Accessible && it.Accessible.name === "Lyrics settings");
             verify(gears.length === 1);
             mouseClick(gears[0], 14, 14);
-            compare(Shell.lastView, "settings");
+            compare(host.dynShell.lastView, "settings");
         }
 
         function test_artwork_corners_are_rounded() {
@@ -186,9 +189,9 @@ Item {
             // Vivid red 1x1 PNG data URL -> pickAlbumColour must emit red hex seed (#..)
             const redPng = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4z8AAAAMBAQDJ/pLvAAAAAElFTkSuQmCC";
             vd.media = Object.assign({}, vd.media, { artUrl: redPng });
-            tryVerify(() => Theme.lastAlbumSeed !== "", 1000, "album seed emitted");
-            verify(/^#ff0[0-9a-f]0[0-9a-f]$/i.test(Theme.lastAlbumSeed) || Theme.lastAlbumSeed.toLowerCase() === "#ff0000",
-                   "red artwork binned to red seed (got " + Theme.lastAlbumSeed + ")");
+            tryVerify(() => host.dynTheme.lastAlbumSeed !== "", 1000, "album seed emitted");
+            verify(/^#ff0[0-9a-f]0[0-9a-f]$/i.test(host.dynTheme.lastAlbumSeed) || host.dynTheme.lastAlbumSeed.toLowerCase() === "#ff0000",
+                   "red artwork binned to red seed (got " + host.dynTheme.lastAlbumSeed + ")");
         }
     }
 }

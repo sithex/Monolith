@@ -957,6 +957,17 @@ Item {
         readonly property bool ready: root.lyricsEnabled && (root.lyr.status === "synced" || !!root.lyr.plain)
         readonly property real fontPx: Math.max(19, Math.min(28, 3.3 * root.pane / 100))
 
+        // A Timer dies with the stage: a Qt.callLater closure could run after the stage was torn down (TypeError "scrollToActive is not a function").
+        property bool followAnimate: false
+        function queueFollow(animate) {
+            followAnimate = animate;
+            followTimer.restart();
+        }
+        Timer {
+            id: followTimer
+            interval: 0
+            onTriggered: lyricsStage.scrollToActive(lyricsStage.followAnimate)
+        }
         function scrollToActive(animate) {
             const idx = root.lyr.activeIndex;
             if (idx === null || idx === undefined || Date.now() < userUntil || lines.count === 0)
@@ -977,10 +988,10 @@ Item {
         Connections {
             target: root
             function onLyrChanged() {
-                Qt.callLater(() => lyricsStage.scrollToActive(true));
+                lyricsStage.queueFollow(true);
             }
         }
-        onHeightChanged: Qt.callLater(() => scrollToActive(false))
+        onHeightChanged: queueFollow(false)
 
         onContentKeyChanged: {
             if (ready && !Theme.reduce_motion)
@@ -1029,7 +1040,7 @@ Item {
                 scrollAnim.stop();
                 lyricsStage.userUntil = Date.now() + 3500;
             }
-            onContentHeightChanged: Qt.callLater(() => lyricsStage.scrollToActive(false))
+            onContentHeightChanged: lyricsStage.queueFollow(false)
             NumberAnimation {
                 id: scrollAnim
                 target: scroller

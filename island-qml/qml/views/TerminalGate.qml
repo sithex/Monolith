@@ -35,7 +35,7 @@ Item {
     property string p13tStartScheme: ""
     // Per close: q = reopen after hidden output only, r = also wait for the pager release,
     // l / d = switch to Catppuccin Latte / back to the start scheme while closed.
-    readonly property var p13tPlan: ["q", "q", "r", "r", "lq", "r", "dr", "q", "r"]
+    readonly property var p13tPlan: ["hq", "hq", "hr", "q", "lhq", "hr", "dhr", "q", "hq"]
     property int firstPid: 0
     property int startedRuns: 0
     property int openCount: 0
@@ -72,9 +72,28 @@ Item {
         // released the slot), so the reopen has damage pending, like the live status timer.
         if ((p13tTicks < 3 && !p13tReal) || (plan.includes("r") && !detached))
             return;
+        // "h": the live notch path, pointer hover first, then the click opens from the settled hover card.
+        if (plan.includes("h") && Shell.mode !== "hover") {
+            if (!p13tHovering) {
+                p13tHovering = true;
+                Shell.dispatch_intent(JSON.stringify({type: "pointerEnter"}));
+            }
+            return;
+        }
         console.log("P13T_REOPEN", p13tCaptures + 1, plan, Theme.scheme_id, "hiddenTicks", p13tTicks);
         Shell.pin_island();
     }
+    property bool p13tHovering: false
+    readonly property bool p13tHoverSettled: p13t && Shell.mode === "hover" && !Shell.animating
+    onP13tHoverSettledChanged: {
+        if (!p13tHoverSettled || !p13tHovering)
+            return;
+        p13tHovering = false;
+        console.log("P13T_REOPEN", p13tCaptures + 1, "h", Theme.scheme_id, "hiddenTicks", p13tTicks);
+        Shell.pin_island();
+    }
+    onGridChanged: if (p13t) console.log("P13T_GRID", grid.width, grid.height, Shell.mode, Shell.animating, ready)
+    onResizesChanged: if (p13t) console.log("P13T_RESIZE_SENT", resizes, grid.width, grid.height)
     onDetachedChanged: if (p13t) { console.log("P13T_DETACHED", detached); p13tStep(); }
     onP13tTicksChanged: p13tStep()
     Connections {
@@ -108,6 +127,7 @@ Item {
             console.log("P13T_DONE");
             Backend.finish_test(true, "p13t reopen captures");
         } else {
+            Shell.dispatch_intent(JSON.stringify({type: "pointerLeave"}));
             Qt.callLater(Shell.collapse);
         }
     }

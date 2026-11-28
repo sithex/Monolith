@@ -26,6 +26,16 @@ Item {
     readonly property bool rapid: Backend.test_mode === "p5-terminal-rapid"
     readonly property bool full: Backend.test_mode === "p5-terminal-full"
     readonly property bool p12t: Backend.test_mode === "p12t-repro"
+    // P13-T reopen paint check: capture after every reopen; scripts/p13t-reopen.sh checks pixels.
+    readonly property bool p13t: Backend.test_mode === "p13t-reopen"
+    property bool detached: false
+    property int p13tCaptures: 0
+    property int p13tTicks: 0
+    property int p13tFrames: 0
+    property string p13tStartScheme: ""
+    // Per close: q = reopen after hidden output only, r = also wait for the pager release,
+    // l / d = switch to Catppuccin Latte / back to the start scheme while closed.
+    readonly property var p13tPlan: ["q", "q", "r", "r", "lq", "r", "dr", "q", "r"]
     property int firstPid: 0
     property int startedRuns: 0
     property int openCount: 0
@@ -46,7 +56,97 @@ Item {
         if (inputReady && (openCount === 0 || (openCount === 1 && reopening)))
             console.log("P5_OPEN", ++openCount, pid);
     }
+    function p13tStep() {
+        if (!p13t || !closed || p13tCaptures === 0 || p13tCaptures > p13tPlan.length)
+            return;
+        const plan = p13tPlan[p13tCaptures - 1];
+        if (plan.includes("l") && Theme.scheme_id !== "catppuccin-latte") {
+            Theme.select_scheme("catppuccin-latte");
+            return;
+        }
+        if (plan.includes("d") && Theme.scheme_id !== p13tStartScheme) {
+            Theme.select_scheme(p13tStartScheme);
+            return;
+        }
+        // Reopen only after the TUI changed cells while hidden (and, for "r", after the pager
+        // released the slot), so the reopen has damage pending, like the live status timer.
+        if ((p13tTicks < 3 && !p13tReal) || (plan.includes("r") && !detached))
+            return;
+        console.log("P13T_REOPEN", p13tCaptures + 1, plan, Theme.scheme_id, "hiddenTicks", p13tTicks);
+        Shell.pin_island();
+    }
+    onDetachedChanged: if (p13t) { console.log("P13T_DETACHED", detached); p13tStep(); }
+    onP13tTicksChanged: p13tStep()
+    Connections {
+        target: Theme
+        enabled: gate.p13t
+        function onScheme_idChanged() { gate.p13tStep(); }
+    }
+    function p13tCapture() {
+        let lines = [];
+        for (let row = 0; row < grid.height; ++row)
+            lines.push(String(terminal.displayedLine(row)));
+        const origin = terminal.mapToItem(null, 0, 0), cell = terminal.cellSize();
+        ++p13tCaptures;
+        if (p13tStartScheme === "")
+            p13tStartScheme = Theme.scheme_id;
+        const file = "p13t-" + p13tCaptures + ".png";
+        let pss = -1;
+        try {
+            const xhr = new XMLHttpRequest();
+            xhr.open("GET", "file:///proc/self/smaps_rollup", false);
+            xhr.send();
+            pss = Number((/\nPss:\s+(\d+)/.exec(xhr.responseText) ?? [0, -1])[1]);
+        } catch (e) {}
+        if (!Shell.grab_window_png(file))
+            Backend.finish_test(false, "p13t capture failed");
+        console.log("P13T_CAPTURE " + JSON.stringify({n: p13tCaptures, file: file, scheme: Theme.scheme_id,
+                    x: origin.x, y: origin.y, w: terminal.width, h: terminal.height, cw: cell.width, ch: cell.height,
+                    cols: grid.width, rows: grid.height, pid: pid, snapshots: snapshots, resizes: resizes, pss: pss, lines: lines}));
+        p13tTicks = 0;
+        if (p13tCaptures > p13tPlan.length) {
+            console.log("P13T_DONE");
+            Backend.finish_test(true, "p13t reopen captures");
+        } else {
+            Qt.callLater(Shell.collapse);
+        }
+    }
+    FrameAnimation {
+        // Settle on rendered frames (not a timer): capture once the open shell has drawn 3 frames.
+        running: gate.p13t && gate.ready && !gate.closed && Shell.mode === "large" && gate.pid > 0
+                 && gate.p13tCaptures < gate.p13tPlan.length + 1 && gate.p13tReopenWanted
+        onRunningChanged: gate.p13tFrames = 0
+        onTriggered: {
+            // Count only settled frames (no morph), then let the 300 ms reveal finish (30 frames).
+            if (Shell.animating)
+                gate.p13tFrames = 0;
+            if (++gate.p13tFrames < 30 || !gate.p13tHasReady()) {
+                if (gate.p13tFrames % 600 === 0)
+                    console.log("P13T_WAITING", JSON.stringify([0, 1, 2, 10, grid.height - 3, grid.height - 2, grid.height - 1].map(r => String(terminal.displayedLine(r)))));
+                return;
+            }
+            gate.p13tReopenWanted = false;
+            gate.p13tCapture();
+        }
+    }
+    property bool p13tReopenWanted: true
+    property bool p13tReal: false
+    function p13tHasReady() {
+        for (let row = 0; row < grid.height; ++row) {
+            const line = String(terminal.displayedLine(row));
+            if (line.includes("voice off"))
+                p13tReal = true;
+            if (line.includes("P13T_READY") || line.includes("voice off"))
+                return true;
+        }
+        return false;
+    }
     onClosedChanged: {
+        if (p13t && closed) {
+            p13tReopenWanted = true;
+            p13tTicks = 0;
+            p13tStep();
+        }
         if (closed && reopenPending)
             Qt.callLater(reopenWhenSettled);
         if (p12t && closed && p12tLast !== "" && p12tLast !== "catppuccin-latte") {
@@ -191,6 +291,11 @@ Item {
             const event = JSON.parse(payload);
             if (event.type !== "data" && !(gate.full && event.type === "snapshot"))
                 return;
+            if (gate.p13t) {
+                if (gate.closed)
+                    gate.p13tTicks++;
+                return;
+            }
             console.log("P5_OUT " + JSON.stringify(event.data));
             gate.tail = (gate.tail + event.data).replace(/\x1b\[\?2004[hl]|\r/g, "").slice(-2048);
             if (gate.openCount === 1 && gate.tail.endsWith("echo p5draft")) {

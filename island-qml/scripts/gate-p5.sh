@@ -133,6 +133,10 @@ if [[ $mode != RUNTIME-ONLY ]]; then
     # stty size, then p5 (both typed on the private seat).
     keys '31;20;20;21;57;31;23;44;18;28'
     log "P5_OUT .*${rows} ${cols}\\\\r\\\\n"
+    # Cursor keys reach the PTY: "echo p5ab", Left Left, "x", Return -> p5xab (readline edit).
+    keys '18;46;35;24;57;25;6;30;48;105;105;45;28'
+    log 'P5_OUT .*p5xab\\r\\n'
+    printf 'P5 cursor keys reach the PTY: PASS\n'
     keys '25;6;28'
     log 'P5_COLORS_OK [0-9a-f/]+'
     log 'P5_WIDTHS_OK'

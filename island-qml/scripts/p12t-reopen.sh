@@ -58,6 +58,15 @@ for x, y in zip(a["lines"], b["lines"]):
     if x or y:
         print("%-40.40s | %-40.40s" % (x, y))
 ok = a["pid"] == b["pid"] and a["lines"] == b["lines"] and not destroyed and b["snapshots"] == a["snapshots"] == 1 and b["resizes"] == 1
+from PIL import Image
+import os
+shots = os.path.dirname(sys.argv[1]) + "/shots/"
+def px(state):
+    im = Image.open(shots + "p12t-" + state["scheme"] + ".png").convert("RGB")
+    return "#%02x%02x%02x" % im.getpixel((state["block"]["x"], state["block"]["y"]))
+pa, pb = px(a), px(b)
+print("red cell colour", a["scheme"], pa, "->", b["scheme"], pb, "(expect catppuccin-latte red #d20f39)")
+ok = ok and pa != pb and all(abs(int(pb[i:i + 2], 16) - int("d20f39"[i - 1:i + 1], 16)) <= 4 for i in (1, 3, 5))
 print("P12T_RESULT", "PASS" if ok else "FAIL")
 sys.exit(0 if ok else 1)
 PY

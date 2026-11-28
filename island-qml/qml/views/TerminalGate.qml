@@ -21,6 +21,7 @@ Item {
     property int ansiCount: 0
     property string p12tLast: ""
     property int snapshots: 0
+    property int p12tCaptures: 0
     property int resizes: 0
     readonly property bool rapid: Backend.test_mode === "p5-terminal-rapid"
     readonly property bool full: Backend.test_mode === "p5-terminal-full"
@@ -111,9 +112,17 @@ Item {
         }
         if (!lines.some(line => line.includes("P12T_INPUT_READY")))
             return;
+        let block = null;
+        for (let row = 0; row < grid.height; ++row) {
+            if (lines[row].startsWith("REDBLOCK")) {
+                const origin = terminal.mapToItem(null, 0, 0), cell = terminal.cellSize();
+                block = {x: Math.round(origin.x + 13 * cell.width), y: Math.round(origin.y + (row + .5) * cell.height)};
+            }
+        }
+        ++p12tCaptures;
         p12tLast = Theme.scheme_id;
         Shell.grab_window_png("p12t-" + Theme.scheme_id + ".png");
-        console.log("P12T_STATE " + JSON.stringify({scheme: Theme.scheme_id, pid: pid,
+        console.log("P12T_STATE " + JSON.stringify({scheme: Theme.scheme_id, pid: pid, block: block,
                     cols: grid.width, rows: grid.height, ansiLen: ansiCount, snapshots: snapshots, resizes: resizes, lines: lines}));
         if (Theme.scheme_id !== "catppuccin-latte")
             Qt.callLater(Shell.collapse);

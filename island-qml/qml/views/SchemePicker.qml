@@ -133,9 +133,7 @@ ColumnLayout {
                 error: Theme.error
             };
             ipc.invoke("notch_scheme_set", { palette: pal }, function(_ok, _d) {});
-            if (root.settings && root.settings.hermesThemeSync === true) {
-                ipc.invoke("hermes_theme_sync", { palette: pal }, function(_ok2, _d2) {});
-            }
+            // Hermes skin sync now lives at the root (Main.qml hermesSync), as in Tauri's Island.tsx.
         }
     }
 

@@ -11,7 +11,7 @@ import tty
 tty.setraw(0)
 old_rows = 0
 LINES = ['Monolith fixture inline terminal', 'MCP Servers ' + '=' * 73,
-         'filesystem ' + 'f' * 160, 'memory', 'P12T_INPUT_READY']
+         'filesystem ' + 'f' * 160, 'memory', 'REDBLOCK \x1b[41m        \x1b[0m', 'P12T_INPUT_READY']
 
 
 def render(*_):

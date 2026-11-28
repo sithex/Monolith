@@ -380,6 +380,7 @@ pub mod qobject {
         #[qproperty(bool, translucent)]
         #[qproperty(f64, glass_strength)]
         #[qproperty(bool, reduce_motion)]
+        #[qproperty(bool, hermes_theme_sync)]
         #[qproperty(f64, animation_speed)]
         #[qproperty(bool, show_date)]
         #[qproperty(QString, hour_format)]
@@ -585,6 +586,7 @@ pub struct ThemeRust {
     translucent: bool,
     glass_strength: f64,
     reduce_motion: bool,
+    hermes_theme_sync: bool,
     animation_speed: f64,
     show_date: bool,
     hour_format: QString,
@@ -630,6 +632,7 @@ impl Default for ThemeRust {
             translucent: true,
             glass_strength: 0.55,
             reduce_motion: false,
+            hermes_theme_sync: false,
             animation_speed: 100.0,
             show_date: true,
             hour_format: QString::from("h24"),
@@ -838,6 +841,9 @@ fn sync_theme_properties(
         strength
     });
     theme.as_mut().set_reduce_motion(settings.reduce_motion);
+    theme
+        .as_mut()
+        .set_hermes_theme_sync(settings.hermes_theme_sync);
     theme.as_mut().set_animation_speed(settings.animation_speed);
     theme.as_mut().set_show_date(settings.show_date);
     theme.as_mut().set_hour_format(QString::from(

@@ -27,8 +27,14 @@ ColumnLayout {
         visible: root.chips.length > 0
         Layout.alignment: Qt.AlignHCenter
         Repeater {
-            model: root.chips
-            P8Button { required property var modelData; text: modelData[1]; selected: root.selected === modelData[0]; onClicked: root.source = modelData[0] }
+            model: root.chips.map(c => c[0])
+            P8Button {
+                required property int index
+                readonly property var chip: root.chips[index] ?? ['all', 'All']
+                text: chip[1]
+                selected: root.selected === chip[0]
+                onClicked: root.source = chip[0]
+            }
         }
     }
     P8LiveCard {
@@ -69,15 +75,18 @@ ColumnLayout {
                 visible: root.recentBlocks.length > 0
                 Layout.fillWidth: true; Layout.preferredHeight: 56; spacing: 3
                 Repeater {
-                    model: root.recentBlocks
+                    model: root.recentBlocks.map(b => b.resetAt)
                     Item {
-                        required property var modelData
+                        id: blk
+                        required property real modelData
+                        required property int index
+                        readonly property var row: root.recentBlocks[index] ?? ({ resetAt: modelData, peak: 0 })
                         Layout.fillWidth: true; Layout.preferredWidth: 1; Layout.fillHeight: true
-                        Accessible.name: 'Reset '+F.clockAt(modelData.resetAt,root.now)+': peak '+F.pct(modelData.peak)
+                        Accessible.name: 'Reset ' + F.clockAt(blk.row.resetAt, root.now) + ': peak ' + F.pct(blk.row.peak)
                         Rectangle {
                             anchors.bottom: parent.bottom
-                            width: parent.width; height: Math.max(2, Math.min(100, parent.modelData.peak)*parent.height/100)
-                            color: parent.modelData.peak >= 80 ? Theme.error : Theme.accent; radius: 2
+                            width: parent.width; height: Math.max(2, Math.min(100, blk.row.peak) * parent.height / 100)
+                            color: blk.row.peak >= 80 ? Theme.error : Theme.accent; radius: 2
                         }
                     }
                 }
@@ -89,15 +98,17 @@ ColumnLayout {
             P8LiveHeader { title: 'Top sessions this week'; kind: 'top' }
             P8Text { text: root.history ? 'No sessions this week' : root.result ? 'Session history unavailable' : 'Loading…'; muted: true; visible: root.topSessions.length === 0 }
             Repeater {
-                model: root.topSessions
+                model: root.topSessions.map((t, i) => (t.title ?? '') + '#' + i)
                 RowLayout {
                     id: topRow
-                    required property var modelData
-                    readonly property string sid: root.result?.history?.top?.[modelData.copy]?.id ?? ''
+                    required property string modelData
+                    required property int index
+                    readonly property var row: root.topSessions[index] ?? ({ title: '—', copy: -1 })
+                    readonly property string sid: root.result?.history?.top?.[row.copy]?.id ?? ''
                     Layout.fillWidth: true
-                    P8Text { text: topRow.modelData.src ?? ''; muted: true; visible: text !== '' }
-                    P8Text { text: topRow.modelData.title ?? '—'; Layout.fillWidth: true; elide: Text.ElideRight }
-                    P8Text { text: F.hCost(topRow.modelData) }
+                    P8Text { text: topRow.row.src ?? ''; muted: true; visible: text !== '' }
+                    P8Text { text: topRow.row.title ?? '—'; Layout.fillWidth: true; elide: Text.ElideRight }
+                    P8Text { text: F.hCost(topRow.row) }
                     P8LiveLink { text: '⧉'; visible: topRow.sid !== ''; Accessible.name: 'Copy session ID for /resume'; onClicked: root.copy(topRow.sid) }
                 }
             }

@@ -406,6 +406,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         "qml/views/Segmented.qml",
         "qml/views/RangeBar.qml",
         "qml/views/Fader.qml",
+        "qml/views/KeyedModel.qml",
         "qml/views/ToggleSwitch.qml",
         "qml/views/NumField.qml",
         "qml/views/Select.qml",

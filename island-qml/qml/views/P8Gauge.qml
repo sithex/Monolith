@@ -10,6 +10,11 @@ P8Card {
     property bool loading: false
     readonly property bool available: typeof percent === "number" && Number.isFinite(percent)
     readonly property real ratio: available ? Math.max(0, Math.min(100, percent)) / 100 : 0
+    property real shownRatio: ratio
+    Behavior on shownRatio {
+        enabled: !Theme.reduce_motion
+        NumberAnimation { duration: Math.round(280 / Math.max(0.5, Math.min(2, Theme.animation_speed / 100))); easing.type: Easing.BezierSpline; easing.bezierCurve: [0.23, 1, 0.32, 1, 1, 1] }
+    }
     RowLayout {
         Layout.fillWidth: true
         P8Text { text: root.title; font.weight: Font.DemiBold; Layout.fillWidth: true }
@@ -22,11 +27,10 @@ P8Card {
         radius: 3.5
         color: Theme.v_track
         Rectangle {
-            width: parent.width * root.ratio
+            width: parent.width * root.shownRatio
             height: parent.height
             radius: parent.radius
             color: Theme.accent
-            Behavior on width { enabled: !Theme.reduce_motion; NumberAnimation { duration: 180; easing.type: Easing.OutCubic } }
         }
     }
     P8Text {

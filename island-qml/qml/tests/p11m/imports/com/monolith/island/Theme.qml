@@ -1,0 +1,27 @@
+pragma Singleton
+import QtQuick
+
+// Test stub of the Rust Theme singleton: just the properties the owned views read.
+QtObject {
+    property color accent: "#479dff"
+    property color text: "#eeeeef"
+    property color text_secondary: "#b8ffffff"
+    property color text_hint: "#a3ffffff"
+    property color background: "#000000"
+    property color error: "#ff6b6b"
+    property color border: "#303034"
+    property color v_track: "#33ffffff"
+    property color v_fill: "#14ffffff"
+    property color v_fill_hi: "#1fffffff"
+    property color v_fill_soft: "#0dffffff"
+    property color v_hover: "#1affffff"
+    property color v_stroke: "#1fffffff"
+    property real animation_speed: 100
+    property bool reduce_motion: true
+    property bool is_light: false
+    property string font_family: "Noto Sans"
+    property string lastAlbumSeed: ""
+    function set_album_seed(hex) {
+        lastAlbumSeed = String(hex || "");
+    }
+}

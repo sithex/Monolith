@@ -63,11 +63,14 @@ ScrollView {
             spacing: 10
             visible: Boolean(root.snapshot?.available && (root.snapshot.chips.length > 0 || root.snapshot.overflow > 0))
 
+            readonly property var chipsList: root.snapshot?.available ? root.snapshot.chips : []
             Repeater {
-                model: root.snapshot?.available ? root.snapshot.chips : []
+                model: chips.chipsList.map(c => c.id)
                 Rectangle {
                     id: chip
-                    required property var modelData
+                    required property string modelData
+                    required property int index
+                    readonly property var row: chips.chipsList.find(c => c.id === modelData) ?? ({ id: modelData, label: "", elapsedSecs: 0, children: 0 })
                     height: chipInner.implicitHeight + 16
                     width: Math.min(root.availableWidth, chipInner.implicitWidth + 24)
                     radius: 16
@@ -85,7 +88,7 @@ ScrollView {
                         ColumnLayout {
                             spacing: 1
                             P8Text {
-                                text: chip.modelData.label
+                                text: chip.row.label
                                 font.weight: Font.DemiBold
                                 elide: Text.ElideRight
                                 Layout.maximumWidth: 260
@@ -94,7 +97,7 @@ ScrollView {
                                 font.pixelSize: 11
                                 color: Theme.text_hint
                                 elide: Text.ElideRight
-                                text: (chip.modelData.model ?? 'Unknown model') + ' · ' + root.chipDuration(chip.modelData.elapsedSecs) + (chip.modelData.isDelegated ? ' · delegated' : '')
+                                text: (chip.row.model ?? 'Unknown model') + ' · ' + root.chipDuration(chip.row.elapsedSecs) + (chip.row.isDelegated ? ' · delegated' : '')
                             }
                         }
 
@@ -102,7 +105,7 @@ ScrollView {
                             Layout.leftMargin: 12
                             font.pixelSize: 11
                             color: Theme.accent
-                            text: chip.modelData.children + ' ↳'
+                            text: chip.row.children + ' ↳'
                         }
                     }
 
@@ -111,7 +114,7 @@ ScrollView {
                         anchors.fill: parent
                         hoverEnabled: true
                         cursorShape: Qt.PointingHandCursor
-                        onClicked: root.notice = 'Run ' + chip.modelData.id
+                        onClicked: root.notice = 'Run ' + chip.row.id
                     }
                 }
             }

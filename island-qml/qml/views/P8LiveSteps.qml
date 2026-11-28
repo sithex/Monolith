@@ -1,3 +1,4 @@
+pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Layouts
 import com.monolith.island 1.0
@@ -13,20 +14,21 @@ Flow {
     Layout.topMargin: 4
     spacing: 4
     Repeater {
-        model: root.shown
+        model: root.shown.length
         delegate: Rectangle {
             id: step
-            required property var modelData
-            readonly property string st: modelData.status || "ok"
+            required property int index
+            readonly property var row: root.shown[index] ?? ({ tool: "", status: "ok" })
+            readonly property string st: row.status || "ok"
             width: Math.min(140, lbl.implicitWidth + 8)
             height: 14
             radius: 6
-            color: st === "running" ? Qt.alpha(F.CODEX, 0.16) : st === "error" ? Qt.rgba(0.937, 0.357, 0.357, 0.14) : Qt.rgba(1, 1, 1, 0.08)
+            color: st === "running" ? Qt.alpha(F.CODEX, 0.16) : st === "error" ? Qt.rgba(0.937, 0.357, 0.357, 0.14) : (Theme.is_light ? Qt.alpha(Theme.text, 0.08) : Qt.rgba(1, 1, 1, 0.08))
             P8LiveText {
                 id: lbl
                 anchors.centerIn: parent
                 width: parent.width - 8
-                text: step.modelData.tool + (F.isNum(step.modelData.ms) ? " " + F.dur(step.modelData.ms) : "")
+                text: step.row.tool + (F.isNum(step.row.ms) ? " " + F.dur(step.row.ms) : "")
                 color: parent.st === "running" ? F.CODEX : parent.st === "error" ? Theme.error : Theme.text
                 elide: Text.ElideRight
             }

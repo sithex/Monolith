@@ -13,7 +13,14 @@ Item {
     width: 700
     height: 900
     property real now: Date.now()
-    property var usage: Fx.ai(now)
+    readonly property real t0: Date.now()
+    // Reset times of five-hour windows are fixed instants (AgentLiveUsage.tsx:18 keys the bar slots by resetAt).
+    function poll(n) {
+        const u = Fx.ai(n);
+        u.live.blocks = u.live.blocks.map((b, i) => ({ peak: b.peak, resetAt: t0 - (6 - i) * 18000000 }));
+        return u;
+    }
+    property var usage: poll(now)
 
     P8AiOverview {
         id: ov
@@ -98,17 +105,32 @@ Item {
 
         function checkThreePolls(label, item) {
             const before = host.items(item, []);
+            const descs = before.map(it => {
+                let d = String(it).replace(/0x[0-9a-f]+/, "");
+                if (it.text !== undefined)
+                    d += ":" + String(it.text).slice(0, 24);
+                if (it.objectName)
+                    d += "#" + it.objectName;
+                return d + "<" + String(it.parent).replace(/0x[0-9a-f]+/, "") + "@" + Math.round(it.x) + "," + Math.round(it.y);
+            });
             verify(before.length > 10, label + " built (" + before.length + ")");
             for (let k = 1; k <= 3; ++k) {
                 host.now = host.now + 30000;
-                host.usage = Fx.ai(host.now);
+                host.usage = host.poll(host.now);
                 wait(30);
             }
             const after = new Set(host.items(item, []));
             let lost = 0;
-            for (const it of before)
-                if (!after.has(it))
+            const names = [];
+            for (let i = 0; i < before.length; ++i) {
+                if (!after.has(before[i])) {
                     lost++;
+                    if (names.length < 14)
+                        names.push(descs[i]);
+                }
+            }
+            if (lost > 0)
+                console.log("LOST " + label + ": " + names.join(" | "));
             compare(lost, 0, label + " items re-created by polling (" + lost + "/" + before.length + ")");
         }
 

@@ -68,6 +68,7 @@ fn shapes() -> Vec<(&'static str, Value)> {
             json!({ "intent": { "type": "selectView", "view": "settings" } }),
         ),
         // Launcher
+        ("settings_patch", json!({ "patch": { "lyricsEnabled": true } })),
         ("launcher_command", op(json!({ "type": "begin" }))),
         (
             "launcher_command",

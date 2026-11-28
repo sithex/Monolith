@@ -378,6 +378,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         "qml/BridgeSelfTest.qml",
         "qml/ShellTest.qml",
         "qml/P11SProbe.qml",
+        "qml/P12SProbe.qml",
+        "qml/P12SEdge.qml",
         "qml/views/ButtonFeedback.qml",
         "qml/IslandIcon.qml",
         "qml/Topline.qml",

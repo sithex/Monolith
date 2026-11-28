@@ -116,11 +116,13 @@ Item {
             visible: false
             layer.enabled: outerShadow.visible
             Rectangle {
-                x: outerShadow.pad
-                y: outerShadow.pad
-                width: root.width
-                height: root.height
-                radius: Shell.radius
+                // Inset by the 1px hairline: cutting the shadow with the full AA silhouette left
+                // un-shadowed backdrop pixels in a light dotted line just outside the edge.
+                x: outerShadow.pad + 1
+                y: outerShadow.pad + 1
+                width: root.width - 2
+                height: root.height - 2
+                radius: Math.max(0, Shell.radius - 1)
                 color: "white"
             }
         }
@@ -167,8 +169,11 @@ Item {
         layer.effect: MultiEffect {
             maskEnabled: true
             maskSource: surfaceMask
-            maskThresholdMin: 0.5
-            maskSpreadAtMin: 0.0
+            // A hard 0.5 cut turned the AA ramp of the mask into a one-bit edge: dotted corners and
+            // a stair-stepped edge while the island grows. A soft ramp around 0.6 keeps the
+            // clip inside the hairline ring drawn above (measured in p12s edge tests).
+            maskThresholdMin: 0.6
+            maskSpreadAtMin: 0.4
         }
 
         // surface.css: a border-box ramp from 26 to 146 px on both skins.
@@ -199,16 +204,6 @@ Item {
                 GradientStop { position: 146 / glassBody.height; color: glassBody.shade(1) }
                 GradientStop { position: 1; color: glassBody.shade(1) }
             }
-        }
-
-        // Hairline border inside rounded clip
-        Rectangle {
-            anchors.fill: parent
-            radius: Shell.radius
-            visible: !Shell.is_notching && Theme.island_border !== "transparent"
-            color: "transparent"
-            border.width: 1
-            border.color: Theme.island_border
         }
 
         // Pointer tracking (hover open / collapse / standalone click)
@@ -482,5 +477,16 @@ Item {
                 }
             }
         }
+    }
+
+    // Hairline border (island.css 1px). Drawn above the masked body as its own antialiased
+    // rectangle so the ring, not the mask ramp, defines the outermost pixels.
+    Rectangle {
+        anchors.fill: parent
+        radius: Shell.radius
+        visible: !Shell.is_notching && Theme.island_border !== "transparent"
+        color: "transparent"
+        border.width: 1
+        border.color: Theme.island_border
     }
 }

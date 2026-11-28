@@ -464,11 +464,15 @@ rust::String read_window_debug_info(int32_t corner_x, int32_t corner_y, int32_t 
         anchors = static_cast<int>(ls->anchors());
         exclusion = ls->exclusionZone();
     }
+    QStringList blur_list;
+    for (const QRect &r : g_last_blur_region)
+        blur_list << QStringLiteral("[%1,%2,%3,%4]").arg(r.x()).arg(r.y()).arg(r.width()).arg(r.height());
+    const QString blur_rects = blur_list.join(QLatin1Char(','));
     const QString out = QStringLiteral(
         "{\"visible\":%1,\"active\":%2,\"transparentForInput\":%3,\"maskEmpty\":%4,"
         "\"maskRectCount\":%5,\"maskBbox\":[%6,%7,%8,%9],\"cornerIn\":%10,\"centerIn\":%11,"
         "\"blurRectCount\":%12,\"blurAvailable\":%13,\"kbdMode\":%14,\"layer\":%15,"
-        "\"anchors\":%16,\"exclusion\":%17,\"width\":%18,\"height\":%19}")
+        "\"anchors\":%16,\"exclusion\":%17,\"width\":%18,\"height\":%19,\"blurRects\":[%20]}")
                             .arg(g_window->isVisible() ? QStringLiteral("true")
                                                        : QStringLiteral("false"))
                             .arg(g_window->isActive() ? QStringLiteral("true")
@@ -490,7 +494,8 @@ rust::String read_window_debug_info(int32_t corner_x, int32_t corner_y, int32_t 
                             .arg(anchors)
                             .arg(exclusion)
                             .arg(g_window->width())
-                            .arg(g_window->height());
+                            .arg(g_window->height())
+                            .arg(blur_rects);
     const QByteArray utf8 = out.toUtf8();
     return rust::String(utf8.constData(), static_cast<size_t>(utf8.size()));
 }

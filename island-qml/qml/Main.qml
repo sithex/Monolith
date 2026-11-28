@@ -124,6 +124,16 @@ Window {
         }
 
         Loader {
+            active: Backend.test_mode === "p12s-probe"
+            Component.onCompleted: if (active) setSource("P12SProbe.qml", { sides: sideControls, win: root })
+        }
+
+        Loader {
+            active: Backend.test_mode === "p12s-edge"
+            Component.onCompleted: if (active) setSource("P12SEdge.qml", { win: root })
+        }
+
+        Loader {
             id: shellTestLoader
             active: String(Backend.test_mode).indexOf("p4-") === 0
             source: "ShellTest.qml"

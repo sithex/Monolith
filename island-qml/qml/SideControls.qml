@@ -111,6 +111,7 @@ Item {
                     padding: 0
                     Accessible.name: anchorItem.btn.label || ""
                     readonly property bool hot: hovered && enabled
+                    readonly property bool lit: anchorItem.lit
                     readonly property bool held: down && enabled
                     readonly property real targetScale: Theme.reduce_motion ? 1 : held ? .97 : hot ? 1.04 : 1
                     // SPRING.snappy() = visualDuration .20/speed, bounce 0.

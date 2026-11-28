@@ -9,6 +9,7 @@ Usage: p12s-actions.py --bin target/debug/monolith-qml-island --out <scratch>/p1
 import argparse
 import copy
 import json
+import re
 import os
 from pathlib import Path
 import shutil
@@ -155,11 +156,13 @@ def main():
         if module['id'] in ('system-tiles', 'quick-toggles', 'autoclicker'):
             module['enabled'] = True
     names = [b for b in BUTTONS if not a.only or b in a.only.split(',')]
-    buttons = [dict(id=n.lower(), side='left' if i < 6 else 'right', slot=i % 6, action={'type': n}, label=None)
+    spots = [('left', i) for i in range(5)] + [('right', i) for i in range(5)] + [('bottom', i) for i in range(7)]
+    buttons = [dict(id=n.lower(), side=spots[i][0], slot=spots[i][1], action=n, label=None)
                for i, n in enumerate(names)]
     lay = {'version': 1, 'preset': {'custom': {'width': 760, 'maxHeight': 640}}, 'unchangedSizing': False,
            'buttonDiameter': 40, 'gap': 10, 'buttons': buttons}
-    for name, value in [('settings', settings), ('layout', lay), ('appearance', a.scheme)]:
+    (config / 'layout.json').write_text(json.dumps(lay))
+    for name, value in [('settings', settings), ('appearance', a.scheme)]:
         (config / f'{name}.json').write_text(json.dumps(value))
     sess = f'unix:path={run}/bus'
     env = dict(PATH='/usr/bin:/bin', HOME=str(out / 'home'), LANG='C.UTF-8', TMPDIR=str(run),
@@ -245,6 +248,7 @@ def main():
             results[name] = bool(cond)
             print(('PASS ' if cond else 'FAIL ') + name + (' ' + why if why and not cond else ''), flush=True)
 
+        assert wait('log', app_log, 'P12S_READY', 40), 'island never reached the idle pill'
         btn = open_island()
         print('buttons', sorted(btn), flush=True)
         icon = {'keepAwake': 'coffee', 'screenshot': 'camera', 'pickColour': 'picker', 'toggleDnd': 'moon', 'micMute': 'mic',
@@ -291,8 +295,17 @@ def main():
                 btn = open_island()
             elif action == 'pickColour':
                 click(btn[name])
-                got = log_has('app.log', 'colour|Colour|picker', 3)
-                ok(action, False if not got else True, 'see kwin.log/app.log')
+                # KWin's picker now owns the pointer: the next click picks the pixel under it.
+                picked = False
+                deadline = time.time() + 8
+                while time.time() < deadline and not picked:
+                    wait('log', out / 'kwin.log', 'zzz-never', 0.5)
+                    input_('move 300 500')
+                    input_('press')
+                    input_('release')
+                    clip = sp.run(['wl-paste', '-n'], env=dict(env, **wayland), capture_output=True, text=True, timeout=5).stdout
+                    picked = bool(re.fullmatch(r'#[0-9a-fA-F]{6}', clip.strip()))
+                ok(action, picked, 'no #rrggbb on the clipboard after the picker click')
                 btn = open_island()
             elif action == 'toggleDnd':
                 click(btn[name])

@@ -10,10 +10,18 @@ Item {
     required property Item sides
     required property Window win
     property bool announced: false
+    property int tick: 0
+    property bool ready: false
     property var lastLit: ({})
 
+    function names(item: Item, out: var): var {
+        if (item.objectName) out.push(item.objectName + ":" + (item.lit));
+        for (const child of item.children)
+            names(child, out);
+        return out;
+    }
     function faces(item: Item, out: var): var {
-        if (item.objectName && item.objectName.indexOf("side-") === 0 && "lit" in item)
+        if (item.objectName && item.objectName.indexOf("side-") === 0 && item.lit !== undefined)
             out.push(item);
         for (const child of item.children)
             faces(child, out);
@@ -27,13 +35,21 @@ Item {
         running: true
         onTriggered: {
             if (Shell.mode !== "large") {
+                if (Shell.mode === "still" && !Shell.animating && Shell.panel_w > 0 && !probe.ready) {
+                    probe.ready = true;
+                    console.log("P12S_READY");
+                }
                 probe.announced = false;
                 probe.lastLit = ({});
                 return;
             }
+            if (++probe.tick % 60 === 0)
+                console.log("P12S_DBG " + JSON.stringify({ mode: Shell.mode, anim: Shell.animating, sides: Shell.side_buttons_json.length }));
             if (Shell.animating)
                 return;
             const faces = probe.faces(probe.sides, []);
+            if (probe.tick % 60 === 1)
+                console.log("P12S_DBG2 " + faces.length + " " + JSON.stringify(probe.names(probe.sides, [])) + " " + Shell.side_buttons_json.slice(0, 300));
             const ready = faces.length > 0 && faces.every(f => f.enabled);
             if (!ready)
                 return;

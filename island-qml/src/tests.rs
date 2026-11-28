@@ -1073,7 +1073,12 @@ fn p4_icon_glyphs_and_schemes_catalog_are_valid_json() {
     let schemes: Value = serde_json::from_str(&crate::schemes::schemes_catalog_json()).unwrap();
     assert_eq!(schemes.as_array().unwrap().len(), 29);
     // P12-T: official ANSI 16 reach the terminal (Island.tsx:197 passes schemeById(appearance).ansi16).
-    let with_ansi = schemes.as_array().unwrap().iter().filter(|s| s["ansi16"].as_array().is_some_and(|a| a.len() == 16)).count();
+    let with_ansi = schemes
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|s| s["ansi16"].as_array().is_some_and(|a| a.len() == 16))
+        .count();
     assert_eq!(with_ansi, 16);
 }
 

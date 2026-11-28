@@ -768,7 +768,7 @@ void Vt102Emulation::processToken(int token, wchar_t p, int q)
     case TY_CSI_PR('s', 1003) :         saveMode      (MODE_Mouse1003); break; //XTERM
     case TY_CSI_PR('r', 1003) :      restoreMode      (MODE_Mouse1003); break; //XTERM
 
-    case TY_CSI_PR('h',  1004) : _reportFocusEvents = true; break;
+    case TY_CSI_PR('h',  1004) : _reportFocusEvents = true; emit focusReportRequested(); break;
     case TY_CSI_PR('l',  1004) : _reportFocusEvents = false; break;
 
     case TY_CSI_PR('h', 1005) :          setMode      (MODE_Mouse1005); break; //XTERM
@@ -801,7 +801,15 @@ void Vt102Emulation::processToken(int token, wchar_t p, int q)
 
     //FIXME: every once new sequences like this pop up in xterm.
     //       Here's a guess of what they could mean.
-    case TY_CSI_PR('h', 1049) : saveCursor(); _screen[1]->clearEntireScreen(); setMode(MODE_AppScreen); break; //XTERM
+    case TY_CSI_PR('h', 1049) :
+      // Like xterm's activateAltBuffer(), do not discard the active alternate
+      // buffer on reassertion. A cell-diff TUI won't send its unchanged cells.
+      saveCursor();
+      if (!getMode(MODE_AppScreen)) {
+        _screen[1]->clearEntireScreen();
+        setMode(MODE_AppScreen);
+      }
+      break; //XTERM
     case TY_CSI_PR('l', 1049) : resetMode(MODE_AppScreen); restoreCursor(); break; //XTERM
 
     case TY_CSI_PR('h', 2004) :          setMode      (MODE_BracketedPaste); break; //XTERM

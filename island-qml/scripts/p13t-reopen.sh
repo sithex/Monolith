@@ -45,5 +45,4 @@ chmod +x "$run/status.sh"
 hermes-wait cmd "$run/status.sh | /usr/bin/grep -q '\"appearanceReady\": *true'" 1 30 > /dev/null || true
 client pin 7 > "$run/pin1.json"
 hermes-wait log "$run/app.log" 'QML_TEST_DONE' 240 > /dev/null || true
-grep -c P13T_PAINTNODE "$run/app.log" > "$run/paintnodes.txt" || true
 /usr/bin/python3 "$scripts/p13t-check.py" "$run"

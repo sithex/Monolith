@@ -11,7 +11,6 @@
 #include <QGuiApplication>
 #include <QKeyEvent>
 #include <QMouseEvent>
-#include <QQuickWindow>
 #include <QStringDecoder>
 #include <QUrl>
 #include <QtQml/qqml.h>
@@ -34,6 +33,13 @@ MonolithTerminal::MonolithTerminal(QQuickItem *parent) : TerminalDisplay(parent)
 
     connect(this, &TerminalDisplay::keyPressedSignal, &emulation, &Emulation::sendKeyEvent);
     connect(this, &TerminalDisplay::mouseSignal, &emulation, &Emulation::sendMouseEvent);
+    // A fullscreen TUI may use DECSET 1004 focus-in to restore its full frame.
+    connect(this, &TerminalDisplay::termGetFocus, &emulation, &Vt102Emulation::focusGained);
+    connect(this, &TerminalDisplay::termLostFocus, &emulation, &Vt102Emulation::focusLost);
+    connect(&emulation, &Vt102Emulation::focusReportRequested, this, [this] {
+        if (hasActiveFocus() && isVisible()) emulation.focusGained();
+        else emulation.focusLost();
+    });
     connect(this, &TerminalDisplay::sendStringToEmu, &emulation,
             [this](const char *text) { emulation.sendString(text); });
     connect(this, &TerminalDisplay::changedContentSizeSignal, this, &MonolithTerminal::setGrid);
@@ -49,33 +55,6 @@ MonolithTerminal::MonolithTerminal(QQuickItem *parent) : TerminalDisplay(parent)
 
 MonolithTerminal::~MonolithTerminal() {
     setScreenWindow(nullptr); // The member emulation owns the screen window.
-}
-
-static bool paintTrace() {
-    static const bool on = qEnvironmentVariableIsSet("MONOLITH_TERMINAL_PAINT_TRACE");
-    return on;
-}
-
-QSGNode *MonolithTerminal::updatePaintNode(QSGNode *oldNode, UpdatePaintNodeData *data) {
-    QSGNode *node = TerminalDisplay::updatePaintNode(oldNode, data);
-    if (paintTrace())
-        qInfo("P13T_PAINTNODE old=%d new=%d same=%d size=%gx%g dpr=%g visible=%d", oldNode != nullptr,
-              node != nullptr, node == oldNode, width(), height(), window() ? window()->effectiveDevicePixelRatio() : 0.0,
-              isVisible());
-    return node;
-}
-
-void MonolithTerminal::releaseResources() {
-    if (paintTrace())
-        qInfo("P13T_RELEASE_RESOURCES");
-    TerminalDisplay::releaseResources();
-}
-
-void MonolithTerminal::itemChange(ItemChange change, const ItemChangeData &value) {
-    if (paintTrace() && (change == ItemSceneChange || change == ItemVisibleHasChanged || change == ItemParentHasChanged
-                         || change == ItemDevicePixelRatioHasChanged))
-        qInfo("P13T_ITEMCHANGE %d", int(change));
-    TerminalDisplay::itemChange(change, value);
 }
 
 void MonolithTerminal::setGrid() {

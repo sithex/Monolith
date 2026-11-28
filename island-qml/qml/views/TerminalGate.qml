@@ -31,7 +31,8 @@ Item {
     property bool detached: false
     property int p13tCaptures: 0
     property int p13tTicks: 0
-    property int p13tFrames: 0
+    property bool p13tAltSent: false
+    property bool p13tAltChecked: false
     property string p13tStartScheme: ""
     // Per close: q = reopen after hidden output only, r = also wait for the pager release,
     // l / d = switch to Catppuccin Latte / back to the start scheme while closed.
@@ -60,6 +61,18 @@ Item {
         if (!p13t || !closed || p13tCaptures === 0 || p13tCaptures > p13tPlan.length)
             return;
         const plan = p13tPlan[p13tCaptures - 1];
+        if (p13tCaptures === 1) {
+            if (!p13tAltSent) {
+                p13tAltSent = true;
+                Backend.invoke("terminal_input", JSON.stringify({data: "x"}));
+            }
+            if (p13tTicks < 3)
+                return;
+            if (!p13tAltChecked) {
+                p13tAltChecked = true;
+                console.log("P13T_HIDDEN_MODEL", JSON.stringify(String(terminal.displayedLine(1))));
+            }
+        }
         if (plan.includes("l") && Theme.scheme_id !== "catppuccin-latte") {
             Theme.select_scheme("catppuccin-latte");
             return;
@@ -70,7 +83,7 @@ Item {
         }
         // Reopen only after the TUI changed cells while hidden (and, for "r", after the pager
         // released the slot), so the reopen has damage pending, like the live status timer.
-        if ((p13tTicks < 3 && !p13tReal) || (plan.includes("r") && !detached))
+        if (p13tTicks < 3 || (plan.includes("r") && !detached))
             return;
         // "h": the live notch path, pointer hover first, then the click opens from the settled hover card.
         if (plan.includes("h") && Shell.mode !== "hover") {
@@ -132,35 +145,23 @@ Item {
         }
     }
     FrameAnimation {
-        // Settle on rendered frames (not a timer): capture once the open shell has drawn 3 frames.
+        // Sample only when the real reveal has reached its endpoint and a complete startup
+        // frame was painted; later captures must still be taken even if the model is blank.
         running: gate.p13t && gate.ready && !gate.closed && Shell.mode === "large" && gate.pid > 0
                  && gate.p13tCaptures < gate.p13tPlan.length + 1 && gate.p13tReopenWanted
-        onRunningChanged: gate.p13tFrames = 0
         onTriggered: {
-            // Count only settled frames (no morph), then let the 300 ms reveal finish (30 frames).
-            if (Shell.animating)
-                gate.p13tFrames = 0;
-            if (++gate.p13tFrames < 30 || !gate.p13tHasReady()) {
-                if (gate.p13tFrames % 600 === 0)
-                    console.log("P13T_WAITING", JSON.stringify([0, 1, 2, 10, grid.height - 3, grid.height - 2, grid.height - 1].map(r => String(terminal.displayedLine(r)))));
-                return;
+            for (let item = gate.parent; item; item = item.parent) {
+                if (!item.visible || item.opacity < 1)
+                    return;
             }
+            if (gate.p13tCaptures === 0 && (gate.resizes === 0 ||
+                    !gate.startsWith(1, "P13T_READY") || !String(gate.terminal.displayedLine(gate.grid.height - 1)).includes("P13T_TICK")))
+                return;
             gate.p13tReopenWanted = false;
             gate.p13tCapture();
         }
     }
     property bool p13tReopenWanted: true
-    property bool p13tReal: false
-    function p13tHasReady() {
-        for (let row = 0; row < grid.height; ++row) {
-            const line = String(terminal.displayedLine(row));
-            if (line.includes("voice off"))
-                p13tReal = true;
-            if (line.includes("P13T_READY") || line.includes("voice off"))
-                return true;
-        }
-        return false;
-    }
     onClosedChanged: {
         if (p13t && closed) {
             p13tReopenWanted = true;

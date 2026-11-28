@@ -87,10 +87,14 @@ Item {
             respawn.start();
         }
     }
+    function focusTerminalIfVisible() {
+        if (visible)
+            display.forceActiveFocus(Qt.OtherFocusReason);
+    }
     onReadyGeometryChanged: {
         settle();
         if (readyGeometry)
-            Qt.callLater(display.forceActiveFocus);
+            Qt.callLater(root.focusTerminalIfVisible);
     }
     onWidthChanged: settle()
     onHeightChanged: settle()

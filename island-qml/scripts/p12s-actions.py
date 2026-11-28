@@ -85,6 +85,36 @@ def stub(kind):
         own('org.mpris.MediaPlayer2.p12sfixture')
     elif kind == 'ppd':
         state = {'active': 'balanced'}
+        IFACE = 'org.freedesktop.UPower.PowerProfiles'
+
+        def props():
+            return {'ActiveProfile': GLib.Variant('s', state['active']),
+                    'Profiles': GLib.Variant('aa{sv}', [{'Profile': GLib.Variant('s', n), 'Driver': GLib.Variant('s', 'fixture')}
+                                                        for n in ('power-saver', 'balanced', 'performance')]),
+                    'PerformanceDegraded': GLib.Variant('s', ''),
+                    'ActiveProfileHolds': GLib.Variant('aa{sv}', [])}
+
+        def call(_c, _s, _p, _i, method, params, inv):
+            if method == 'GetAll':
+                inv.return_value(GLib.Variant('(a{sv})', (props(),)))
+            elif method == 'Get':
+                inv.return_value(GLib.Variant('(v)', (props()[params.unpack()[1]],)))
+            elif method == 'Set':
+                _i2, _prop, value = params.unpack()
+                state['active'] = value
+                print('PPD ' + value, flush=True)
+                bus.emit_signal(None, '/org/freedesktop/UPower/PowerProfiles', 'org.freedesktop.DBus.Properties',
+                                'PropertiesChanged', GLib.Variant('(sa{sv}as)', (IFACE, {'ActiveProfile': GLib.Variant('s', value)}, [])))
+                inv.return_value(None)
+        bus.register_object('/org/freedesktop/UPower/PowerProfiles', Gio.DBusNodeInfo.new_for_xml('''<node>
+          <interface name="org.freedesktop.DBus.Properties">
+          <method name="Get"><arg type="s" direction="in"/><arg type="s" direction="in"/><arg type="v" direction="out"/></method>
+          <method name="GetAll"><arg type="s" direction="in"/><arg type="a{sv}" direction="out"/></method>
+          <method name="Set"><arg type="s" direction="in"/><arg type="s" direction="in"/><arg type="v" direction="in"/></method>
+          </interface></node>''').interfaces[0], call, None, None)
+        own(IFACE)
+    elif kind == 'ppd-unused':
+        state = {'active': 'balanced'}
 
         def call(_c, _s, _p, iface, method, params, inv):
             if method == 'Set':
@@ -314,9 +344,24 @@ def main():
                 off = lit_wait(name, 'false')
                 ok(action, on and off, f'on={on} off={off}')
             elif action == 'micMute':
+                import socket
+
+                def pa_change():
+                    # The fake pactl's `subscribe` relays datagrams sent to its sub-* socket, like pulse events.
+                    for sub in fx.glob('sub-*'):
+                        s = socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM)
+                        try:
+                            s.sendto(b"Event 'change' on source #1\n", str(sub))
+                        except OSError:
+                            pass
+                        s.close()
                 click(btn[name])
+                wait('log', out / 'r/hi-fx/calls.jsonl', 'set-source-mute.*"1"', 5)
+                pa_change()
                 on = lit_wait(name, 'true') and mic_state() is True
                 click(btn[name])
+                wait('log', out / 'r/hi-fx/calls.jsonl', 'set-source-mute.*"0"', 5)
+                pa_change()
                 off = lit_wait(name, 'false') and mic_state() is False
                 ok(action, on and off, f'on={on} off={off}')
             elif action == 'cyclePowerProfile':
@@ -329,9 +374,17 @@ def main():
                 off = lit_wait(name, 'false')
                 ok(action, on and off, f'on={on} off={off}')
             elif action == 'toggleAutoclicker':
-                click(btn[name])
-                on = lit_wait(name, 'true')
-                btn = open_island()
+                click(btn[name])          # starting tucks the island away (side-actions.ts:62)
+                on = False
+                deadline = time.time() + 20
+                while time.time() < deadline and not on:
+                    btn = open_island()
+                    on = btn[name]['lit']
+                    if not on:
+                        input_('move 640 20')  # pill click: close again and retry
+                        input_('press')
+                        input_('release')
+                        wait('log', app_log, 'zzz-never', 0.5)
                 click(btn[name])
                 off = lit_wait(name, 'false')
                 ok(action, on and off, f'on={on} off={off}')

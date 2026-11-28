@@ -751,6 +751,7 @@ struct SchemeCatalogItem {
     text: &'static str,
     surface: &'static str,
     border: &'static str,
+    ansi16: Option<[&'static str; 16]>,
 }
 
 pub fn schemes_catalog_json() -> String {
@@ -788,6 +789,7 @@ pub fn schemes_catalog_json() -> String {
                 text: tx,
                 surface: sf,
                 border: bd,
+                ansi16: s.ansi16,
             }
         })
         .collect();

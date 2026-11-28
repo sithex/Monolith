@@ -57,6 +57,52 @@ Window {
     onWidthChanged: if (!isP3Test) Shell.report_viewport(root.width, root.height, Screen.devicePixelRatio)
     onHeightChanged: if (!isP3Test) Shell.report_viewport(root.width, root.height, Screen.devicePixelRatio)
 
+    // P12-T: root Hermes skin sync (Island.tsx:94, hermes-theme.ts:17-39). Enabled by hermesThemeSync;
+    // 600 ms debounce, null (restore) for the Hermes-skin scheme and for turning sync off, identical
+    // requests skipped. Not run in any test mode.
+    QtObject {
+        id: hermesSync
+        property string sent: "\u0000"
+        property bool wasEnabled: false
+        readonly property bool enabled: Backend.test_mode === "" && Theme.hermes_theme_sync
+        readonly property var payload: {
+            if (!enabled || Theme.scheme_id === "skin")
+                return null;
+            const out = { name: "monolith" };
+            const roles = { background: Theme.background, surface: Theme.surface, border: Theme.border,
+                            dim: Theme.dim, text: Theme.text, primary: Theme.primary,
+                            accent: Theme.accent, error: Theme.error };
+            for (const key of Object.keys(roles)) {
+                const value = String(roles[key]);
+                if (!/^#[0-9a-f]{6}$/i.test(value))
+                    return null;
+                out[key] = value.toLowerCase();
+            }
+            return out;
+        }
+        readonly property string key: enabled ? JSON.stringify(payload) : "off"
+        onKeyChanged: evaluate()
+        Component.onCompleted: evaluate()
+        function evaluate() {
+            const turningOff = !enabled && wasEnabled;
+            wasEnabled = enabled;
+            if (!enabled && !turningOff)
+                return;
+            if (key === sent)
+                return;
+            timer.interval = turningOff ? 0 : 600;
+            timer.restart();
+        }
+        property Timer timer: Timer {
+            repeat: false
+            onTriggered: {
+                const k = hermesSync.key, p = hermesSync.payload;
+                hermesSync.sent = k;
+                Backend.invoke("hermes_theme_sync", JSON.stringify({ palette: p }));
+            }
+        }
+    }
+
     // P3 Bridge self-test fixture
     Loader {
         id: selfTestLoader

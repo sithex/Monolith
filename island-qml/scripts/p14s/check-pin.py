@@ -46,6 +46,19 @@ def anchor_fixture(comp):
                     pill=PILL, pillRadius=16)))
 
 
+def capture_corners(comp, sess):
+    comp.seat('move 1200 790')
+    comp.wait_quiet(200, 10, required=True)
+    actions = []
+    for expected in ('pinned', 'idle'):
+        sent, raw = sess.panel('pin 42')
+        assert json.loads(raw)['ok']
+        wait_for(expected, lambda: sess.status()['mode'] == expected, step=.002)
+        comp.wait_quiet(250, 10, required=True, after_ns=sent)
+        actions.append(dict(mode=expected, sent=sent, end=now_ns()))
+    (comp.out / 'actions.json').write_text(json.dumps(actions, indent=2))
+
+
 def run(comp, args, fixture):
     sess = AppSession(comp, args.app, args.binary.resolve(), 100, 'catppuccin-mocha', 'pin')
     socket_dir = 'appdata' if args.app == 'tauri' else 'runtime'
@@ -58,6 +71,9 @@ def run(comp, args, fixture):
         status = sess.status()
         print(f'initial anchor status: {status}', flush=True)
         assert status.get('anchor', {}).get('native') is True, status
+        if args.corners:
+            capture_corners(comp, sess)
+            return
         comp.seat('move 640 16')
         comp.wait_new_output_after(stamp)
         presses, samples, transitions = [], [], []
@@ -116,13 +132,14 @@ def main():
     parser.add_argument('--app', choices=('tauri', 'qml'), required=True)
     parser.add_argument('--binary', type=Path, required=True)
     parser.add_argument('--out', type=Path, required=True)
+    parser.add_argument('--corners', action='store_true', help='capture settled open/close at the compositor')
     args = parser.parse_args()
     build_recorder()
     fixture = SCRATCH / 'p14s-notch-fixture'
     flags = subprocess.check_output(['pkg-config', '--cflags', '--libs', 'Qt6Gui', 'Qt6Network'], text=True).split()
     subprocess.run(['c++', '-O2', '-Wall', '-Wextra', str(Path(__file__).with_name('notch-fixture.cpp')),
                     '-o', str(fixture), '-lLayerShellQtInterface', *flags], check=True)
-    comp = SharedCompositor(args.out, 'pin', args.out / 'frames' if os.getenv('P14S_DUMP') else None,
+    comp = SharedCompositor(args.out, 'pin', args.out / 'frames' if args.corners else None,
                             prefix='p14s')
     try:
         comp.start()

@@ -116,7 +116,8 @@ extern "C" bool output_end(VirtualEglLayer *layer, const Region &rendered, const
         }
         static const char *dump_dir = [] {
             const char *d = std::getenv("P13H_DUMP_DIR");
-            return (d && *d && (std::strstr(d, "/p13h-") || std::strstr(d, "/p13h/"))) ? d : nullptr;
+            return (d && *d && (std::strstr(d, "/p13h-") || std::strstr(d, "/p13h/") ||
+                                std::strstr(d, "/p14s-") || std::strstr(d, "/p14s/"))) ? d : nullptr;
         }();
         int changed_px = -1;
         if (!have_prev) {
@@ -160,8 +161,12 @@ extern "C" void output_show(OutputFrame *frame, Ns t, PresentationMode mode) {
         if (const char *dump_dir = std::getenv("P13H_DUMP_DIR")) {
             if (!sample.dump_img.isNull()) {
                 char buf[512];
-                std::snprintf(buf, sizeof(buf), "%s/frame_%lld.png", dump_dir, (long long)t.count());
-                sample.dump_img.save(QString::fromUtf8(buf), "PNG", 3);
+                // Uncompressed captures avoid spending a refresh slot encoding a PNG.
+                const bool p14s = std::strstr(dump_dir, "/p14s-") || std::strstr(dump_dir, "/p14s/");
+                const char *format = p14s ? "BMP" : "PNG";
+                std::snprintf(buf, sizeof(buf), "%s/frame_%lld.%s", dump_dir,
+                              (long long)t.count(), p14s ? "bmp" : "png");
+                sample.dump_img.save(QString::fromUtf8(buf), format, 3);
             }
         }
         sample = {};

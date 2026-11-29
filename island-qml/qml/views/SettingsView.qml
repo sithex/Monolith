@@ -1111,51 +1111,69 @@ Item {
             Layout.fillWidth: true
         }
 
-        // Narrow horizontal section strip when panel width <= 420
-        Flow {
+        // surface.css:239–245: a single scrolling rail, not wrapped chips.
+        Flickable {
             visible: root.width <= 420
             Layout.fillWidth: true
-            spacing: 4
+            Layout.preferredHeight: 34
+            contentWidth: compactButtons.implicitWidth + 4
+            contentHeight: height
+            boundsBehavior: Flickable.StopAtBounds
+            flickableDirection: Flickable.HorizontalFlick
+            clip: true
 
-            Repeater {
-                model: modelHelper.sections
-                Rectangle {
-                    id: compactTab
-                    required property var modelData
-                    readonly property bool selected: root.currentTab === modelData.id && root.query.trim() === ""
-                    height: 26
-                    width: compactRow.implicitWidth + 14
-                    radius: 8
-                    color: selected ? Qt.rgba(Qt.color(Theme.accent).r, Qt.color(Theme.accent).g, Qt.color(Theme.accent).b, 0.16) : Theme.v_fill
-                    border.width: 1
-                    border.color: selected ? Theme.accent : Theme.v_stroke
+            Row {
+                id: compactButtons
+                x: 2; y: 2
+                spacing: 4
+                Repeater {
+                    model: modelHelper.sections
+                    Rectangle {
+                        id: compactTab
+                        required property var modelData
+                        readonly property bool selected: root.currentTab === modelData.id && root.query.trim() === ""
+                        readonly property color ink: selected ? Theme.accent : (compactArea.containsMouse ? Theme.text : Theme.text_secondary)
+                        height: 30
+                        width: compactRow.implicitWidth + 16
+                        radius: 10
+                        color: selected ? Qt.rgba(Qt.color(Theme.accent).r, Qt.color(Theme.accent).g, Qt.color(Theme.accent).b, 0.16)
+                            : (compactArea.containsMouse ? Theme.v_hover : "transparent")
 
-                    Row {
-                        id: compactRow
-                        anchors.centerIn: parent
-                        spacing: 4
-                        SettingsSectionIcon {
-                            section: compactTab.modelData.id
-                            size: 12
-                            tintColor: compactTab.selected ? Theme.accent : Theme.text_secondary
-                            hovered: compactArea.containsMouse
-                            anchors.verticalCenter: parent.verticalCenter
+                        Rectangle {
+                            visible: compactTab.selected
+                            x: 9; y: parent.height - 2
+                            width: parent.width - 18
+                            height: 2; radius: 1
+                            color: Theme.accent
                         }
-                        Text {
-                            text: compactTab.modelData.name
-                            color: compactTab.selected ? Theme.accent : Theme.text_secondary
-                            font.family: Theme.font_family
-                            font.pixelSize: 11
-                            anchors.verticalCenter: parent.verticalCenter
-                        }
-                    }
 
-                    MouseArea {
-                        id: compactArea
-                        anchors.fill: parent
-                        hoverEnabled: true
-                        cursorShape: Qt.PointingHandCursor
-                        onClicked: root.selectTab(compactTab.modelData.id)
+                        Row {
+                            id: compactRow
+                            anchors.centerIn: parent
+                            spacing: 4
+                            SettingsSectionIcon {
+                                section: compactTab.modelData.id
+                                size: 16
+                                tintColor: compactTab.ink
+                                hovered: compactArea.containsMouse
+                                anchors.verticalCenter: parent.verticalCenter
+                            }
+                            Text {
+                                text: compactTab.modelData.name
+                                color: compactTab.ink
+                                font.family: Theme.font_family
+                                font.pixelSize: 11
+                                anchors.verticalCenter: parent.verticalCenter
+                            }
+                        }
+
+                        MouseArea {
+                            id: compactArea
+                            anchors.fill: parent
+                            hoverEnabled: true
+                            cursorShape: Qt.PointingHandCursor
+                            onClicked: root.selectTab(compactTab.modelData.id)
+                        }
                     }
                 }
             }
@@ -1243,7 +1261,7 @@ Item {
                 Layout.minimumWidth: 120
                 Layout.preferredWidth: 420
                 Layout.fillHeight: true
-                Layout.rightMargin: -6
+                Layout.rightMargin: -12
                 clip: true
                 boundsBehavior: Flickable.StopAtBounds
                 contentWidth: width
@@ -1254,7 +1272,7 @@ Item {
                     policy: ScrollBar.AsNeeded
                     width: 6
                     anchors.right: contentScroll.right
-                    anchors.rightMargin: 2
+                    anchors.rightMargin: 0
                     background: Item {}
                     contentItem: Rectangle {
                         implicitWidth: 4
@@ -1389,6 +1407,10 @@ Item {
                             }
 
                             RowLayout {
+                                // surface.css:214: don't let the Reset hitbox push down the first card.
+                                Layout.topMargin: -8
+                                Layout.bottomMargin: -8
+                                Layout.alignment: Qt.AlignVCenter
                                 visible: modelHelper.sectionKeys(root.currentTab).length > 0
                                 spacing: 6
 

@@ -29,5 +29,10 @@ hermes-wait file "$dir/r/b" 15
     --no-lockscreen --no-global-shortcuts --no-kactivities > "$dir/kwin.log" 2>&1 & kwin=$!
 hermes-wait file "$dir/r/$sock" 20
 printf 'Probe output: %s\n' "$dir/results.log"
+if [[ ${2:-} == seat ]]; then
+    cp "$here/settings-seat.qml" "$dir/tests/"
+    "${priv[@]}" WAYLAND_DISPLAY="$sock" QT_QPA_PLATFORM=wayland python3 "$here/settings-seat.py" "$dir" "$qml/tests/p11m/imports"
+    exit
+fi
 "${priv[@]}" WAYLAND_DISPLAY="$sock" QT_QPA_PLATFORM=wayland /usr/lib/qt6/bin/qmltestrunner \
     -import "$qml/tests/p11m/imports" -input "$dir/tests" | tee "$dir/results.log"

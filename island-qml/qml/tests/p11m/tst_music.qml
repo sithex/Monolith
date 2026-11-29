@@ -99,11 +99,11 @@ Item {
         }
 
         function test_transport_variants_and_quiet_turn_off() {
-            // Find transport buttons (skip 46x46, main 58x58) and "Turn off" TextButton (26px tall, transparent quiet).
+            // Find transport buttons (skip 48x46, main 58x58) and "Turn off" TextButton (26px tall, transparent quiet).
             const mainBtns = host.walk(mv, it => it.width === 58 && it.height === 58 && it.allowed === true);
-            const skipBtns = host.walk(mv, it => it.width === 46 && it.height === 46 && it.allowed === true);
+            const skipBtns = host.walk(mv, it => it.width === 48 && it.height === 46 && it.allowed === true);
             verify(mainBtns.length === 1, "one 58x58 main transport button");
-            verify(skipBtns.length === 2, "two 46x46 skip buttons");
+            verify(skipBtns.length === 2, "two 48x46 skip buttons (Tauri probe: min-width 48, height 46)");
             const mainRect = host.walk(mainBtns[0], it => it.radius === 29 && it.color !== undefined)[0];
             const skipRect = host.walk(skipBtns[0], it => it.radius === 23 && it.color !== undefined)[0];
             verify(mainRect !== undefined && skipRect !== undefined);

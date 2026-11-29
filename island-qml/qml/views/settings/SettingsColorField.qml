@@ -1,6 +1,7 @@
 pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls
+import QtQuick.Effects
 import QtQuick.Layouts
 import com.monolith.island 1.0
 
@@ -372,29 +373,49 @@ Item {
                 Layout.fillWidth: true
                 spacing: 8
 
-                Rectangle {
+                Item {
                     id: svField
                     Layout.fillWidth: true
                     Layout.preferredHeight: 124
-                    radius: 8
-                    clip: true
-                    color: root.hsvToHex(pickerPopup.hue, 1, 1)
+                    readonly property real radius: 8
 
                     Rectangle {
-                        anchors.fill: parent
-                        gradient: Gradient {
-                            orientation: Gradient.Horizontal
-                            GradientStop { position: 0.0; color: "#ffffffff" }
-                            GradientStop { position: 1.0; color: "#00ffffff" }
-                        }
+                        id: svMask
+                        visible: false
+                        width: svField.width
+                        height: svField.height
+                        radius: svField.radius
+                        layer.enabled: true
                     }
 
                     Rectangle {
                         anchors.fill: parent
-                        gradient: Gradient {
-                            orientation: Gradient.Vertical
-                            GradientStop { position: 0.0; color: "#00000000" }
-                            GradientStop { position: 1.0; color: "#ff000000" }
+                        radius: svField.radius
+                        color: root.hsvToHex(pickerPopup.hue, 1, 1)
+                        layer.enabled: true
+                        layer.effect: MultiEffect {
+                            maskEnabled: true
+                            maskSource: svMask
+                            maskThresholdMin: 0.5
+                            maskSpreadAtMin: 0.2
+                        }
+
+                        Rectangle {
+                            anchors.fill: parent
+                            gradient: Gradient {
+                                orientation: Gradient.Horizontal
+                                GradientStop { position: 0.0; color: "#ffffffff" }
+                                GradientStop { position: 1.0; color: "#00ffffff" }
+                            }
+                        }
+
+                        Rectangle {
+                            anchors.fill: parent
+                            gradient: Gradient {
+                                orientation: Gradient.Vertical
+                                GradientStop { position: 0.0; color: "#00000000" }
+                                GradientStop { position: 1.0; color: "#ff000000" }
+                            }
                         }
                     }
 

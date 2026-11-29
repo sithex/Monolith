@@ -2,6 +2,7 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Shapes
 import com.monolith.island 1.0
+import "../../IconMotion.js" as Motion
 
 // Settings rail icon using exact SECTION_GLYPHS SVG paths from icon-glyphs.ts
 Item {
@@ -10,9 +11,49 @@ Item {
     property string section: "general"
     property color tintColor: Theme.text_secondary
     property real size: 20
+    // Owner hover (rail button / compact tab hitbox), as `button:hover .icon .icon-hover` in icon-motion.css:14-17.
+    property bool hovered: false
 
     width: size
     height: size
+
+    // SectionIcon.tsx:8-9: sections that match an app icon borrow its gesture; the rest use the default pop.
+    readonly property string gestureName: ({ general: "settings", notifications: "bell", terminal: "terminal" })[section] || "pop"
+    readonly property real speed: Math.max(.5, Math.min(2, Theme.animation_speed / 100))
+    readonly property bool moving: visible && !Theme.reduce_motion
+    readonly property var gesture: Motion.hover(gestureName)
+    readonly property var pivot: Motion.origin(gestureName)
+    readonly property var neutral: [0, 0, 0, 1]
+    property real appearTime: 1
+    property real hoverTime: 0
+    readonly property var hoverPose: moving && hovered ? Motion.sample(gesture[1], hoverTime, true) : neutral
+
+    onHoveredChanged: {
+        hoverAnimation.stop();
+        hoverTime = 0;
+        if (moving && hovered) hoverAnimation.start();
+    }
+    onMovingChanged: {
+        if (!moving) {
+            appearAnimation.stop();
+            hoverAnimation.stop();
+            appearTime = 1;
+            hoverTime = 0;
+        }
+    }
+    onSectionChanged: if (moving) appearAnimation.restart()
+    // icon-motion.css:12 .icon-glyph appear: 420ms / motion-speed, cubic-bezier(.34, 1.4, .64, 1), scale .55 -> 1, opacity 0 -> 1 by 45%.
+    Component.onCompleted: if (moving) appearAnimation.restart()
+    NumberAnimation on appearTime {
+        id: appearAnimation
+        running: false
+        from: 0; to: 1; duration: Math.round(420 / root.speed)
+    }
+    NumberAnimation on hoverTime {
+        id: hoverAnimation
+        running: false
+        from: 0; to: 1; duration: Math.round(root.gesture[0] / root.speed)
+    }
 
     readonly property var sectionPaths: ({
         "general": [{ "d": "M18.29,0.68 L20.31,2.92 C22.53,5.38 26.13,5.37 28.35,2.92 L30.25,0.82 C32.58,1.44 34.77,2.41 36.76,3.67 L36.63,6.35 C36.46,9.66 39.01,12.20 42.31,12.03 L44.73,11.91 C45.97,14.02 46.89,16.33 47.43,18.79 L45.74,20.31 C43.28,22.53 43.29,26.13 45.74,28.35 L47.30,29.76 C46.68,32.26 45.67,34.61 44.34,36.73 L42.31,36.63 C39.00,36.46 36.46,39.01 36.63,42.31 L36.73,44.34 C34.61,45.67 32.26,46.68 29.76,47.30 L28.35,45.74 C26.13,43.28 22.53,43.29 20.31,45.74 L18.79,47.43 C16.33,46.89 14.02,45.97 11.91,44.73 L12.03,42.31 C12.20,39.00 9.65,36.46 6.35,36.63 L3.67,36.76 C2.41,34.77 1.44,32.58 0.82,30.25 L2.92,28.35 C5.38,26.13 5.37,22.53 2.92,20.31 L0.68,18.29 C1.23,16.00 2.12,13.85 3.28,11.88 L6.35,12.03 C9.66,12.20 12.20,9.65 12.03,6.35 L11.88,3.28 C13.85,2.12 16.00,1.23 18.29,0.68 Z M16.72,4.44 C16.36,4.58 16.01,4.72 15.66,4.87 L15.69,5.39 C15.99,11.29 11.30,15.99 5.39,15.69 L4.87,15.66 C4.72,16.01 4.58,16.36 4.44,16.72 L4.82,17.06 C9.21,21.02 9.21,27.66 4.82,31.62 L4.65,31.78 C4.81,32.19 4.99,32.60 5.19,33.01 L5.39,33.00 C11.24,32.70 15.90,37.29 15.69,43.12 C16.19,43.34 16.69,43.53 17.20,43.71 C21.07,39.59 27.35,39.52 31.30,43.52 C31.87,43.31 32.43,43.07 32.98,42.81 C32.95,37.29 37.29,32.95 42.81,32.98 C43.07,32.43 43.31,31.87 43.52,31.30 C39.52,27.36 39.58,21.07 43.71,17.20 C43.53,16.69 43.34,16.19 43.12,15.69 C37.39,15.89 32.84,11.39 32.98,5.66 L33.01,5.19 C32.60,4.99 32.19,4.81 31.78,4.65 L31.62,4.82 C27.66,9.21 21.02,9.21 17.06,4.82 L16.72,4.44 Z M24,15 C28.97,15 33,19.02 33,24 C33,28.97 28.97,33 24,33 C19.02,33 15,28.97 15,24 C15,19.02 19.02,15 24,15 Z M24,18 C20.68,18 18,20.68 18,24 C18,27.31 20.68,30 24,30 C27.31,30 30,27.31 30,24 C30,20.68 27.31,18 24,18 Z", "tx": 4, "ty": 4 }],
@@ -34,6 +75,14 @@ Item {
         scale: Math.min(root.width, root.height) / 56.0
         x: (root.width - 56 * scale) / 2
         y: (root.height - 56 * scale) / 2
+        opacity: Motion.ease(root.appearTime / .45, .34, 1.4, .64, 1)
+        // appear (.icon-glyph) inside the hover gesture (.icon-hover), as the nested SVG groups in SectionIcon.tsx.
+        transform: [
+            Scale { origin.x: 28; origin.y: 28; xScale: .55 + .45 * Motion.ease(root.appearTime, .34, 1.4, .64, 1); yScale: xScale },
+            Scale { origin.x: root.pivot[0]; origin.y: root.pivot[1]; xScale: root.hoverPose[3]; yScale: xScale },
+            Rotation { origin.x: root.pivot[0]; origin.y: root.pivot[1]; angle: root.hoverPose[2] },
+            Translate { x: root.hoverPose[0]; y: root.hoverPose[1] }
+        ]
 
         Repeater {
             model: root.paths

@@ -50,7 +50,7 @@ def scenario(name, now, art):
                  busName='org.mpris.MediaPlayer2.spotify', status='playing' if playing else 'paused', rate=1.0,
                  sampledAtMs=now, trackId='/t/1', canSeek=True, canGoNext=True, canGoPrevious=True,
                  volumePercent=64, volumeWritable=True, pid=None)
-    lyr = dict(rev=1, status='notFound', trackKey='k', lines=[], plain=None, activeIndex=None)
+    lyr = dict(rev=1, status='notFound', trackKey='0123456789abcdef', lines=[], plain=None, activeIndex=None)
     enabled = True
     if 'synced' in name:
         lyr.update(status='synced', lines=[dict(timeMs=t, text=x) for t, x in LINES], activeIndex=3)

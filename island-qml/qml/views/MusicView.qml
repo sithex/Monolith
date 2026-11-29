@@ -94,7 +94,7 @@ Item {
         property bool quiet: false
         signal clicked
         implicitWidth: label.implicitWidth + 26
-        implicitHeight: 26
+        implicitHeight: quiet ? 23.2 : 26  // .lyrics-off: 11px / 13.2 line + 4px padding + 1px border x2 (controls.css:25, media.css:95)
         radius: 6
         activeFocusOnTab: true
         color: primary
@@ -653,25 +653,33 @@ Item {
                     font.family: Theme.font_family
                     font.pixelSize: root.stage ? 18 : 22
                     font.weight: Font.DemiBold
-                    lineHeightMode: Text.ProportionalHeight
-                    lineHeight: 1.2
+                    Layout.preferredHeight: lineCount * lineHeight
+                    lineHeightMode: Text.FixedHeight
+                    lineHeight: root.stage ? 21.6 : 26.4  // media.css:6,47: CSS line-height 1.2 x font size (Qt's proportional mode scales the font's natural leading instead; a fixed mode still keeps the font's own first-line height, hence the explicit height)
                     wrapMode: Text.WrapAtWordBoundaryOrAnywhere
                 }
                 Text {
                     Layout.fillWidth: true
-                    Layout.bottomMargin: 5
+                    Layout.bottomMargin: 5 // p margin-bottom (media.css:7)
                     text: root.track ? (root.track.artist || "Unknown artist") : ""
                     color: Theme.text
                     font.family: Theme.font_family
                     font.pixelSize: 14
+                    lineHeightMode: Text.FixedHeight
+                    lineHeight: 21
                     wrapMode: Text.WrapAtWordBoundaryOrAnywhere
                 }
+                // <small> sits on a 21 px line box (the 14 px paragraph strut): 4 px of leading above its 15 px box, 2 below.
                 Text {
                     Layout.fillWidth: true
+                    Layout.preferredHeight: lineCount * 15 + 6
+                    topPadding: 4
                     text: root.track ? root.track.album : ""
                     color: Theme.text_hint
                     font.family: Theme.font_family
                     font.pixelSize: 11
+                    lineHeightMode: Text.FixedHeight
+                    lineHeight: 15
                     wrapMode: Text.WrapAtWordBoundaryOrAnywhere
                 }
             }
@@ -749,7 +757,7 @@ Item {
                     readonly property bool allowed: root.track !== null && root.track.canControl
                         && (modelData.cmd === "previous" ? root.track.canGoPrevious !== false
                             : modelData.cmd === "next" ? root.track.canGoNext !== false : true)
-                    width: modelData.big ? 58 : 46
+                    width: modelData.big ? 58 : 48  // workshop-apps.css:101 min-width 48 on .transport button (46 tall)
                     height: modelData.big ? 58 : 46
                     activeFocusOnTab: allowed
                     opacity: allowed ? 1 : 0.4
@@ -762,13 +770,13 @@ Item {
                         anchors.fill: parent
                         down: tmouse.pressed && tbtn.allowed
                         keyboardFocus: tbtn.activeFocus
-                        corner: tbtn.width / 2
+                        corner: tbtn.height / 2
                     }
                     Keys.onSpacePressed: e => { if (tbtn.allowed) { root.media({ type: tbtn.modelData.cmd }); e.accepted = true; } }
                     Keys.onReturnPressed: e => { if (tbtn.allowed) { root.media({ type: tbtn.modelData.cmd }); e.accepted = true; } }
                     Rectangle {
                         anchors.fill: parent
-                        radius: width / 2
+                        radius: height / 2
                         color: tbtn.modelData.big
                             ? (tmouse.containsMouse && tbtn.allowed ? Qt.tint(Theme.text, Qt.alpha(Theme.accent, 0.12)) : Theme.text)
                             : (tmouse.containsMouse && tbtn.allowed ? Theme.v_hover : "transparent")
@@ -867,12 +875,13 @@ Item {
                 font.pixelSize: 13
             }
             Text {
-                Layout.preferredWidth: 34
+                // range.css:44-47 `.player-volume > small`: 9ch (63 px) right-aligned, body size, secondary text
+                Layout.preferredWidth: 63
                 horizontalAlignment: Text.AlignRight
                 text: root.volume < 0 ? "" : Math.round(root.volume) + "%"
-                color: Theme.text_hint
+                color: Theme.text_secondary
                 font.family: Theme.font_family
-                font.pixelSize: 11
+                font.pixelSize: 13
                 font.features: ({ "tnum": 1 })
             }
             Rectangle {
@@ -1255,14 +1264,14 @@ Item {
             x: 0
             y: parent.height - height
             width: parent.width
-            height: visible ? 6 + 26 : 0
+            height: visible ? 6 + 23.2 : 0
             leftPadding: 12
             rightPadding: 12
             topPadding: 6
             spacing: 10
             Text {
                 anchors.verticalCenter: undefined
-                y: 6 + (26 - implicitHeight) / 2
+                y: 6 + (23.2 - implicitHeight) / 2
                 text: "Lyrics from LRCLIB"
                 color: Theme.text_hint
                 font.family: Theme.font_family

@@ -17,8 +17,8 @@ Item {
     width: size
     height: size
 
-    // SectionIcon.tsx:8-9: sections that match an app icon borrow its gesture; the rest use the default pop.
-    readonly property string gestureName: ({ general: "settings", notifications: "bell", terminal: "terminal" })[section] || "pop"
+    // SectionIcon.tsx:7–10: unmatched data-icon values use icon-motion.css's default pop.
+    readonly property string gestureName: ({ general: "settings", notifications: "bell", terminal: "terminal", apps: "grid" })[section] || "pop"
     readonly property real speed: Math.max(.5, Math.min(2, Theme.animation_speed / 100))
     readonly property bool moving: visible && !Theme.reduce_motion
     readonly property var gesture: Motion.hover(gestureName)
@@ -75,37 +75,37 @@ Item {
         scale: Math.min(root.width, root.height) / 56.0
         x: (root.width - 56 * scale) / 2
         y: (root.height - 56 * scale) / 2
-        opacity: Motion.ease(root.appearTime / .45, .34, 1.4, .64, 1)
-        // appear (.icon-glyph) inside the hover gesture (.icon-hover), as the nested SVG groups in SectionIcon.tsx.
-        transform: [
-            Scale { origin.x: 28; origin.y: 28; xScale: .55 + .45 * Motion.ease(root.appearTime, .34, 1.4, .64, 1); yScale: xScale },
-            Scale { origin.x: root.pivot[0]; origin.y: root.pivot[1]; xScale: root.hoverPose[3]; yScale: xScale },
-            Rotation { origin.x: root.pivot[0]; origin.y: root.pivot[1]; angle: root.hoverPose[2] },
-            Translate { x: root.hoverPose[0]; y: root.hoverPose[1] }
-        ]
+        // Match IslandIcon's nesting: the entire gesture (including its pivot
+        // and translation) is in SVG view-box coordinates, not screen pixels.
+        Item {
+            anchors.fill: parent
+            transform: [
+                Scale { origin.x: root.pivot[0]; origin.y: root.pivot[1]; xScale: root.hoverPose[3]; yScale: xScale },
+                Rotation { origin.x: root.pivot[0]; origin.y: root.pivot[1]; angle: root.hoverPose[2] },
+                Translate { x: root.hoverPose[0]; y: root.hoverPose[1] }
+            ]
+            Item {
+                anchors.fill: parent
+                scale: .55 + .45 * Motion.ease(root.appearTime, .34, 1.4, .64, 1)
+                opacity: Math.min(1, Motion.ease(root.appearTime / .45, .34, 1.4, .64, 1))
 
-        Repeater {
-            model: root.paths
+                Repeater {
+                    model: root.paths
+                    delegate: Shape {
+                        id: pItem
+                        required property var modelData
+                        width: 56
+                        height: 56
+                        x: pItem.modelData.tx || 0
+                        y: pItem.modelData.ty || 0
+                        antialiasing: true
+                        preferredRendererType: Shape.CurveRenderer
 
-            delegate: Item {
-                id: pItem
-                required property var modelData
-                width: 56
-                height: 56
-                x: pItem.modelData.tx || 0
-                y: pItem.modelData.ty || 0
-
-                Shape {
-                    anchors.fill: parent
-                    antialiasing: true
-                    preferredRendererType: Shape.CurveRenderer
-
-                    ShapePath {
-                        fillColor: root.tintColor
-                        strokeColor: "transparent"
-                        strokeWidth: 0
-                        PathSvg {
-                            path: pItem.modelData.d || ""
+                        ShapePath {
+                            fillColor: root.tintColor
+                            strokeColor: "transparent"
+                            strokeWidth: 0
+                            PathSvg { path: pItem.modelData.d || "" }
                         }
                     }
                 }

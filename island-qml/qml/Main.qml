@@ -137,9 +137,17 @@ Window {
             }
         }
 
+        // Request frames only while the shell is moving. Advance at the window's
+        // pre-sync boundary, including its first dirty frame: FrameAnimation's
+        // first frameTime is relative to its own (later) startup, not the input.
         FrameAnimation {
+            id: morphDriver
             running: !root.isP3Test && Shell.animating && !root.parityManual
-            onTriggered: Shell.step(frameTime)
+        }
+        Connections {
+            target: root
+            enabled: morphDriver.running
+            function onAfterAnimating() { Shell.step(0.0); }
         }
 
         SideControls {

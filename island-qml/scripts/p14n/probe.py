@@ -1,0 +1,163 @@
+#!/usr/bin/env python3
+"""Colour card regression probe with the real QML component and one private Wayland seat.
+
+The fixture Backend records the exact wire command and simulates the reply, including failure.
+It does not stand in for a real-clipboard test. --before loads 6fe03b4's unmodified card.
+"""
+import argparse
+import json
+import os
+from pathlib import Path
+import re
+import selectors
+import shutil
+import signal
+import subprocess as sp
+import tempfile
+import time
+
+HERE = Path(__file__).resolve().parent
+SCRIPTS = HERE.parent
+ROOT = SCRIPTS.parents[1]
+
+
+def stream(proc, pattern, timeout=6):
+    deadline = time.monotonic() + timeout
+    with selectors.DefaultSelector() as sel:
+        sel.register(proc.stdout, selectors.EVENT_READ)
+        while sel.select(max(0, deadline - time.monotonic())):
+            line = proc.stdout.readline().decode(errors='replace')
+            if not line:
+                raise AssertionError(f'exit before {pattern}')
+            print(line.rstrip(), flush=True)
+            match = re.search(pattern, line)
+            if match:
+                return match.group(1) if match.lastindex else None
+    raise AssertionError(f'timeout waiting for {pattern}')
+
+
+def probe(args, out, r):
+    procs = []
+    env = {'PATH': '/usr/bin:/bin', 'LANG': 'C.UTF-8', 'HOME': str(r / 'home'),
+           'XDG_RUNTIME_DIR': str(r / 'rt'), 'XDG_CONFIG_HOME': str(r / 'conf'),
+           'XDG_CACHE_HOME': str(r / 'cache'), 'XDG_DATA_HOME': str(r / 'data'),
+           'XDG_STATE_HOME': str(r / 'state'), 'DBUS_SESSION_BUS_ADDRESS': f'unix:path={r}/bus',
+           'DBUS_SYSTEM_BUS_ADDRESS': f'unix:path={r}/no-system-bus', 'TMPDIR': str(r),
+           'PIPEWIRE_RUNTIME_DIR': str(r / 'rt'), 'PIPEWIRE_REMOTE': 'p14n-no-audio',
+           'PULSE_SERVER': f'unix:{r}/no-pulse', 'ALSA_CONFIG_PATH': '/dev/null'}
+    for key in ('HOME', 'XDG_RUNTIME_DIR', 'XDG_CONFIG_HOME', 'XDG_CACHE_HOME', 'XDG_DATA_HOME', 'XDG_STATE_HOME'):
+        Path(env[key]).mkdir(mode=0o700)
+    name = f'p14n-wl-{os.getpid()}'
+    assert len(os.fsencode(r / 'rt' / name)) < 108
+    wayland = {'WAYLAND_DISPLAY': name, 'QT_QPA_PLATFORM': 'wayland'}
+    env.update(QML_IMPORT_PATH=str(r / 'modules'), QT_FORCE_STDERR_LOGGING='1')
+    module = r / 'modules/com/monolith/island'
+    module.mkdir(parents=True)
+    (module / 'qmldir').write_text('module com.monolith.island\nsingleton Theme 1.0 Theme.qml\nsingleton Backend 1.0 Backend.qml\n')
+    d = args.skin == 'dark'
+    colors = dict(background='#000000' if d else '#eff1f5', surface='#111111' if d else '#e6e9ef',
+                  text='#eeeeef' if d else '#4c4f69', accent='#eeeeef' if d else '#8839ef',
+                  error='#ff8888' if d else '#d20f39', border='#444444' if d else '#bcc0cc',
+                  text_hint='#a3ffffff' if d else '#a3000000', text_secondary='#b8ffffff' if d else '#b8000000',
+                  v_fill_hi='#1fffffff' if d else '#1f4c4f69', v_hover='#2effffff' if d else '#294c4f69',
+                  v_fill='#12ffffff', v_fill_soft='#0affffff', v_stroke='#24ffffff', v_track='#16ffffff')
+    (module / 'Theme.qml').write_text('pragma Singleton\nimport QtQuick\nQtObject {\n' + '\n'.join(f'property color {k}: "{v}"' for k, v in colors.items()) + '\nproperty bool reduce_motion: false\nproperty int animation_speed: 100\nproperty string font_family: "OpenRunde"\nproperty string mono_family: "DejaVu Sans Mono"\n}\n')
+    shutil.copy(HERE / 'StubBackend.qml', module / 'Backend.qml')
+    shutil.copy(HERE / 'Probe.qml', r)
+    card = 'island-qml/qml/views/NotificationCard.qml'
+    if args.before:
+        (r / 'NotificationCard.qml').write_bytes(sp.check_output(['git', 'show', '6fe03b4:' + card], cwd=ROOT))
+        (r / 'IslandIcon.qml').write_text('import QtQuick\nItem { property string name; property int size; property color tintColor }\n')
+    else:
+        shutil.copy(ROOT / card, r)
+    # Re-use the audited P5 driver with a stricter lane-specific path prefix.
+    seat = (SCRIPTS / 'p5-seat.c').read_text().replace('"p5-virtual-", 11', '"p14n-wl-", 8')
+    seat = seat.replace('strncmp(strrchr(resolved, \'/\') + 1, "p5-qml.", 7)', 'memcmp(strrchr(runtime, \'/\') + 1, "rt", 3) || !strstr(resolved, "/p14n-probe-")')
+    (r / 'seat.c').write_text(seat)
+    xml = '/usr/share/plasma-wayland-protocols/fake-input.xml'
+    for kind, dest in [('client-header', 'fake-input-client.h'), ('private-code', 'fake-input.c')]:
+        sp.run(['wayland-scanner', kind, xml, dest], cwd=r, check=True)
+    sp.run(['cc', '-Wall', '-Wextra', 'seat.c', 'fake-input.c', '-lwayland-client', '-o', 'p14n-seat'], cwd=r, check=True)
+
+    def spawn(cmd, *, pipe=False, **override):
+        with (out / (Path(cmd[0]).name + '.log')).open('wb') as log:
+            p = sp.Popen(cmd, env=env | override, cwd=out, stdout=sp.PIPE if pipe else log,
+                         stdin=sp.PIPE if pipe else None, stderr=sp.STDOUT if pipe else log,
+                         start_new_session=True, bufsize=0)
+        procs.append(p)
+        return p
+
+    def readyfile(path):
+        sp.run(['hermes-wait', 'file', str(path), '25'], check=True)
+
+    try:
+        spawn(['dbus-daemon', '--session', f'--address=unix:path={r}/bus', '--nofork', '--nosyslog'])
+        readyfile(r / 'bus')
+        spawn(['kwin_wayland', '--virtual', '--socket', name, '--width', '1280', '--height', '800',
+               '--no-lockscreen', '--no-global-shortcuts', '--no-kactivities'], QT_QPA_PLATFORM='offscreen')
+        readyfile(r / 'rt' / name)
+        s = spawn([str(r / 'p14n-seat')], pipe=True, **wayland)
+        stream(s, 'P5_SEAT_ACK 0', 20)
+        a = spawn(['/usr/lib/qt6/bin/qml', str(r / 'Probe.qml')], pipe=True, **wayland)
+
+        def send(cmd, event=None):
+            now = time.time_ns() // 1_000_000
+            print(f'INPUT {now} {cmd}', flush=True)
+            s.stdin.write((cmd + '\n').encode())
+            stream(s, 'P5_SEAT_ACK [0-9]+')
+            return now if not event else wait(event)
+
+        def wait(event):
+            return json.loads(stream(a, rf'P14N (?:{event}|FAIL) (.+)'))
+
+        wire = ['#12ab34', 'rgb(18, 171, 52)', '#12ab34']
+        for phase in range(4):
+            ready = wait('READY')
+            assert isinstance(ready, dict), ready
+            assert ready['phase'] == phase and all(abs(a - b) <= 1 for a, b in zip(ready['card'], [10, 42, 400, 117.2])), ready
+            assert ready['swatch'][2:] == [56,56], ready
+            x,y = ready['bg' if phase == 3 else 'target']
+            send(f'move {x} {y}', 'HOVER' if phase != 3 else None)
+            pressed = send('press', 'DOWN' if phase != 3 else None)
+            released = send('release')
+            if phase < 3:
+                call = wait('CALL')
+                assert call['name'] == 'terminal_copy' and call['args'] == {'text': wire[phase]}, call
+                assert 0 <= call['at'] - released <= 80 and pressed['at'] <= call['at'], (pressed, released, call)
+                result = wait('RESULT')
+                assert 0 <= result['at'] - call['at'] <= 100, result
+                assert result['copied'] == (phase != 2) and result['failed'] == (phase == 2), result
+            if phase == 2:
+                readyfile(out / 'result-2.png')
+                send('move ' + ' '.join(map(str, ready['bg'])))
+                send('press')
+                send('release')
+            dismissed = wait('DISMISS')
+            if phase < 2:
+                assert 630 <= dismissed['delay'] <= 690, dismissed
+        print('P14N_PROBE=PASS')
+    finally:
+        for p in reversed(procs):
+            if p.poll() is None:
+                os.killpg(p.pid, signal.SIGTERM)
+                try:
+                    p.wait(timeout=5)
+                except sp.TimeoutExpired:
+                    os.killpg(p.pid, signal.SIGKILL)
+                    p.wait()
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument('--before', action='store_true')
+    ap.add_argument('--skin', choices=['dark', 'latte'], default='dark')
+    ap.add_argument('--out', type=Path, required=True)
+    args = ap.parse_args()
+    out = args.out.resolve()
+    out.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(prefix='p14n-probe-', dir=os.environ['MONOLITH_SCRATCH']) as r:
+        probe(args, out, Path(r))
+
+
+if __name__ == '__main__':
+    main()

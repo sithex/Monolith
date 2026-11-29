@@ -1,38 +1,19 @@
 #!/usr/bin/env python3
-"""P13-C CLOSE presentation benchmark: Tauri vs QML in a PRIVATE KWin, input event -> first changed frame.
+"""P13-H open/close presentation benchmark: Tauri vs QML in ONE shared private KWin.
 
-Derived (copied, not imported) from scripts/p13s/latency.py, which stays read-only.  One private session =
-private D-Bus + private PipeWire + headless `kwin_wayland --virtual` (1280x800) + a fullscreen pure-green
-backdrop + the app under test + `bench-rec` (ONE persistent org_kde_kwin_fake_input seat and a zkde_screencast
-recorder: every composited frame with the SPA header pts, the CLOCK_MONOTONIC receive time, a full-resolution
-changed-pixel count vs the previous frame, the island width/height probes and a content-edge count).
+One shared private session = private D-Bus + private PipeWire + headless `kwin_wayland --virtual`
+(1280x800, unprivileged copy preloaded with output-clock.so) + pure-green fullscreen backdrop +
+persistent `bench-rec` (ONE persistent org_kde_kwin_fake_input seat). App sessions (Tauri, QML)
+run SERIALLY inside that shared compositor with isolated per-session HOME/XDG/appdata dirs.
 
-Triggers (the real Tauri close contract, see input-close.py in this dir):
-  pin      `pin 7` on panel.sock = what the notch plasmoid sends on a press (the tray/notch toggle)
-  esc      Escape through the seat (not for the terminal view: the PTY owns Escape there)
-  topline  pointer click on the topline background (IslandSurface.tsx topline onClick -> collapse)
-  minus    pointer click on the topline minus button
-  leave    `leave` on panel.sock after a hover-open preview (hover-close)
-t0 = CLOCK_MONOTONIC right after the request left this process (pointer clicks: after the RELEASE, which is
-when a click fires; the press time is recorded too).
+Primary & authoritative clock: `output.tsv` from `output-clock.cpp` (VirtualEglLayer::texture()
+pixel metrics at endFrame paired to the SAME OutputFrame::presented vblank timestamp).
+No PipeWire PTS/recv clocks are used for milestones.
 
-Timestamps: the PRIMARY clock is `recv` (CLOCK_MONOTONIC when the recorder dequeued the PipeWire buffer; it is
-an upper bound on the compositor's presentation time).  The SPA header `pts` is reported as a second clock ONLY
-if the session-level validation (`pts_check` in results.json) passes; it is never assumed to be a vblank time.
-"Presented" here means composited by KWin's virtual output and delivered to the screencast; a virtual output has
-no real scanout, so there is no wp_presentation feedback to read.
-
-Milestones per run (all relative to t0):
-  first_diff   first frame whose full-resolution pixel diff vs the previous frame is >= NDIFF_MIN px
-  first_thumb  first frame whose 8x8 thumbnail differs from the pre-trigger pose (P13-S definition)
-  w90 / h90    first frame with >= 90 % of the width / height travel done;  s90 = both in the SAME frame
-  gone         first frame from which every later frame has content edges <= GONE_FRAC of the open pose
-  settle       first frame from which every later frame equals the final pose (thumb MAE <= 1, max <= 24)
-plus inter-frame gaps first_diff..settle (dropped = gap > 1.5 vertical-blank intervals of 16.67 ms).
-
-Never touches the user's runtime dir, D-Bus, Wayland/X display, config or audio devices.
+Never touches the user's runtime dir, D-Bus, Wayland/X display, config, or audio devices.
 """
 import argparse
+import hashlib
 import json
 import os
 import shutil
@@ -47,25 +28,27 @@ from pathlib import Path
 
 import numpy as np
 
+from output_metrics import measure as measure_output
+
 HERE = Path(__file__).resolve().parent
 QML_DIR = HERE.parents[1]
 WT = QML_DIR.parent
-SCRATCH = Path(os.environ.get('MONOLITH_SCRATCH', Path.home() / '.hermes/cache/scratch/p13c'))
-REC_BIN = SCRATCH / 'bin' / 'bench-rec'
+SCRATCH = Path(os.environ.get('MONOLITH_SCRATCH', str(Path.home() / '.hermes/cache/scratch/p13h')))
+BIN_DIR = SCRATCH / 'bin'
+REC_BIN = BIN_DIR / 'bench-rec'
+OUTPUT_SO = BIN_DIR / 'output-clock.so'
+
 W, H = 1280, 800
 KEY_ESC = 1
-NDIFF_MIN = int(os.environ.get('P13C_NDIFF_MIN', '200'))
-GONE_FRAC = float(os.environ.get('P13C_GONE_FRAC', '0.05'))
-FRAME_MS = 1000.0 / 60.0
+PARK = (1200, 790)
+PILL_XY = (640, 20)  # inside standalone 150x42 closed pill (y=8..50), high enough that cursor stays above y=50
+
 GREEN_QML = '''import QtQuick
 import QtQuick.Window
-Window { width: 1280; height: 800; visible: true; visibility: Window.FullScreen; color: "#00ff00"; title: "p13c-backdrop"
-    Rectangle { width: 16; height: 16; color: "red" } // orientation witness in the native output texture
+Window { width: 1280; height: 800; visible: true; visibility: Window.FullScreen; color: "#00ff00"; title: "p13h-backdrop"
+    Rectangle { width: 16; height: 16; color: "red" }
 }
 '''
-# Frame tuple: (seq, pts, recv, w, wx, h, hy, content, hseq, hflags, ndiff)
-SEQ, PTS, RECV, FW, FWX, FH, FHY, CONTENT, HSEQ, HFLAGS, NDIFF = range(11)
-PARK = (1200, 790)
 
 
 def now_ns():
@@ -83,35 +66,52 @@ def wait_for(label, fn, timeout=30.0, step=0.05):
         except (OSError, ValueError, KeyError) as e:
             last = repr(e)
         time.sleep(step)
-    raise SystemExit(f'{label}: timed out (last={last!r})')
+    raise RuntimeError(f'{label}: timed out (last={last!r})')
+
+
+def check_portal_mount():
+    out = subprocess.check_output(['findmnt', '-n', '/run/user/1000/doc'], text=True).strip()
+    if 'portal' not in out:
+        raise RuntimeError(f'/run/user/1000/doc portal mount unexpected: {out!r}')
+    return out
+
+
+def sha(p):
+    h = hashlib.sha256()
+    with open(p, 'rb') as f:
+        for b in iter(lambda: f.read(1 << 20), b''):
+            h.update(b)
+    return h.hexdigest()[:16]
 
 
 def build_recorder():
-    REC_BIN.parent.mkdir(parents=True, exist_ok=True)
+    BIN_DIR.mkdir(parents=True, exist_ok=True)
     version = subprocess.check_output(['pkg-config', '--modversion', 'Qt6Gui'], text=True).strip()
-    kwin = subprocess.check_output(['kwin_wayland', '--version'], text=True,
-                                   env={'PATH': '/usr/bin:/bin', 'QT_QPA_PLATFORM': 'offscreen'}).strip()
+    kwin = subprocess.check_output(
+        ['kwin_wayland', '--version'], text=True,
+        env={'PATH': '/usr/bin:/bin', 'QT_QPA_PLATFORM': 'offscreen'},
+    ).strip()
     if not version.startswith('6.') or '6.8.3' not in kwin:
         raise RuntimeError(f'output probe requires validated KWin 6.8.3 ABI, got {kwin}')
-    flags = subprocess.check_output(['pkg-config', '--cflags', '--libs', 'Qt6Gui'], text=True).split()
-    subprocess.run(['c++', '-shared', '-fPIC', '-O2', '-Wall', '-Wextra', str(HERE / 'output-clock.cpp'),
-                    *flags, '-ldl', '-o', str(REC_BIN.parent / 'output-clock.so')], check=True)
-    src = HERE / 'bench-rec.c'
-    if REC_BIN.exists() and REC_BIN.stat().st_mtime >= src.stat().st_mtime:
-        return
-    b = REC_BIN.parent
-    b.mkdir(parents=True, exist_ok=True)
-    proto = Path('/usr/share/plasma-wayland-protocols')
-    for xml, stem in ((proto / 'fake-input.xml', 'fake-input'), (proto / 'zkde-screencast-unstable-v1.xml', 'screencast')):
-        subprocess.run(['wayland-scanner', 'client-header', xml, b / f'{stem}-client.h'], check=True)
-        subprocess.run(['wayland-scanner', 'private-code', xml, b / f'{stem}.c'], check=True)
-    pw = subprocess.run(['pkg-config', '--cflags', '--libs', 'libpipewire-0.3', 'wayland-client'], check=True,
-                        capture_output=True, text=True).stdout.split()
-    subprocess.run(['cc', '-O2', '-Wall', '-Wextra', '-I', str(b), str(src), str(b / 'fake-input.c'),
-                    str(b / 'screencast.c'), *pw, '-lpthread', '-o', str(REC_BIN)], check=True)
+    cpp_src = HERE / 'output-clock.cpp'
+    if not OUTPUT_SO.exists() or OUTPUT_SO.stat().st_mtime < cpp_src.stat().st_mtime:
+        flags = subprocess.check_output(['pkg-config', '--cflags', '--libs', 'Qt6Gui'], text=True).split()
+        subprocess.run(['c++', '-shared', '-fPIC', '-O2', '-Wall', '-Wextra', str(cpp_src),
+                        *flags, '-ldl', '-o', str(OUTPUT_SO)], check=True)
+    rec_src = HERE / 'bench-rec.c'
+    if not REC_BIN.exists() or REC_BIN.stat().st_mtime < rec_src.stat().st_mtime:
+        proto = Path('/usr/share/plasma-wayland-protocols')
+        for xml, stem in ((proto / 'fake-input.xml', 'fake-input'),
+                          (proto / 'zkde-screencast-unstable-v1.xml', 'screencast')):
+            subprocess.run(['wayland-scanner', 'client-header', xml, BIN_DIR / f'{stem}-client.h'], check=True)
+            subprocess.run(['wayland-scanner', 'private-code', xml, BIN_DIR / f'{stem}.c'], check=True)
+        pw = subprocess.run(['pkg-config', '--cflags', '--libs', 'libpipewire-0.3', 'wayland-client'],
+                            check=True, capture_output=True, text=True).stdout.split()
+        subprocess.run(['cc', '-O2', '-Wall', '-Wextra', '-I', str(BIN_DIR), str(rec_src),
+                        str(BIN_DIR / 'fake-input.c'), str(BIN_DIR / 'screencast.c'),
+                        *pw, '-lpthread', '-o', str(REC_BIN)], check=True)
 
 
-# --------------------------------------------------------------------------------------------- fixture
 def settings_fixture(speed):
     return {
         'animationSpeed': speed, 'hoverDelay': 180, 'clickSounds': False, 'terminalCursorBlink': False,
@@ -122,104 +122,148 @@ def settings_fixture(speed):
 
 
 def layout_fixture():
-    return {'version': 1, 'preset': {'custom': {'width': 760, 'maxHeight': 640}}, 'unchangedSizing': False,
-            'buttonDiameter': 40, 'gap': 10,
-            'buttons': [dict(id=i, side=s, slot=n, action=a, label=None) for i, s, n, a in (
-                ('apps', 'left', 0, 'appGrid'), ('timer', 'left', 1, 'timer'),
-                ('settings', 'right', 0, 'settings'), ('volume', 'right', 1, 'volume'))]}
+    return {
+        'version': 1,
+        'preset': {'custom': {'width': 760, 'maxHeight': 640}},
+        'unchangedSizing': False,
+        'buttonDiameter': 40,
+        'gap': 10,
+        'buttons': [
+            dict(id=i, side=s, slot=n, action=a, label=None)
+            for i, s, n, a in (
+                ('apps', 'left', 0, 'appGrid'),
+                ('timer', 'left', 1, 'timer'),
+                ('settings', 'right', 0, 'settings'),
+                ('volume', 'right', 1, 'volume'),
+            )
+        ],
+    }
 
 
-class Session:
-    """Private bus + PipeWire + KWin + backdrop + app + recorder."""
+class SharedCompositor:
+    """ONE shared private D-Bus + PipeWire + instrumented KWin + green backdrop + persistent seat."""
 
-    def __init__(self, app, binary, out, speed, scheme, tag, full=False):
-        self.app, self.binary, self.out, self.speed, self.scheme = app, Path(binary), Path(out), speed, scheme
+    def __init__(self, out_dir, tag='shared', dump_dir=None):
         if not tag.isalnum():
-            raise ValueError('use an alphanumeric session tag')
-        self.root = Path(tempfile.mkdtemp(prefix='p13c-', dir=SCRATCH))
-        self.sock = f'p13c-wl-{os.getpid()}-{tag}'[:40]
+            raise ValueError(f'non-alphanumeric tag: {tag!r}')
+        SCRATCH.mkdir(parents=True, exist_ok=True)
+        self.out = Path(out_dir).resolve()
+        self.out.mkdir(parents=True, exist_ok=True)
+        self.root = Path(tempfile.mkdtemp(prefix='p13h-', dir=SCRATCH))
+        self.sock = f'p13h-wl-{os.getpid()}-{tag}'[:40]
+        self.output_tsv = self.out / 'output.tsv'
+        if self.output_tsv.exists():
+            self.output_tsv.unlink()
+        self.dump_dir = Path(dump_dir).resolve() if dump_dir else None
+        if self.dump_dir:
+            self.dump_dir.mkdir(parents=True, exist_ok=True)
         self.procs = []
-        self.frames = []
-        self.thumbs = []
         self.acks = {}
         self.lock = threading.Condition()
-        self.full = full
-        self.pts_ok = False
-        self.cycle = 0
-        self.raw = []   # every FRAME line, verbatim (raw results)
+        self.rec_ack = 0
 
-    # ---- lifecycle
+    def _assert_private_env(self, env):
+        root_s = str(self.root)
+        for key in ('HOME', 'XDG_RUNTIME_DIR', 'XDG_CONFIG_HOME', 'XDG_DATA_HOME',
+                    'XDG_CACHE_HOME', 'XDG_STATE_HOME', 'TMPDIR',
+                    'DBUS_SESSION_BUS_ADDRESS', 'DBUS_SYSTEM_BUS_ADDRESS',
+                    'PULSE_SERVER', 'PIPEWIRE_RUNTIME_DIR', 'PIPEWIRE_REMOTE'):
+            val = env.get(key, '')
+            if root_s not in val:
+                raise RuntimeError(f'non-private env {key}={val!r}')
+        if env.get('ALSA_CONFIG_PATH') != '/dev/null':
+            raise RuntimeError(f'non-private ALSA_CONFIG_PATH={env.get("ALSA_CONFIG_PATH")!r}')
+        wl = env.get('WAYLAND_DISPLAY', '')
+        if not wl.startswith('p13h-') or '/' in wl:
+            raise RuntimeError(f'non-private WAYLAND_DISPLAY={wl!r}')
+
+    def spawn(self, name, argv, env, stdin=None, stdout=None, cwd=None):
+        log_path = self.out / f'{name}.log'
+        log = open(log_path, 'w')
+        p = subprocess.Popen(
+            argv, env=env, stdin=stdin, stdout=stdout or log, stderr=log,
+            start_new_session=True, cwd=str(cwd or self.root),
+        )
+        self.procs.append((name, p))
+        return p
+
     def start(self):
         r = self.root
-        for d in ('rt', 'home', 'config', 'data', 'state', 'cache', 'appdata'):
+        for d in ('rt', 'home', 'config', 'data', 'state', 'cache'):
             (r / d).mkdir(parents=True)
-        for d in ('rt', 'appdata', 'config', 'data'):
             os.chmod(r / d, 0o700)
-        self.out.mkdir(parents=True, exist_ok=True)
+        self.rt_dir = r / 'rt'
         self.base_env = {
-            'PATH': '/usr/bin:/bin', 'HOME': str(r / 'home'), 'LANG': 'C.UTF-8',
-            'XDG_CONFIG_HOME': str(r / 'config'), 'XDG_DATA_HOME': str(r / 'data'), 'XDG_CACHE_HOME': str(r / 'cache'),
-            'XDG_STATE_HOME': str(r / 'state'), 'XDG_RUNTIME_DIR': str(r / 'rt'), 'PIPEWIRE_RUNTIME_DIR': str(r / 'rt'),
-            'TMPDIR': str(r), 'PULSE_SERVER': f'unix:{r}/no-pulse', 'GSETTINGS_BACKEND': 'memory', 'NO_AT_BRIDGE': '1',
-            'GTK_A11Y': 'none', 'QT_FORCE_STDERR_LOGGING': '1',
+            'PATH': '/usr/bin:/bin',
+            'HOME': str(r / 'home'),
+            'LANG': 'C.UTF-8',
+            'XDG_CONFIG_HOME': str(r / 'config'),
+            'XDG_DATA_HOME': str(r / 'data'),
+            'XDG_CACHE_HOME': str(r / 'cache'),
+            'XDG_STATE_HOME': str(r / 'state'),
+            'XDG_RUNTIME_DIR': str(self.rt_dir),
+            'PIPEWIRE_RUNTIME_DIR': str(self.rt_dir),
+            'TMPDIR': str(r),
+            'PULSE_SERVER': f'unix:{r}/no-pulse',
+            'PIPEWIRE_REMOTE': f'{r}/no-pipewire',
+            'ALSA_CONFIG_PATH': '/dev/null',
+            'GSETTINGS_BACKEND': 'memory',
+            'NO_AT_BRIDGE': '1',
+            'GTK_A11Y': 'none',
+            'QT_FORCE_STDERR_LOGGING': '1',
+            'DBUS_SESSION_BUS_ADDRESS': f'unix:path={r}/bus',
+            'DBUS_SYSTEM_BUS_ADDRESS': f'unix:path={r}/no-system-bus',
         }
         bus_conf = r / 'bus.conf'
         bus_conf.write_text(
             '<!DOCTYPE busconfig PUBLIC "-//freedesktop//DTD D-Bus Bus Configuration 1.0//EN" '
             '"http://www.freedesktop.org/standards/dbus/1.0/busconfig.dtd"><busconfig><type>session</type>'
             f'<listen>unix:path={r}/bus</listen><auth>EXTERNAL</auth><policy context="default">'
-            '<allow send_destination="*" eavesdrop="true"/><allow eavesdrop="true"/><allow own="*"/></policy></busconfig>')
-        self.base_env['DBUS_SESSION_BUS_ADDRESS'] = f'unix:path={r}/bus'
-        self.base_env['DBUS_SYSTEM_BUS_ADDRESS'] = f'unix:path={r}/no-system-bus'
-        self.spawn('dbus', ['dbus-daemon', '--nofork', '--nosyslog', f'--config-file={bus_conf}'])
+            '<allow send_destination="*" eavesdrop="true"/><allow eavesdrop="true"/><allow own="*"/></policy></busconfig>'
+        )
+        self.spawn('dbus', ['dbus-daemon', '--nofork', '--nosyslog', f'--config-file={bus_conf}'], self.base_env)
         wait_for('bus', lambda: (r / 'bus').exists())
-        self.spawn('pipewire', ['pipewire', '-c', str(HERE / 'bench-pw.conf')], extra={'PIPEWIRE_DEBUG': '2'})
-        wait_for('pipewire', lambda: (r / 'rt' / 'pipewire-0').exists())
-        # The packaged executable has cap_sys_nice. Use an *unprivileged* private copy;
-        # do not change the installed executable, inherit caps, or request RT scheduling.
+
         kwin = r / 'kwin_wayland'
         shutil.copyfile('/usr/bin/kwin_wayland', kwin)
         kwin.chmod(0o700)
-        self.spawn('kwin', [str(kwin), '--virtual', '--socket', self.sock, '--width', str(W), '--height', str(H),
-                            '--no-lockscreen', '--no-global-shortcuts', '--no-kactivities'],
-                   extra={'QT_QPA_PLATFORM': 'offscreen', 'PIPEWIRE_DEBUG': '2',
-                          'LD_PRELOAD': str(REC_BIN.parent / 'output-clock.so'),
-                          'P13C_OUTPUT_LOG': str(self.out.resolve() / 'output.tsv')})
-        wait_for('kwin socket', lambda: (r / 'rt' / self.sock).exists())
+        kwin_env = {
+            **self.base_env,
+            'QT_QPA_PLATFORM': 'offscreen',
+            'LD_PRELOAD': str(OUTPUT_SO),
+            'P13C_OUTPUT_LOG': str(self.output_tsv),
+        }
+        if self.dump_dir:
+            kwin_env['P13H_DUMP_DIR'] = str(self.dump_dir)
+        self.spawn('kwin', [
+            str(kwin), '--virtual', '--socket', self.sock, '--width', str(W), '--height', str(H),
+            '--no-lockscreen', '--no-global-shortcuts', '--no-kactivities',
+        ], kwin_env)
+        wait_for('kwin socket', lambda: (self.rt_dir / self.sock).exists())
+
         self.wl_env = {**self.base_env, 'WAYLAND_DISPLAY': self.sock}
+        self._assert_private_env(self.wl_env)
+
         (r / 'backdrop.qml').write_text(GREEN_QML)
-        self.spawn('backdrop', ['/usr/lib/qt6/bin/qml', str(r / 'backdrop.qml')], extra={'QT_QPA_PLATFORM': 'wayland', **self.wl_env})
-        self.start_recorder()
-        wait_for('backdrop paint', lambda: self.frames and self.thumb_at(-1)[50, 80, 1] > 200)
-        wait_for('primary output presentation + orientation witness', lambda: (self.out / 'output.tsv').exists(), 5)
-        self.start_app()
+        self.spawn('backdrop', ['/usr/lib/qt6/bin/qml', str(r / 'backdrop.qml')],
+                   {**self.wl_env, 'QT_QPA_PLATFORM': 'wayland'})
+        self._start_recorder()
+        wait_for('output.tsv + backdrop witness', lambda: self.output_tsv.exists() and self.output_tsv.stat().st_size > 0, 10)
+        self.seat(f'move {PARK[0]} {PARK[1]}')
+        self.wait_quiet(600, 10)
 
-    def spawn(self, name, argv, extra=None, stdin=None, stdout=None):
-        env = {**self.base_env, **(extra or {})}
-        log = open(self.out / f'{name}.log', 'w')
-        p = subprocess.Popen(argv, env=env, stdin=stdin, stdout=stdout or log, stderr=log, start_new_session=True,
-                             cwd=str(self.root))
-        self.procs.append((name, p))
-        return p
-
-    def start_recorder(self):
-        self.thumb_path = self.root / 'thumbs.raw'
-        self.full_path = self.root / 'full.raw'
-        extra = {**self.wl_env}
-        if self.full:
-            extra['P13C_FULL'] = str(self.full_path)
-        # probes: width along y=20 through x=640; height down x=640; content box inside the open island.
-        self.rec = self.spawn('recorder', [str(REC_BIN), str(self.thumb_path), str(W), str(H), '640', '20', '640',
-                                           '290', '60', '990', '600'],
-                              extra=extra, stdin=subprocess.PIPE, stdout=subprocess.PIPE)
-        self.rec_ack = 0
+    def _start_recorder(self):
+        self.rec = self.spawn(
+            'recorder',
+            [str(REC_BIN), '--seat-only'],
+            self.wl_env, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+        )
         self.ready = threading.Event()
         threading.Thread(target=self._read_rec, daemon=True).start()
         if not self.ready.wait(20):
-            raise SystemExit(f'recorder not ready; see {self.out}/recorder.log')
+            raise RuntimeError(f'seat helper not ready; see {self.out}/recorder.log')
 
     def _read_rec(self):
-        tf = None
         for raw in self.rec.stdout:
             text = raw.decode(errors='replace')
             line = text.split()
@@ -227,91 +271,198 @@ class Session:
                 continue
             if line[0] == 'READY':
                 self.ready.set()
-            elif line[0] == 'FRAME':
-                v = [int(x) for x in line[1:]]
-                seq, pts, recv, tw, th, w, wx, h, hy, content, hseq, hflags, ndiff = v
-                if tf is None:
-                    tf = open(self.thumb_path, 'rb')
-                data = tf.read(tw * th * 3)
-                while len(data) < tw * th * 3:
-                    time.sleep(0.001)
-                    data += tf.read(tw * th * 3 - len(data))
-                with self.lock:
-                    self.frames.append((seq, pts, recv, w, wx, h, hy, content, hseq, hflags, ndiff))
-                    self.thumbs.append(np.frombuffer(data, np.uint8).reshape(th, tw, 3))
-                    self.raw.append(text.strip())
-                    self.lock.notify_all()
             elif line[0] == 'ACK':
                 with self.lock:
                     self.acks[int(line[1])] = int(line[2])
                     self.lock.notify_all()
             elif line[0] == 'ERR':
-                print('recorder:', ' '.join(line), file=sys.stderr)
+                print('recorder ERR:', ' '.join(line), file=sys.stderr)
 
     def seat(self, cmd):
-        """Send one seat command; return CLOCK_MONOTONIC after it was flushed to KWin."""
+        """Send one persistent fake-input command; return CLOCK_MONOTONIC ns after flush+roundtrip."""
         self.rec_ack += 1
         n = self.rec_ack
         self.rec.stdin.write((cmd + '\n').encode())
         self.rec.stdin.flush()
         with self.lock:
-            self.lock.wait_for(lambda: n in self.acks, 5)
+            ok = self.lock.wait_for(lambda: n in self.acks, 5.0)
+        if not ok:
+            raise RuntimeError(f'seat command {cmd!r} timed out waiting for ACK {n}')
         return self.acks[n]
 
-    def thumb_at(self, i):
-        with self.lock:
-            return self.thumbs[i]
+    def last_output_row(self):
+        if not self.output_tsv.exists():
+            return None
+        lines = self.output_tsv.read_text().strip().splitlines()
+        if not lines:
+            return None
+        return [int(x) for x in lines[-1].split()]
 
-    # ---- app
-    def start_app(self):
-        r = self.root
-        # Read-only palette adapter fixture (as island-shots.py / run-private.sh): never the user's Hermes.
-        agent = r / 'home' / '.hermes' / 'hermes-agent'
+    def last_changed_output_ns(self, min_changed_px=128):
+        if not self.output_tsv.exists():
+            return 0
+        lines = self.output_tsv.read_text().strip().splitlines()
+        if not lines:
+            return 0
+        prev_geom = None
+        last_t = int(lines[0].split()[0])
+        for raw in lines:
+            cols = [int(x) for x in raw.split()]
+            geom = tuple(cols[2:5])
+            changed_px = cols[7] if len(cols) >= 8 else -1
+            if prev_geom is None or geom != prev_geom or changed_px < 0 or changed_px >= min_changed_px:
+                last_t = cols[0]
+            prev_geom = geom
+        return last_t
+
+    def wait_quiet(self, quiet_ms, timeout, required=True, after_ns=0):
+        """Block until a real pixel-changing frame >= after_ns arrives and then none arrive for quiet_ms."""
+        end = time.monotonic() + timeout
+        while time.monotonic() < end:
+            last = self.last_changed_output_ns()
+            if last and last >= after_ns and (now_ns() - last) / 1e6 >= quiet_ms:
+                return True
+            time.sleep(0.02)
+        if required:
+            raise RuntimeError(f'wait_quiet({quiet_ms}ms, after_ns={after_ns}) timed out after {timeout}s')
+        return False
+
+    def wait_new_output_after(self, t0_ns, timeout=6.0):
+        end = time.monotonic() + timeout
+        while time.monotonic() < end:
+            last = self.last_changed_output_ns()
+            if last >= t0_ns:
+                return last
+            time.sleep(0.01)
+        raise RuntimeError(f'no changed output frame arrived after {t0_ns} within {timeout}s')
+
+    def stop(self):
+        try:
+            self.rec.stdin.write(b'quit\n')
+            self.rec.stdin.flush()
+        except OSError:
+            pass
+        for _name, p in reversed(self.procs):
+            if p.poll() is None:
+                try:
+                    os.killpg(p.pid, signal.SIGTERM)
+                except OSError:
+                    pass
+        for _name, p in reversed(self.procs):
+            try:
+                p.wait(5)
+            except subprocess.TimeoutExpired:
+                os.killpg(p.pid, signal.SIGKILL)
+        shutil.rmtree(self.root, ignore_errors=True)
+
+
+class AppSession:
+    """One app instance running serially inside a SharedCompositor."""
+
+    def __init__(self, comp: SharedCompositor, app, binary, speed, scheme, tag, test_mode=''):
+        self.comp = comp
+        self.app = app
+        self.binary = Path(binary)
+        self.speed = int(speed)
+        self.scheme = scheme
+        self.tag = tag
+        self.test_mode = test_mode
+        self.sdir = comp.root / f'sess-{tag}'
+        self.sdir.mkdir(parents=True, exist_ok=True)
+        self.proc = None
+        self.log_handle = None
+
+    def _seed_hermes_stub(self):
+        home = self.sdir / 'home'
+        agent = home / '.hermes' / 'hermes-agent'
         for name in ('pm', 'hermes_cli', '.hermes/bin'):
             (agent / name).mkdir(parents=True, exist_ok=True)
-        (r / 'home' / '.hermes' / 'skins').mkdir(exist_ok=True)
+        (home / '.hermes' / 'skins').mkdir(exist_ok=True)
         (agent / '.hermes/bin/hermes').write_text('#!/bin/sh\nexec /usr/bin/python3\n')
         os.chmod(agent / '.hermes/bin/hermes', 0o755)
-        (agent / 'pm/environments.py').write_text('def selected_venv(root): return root\ndef site_packages(root): return root\n')
+        (agent / 'pm/environments.py').write_text(
+            'def selected_venv(root): return root\ndef site_packages(root): return root\n')
         (agent / 'hermes_cli/config.py').write_text('def load_config_readonly(): return {}\n')
         (agent / 'hermes_cli/skin_engine.py').write_text(
-            "def init_skin_from_config(config): pass\nclass Skin:\n name='P13C'\n def get_color(self,key,fallback): return fallback\n"
-            "def get_active_skin(): return Skin()\n")
-        self.base_env['HERMES_HOME'] = str(r / 'home' / '.hermes')
-        self.wl_env['HERMES_HOME'] = str(r / 'home' / '.hermes')
+            "def init_skin_from_config(config): pass\nclass Skin:\n name='P13H'\n "
+            "def get_color(self,key,fallback): return fallback\ndef get_active_skin(): return Skin()\n")
+        return home
+
+    def start(self):
+        s = self.sdir
+        for d in ('home', 'config', 'data', 'state', 'cache', 'appdata', 'runtime'):
+            (s / d).mkdir(parents=True, exist_ok=True)
+            os.chmod(s / d, 0o700)
+        home = self._seed_hermes_stub()
         settings = settings_fixture(self.speed)
-        appdata = r / 'appdata'
+        layout = layout_fixture()
+        appdata = s / 'appdata'
+
+        base = {
+            **self.comp.wl_env,
+            'HOME': str(home),
+            'XDG_CONFIG_HOME': str(s / 'config'),
+            'XDG_DATA_HOME': str(s / 'data'),
+            'XDG_CACHE_HOME': str(s / 'cache'),
+            'XDG_STATE_HOME': str(s / 'state'),
+            'HERMES_HOME': str(home / '.hermes'),
+            'HERMES_ISLAND_TEST': '1',
+        }
         if self.app == 'tauri':
             (appdata / 'settings.json').write_text(json.dumps(settings))
-            (appdata / 'layout.json').write_text(json.dumps(layout_fixture()))
+            (appdata / 'layout.json').write_text(json.dumps(layout))
             (appdata / 'appearance.json').write_text(json.dumps(self.scheme))
-            env = {**self.wl_env, 'HERMES_ISLAND_TEST': '1', 'GDK_BACKEND': 'wayland', 'GTK_USE_PORTAL': '0',
-                   'GIO_USE_PORTAL': '0', 'WEBKIT_DISABLE_SANDBOX_THIS_IS_DANGEROUS': '1',
-                   **json.loads(os.environ.get('P13C_TAURI_ENV', '{}'))}
+            env = {
+                **base,
+                'GDK_BACKEND': 'wayland',
+                'GTK_USE_PORTAL': '0',
+                'GIO_USE_PORTAL': '0',
+                'WEBKIT_DISABLE_SANDBOX_THIS_IS_DANGEROUS': '1',
+            }
             vb = WT / 'island-tauri/native/vblank-fix/libvblank_fix.so'
             if vb.exists():
                 env['LD_PRELOAD'] = str(vb)
             argv = [str(self.binary), '--test-instance', '--fixture-pty', '--ui', 'island', '--overlay',
                     '--data-dir', str(appdata)]
+            self.panel_sock = appdata / 'panel.sock'
+            self.test_sock = appdata / 'test-control.sock'
         else:
-            cfg = r / 'config' / 'monolith'
+            cfg = s / 'config' / 'monolith'
             cfg.mkdir(parents=True, exist_ok=True)
             for d in (cfg, appdata):
                 (d / 'settings.json').write_text(json.dumps(settings))
                 (d / 'appearance.json').write_text(json.dumps(self.scheme))
-                (d / 'layout.json').write_text(json.dumps(layout_fixture()))
-            env = {**self.wl_env, 'HERMES_ISLAND_TEST': '1', 'QT_QPA_PLATFORM': 'wayland',
-                   'MONOLITH_DATA_DIR': str(appdata), 'MONOLITH_CONFIG_DIR': str(appdata),
-                   'MONOLITH_RUNTIME_DIR': str(appdata), 'MONOLITH_REPO_ROOT': str(WT),
-                   'QML2_IMPORT_PATH': '/usr/lib/qt6/qml', **json.loads(os.environ.get('P13C_QML_ENV', '{}'))}
+                (d / 'layout.json').write_text(json.dumps(layout))
+            env = {
+                **base,
+                'QT_QPA_PLATFORM': 'wayland',
+                'MONOLITH_DATA_DIR': str(appdata),
+                'MONOLITH_CONFIG_DIR': str(appdata),
+                'MONOLITH_RUNTIME_DIR': str(s / 'runtime'),
+                'MONOLITH_REPO_ROOT': str(WT),
+                'QML2_IMPORT_PATH': '/usr/lib/qt6/qml',
+            }
+            if self.test_mode:
+                env['MONOLITH_TEST_MODE'] = self.test_mode
             argv = [str(self.binary), '--test-instance', '--data-dir', str(appdata), '--fixture-pty', '--ui', 'island']
-        self.panel_sock = appdata / 'panel.sock'
-        self.app_proc = self.spawn('app', argv, extra=env)
-        wait_for('panel.sock', lambda: self.panel_sock.exists() or self.app_proc.poll() is not None, 60)
-        if self.app_proc.poll() is not None:
-            raise SystemExit(f'{self.app} exited early; see {self.out}/app.log')
-        wait_for('idle island', lambda: self.frames and self.frames[-1][FW] > 0, 60)
-        self.wait_quiet(1500, 30)
+            self.panel_sock = (s / 'runtime') / 'panel.sock'
+            self.test_sock = appdata / 'test-control.sock'
+
+        self.comp._assert_private_env(env)
+        self.log_path = self.comp.out / f'app-{self.tag}.log'
+        self.log_handle = open(self.log_path, 'w')
+        self.proc = subprocess.Popen(
+            argv, env=env, stdin=subprocess.DEVNULL, stdout=self.log_handle,
+            stderr=subprocess.STDOUT, start_new_session=True, cwd=str(s),
+        )
+        wait_for(f'{self.tag} panel.sock',
+                 lambda: self.panel_sock.exists() or self.proc.poll() is not None, 60)
+        if self.proc.poll() is not None:
+            raise RuntimeError(f'{self.app} exited early; see {self.log_path}')
+        wait_for(f'{self.tag} idle island',
+                 lambda: (row := self.comp.last_output_row()) and row[2] > 0, 60)
+        self.comp.wait_quiet(1200, 30, required=True)
+        self.readback = self.verify_speed_and_hooks()
 
     def panel(self, command):
         with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as c:
@@ -330,366 +481,302 @@ class Session:
     def status(self):
         return json.loads(self.panel('status')[1])
 
-    def mode(self):
-        return self.status().get('mode')
-
-    def wait_quiet(self, quiet_ms, timeout):
-        """Block until no frame has arrived for quiet_ms (observable: the compositor stopped repainting)."""
-        end = time.monotonic() + timeout
-        while time.monotonic() < end:
-            with self.lock:
-                last = self.frames[-1][RECV] if self.frames else 0
-            if last and (now_ns() - last) / 1e6 >= quiet_ms:
-                return True
-            time.sleep(0.02)
-        return False
-
-    def after(self, fn, quiet_ms=600, first_timeout=6.0, quiet_timeout=10.0):
-        """Run fn() (a trigger), wait for at least one NEW compositor frame, then for quiet. Returns fn()'s result."""
-        with self.lock:
-            n0 = len(self.frames)
-        res = fn()
-        end = time.monotonic() + first_timeout
-        while time.monotonic() < end:
-            with self.lock:
-                if len(self.frames) > n0:
+    def test_ctl(self, payload):
+        with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as c:
+            c.settimeout(5)
+            c.connect(str(self.test_sock))
+            c.sendall((json.dumps(payload) + '\n').encode())
+            data = b''
+            while b'\n' not in data:
+                part = c.recv(65536)
+                if not part:
                     break
-            time.sleep(0.01)
-        self.wait_quiet(quiet_ms, quiet_timeout)
-        return res
+                data += part
+        return json.loads(data.decode())
 
-    def wait_mode(self, want, timeout=8):
-        end = time.monotonic() + timeout
-        m = None
-        while time.monotonic() < end:
-            m = self.mode()
-            if m in want:
-                return m
-            time.sleep(0.05)
-        return m
+    def verify_speed_and_hooks(self):
+        """Read back actual view + animationSpeed through existing test-mode readback hooks."""
+        st = self.status()
+        if st.get('mode') != 'idle':
+            raise RuntimeError(f'expected idle on startup, got {st}')
+        ping = self.test_ctl({'op': 'ping'})
+        if not ping.get('ok'):
+            raise RuntimeError(f'test-control ping failed: {ping}')
+        if self.app == 'tauri':
+            js = (
+                "(async () => {"
+                " const s = await window.__TAURI_INTERNALS__.invoke('settings_get');"
+                " const el = document.querySelector('.island');"
+                " const ms = getComputedStyle(document.documentElement).getPropertyValue('--motion-speed').trim();"
+                " return { animationSpeed: s.animationSpeed, motionSpeedCss: ms,"
+                "   domMode: el?.dataset.state, domView: el?.dataset.view };"
+                "})()"
+            )
+            res = self.test_ctl({'op': 'eval', 'js': js})
+            if not res.get('ok'):
+                raise RuntimeError(f'Tauri speed readback eval failed: {res}')
+            val = res['value']
+            actual_speed = int(round(float(val['animationSpeed'])))
+            if actual_speed != self.speed:
+                raise RuntimeError(f'Tauri animationSpeed mismatch: want {self.speed}, got {val}')
+            if abs(float(val['motionSpeedCss']) - self.speed / 100.0) > 1e-3:
+                raise RuntimeError(f'Tauri --motion-speed mismatch: {val}')
+            return {'method': 'test-control.sock eval (settings_get + --motion-speed)', 'value': val}
+
+        # QML: check test-control.sock eval status honestly; verify hoverDelay in live status + speed via p11s-probe.
+        if st.get('hoverDelay') != 180:
+            raise RuntimeError(f'QML hoverDelay mismatch: expected 180, got {st.get("hoverDelay")}')
+        ev = self.test_ctl({'op': 'eval', 'js': '1'})
+        return {
+            'method': 'panel.sock status (mode/view/hoverDelay) + preflight p11s-probe Theme.animation_speed',
+            'test_control_eval': ev,
+            'status_mode': st.get('mode'),
+            'status_view': st.get('view'),
+            'hoverDelay': st.get('hoverDelay'),
+        }
+
+    def read_tauri_dom(self):
+        if self.app != 'tauri':
+            return None
+        res = self.test_ctl({
+            'op': 'eval',
+            'js': "(() => { const el = document.querySelector('.island'); "
+                  "return { mode: el?.dataset.state, view: el?.dataset.view }; })()",
+        })
+        if not res.get('ok'):
+            raise RuntimeError(f'Tauri DOM readback failed: {res}')
+        return res['value']
+
+    def after_action(self, fn, quiet_ms=650, first_timeout=6.0, quiet_timeout=10.0):
+        t_mark = now_ns()
+        res = fn()
+        self.comp.wait_new_output_after(t_mark, first_timeout)
+        self.comp.wait_quiet(quiet_ms, quiet_timeout, required=True, after_ns=t_mark)
+        return res
 
     def stop(self):
         try:
-            self.rec.stdin.write(b'quit\n')
-            self.rec.stdin.flush()
-        except OSError:
+            self.comp.seat(f'move {PARK[0]} {PARK[1]}')
+        except Exception:
             pass
-        for name, p in reversed(self.procs):
-            if p.poll() is None:
+        if self.proc and self.proc.poll() is None:
+            try:
+                os.killpg(self.proc.pid, signal.SIGTERM)
+                self.proc.wait(5)
+            except (OSError, subprocess.TimeoutExpired):
                 try:
-                    os.killpg(p.pid, signal.SIGTERM)
+                    os.killpg(self.proc.pid, signal.SIGKILL)
+                    self.proc.wait(3)
                 except OSError:
                     pass
-        for name, p in reversed(self.procs):
-            try:
-                p.wait(5)
-            except subprocess.TimeoutExpired:
-                os.killpg(p.pid, signal.SIGKILL)
-        shutil.rmtree(self.root, ignore_errors=True)
-
-    def pss_kib(self):
-        tot = 0
-        for pid in [self.app_proc.pid] + children(self.app_proc.pid):
-            try:
-                for line in open(f'/proc/{pid}/smaps_rollup'):
-                    if line.startswith('Pss:'):
-                        tot += int(line.split()[1])
-            except OSError:
-                pass
-        return tot
+        if self.log_handle:
+            self.log_handle.close()
+        wait_for(
+            f'clean output after {self.tag} exit',
+            lambda: (r := self.comp.last_output_row()) and r[2] == 0 and r[3] == 0,
+            6.0,
+            step=0.05,
+        )
+        self.comp.wait_quiet(600, 10, required=True)
+        row = self.comp.last_output_row()
+        if row and (row[2] != 0 or row[3] != 0):
+            raise RuntimeError(f'output not clean after {self.tag} exit: {row}')
 
 
-def children(pid):
-    out = []
+def verify_qml_speed_preflight(comp: SharedCompositor, qml_bin, speed, scheme, tag):
+    """Run a brief p11s-probe session in the shared KWin to read back Theme.animation_speed."""
+    probe = AppSession(comp, 'qml', qml_bin, speed, scheme, f'probe{tag}', test_mode='p11s-probe')
     try:
-        for c in open(f'/proc/{pid}/task/{pid}/children').read().split():
-            out.append(int(c))
-            out += children(int(c))
-    except OSError:
-        pass
-    return out
+        probe.start()
+        log_text = wait_for(
+            'P11S_READY',
+            lambda: [l for l in probe.log_path.read_text().splitlines() if 'P11S_READY' in l],
+            15,
+        )[-1]
+        payload = json.loads(log_text.split('P11S_READY', 1)[1].strip())
+        actual_speed = int(round(float(payload['speed'])))
+        if actual_speed != speed:
+            raise RuntimeError(f'QML Theme.animation_speed mismatch: want {speed}, got {payload}')
+        return payload
+    finally:
+        probe.stop()
 
 
-# --------------------------------------------------------------------------------------------- analysis
-def pts_check(frames):
-    """Is the SPA header pts usable as a second clock?  Reported, never assumed."""
-    pts = np.array([f[PTS] for f in frames], dtype=np.int64)
-    recv = np.array([f[RECV] for f in frames], dtype=np.int64)
-    n = len(frames)
-    if n < 3:
-        return {'n': n, 'usable': False, 'why': 'too few frames'}
-    lag = (recv - pts) / 1e6
-    ok_range = (pts > 0) & (pts <= recv)
-    mono = bool(np.all(np.diff(pts) >= 0))
-    dp, dr = np.diff(pts) / 1e6, np.diff(recv) / 1e6
-    corr = float(np.corrcoef(dp, dr)[0, 1]) if n > 4 and dp.std() > 0 and dr.std() > 0 else None
-    seqs = np.array([f[HSEQ] for f in frames])
-    res = {
-        'n': n, 'frac_pts_in_range': round(float(ok_range.mean()), 4), 'monotonic': mono,
-        'recv_minus_pts_ms': {'min': round(float(lag.min()), 2), 'p50': round(float(np.median(lag)), 2),
-                              'p90': round(float(np.percentile(lag, 90)), 2), 'max': round(float(lag.max()), 2)},
-        'corr_dpts_drecv': None if corr is None else round(corr, 3),
-        'header_seq_distinct': int(len(set(seqs.tolist()))), 'header_flags': sorted(set(f[HFLAGS] for f in frames)),
-    }
-    res['usable'] = bool(ok_range.mean() >= 0.99 and mono and lag.max() < 100 and (corr or 0) > 0.9)
-    res['note'] = ('pts looks like a CLOCK_MONOTONIC compositor frame time; relation to a real vblank is NOT verifiable '
-                   'on a virtual output' if res['usable'] else 'pts NOT usable as a clock; recv time only')
-    return res
+def verify_view_and_mode(sess: AppSession, want_mode, want_view):
+    st = sess.status()
+    if st.get('mode') != want_mode or st.get('view') != want_view:
+        raise RuntimeError(
+            f'readback mismatch for {sess.app}: want ({want_mode}, {want_view}), '
+            f'got ({st.get("mode")}, {st.get("view")})'
+        )
+    dom = sess.read_tauri_dom()
+    if dom is not None:
+        want_dom_mode = {'idle': 'still', 'preview': 'hover', 'pinned': 'large'}[want_mode]
+        if dom.get('mode') != want_dom_mode or dom.get('view') != want_view:
+            raise RuntimeError(f'Tauri DOM mismatch: want ({want_dom_mode}, {want_view}), got {dom}')
+    return {'mode': st['mode'], 'view': st['view'], 'dom': dom}
 
 
-def analyse(frames, thumbs, t0, start_idx, end_idx, use_pts):
-    """frames[start_idx-1] is the pre-trigger pose; frames[end_idx-1] the settled pose. Times are ms after t0."""
-    def tm(f):
-        return f[PTS] if use_pts else f[RECV]
-    pre, fin = frames[start_idx - 1], frames[end_idx - 1]
-    pre_t, fin_t = thumbs[start_idx - 1].astype(np.int16), thumbs[end_idx - 1].astype(np.int16)
-    seg = [i for i in range(start_idx, end_idx) if frames[i][RECV] >= t0]
-    res = {}
-
-    def ms(i):
-        return None if i is None else (tm(frames[i]) - t0) / 1e6
-    first = next((i for i in seg if frames[i][NDIFF] >= NDIFF_MIN), None)
-    res['first_diff_ms'] = ms(first)
-    first_t = next((i for i in seg if np.abs(thumbs[i].astype(np.int16) - pre_t).max() > 6), None)
-    res['first_thumb_ms'] = ms(first_t)
-    sw, sh, fw, fh = pre[FW], pre[FH], fin[FW], fin[FH]
-
-    def progress(v, s, e):
-        return None if abs(e - s) < 4 else (v - s) / (e - s)
-
-    def reached(f, which):
-        out = True
-        for sel, (s, e, v) in (('w', (sw, fw, f[FW])), ('h', (sh, fh, f[FH]))):
-            if sel not in which:
-                continue
-            p = progress(v, s, e)
-            out &= p is None or p >= 0.9
-        return out
-    res['w90_ms'] = ms(next((i for i in seg if reached(frames[i], 'w')), None))
-    res['h90_ms'] = ms(next((i for i in seg if reached(frames[i], 'h')), None))
-    res['size90_ms'] = ms(next((i for i in seg if reached(frames[i], 'wh')), None))
-    # content gone: sustained <= GONE_FRAC of the open pose's content-edge count
-    ref = pre[CONTENT]
-    res['content_ref'] = ref
-    gone = None
-    if ref >= 100:
-        thr = max(10, GONE_FRAC * ref)
-        gone = end_idx
-        for i in range(end_idx - 1, start_idx - 1, -1):
-            if frames[i][CONTENT] <= thr:
-                gone = i
-            else:
-                break
-        gone = gone if gone < end_idx else None
-    res['gone_ms'] = ms(gone)
-    # settle
-    settle = end_idx - 1
-    for i in range(end_idx - 1, start_idx - 1, -1):
-        d = np.abs(thumbs[i].astype(np.int16) - fin_t)
-        if d.mean() <= 1.0 and d.max() <= 24:
-            settle = i
-        else:
-            break
-    res['settle_ms'] = ms(settle)
-    lo = first if first is not None else start_idx
-    times = [tm(frames[i]) for i in range(max(start_idx - 1, lo - 1), settle + 1)]
-    gaps = [(b - a) / 1e6 for a, b in zip(times, times[1:])]
-    res['gaps'] = gaps
-    res['n_frames'] = len(times) - 1
-    res['sizes'] = [(sw, sh), (fw, fh)]
-    res['curve'] = [(round((tm(frames[i]) - t0) / 1e6, 2), frames[i][FW], frames[i][FH], frames[i][CONTENT], frames[i][NDIFF])
-                    for i in range(start_idx, min(end_idx, settle + 2))]
-    return res
-
-
-# --------------------------------------------------------------------------------------------- scenarios
-def topline_xy(s, which):
-    """Click targets from the measured open island (row probe at y=20 gives left edge + width of the 760 px
-    island, minus the corner radius): minus button 31 px in from the right edge, topline background at the
-    horizontal centre (clear of the clock/title at the left and the minus at the right)."""
-    with s.lock:
-        f = s.frames[-1]
-    left, width, top = f[FWX], f[FW], max(f[FHY], 0)
-    if width < 300:
-        raise RuntimeError(f'island not open (width {width})')
-    y = top + 22
-    if which == 'minus':
-        return left + width - 31, y
-    return left + width // 2, y
-
-
-def open_island(s, view, how='pin'):
-    """Close anything left over, then open and wait for the compositor to settle. Not measured."""
-    s.seat(f'move {PARK[0]} {PARK[1]}')
+def ensure_closed(sess: AppSession):
+    sess.comp.seat(f'move {PARK[0]} {PARK[1]}')
     for _ in range(3):
-        if s.mode() in ('idle', 'still'):
-            break
-        s.after(lambda: s.panel('pin 7'), 600, 4, 10)
-        s.seat(f'move {PARK[0]} {PARK[1]}')
-        s.wait_quiet(500, 10)
-    s.after(lambda: s.panel('pin 7' if how == 'pin' else 'enter'), 500, 6, 12)
-    with s.lock:
-        w = s.frames[-1][FW]
-    if w < 300:
-        raise RuntimeError(f'island did not open ({how}, width {w}, mode {s.mode()})')
+        if sess.status().get('mode') == 'idle':
+            return
+        sess.after_action(lambda: sess.panel('pin 7'), 700, 6, 12)
+        sess.comp.seat(f'move {PARK[0]} {PARK[1]}')
+        sess.comp.wait_quiet(500, 10, required=True)
+    if sess.status().get('mode') != 'idle':
+        raise RuntimeError(f'could not return {sess.app} to idle: {sess.status()}')
 
 
-def select_view(s, view):
-    if view == 'terminal':
-        return
-    if view == 'settings':
-        open_island(s, view)
-        with s.lock:
-            f = s.frames[-1]
-        x, y = f[FWX] + f[FW] + 10 + 20, max(f[FHY], 0) + 20
-        s.seat(f'move {x} {y}')
-        s.after(lambda: (s.seat('press'), s.seat('release')), 800, 4, 10)
-        s.seat(f'move {PARK[0]} {PARK[1]}')
-        s.wait_quiet(600, 10)
-        s.after(lambda: s.panel('pin 7'), 600, 6, 10)
-        return
-    raise ValueError(view)
+def switch_to_settings(sess: AppSession):
+    """Ensure state.view == 'settings', island is idle/closed, and lazy linger caches have unloaded."""
+    ensure_closed(sess)
+    # Open via pill click (opens terminal), then click Settings right-slot-0 side button.
+    sess.comp.seat(f'move {PILL_XY[0]} {PILL_XY[1]}')
+    sess.after_action(lambda: (sess.comp.seat('press'), sess.comp.seat('release')), 750, 6, 12)
+    verify_view_and_mode(sess, 'pinned', 'terminal')
+    # Open width is 760 centered on 1280 -> left=260, right=1020; right slot 0 center = (1020+10+20, 8+20)
+    sx, sy = 260 + 760 + 10 + 20, 8 + 20
+    sess.comp.seat(f'move {sx} {sy}')
+    sess.after_action(lambda: (sess.comp.seat('press'), sess.comp.seat('release')), 800, 6, 12)
+    verify_view_and_mode(sess, 'pinned', 'settings')
+    sess.comp.seat(f'move {PARK[0]} {PARK[1]}')
+    sess.comp.wait_quiet(500, 10, required=True)
+    sess.after_action(lambda: sess.panel('pin 7'), 750, 6, 12)
+    verify_view_and_mode(sess, 'idle', 'settings')
+    # Wait > 4.2s so QML ViewSlot (4000ms) and ViewPager (4200ms) linger timers unload SettingsView,
+    # keeping settings cold-first genuinely cold.
+    sess.comp.wait_quiet(4600, 15, required=True)
 
 
-def close_cycle(s, kind, view):
-    """Open (unmeasured), settle, trigger one close (measured), settle. Returns the analysis dict."""
-    s.seat(f'move {PARK[0]} {PARK[1]}')
-    s.wait_quiet(500, 10)
-    open_island(s, view, 'enter' if kind == 'leave' else 'pin')
-    m_open = s.mode()
-    with s.lock:
-        pre_idx = len(s.frames)
-        pre_content = s.frames[-1][CONTENT]
-    tick = {}
-    if kind in ('topline', 'minus'):
-        x, y = topline_xy(s, kind)
-        s.seat(f'move {x} {y}')
-        s.wait_quiet(250, 5)   # hover feedback settles before the measured click
-    pre_status = s.status()
-    if kind != 'leave' and (pre_status.get('view') != view or m_open not in ('pinned', 'large')):
-        raise RuntimeError(f'expected pinned {view}, got {pre_status}')
-    with s.lock:
-        start_idx = len(s.frames)
-    if kind == 'pin':
-        t0, _ = s.panel('pin 7')
-    elif kind == 'leave':
-        t0, _ = s.panel('leave')
-    elif kind == 'esc':
-        t0 = s.seat(f'key {KEY_ESC}')
-    elif kind in ('topline', 'minus'):
-        tick['press_ns'] = s.seat('press')
-        t0 = s.seat('release')
-        s.seat(f'move {PARK[0]} {PARK[1]}')   # after t0: keep the pointer off the closed pill so hover cannot re-open
+def run_open_trial(sess: AppSession, kind, expected_view):
+    ensure_closed(sess)
+    sess.comp.wait_quiet(500, 10, required=True)
+    pre_rb = verify_view_and_mode(sess, 'idle', expected_view)
+    pre_row = sess.comp.last_output_row()
+    if not pre_row or pre_row[2] != 150 or pre_row[3] != 42:
+        raise RuntimeError(f'pre-open pill size unexpected: {pre_row}')
+
+    if kind == 'press':
+        # Move onto pill center and click immediately (before hoverDelay=180ms triggers preview).
+        sess.comp.seat(f'move {PILL_XY[0]} {PILL_XY[1]}')
+        press_ns = sess.comp.seat('press')
+        t0 = sess.comp.seat('release')
+        sess.comp.seat(f'move {PARK[0]} {PARK[1]}')
+        want_mode, min_h, min_c = 'pinned', 300, 512
+    elif kind == 'hover':
+        t0 = sess.comp.seat(f'move {PILL_XY[0]} {PILL_XY[1]}')
+        press_ns = None
+        want_mode, min_h, min_c = 'preview', 40, 100
+    elif kind == 'pin_socket':
+        t0, _ = sess.panel('pin 7')
+        press_ns = None
+        want_mode, min_h, min_c = 'pinned', 300, 512
     else:
         raise ValueError(kind)
-    end = time.monotonic() + 6
-    while time.monotonic() < end:
-        with s.lock:
-            n = len(s.frames)
-        if n > start_idx:
-            break
-        time.sleep(0.01)
-    s.wait_quiet(700, 8)
-    with s.lock:
-        end_idx = len(s.frames)
-        frames, thumbs = list(s.frames), list(s.thumbs)
-    mode_after = s.mode()
-    from output_metrics import measure
-    if mode_after not in ('idle', 'still') or end_idx <= start_idx:
-        raise RuntimeError(f'failed {kind} close: {m_open} -> {mode_after}')
-    r = {'output': measure(s.out / 'output.tsv', t0, now_ns()),
-         'recv': analyse(frames, thumbs, t0, start_idx, end_idx, False)}
-    r['pts'] = analyse(frames, thumbs, t0, start_idx, end_idx, True) if s.pts_ok else None
-    r.update(kind=kind, view=view, t0=t0, mode_open=m_open, mode_after=mode_after, open_content=pre_content, **tick)
-    s.cycle = getattr(s, 'cycle', 0) + 1
-    if s.full and s.cycle <= int(os.environ.get('P13C_SHEET_CYCLES', '1')):
-        r['sheet'] = save_sheet(s, kind, view, start_idx, end_idx, r['recv'])
-    for i in range(max(0, start_idx - 20)):   # bound memory: older thumbs are never read again
-        s.thumbs[i] = None
-    if mode_after not in ('idle', 'still'):
-        s.after(lambda: s.panel('pin 7'), 600, 4, 8)   # recover to closed
-    return r
+
+    # Wait for transition to settle cleanly (including 180ms hoverDelay + spring + reveal)
+    sess.comp.wait_new_output_after(t0, 6.0)
+    sess.comp.wait_quiet(750, 12.0, required=True, after_ns=t0)
+    end_ns = now_ns()
+
+    post_rb = verify_view_and_mode(sess, want_mode, expected_view)
+    m = measure_output(sess.comp.output_tsv, t0, end_ns, opening=True,
+                       min_extent_w=64, min_extent_h=min_h, min_content_extent=min_c)
+    m.update(direction='open', kind=kind, view=expected_view, t0=t0,
+             press_ns=press_ns, pre=pre_rb, post=post_rb)
+    return m
 
 
-def save_sheet(s, kind, view, start_idx, end_idx, an):
-    """Contact-sheet frames from the full-resolution capture: pre, ~6 in the morph, final."""
-    from PIL import Image
-    fsz = W * H * 4
-    curve = an['curve']
-    n = len(curve)
-    picks = sorted(set([-1] + [round(k * (n - 1) / 6) for k in range(7)] + [n - 1]))
-    out = []
-    d = s.out / f'sheet-{s.app}-{s.scheme}-{view}-{kind}'
-    d.mkdir(parents=True, exist_ok=True)
-    with open(s.full_path, 'rb') as fh:
-        for k in picks:
-            idx = start_idx - 1 if k < 0 else start_idx + k
-            fh.seek(idx * fsz)
-            buf = fh.read(fsz)
-            if len(buf) < fsz:
-                continue
-            a = np.frombuffer(buf, np.uint8).reshape(H, W, 4)[:, :, [2, 1, 0]]   # BGRx -> RGB
-            name = f'{len(out):02d}.png'
-            Image.fromarray(a).crop((200, 0, 1080, 700)).resize((440, 350), Image.Resampling.LANCZOS).save(d / name)
-            t = None if k < 0 else curve[k][0]
-            out.append({'file': name, 't_ms': t})
-    (d / 'frames.json').write_text(json.dumps({'app': s.app, 'scheme': s.scheme, 'view': view, 'kind': kind, 'frames': out}))
-    return str(d)
+def run_close_trial(sess: AppSession, kind, expected_view, already_open=False):
+    if not already_open:
+        if kind == 'leave':
+            run_open_trial(sess, 'hover', expected_view)
+        elif expected_view == 'terminal':
+            run_open_trial(sess, 'press', 'terminal')
+        else:
+            # Open settings via pin_socket (unmeasured setup) so we can measure real close.
+            ensure_closed(sess)
+            sess.after_action(lambda: sess.panel('pin 7'), 750, 6, 12)
+    want_open_mode = 'preview' if kind == 'leave' else 'pinned'
+    pre_rb = verify_view_and_mode(sess, want_open_mode, expected_view)
+    pre_row = sess.comp.last_output_row()
+    if not pre_row or pre_row[2] < 300:
+        raise RuntimeError(f'island not open before {kind} close: {pre_row}')
+
+    press_ns = None
+    if kind == 'minus':
+        # Open width=760 centered on 1280 -> left=260, right=1020, top=8; minus button center at (1020-31, 8+22).
+        mx, my = 260 + pre_row[2] - 31, 30
+        t_mv = sess.comp.seat(f'move {mx} {my}')
+        sess.comp.wait_quiet(250, 5, required=True, after_ns=t_mv)
+        press_ns = sess.comp.seat('press')
+        t0 = sess.comp.seat('release')
+        sess.comp.seat(f'move {PARK[0]} {PARK[1]}')
+        min_h, min_c = 300, 512
+    elif kind == 'esc':
+        sess.comp.seat(f'move {PARK[0]} {PARK[1]}')
+        sess.comp.wait_quiet(250, 5, required=True)
+        t0 = sess.comp.seat(f'key {KEY_ESC}')
+        min_h, min_c = 300, 512
+    elif kind == 'leave':
+        t0 = sess.comp.seat(f'move {PARK[0]} {PARK[1]}')
+        min_h, min_c = 40, 100
+    else:
+        raise ValueError(kind)
+
+    sess.comp.wait_new_output_after(t0, 6.0)
+    sess.comp.wait_quiet(750, 12.0, required=True, after_ns=t0)
+    end_ns = now_ns()
+
+    post_rb = verify_view_and_mode(sess, 'idle', expected_view)
+    m = measure_output(sess.comp.output_tsv, t0, end_ns, opening=False,
+                       min_extent_w=64, min_extent_h=min_h, min_content_extent=min_c)
+    m.update(direction='close', kind=kind, view=expected_view, t0=t0,
+             press_ns=press_ns, pre=pre_rb, post=post_rb)
+    return m
 
 
-def run_series(app, binary, out, speed, scheme, views, kinds, runs, tag, full):
-    s = Session(app, binary, out, speed, scheme, tag, full)
-    results = []
-    try:
-        s.start()
-        s.pts_ok = False
-        s.seat(f'move {PARK[0]} {PARK[1]}')
-        s.wait_quiet(800, 10)
-        pss0 = s.pss_kib()
-        # warm-up open/close once, unmeasured (first-ever open pays one-off costs; P13-S measured those on open)
-        s.after(lambda: s.panel('pin 7'), 800, 6, 12)
-        s.after(lambda: s.panel('pin 7'), 800, 6, 12)
-        for view in views:
-            select_view(s, view)
-            for kind in kinds:
-                if kind == 'esc' and view == 'terminal':
-                    continue           # the PTY owns Escape in the terminal view
-                if kind == 'leave' and view != views[0]:
-                    continue           # hover-close does not depend on the last view
-                n_before = len(results)
-                # pts validation from everything seen so far (updated each cell)
-                for i in range(runs):
-                    with s.lock:
-                        pc = pts_check(list(s.frames)) if len(s.frames) > 10 else {'usable': False}
-                    s.pts_ok = bool(pc.get('usable'))
-                    r = close_cycle(s, kind, view)
-                    r['i'] = i
-                    results.append(r)
-                    err = r.get('error')
-                    print(f'  [{app}@{speed} {view}/{kind} #{i}] ' + (err or
-                          f"first_diff={r['recv']['first_diff_ms']:.1f} s90={r['recv']['size90_ms']} gone={r['recv']['gone_ms']} "
-                          f"settle={r['recv']['settle_ms']:.1f} frames={r['recv']['n_frames']}"), file=sys.stderr, flush=True)
-        s.wait_quiet(800, 10)
-        with s.lock:
-            pc = pts_check(list(s.frames))
-            raw = list(s.raw)
-        meta = {'app': app, 'binary': str(binary), 'speed': speed, 'scheme': scheme, 'pss_closed_start_kib': pss0,
-                'pss_closed_end_kib': s.pss_kib(), 'frames': len(s.frames), 'pts_check': pc,
-                'ndiff_min': NDIFF_MIN, 'gone_frac': GONE_FRAC, 'primary_clock': 'KWin VirtualEglLayer pixels + same OutputFrame::presented vblank; per-run output',
-                'binary_sha256': sha(binary)}
-        (out / 'frames.raw.txt').write_text('\n'.join(raw) + '\n')
-    finally:
-        s.stop()
-    return meta, results
-
-
-def sha(p):
-    import hashlib
-    h = hashlib.sha256()
-    with open(p, 'rb') as f:
-        for b in iter(lambda: f.read(1 << 20), b''):
-            h.update(b)
-    return h.hexdigest()[:16]
+def probe_unsupported_paths(sess: AppSession):
+    """Empirically verify unsupported real-input paths (never synthesize them)."""
+    notes = {}
+    # 1. Terminal Escape (PTY owns Escape)
+    ensure_closed(sess)
+    sess.after_action(lambda: (sess.comp.seat(f'move {PILL_XY[0]} {PILL_XY[1]}'),
+                               sess.comp.seat('press'), sess.comp.seat('release')), 750, 6, 12)
+    sess.comp.seat(f'move {PARK[0]} {PARK[1]}')
+    sess.comp.wait_quiet(400, 6, required=True)
+    sess.comp.seat(f'key {KEY_ESC}')
+    time.sleep(0.4)
+    sess.comp.wait_quiet(400, 6, required=True)
+    notes['terminal_esc_close'] = {
+        'mode_after': sess.status().get('mode'),
+        'supported': sess.status().get('mode') == 'idle',
+    }
+    # 2. Outside click-away while Pinned (large)
+    sess.comp.seat(f'move 640 750')
+    sess.comp.seat('press')
+    sess.comp.seat('release')
+    time.sleep(0.4)
+    sess.comp.wait_quiet(400, 6, required=True)
+    notes['pinned_away_close'] = {
+        'mode_after': sess.status().get('mode'),
+        'supported': sess.status().get('mode') == 'idle',
+    }
+    # 3. Clicking clock center when view=='settings' goes home (terminal), does not open Settings directly.
+    switch_to_settings(sess)
+    sess.comp.seat(f'move {PILL_XY[0]} {PILL_XY[1]}')
+    sess.after_action(lambda: (sess.comp.seat('press'), sess.comp.seat('release')), 750, 6, 12)
+    sess.comp.seat(f'move {PARK[0]} {PARK[1]}')
+    st_after = sess.status()
+    notes['settings_pill_center_press_stays_settings'] = {
+        'mode_after': st_after.get('mode'),
+        'view_after': st_after.get('view'),
+        'supported': st_after.get('mode') == 'pinned' and st_after.get('view') == 'settings',
+    }
+    ensure_closed(sess)
+    return notes
 
 
 def pctl(vals, q):
@@ -701,60 +788,185 @@ def pctl(vals, q):
     return round(vals[lo] + (vals[hi] - vals[lo]) * (k - lo), 1)
 
 
-METRICS = ('first_diff_ms', 'first_thumb_ms', 'w90_ms', 'h90_ms', 'size90_ms', 'gone_ms', 'settle_ms')
-
-
-def summarise(results, clock='recv'):
-    groups = {}
-    for r in results:
-        if 'error' in r or r.get(clock) is None:
-            continue
-        groups.setdefault((r['view'], r['kind']), []).append(r)
-    out = {}
-    for key, rs in sorted(groups.items()):
-        a = [r[clock] for r in rs]
-        gaps = [g for x in a for g in x['gaps']]
-        d = {'n': len(rs), 'frames': sum(x['n_frames'] for x in a),
-             'gap_p90': pctl(gaps, .9), 'gap_max': round(max(gaps), 1) if gaps else None,
-             'dropped': sum(1 for g in gaps if g > 1.5 * FRAME_MS), 'sizes': a[0]['sizes'],
-             'unresolved': {m: sum(1 for x in a if x[m] is None) for m in METRICS if any(x[m] is None for x in a)}}
-        for m in METRICS:
-            d[m.replace('_ms', '') + '_med'] = pctl([x[m] for x in a], .5)
-            d[m.replace('_ms', '') + '_p90'] = pctl([x[m] for x in a], .9)
-        out['/'.join(key)] = d
+def summarise_trials(trials):
+    metrics = (
+        'first_ms', 'first_geom_ms', 'w90_ms', 'h90_ms', 'size90_ms',
+        'w_curve_ms', 'h_curve_ms', 'geom_curve_ms', 'size90_minus_first_ms',
+        'content95_first_ms', 'content95_ms',
+    )
+    out = {'n': len(trials)}
+    for m in metrics:
+        vals = [t[m] for t in trials]
+        out[m] = {'median': pctl(vals, 0.5), 'p90': pctl(vals, 0.9)}
+    out['missed_refresh_slots'] = sum(t['missed_refresh_slots'] for t in trials)
+    out['morph_missed_slots'] = sum(t['morph_missed_slots'] for t in trials)
+    out['lead_quiet_slots'] = sum(t['lead_quiet_slots'] for t in trials)
+    out['tail_quiet_slots'] = sum(t['tail_quiet_slots'] for t in trials)
+    out['probe_cost_p90_ms'] = pctl([t['probe_cost_p90_ms'] for t in trials], 0.9)
+    remap_vals = [t['remap_flash_ms'] for t in trials if t.get('remap_flash_ms') is not None]
+    out['remap_flash_count'] = len(remap_vals)
+    out['remap_flash_ms'] = {'median': pctl(remap_vals, 0.5), 'p90': pctl(remap_vals, 0.9)} if remap_vals else None
+    out['sizes'] = trials[0]['sizes']
+    hist_agg = {}
+    for pname in ('lead', 'morph', 'tail', 'total'):
+        agg = {'le_20ms': 0, '20_25ms': 0, '25_42ms': 0, '42_58ms': 0, 'gt_58ms': 0}
+        for t in trials:
+            for k, v in t['phases'][pname]['hist'].items():
+                agg[k] += v
+        hist_agg[pname] = agg
+    out['phase_histograms'] = hist_agg
     return out
+
+
+def run_app_matrix(comp: SharedCompositor, app, binary, speed, scheme, runs, check_unsupported=False):
+    tag = f'{app}{speed}'
+    qml_probe = None
+    if app == 'qml':
+        qml_probe = verify_qml_speed_preflight(comp, binary, speed, scheme, tag)
+
+    sess = AppSession(comp, app, binary, speed, scheme, tag)
+    cold = {}
+    repeated = {}
+    unsupported = {}
+    try:
+        sess.start()
+
+        # 1. Terminal: COLD-FIRST open (press) + close (minus), then N repeated cycles.
+        t_cold_open = run_open_trial(sess, 'press', 'terminal')
+        t_cold_close = run_close_trial(sess, 'minus', 'terminal', already_open=True)
+        cold['terminal/open/press'] = t_cold_open
+        cold['terminal/close/minus'] = t_cold_close
+        print(f'  [{tag} COLD terminal open/press] first={t_cold_open["first_ms"]:.1f} '
+              f's90={t_cold_open["size90_ms"]:.1f} c95={t_cold_open["content95_ms"]:.1f}', file=sys.stderr, flush=True)
+        print(f'  [{tag} COLD terminal close/minus] first={t_cold_close["first_ms"]:.1f} '
+              f's90={t_cold_close["size90_ms"]:.1f} c95={t_cold_close["content95_ms"]:.1f}', file=sys.stderr, flush=True)
+
+        term_opens, term_closes = [], []
+        for i in range(runs):
+            ro = run_open_trial(sess, 'press', 'terminal')
+            rc = run_close_trial(sess, 'minus', 'terminal', already_open=True)
+            ro['i'] = i
+            rc['i'] = i
+            term_opens.append(ro)
+            term_closes.append(rc)
+            print(f'  [{tag} terminal #{i}] open=({ro["first_ms"]:.1f}/{ro["size90_ms"]:.1f}/{ro["content95_ms"]:.1f}) '
+                  f'close=({rc["first_ms"]:.1f}/{rc["size90_ms"]:.1f}/{rc["content95_ms"]:.1f})',
+                  file=sys.stderr, flush=True)
+        repeated['terminal/open/press'] = term_opens
+        repeated['terminal/close/minus'] = term_closes
+
+        # 2. Hover-open (real pointer move) + hover-leave (real pointer move off pill).
+        h_cold_open = run_open_trial(sess, 'hover', 'terminal')
+        h_cold_close = run_close_trial(sess, 'leave', 'terminal', already_open=True)
+        cold['terminal/open/hover'] = h_cold_open
+        cold['terminal/close/leave'] = h_cold_close
+        h_opens, h_closes = [], []
+        for i in range(runs):
+            ro = run_open_trial(sess, 'hover', 'terminal')
+            rc = run_close_trial(sess, 'leave', 'terminal', already_open=True)
+            ro['i'] = i
+            rc['i'] = i
+            h_opens.append(ro)
+            h_closes.append(rc)
+        repeated['terminal/open/hover'] = h_opens
+        repeated['terminal/close/leave'] = h_closes
+
+        # 3. Settings: switch to settings, then cold + repeated open (pin_socket) & close (minus, esc).
+        switch_to_settings(sess)
+        s_cold_open = run_open_trial(sess, 'pin_socket', 'settings')
+        s_cold_close = run_close_trial(sess, 'minus', 'settings', already_open=True)
+        cold['settings/open/pin_socket'] = s_cold_open
+        cold['settings/close/minus'] = s_cold_close
+
+        s_opens, s_minus, s_esc = [], [], []
+        for i in range(runs):
+            ro = run_open_trial(sess, 'pin_socket', 'settings')
+            rc = run_close_trial(sess, 'minus', 'settings', already_open=True)
+            re = run_close_trial(sess, 'esc', 'settings', already_open=False)
+            ro['i'] = i
+            rc['i'] = i
+            re['i'] = i
+            s_opens.append(ro)
+            s_minus.append(rc)
+            s_esc.append(re)
+            print(f'  [{tag} settings #{i}] pin_open=({ro["first_ms"]:.1f}/{ro["size90_ms"]:.1f}/{ro["content95_ms"]:.1f}) '
+                  f'minus=({rc["first_ms"]:.1f}/{rc["size90_ms"]:.1f}/{rc["content95_ms"]:.1f}) '
+                  f'esc=({re["first_ms"]:.1f}/{re["size90_ms"]:.1f}/{re["content95_ms"]:.1f})',
+                  file=sys.stderr, flush=True)
+        repeated['settings/open/pin_socket'] = s_opens
+        repeated['settings/close/minus'] = s_minus
+        repeated['settings/close/esc'] = s_esc
+
+        if check_unsupported:
+            unsupported = probe_unsupported_paths(sess)
+
+        meta = {
+            'app': app,
+            'binary': str(binary),
+            'binary_sha256': sha(binary),
+            'speed': speed,
+            'scheme': scheme,
+            'readback': sess.readback,
+            'qml_preflight_probe': qml_probe,
+            'unsupported_probes': unsupported,
+        }
+        return meta, cold, repeated
+    finally:
+        sess.stop()
 
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument('--app', choices=('tauri', 'qml'), required=True)
-    ap.add_argument('--bin', required=True)
-    ap.add_argument('--out', required=True)
-    ap.add_argument('--speed', type=int, default=125)
-    ap.add_argument('--views', default='terminal,settings')
-    ap.add_argument('--kinds', default='pin,esc,topline,minus,leave')
+    ap.add_argument('--tauri-bin', default=str(WT / 'island-tauri/src-tauri/target/release/hermes-island'))
+    ap.add_argument('--qml-bin', default=str(WT / 'island-qml/target/release/monolith-qml-island'))
+    ap.add_argument('--apps', default='tauri,qml')
+    ap.add_argument('--speeds', default='125,100')
     ap.add_argument('--runs', type=int, default=10)
     ap.add_argument('--scheme', default='catppuccin-mocha')
-    ap.add_argument('--tag', default='')
-    ap.add_argument('--sheet', action='store_true', help='also save full-resolution contact-sheet frames of the first cycle per cell')
+    ap.add_argument('--out', required=True)
+    ap.add_argument('--dump-dir', default='')
+    ap.add_argument('--check-unsupported', action='store_true')
     a = ap.parse_args()
+
+    portal_before = check_portal_mount()
     build_recorder()
-    out = Path(a.out)
+    out = Path(a.out).resolve()
     out.mkdir(parents=True, exist_ok=True)
-    meta, results = run_series(a.app, a.bin, out, a.speed, a.scheme, a.views.split(','), a.kinds.split(','), a.runs,
-                               a.tag or f'{a.app}{a.speed}', a.sheet)
-    output_summary = {}
-    for view, kind in sorted({(r['view'], r['kind']) for r in results}):
-        trials = [r['output'] for r in results if (r['view'], r['kind']) == (view, kind)]
-        if len(trials) != a.runs:
-            raise RuntimeError(f'incomplete cell {view}/{kind}')
-        output_summary[f'{view}/{kind}'] = {'n': len(trials),
-            **{metric: {'median': pctl([v[metric] for v in trials], .5), 'p90': pctl([v[metric] for v in trials], .9)}
-               for metric in ('first_ms', 'size90_ms', 'content95_ms')},
-            'missed_refresh_slots': sum(v['missed_refresh_slots'] for v in trials)}
-    summary = {'output': output_summary, 'recv_diagnostic': summarise(results, 'recv'), 'pts_diagnostic': summarise(results, 'pts')}
-    (out / 'results.json').write_text(json.dumps({'meta': meta, 'summary': summary, 'runs': results}, indent=1))
-    print(json.dumps({'meta': meta, 'summary': output_summary}, indent=1))
+    apps = [x.strip() for x in a.apps.split(',') if x.strip()]
+    speeds = [int(x.strip()) for x in a.speeds.split(',') if x.strip()]
+
+    comp = SharedCompositor(out, tag='main', dump_dir=a.dump_dir or None)
+    all_results = {'portal_before': portal_before, 'sessions': {}}
+    try:
+        comp.start()
+        for speed in speeds:
+            for app in apps:
+                binary = a.tauri_bin if app == 'tauri' else a.qml_bin
+                key = f'{app}_{speed}'
+                print(f'=== Running {key} in shared private KWin ===', file=sys.stderr, flush=True)
+                meta, cold, repeated = run_app_matrix(
+                    comp, app, binary, speed, a.scheme, a.runs,
+                    check_unsupported=a.check_unsupported and speed == speeds[0],
+                )
+                summary = {k: summarise_trials(v) for k, v in repeated.items()}
+                all_results['sessions'][key] = {
+                    'meta': meta,
+                    'cold_first': cold,
+                    'summary': summary,
+                    'trials': repeated,
+                }
+                (out / f'results-{key}.json').write_text(json.dumps(all_results['sessions'][key], indent=1))
+    finally:
+        comp.stop()
+
+    portal_after = check_portal_mount()
+    all_results['portal_after'] = portal_after
+    (out / 'results.json').write_text(json.dumps(all_results, indent=1))
+    compact = {
+        k: {'meta': v['meta'], 'summary': v['summary']}
+        for k, v in all_results['sessions'].items()
+    }
+    print(json.dumps(compact, indent=1))
 
 
 if __name__ == '__main__':

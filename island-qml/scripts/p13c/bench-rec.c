@@ -250,8 +250,10 @@ static int private_socket(void) {
     char resolved[PATH_MAX];
     char socket_path[PATH_MAX];
     struct stat st;
-    if (!runtime || !display || getenv("WAYLAND_SOCKET") || strncmp(display, "p13c-", 5) || strchr(display, '/') ||
-        !realpath(runtime, resolved) || !strncmp(resolved, "/run/", 5) || !strstr(resolved, "/p13c-") ||
+    if (!runtime || !display || getenv("WAYLAND_SOCKET") ||
+        (strncmp(display, "p13h-", 5) && strncmp(display, "p13c-", 5)) || strchr(display, '/') ||
+        !realpath(runtime, resolved) || !strncmp(resolved, "/run/", 5) ||
+        (!strstr(resolved, "/p13h-") && !strstr(resolved, "/p13c-")) ||
         stat(resolved, &st) || st.st_uid != geteuid() || (st.st_mode & 0777) != 0700)
         return 0;
     int n = snprintf(socket_path, sizeof(socket_path), "%s/%s", resolved, display);
@@ -278,65 +280,79 @@ static int inject(char *line) {
 }
 
 int main(int argc, char **argv) {
-    if (argc < 2) { fputs("usage: bench-rec THUMBS [W H [CX Y X [BX0 BY0 BX1 BY1]]]\n", stderr); return 2; }
-    if (argc >= 4) { region_w = atoi(argv[2]); region_h = atoi(argv[3]); }
-    if (argc >= 7) { meas_cx = atoi(argv[4]); meas_y = atoi(argv[5]); meas_x = atoi(argv[6]); }
-    if (argc >= 11) { box_x0 = atoi(argv[7]); box_y0 = atoi(argv[8]); box_x1 = atoi(argv[9]); box_y1 = atoi(argv[10]); }
-    if (getenv("P13C_FULL")) fullf = fopen(getenv("P13C_FULL"), "wb");
+    if (argc < 2) { fputs("usage: bench-rec --seat-only | THUMBS [W H [CX Y X [BX0 BY0 BX1 BY1]]]\n", stderr); return 2; }
+    int seat_only = !strcmp(argv[1], "--seat-only");
+    if (!seat_only) {
+        if (argc >= 4) { region_w = atoi(argv[2]); region_h = atoi(argv[3]); }
+        if (argc >= 7) { meas_cx = atoi(argv[4]); meas_y = atoi(argv[5]); meas_x = atoi(argv[6]); }
+        if (argc >= 11) { box_x0 = atoi(argv[7]); box_y0 = atoi(argv[8]); box_x1 = atoi(argv[9]); box_y1 = atoi(argv[10]); }
+        if (getenv("P13C_FULL")) fullf = fopen(getenv("P13C_FULL"), "wb");
+    }
     if (!private_socket()) { fputs("bench-rec: refusing a non-private compositor\n", stderr); return 2; }
-    thumbs = fopen(argv[1], "wb");
-    if (!thumbs) return 1;
+    if (!seat_only) {
+        thumbs = fopen(argv[1], "wb");
+        if (!thumbs) return 1;
+    }
     struct wl_display *display = wl_display_connect(NULL);
     if (!display) return 1;
     struct wl_registry *registry = wl_display_get_registry(display);
     const struct wl_registry_listener rl = {global, removed};
     wl_registry_add_listener(registry, &rl, NULL);
     wl_display_roundtrip(display);
-    if (!input || !screencast || !output) { say("ERR globals input=%p sc=%p out=%p\n", (void*)input, (void*)screencast, (void*)output); return 1; }
-    org_kde_kwin_fake_input_authenticate(input, "monolith-p13c", "private latency harness");
-    struct zkde_screencast_stream_unstable_v1 *s =
-        zkde_screencast_unstable_v1_stream_region(screencast, 0, 0, (uint32_t)region_w, (uint32_t)region_h,
-                                                  wl_fixed_from_int(1), 1);
-    const struct zkde_screencast_stream_unstable_v1_listener sl = {sc_closed, sc_created, sc_failed, sc_serial};
-    zkde_screencast_stream_unstable_v1_add_listener(s, &sl, NULL);
-    for (int i = 0; i < 500 && kwin_node == SPA_ID_INVALID; ++i) {
-        wl_display_roundtrip(display);
-        if (kwin_node == SPA_ID_INVALID) usleep(10000);
+    if (!input || (!seat_only && (!screencast || !output))) {
+        say("ERR globals input=%p sc=%p out=%p\n", (void*)input, (void*)screencast, (void*)output);
+        return 1;
     }
-    if (kwin_node == SPA_ID_INVALID) { say("ERR no node\n"); return 1; }
+    org_kde_kwin_fake_input_authenticate(input, "monolith-p13h", "private latency harness");
+    wl_display_roundtrip(display);
 
-    pw_init(&argc, &argv);
-    loop = pw_thread_loop_new("p13c-rec", NULL);
-    struct pw_context *context = pw_context_new(pw_thread_loop_get_loop(loop), NULL, 0);
-    pw_thread_loop_lock(loop);
-    pw_thread_loop_start(loop);
-    core = pw_context_connect(context, NULL, 0);
-    if (!core) { say("ERR pw connect\n"); return 1; }
-    pw_core_add_listener(core, &core_hook, &core_events, NULL);
-    stream = pw_stream_new(core, "p13c-rec", pw_properties_new(PW_KEY_MEDIA_TYPE, "Video",
-                           PW_KEY_MEDIA_CATEGORY, "Capture", PW_KEY_MEDIA_ROLE, "Screen", NULL));
-    pw_stream_add_listener(stream, &stream_hook, &stream_events, NULL);
-    uint8_t pbuf[1024];
-    struct spa_pod_builder b = SPA_POD_BUILDER_INIT(pbuf, sizeof(pbuf));
-    const struct spa_pod *params[1];
-    params[0] = spa_pod_builder_add_object(&b, SPA_TYPE_OBJECT_Format, SPA_PARAM_EnumFormat,
-        SPA_FORMAT_mediaType, SPA_POD_Id(SPA_MEDIA_TYPE_video),
-        SPA_FORMAT_mediaSubtype, SPA_POD_Id(SPA_MEDIA_SUBTYPE_raw),
-        SPA_FORMAT_VIDEO_format, SPA_POD_CHOICE_ENUM_Id(5, SPA_VIDEO_FORMAT_BGRx, SPA_VIDEO_FORMAT_BGRx,
-                                                        SPA_VIDEO_FORMAT_BGRA, SPA_VIDEO_FORMAT_RGBx, SPA_VIDEO_FORMAT_RGBA),
-        SPA_FORMAT_VIDEO_size, SPA_POD_CHOICE_RANGE_Rectangle(&SPA_RECTANGLE(region_w, region_h),
-                                                              &SPA_RECTANGLE(1, 1), &SPA_RECTANGLE(8192, 8192)),
-        SPA_FORMAT_VIDEO_framerate, SPA_POD_CHOICE_RANGE_Fraction(&SPA_FRACTION(0, 1), &SPA_FRACTION(0, 1),
-                                                                  &SPA_FRACTION(1000, 1)));
-    pw_stream_connect(stream, PW_DIRECTION_INPUT, PW_ID_ANY, PW_STREAM_FLAG_MAP_BUFFERS, params, 1);
-    pw_thread_loop_unlock(loop);
-    for (int i = 0; i < 400 && !streaming; ++i) {
-        usleep(25000);
+    if (seat_only) {
+        say("READY\n");
+    } else {
+        struct zkde_screencast_stream_unstable_v1 *s =
+            zkde_screencast_unstable_v1_stream_region(screencast, 0, 0, (uint32_t)region_w, (uint32_t)region_h,
+                                                      wl_fixed_from_int(1), 1);
+        const struct zkde_screencast_stream_unstable_v1_listener sl = {sc_closed, sc_created, sc_failed, sc_serial};
+        zkde_screencast_stream_unstable_v1_add_listener(s, &sl, NULL);
+        for (int i = 0; i < 500 && kwin_node == SPA_ID_INVALID; ++i) {
+            wl_display_roundtrip(display);
+            if (kwin_node == SPA_ID_INVALID) usleep(10000);
+        }
+        if (kwin_node == SPA_ID_INVALID) { say("ERR no node\n"); return 1; }
+
+        pw_init(&argc, &argv);
+        loop = pw_thread_loop_new("p13c-rec", NULL);
+        struct pw_context *context = pw_context_new(pw_thread_loop_get_loop(loop), NULL, 0);
         pw_thread_loop_lock(loop);
-        link_nodes();
+        pw_thread_loop_start(loop);
+        core = pw_context_connect(context, NULL, 0);
+        if (!core) { say("ERR pw connect\n"); return 1; }
+        pw_core_add_listener(core, &core_hook, &core_events, NULL);
+        stream = pw_stream_new(core, "p13c-rec", pw_properties_new(PW_KEY_MEDIA_TYPE, "Video",
+                               PW_KEY_MEDIA_CATEGORY, "Capture", PW_KEY_MEDIA_ROLE, "Screen", NULL));
+        pw_stream_add_listener(stream, &stream_hook, &stream_events, NULL);
+        uint8_t pbuf[1024];
+        struct spa_pod_builder b = SPA_POD_BUILDER_INIT(pbuf, sizeof(pbuf));
+        const struct spa_pod *params[1];
+        params[0] = spa_pod_builder_add_object(&b, SPA_TYPE_OBJECT_Format, SPA_PARAM_EnumFormat,
+            SPA_FORMAT_mediaType, SPA_POD_Id(SPA_MEDIA_TYPE_video),
+            SPA_FORMAT_mediaSubtype, SPA_POD_Id(SPA_MEDIA_SUBTYPE_raw),
+            SPA_FORMAT_VIDEO_format, SPA_POD_CHOICE_ENUM_Id(5, SPA_VIDEO_FORMAT_BGRx, SPA_VIDEO_FORMAT_BGRx,
+                                                            SPA_VIDEO_FORMAT_BGRA, SPA_VIDEO_FORMAT_RGBx, SPA_VIDEO_FORMAT_RGBA),
+            SPA_FORMAT_VIDEO_size, SPA_POD_CHOICE_RANGE_Rectangle(&SPA_RECTANGLE(region_w, region_h),
+                                                                  &SPA_RECTANGLE(1, 1), &SPA_RECTANGLE(8192, 8192)),
+            SPA_FORMAT_VIDEO_framerate, SPA_POD_CHOICE_RANGE_Fraction(&SPA_FRACTION(0, 1), &SPA_FRACTION(0, 1),
+                                                                      &SPA_FRACTION(1000, 1)));
+        pw_stream_connect(stream, PW_DIRECTION_INPUT, PW_ID_ANY, PW_STREAM_FLAG_MAP_BUFFERS, params, 1);
         pw_thread_loop_unlock(loop);
+        for (int i = 0; i < 400 && !streaming; ++i) {
+            usleep(25000);
+            pw_thread_loop_lock(loop);
+            link_nodes();
+            pw_thread_loop_unlock(loop);
+        }
+        say(streaming ? "READY\n" : "ERR not streaming\n");
     }
-    say(streaming ? "READY\n" : "ERR not streaming\n");
 
     char line[512];
     unsigned n = 0;
@@ -356,11 +372,13 @@ int main(int argc, char **argv) {
         line[strcspn(line, "\n")] = 0;
         say("ACK %u %llu %s\n", ++n, (unsigned long long)t, line);
     }
-    pw_thread_loop_lock(loop);
-    pw_stream_destroy(stream);
-    pw_thread_loop_unlock(loop);
-    pw_thread_loop_stop(loop);
-    fclose(thumbs);
-    if (fullf) fclose(fullf);
+    if (!seat_only) {
+        pw_thread_loop_lock(loop);
+        pw_stream_destroy(stream);
+        pw_thread_loop_unlock(loop);
+        pw_thread_loop_stop(loop);
+        fclose(thumbs);
+        if (fullf) fclose(fullf);
+    }
     return 0;
 }

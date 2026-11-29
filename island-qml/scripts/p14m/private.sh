@@ -34,5 +34,10 @@ if [[ ${2:-} == seat ]]; then
     "${priv[@]}" WAYLAND_DISPLAY="$sock" QT_QPA_PLATFORM=wayland python3 "$here/settings-seat.py" "$dir" "$qml/tests/p11m/imports"
     exit
 fi
+if [[ ${2:-} == cpu ]]; then
+    cp "$here/lyrics-cpu.qml" "$dir/tests/"
+    "${priv[@]}" WAYLAND_DISPLAY="$sock" QT_QPA_PLATFORM=wayland timeout -k 5s 60s python3 "$here/lyrics-cpu.py" "$dir" "$qml/tests/p11m/imports"
+    exit
+fi
 "${priv[@]}" WAYLAND_DISPLAY="$sock" QT_QPA_PLATFORM=wayland /usr/lib/qt6/bin/qmltestrunner \
     -import "$qml/tests/p11m/imports" -input "$dir/tests" | tee "$dir/results.log"

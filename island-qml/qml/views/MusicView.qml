@@ -1273,8 +1273,7 @@ Item {
                                     layer.effect: ShaderEffect {
                                         id: horizontalBlur
                                         property var source
-                                        readonly property url shader: Qt.resolvedUrl("lyric-gaussian.frag.qsb").toString().startsWith("file:")
-                                            ? Qt.resolvedUrl("lyric-gaussian.frag.qsb") : "qrc:/qml/views/lyric-gaussian.frag.qsb"
+                                        readonly property url shader: Qt.resolvedUrl("lyric-gaussian.frag.qsb")
                                         readonly property vector2d stepPx: Qt.vector2d(1 / width, 0)
                                         readonly property var kernel: {
                                             const w = [1];

@@ -300,6 +300,7 @@ pub mod qobject {
         pub fn configure_window_placement(x: i32, y: i32, w: i32, h: i32, centered_top: bool);
         pub fn apply_mask_and_blur(input_flat: &[i32], blur_flat: &[i32]);
         pub fn set_focus_mode(mode: i32);
+        pub fn note_shell_still(still: bool);
         pub fn create_system_tray(icon_png: &[u8], autostart_on: bool);
         pub fn update_system_tray(dnd: bool, game_mode: bool, autostart_on: bool, tooltip: &str);
         pub fn destroy_system_tray();
@@ -911,6 +912,7 @@ fn sync_shell_properties(
         None => "",
     };
 
+    qobject::note_shell_still(anim.state.mode == IslandMode::Still);
     shell.as_mut().set_mode(QString::from(mode_str));
     shell.as_mut().set_view(QString::from(view_str));
     shell
@@ -945,6 +947,13 @@ fn sync_shell_properties(
         .set_notch_path(QString::from(&frame.notch_path));
     shell.as_mut().set_is_notching(frame.is_notching);
     shell.as_mut().set_arrived(frame.arrived);
+    // A fresh run must never integrate the preceding idle interval. Other
+    // callers (layout/content changes) can start the driver without a mode change.
+    if frame.animating && !*shell.animating() {
+        if let Ok(mut previous) = LAST_STEP_TIME.lock() {
+            *previous = Some(Instant::now());
+        }
+    }
     shell.as_mut().set_animating(frame.animating);
     shell.as_mut().set_panel_anchor(anim.native_pill.is_some());
     shell
@@ -1005,12 +1014,14 @@ impl cxx_qt::Initialize for qobject::Backend {
                 // Update Theme and Shell singletons reactively on every host event.
                 if name == IslandStateChanged::WIRE_NAME {
                     if let Some(h) = INSTALLED_HOST.get() {
+                        let onset = Instant::now();
                         let next = h.actor.handle.state();
                         if let Ok(t) = SHELL_THREAD.lock() {
                             if let Some(st) = t.as_ref() {
                                 let _ = st.queue(move |mut obj| {
                                     if let Ok(mut slot) = SHELL_ANIMATOR.lock() {
                                         if let Some(anim) = slot.as_mut() {
+                                            let retarget = anim.state.mode != next.mode;
                                             anim.set_state(next);
                                             let frame = anim.step(0.0);
                                             if let Some(rep) = frame.geometry_report.clone() {
@@ -1019,6 +1030,11 @@ impl cxx_qt::Initialize for qobject::Backend {
                                                 }
                                             }
                                             sync_shell_properties(obj.as_mut(), anim, &frame);
+                                            if retarget && frame.animating {
+                                                if let Ok(mut previous) = LAST_STEP_TIME.lock() {
+                                                    *previous = Some(onset);
+                                                }
+                                            }
                                         }
                                     }
                                 });

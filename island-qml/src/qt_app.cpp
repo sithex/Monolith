@@ -100,7 +100,44 @@ void apply_regions_to_window(QQuickWindow *win) {
 
 class WindowObserver final : public QObject {
 public:
-    explicit WindowObserver(QQuickWindow *win) : QObject(win), m_win(win) {}
+    explicit WindowObserver(QQuickWindow *win) : QObject(win), m_win(win) {
+        m_remap.setInterval(30);
+        connect(&m_remap, &QTimer::timeout, this, [this] {
+            const auto now = Clock::now();
+            using namespace std::chrono_literals;
+            if (now - m_release < 1500ms &&
+                (now - m_release < 150ms || now - m_lastPaint < 120ms))
+                return;
+            m_remap.stop();
+            if (!m_win || !m_still || g_focus_mode != 0)
+                return; // Keep the debt through a hover preview.
+            m_pending = false;
+            m_win->hide();
+            m_win->show();
+            if (g_mask_initialized)
+                apply_regions_to_window(m_win);
+            m_win->update();
+        });
+    }
+
+    void cancelRemap() {
+        m_pending = false;
+        m_remap.stop();
+    }
+
+    void oweRemap() {
+        m_pending = true;
+        if (!m_remap.isActive() && m_still) {
+            m_release = m_lastPaint = Clock::now();
+            m_remap.start();
+        }
+    }
+
+    void noteStill(bool still) {
+        m_still = still;
+        if (still && m_pending && !m_remap.isActive())
+            oweRemap();
+    }
 
     bool eventFilter(QObject *watched, QEvent *event) override {
         if (watched == m_win) {
@@ -122,7 +159,8 @@ public:
     }
 
     void recordFrame() {
-        const auto now = std::chrono::steady_clock::now().time_since_epoch();
+        m_lastPaint = Clock::now();
+        const auto now = m_lastPaint.time_since_epoch();
         const int64_t ns = std::chrono::duration_cast<std::chrono::nanoseconds>(now).count();
         std::lock_guard<std::mutex> lock(m_mutex);
         m_frames_ns.push_back(ns);
@@ -149,6 +187,10 @@ public:
     }
 
 private:
+    using Clock = std::chrono::steady_clock;
+    Clock::time_point m_release{}, m_lastPaint{};
+    QTimer m_remap;
+    bool m_still = true, m_pending = false;
     QPointer<QQuickWindow> m_win;
     mutable std::mutex m_mutex;
     std::vector<int64_t> m_frames_ns;
@@ -321,6 +363,11 @@ void apply_mask_and_blur(rust::Slice<const int32_t> input_flat,
     }
 }
 
+void note_shell_still(bool still) {
+    if (g_observer)
+        g_observer->noteStill(still);
+}
+
 void set_focus_mode(int32_t mode) {
     if (!g_window) {
         return;
@@ -329,6 +376,7 @@ void set_focus_mode(int32_t mode) {
     auto *ls = LayerShellQt::Window::get(g_window);
     if (mode == 1) {
         g_focus_mode = 1;
+        g_observer->cancelRemap();
         if (ls) {
             // Commit a None frame before OnDemand so KWin honours explicit user activation.
             ls->setKeyboardInteractivity(LayerShellQt::Window::KeyboardInteractivityNone);
@@ -355,20 +403,8 @@ void set_focus_mode(int32_t mode) {
         }
         g_window->update();
         if (was_active) {
-            // Deferred collapse remap returns keyboard focus through KWin's history once settled.
-            QTimer::singleShot(420, g_window, [gen]() {
-                if (!g_window || g_focus_generation != gen || g_focus_mode != 0) {
-                    return;
-                }
-                if (g_window->isActive()) {
-                    g_window->hide();
-                    g_window->show();
-                    if (g_mask_initialized) {
-                        apply_regions_to_window(g_window);
-                    }
-                    g_window->update();
-                }
-            });
+            // Never destroy the painted surface in the middle of its withdrawal.
+            g_observer->oweRemap();
         }
     }
 }

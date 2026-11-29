@@ -21,6 +21,7 @@ rust::String primary_screen_geometry(int32_t x, int32_t y);
 void configure_window_placement(int32_t x, int32_t y, int32_t w, int32_t h, bool centered_top);
 void apply_mask_and_blur(rust::Slice<const int32_t> input_flat, rust::Slice<const int32_t> blur_flat);
 void set_focus_mode(int32_t mode);
+void note_shell_still(bool still);
 
 void create_system_tray(rust::Slice<const uint8_t> icon_png, bool autostart_on);
 void update_system_tray(bool dnd, bool game_mode, bool autostart_on, rust::Str tooltip);

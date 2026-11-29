@@ -101,7 +101,7 @@ pub fn set_autostart(on: bool, root: &Path) -> std::io::Result<()> {
     }
 }
 
-fn launch_detached(argv: &[String], unit: Option<&str>) -> std::io::Result<()> {
+fn launch_detached(argv: &[String], unit: Option<&str>) -> std::io::Result<u32> {
     let mut command = Command::new("systemd-run");
     command.args(["--user", "--scope", "--collect", "--quiet"]);
     if let Some(unit) = unit {
@@ -121,34 +121,64 @@ fn launch_detached(argv: &[String], unit: Option<&str>) -> std::io::Result<()> {
                 .stderr(Stdio::null())
                 .spawn()
         })?;
+    let pid = spawned.id();
     std::thread::spawn(move || {
         let mut child = spawned;
         let _ = child.wait();
     });
-    Ok(())
+    Ok(pid)
+}
+
+fn cgroup_of(pid: u32) -> Option<String> {
+    std::fs::read_to_string(format!("/proc/{pid}/cgroup")).ok()
 }
 
 pub fn run_system_action(
     act: SystemAction,
     repo_root: &Path,
     data_dir: &Path,
+    quit: impl FnOnce(),
 ) -> Result<(), String> {
     let s = |p: &Path| p.display().to_string();
     match act {
         SystemAction::RestartApp => {
-            let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+            // Mirrors island-tauri tray.rs:155-196: relaunch through the launcher script (never
+            // current_exe(), which reads "<path> (deleted)" after a rebuild), then quit this
+            // instance once the helper has left our cgroup.
             let pid = std::process::id();
+            let run = repo_root.join("island-qml/scripts/run-qml.sh");
+            if !run.is_file() {
+                return Err(format!("{} missing", run.display()));
+            }
             let mut argv = vec![
                 "/bin/sh".to_owned(),
                 "-c".to_owned(),
+                // Wait (bounded) for this instance to release its locks, then relaunch.
                 "i=0; while kill -0 \"$1\" 2>/dev/null && [ $i -lt 150 ]; do sleep 0.2; i=$((i+1)); done; shift; exec \"$@\"".to_owned(),
                 "monolith-relaunch".to_owned(),
                 pid.to_string(),
-                s(&exe),
+                s(&run),
             ];
             argv.extend(std::env::args().skip(1));
-            launch_detached(&argv, Some(&format!("monolith-qml-{pid}")))
-                .map_err(|e| format!("relaunch helper: {e}"))
+            let ours = cgroup_of(pid);
+            let stamp = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_secs())
+                .unwrap_or(0);
+            let helper = launch_detached(&argv, Some(&format!("monolith-qml-{pid}-{stamp}")))
+                .map_err(|e| format!("relaunch helper: {e}"))?;
+            // Quit only after the helper has left our cgroup, or a service-managed instance
+            // would take it down on exit.
+            let deadline = std::time::Instant::now() + std::time::Duration::from_secs(3);
+            while std::time::Instant::now() < deadline {
+                let theirs = cgroup_of(helper);
+                if theirs.is_some() && theirs != ours {
+                    break;
+                }
+                std::thread::sleep(std::time::Duration::from_millis(50));
+            }
+            quit();
+            Ok(())
         }
         SystemAction::RestartPlasma => launch_detached(
             &[
@@ -159,13 +189,14 @@ pub fn run_system_action(
             ],
             None,
         )
+        .map(drop)
         .map_err(|e| e.to_string()),
-        SystemAction::OpenFolder => {
-            launch_detached(&["xdg-open".into(), s(repo_root)], None).map_err(|e| e.to_string())
-        }
-        SystemAction::OpenData => {
-            launch_detached(&["xdg-open".into(), s(data_dir)], None).map_err(|e| e.to_string())
-        }
+        SystemAction::OpenFolder => launch_detached(&["xdg-open".into(), s(repo_root)], None)
+            .map(drop)
+            .map_err(|e| e.to_string()),
+        SystemAction::OpenData => launch_detached(&["xdg-open".into(), s(data_dir)], None)
+            .map(drop)
+            .map_err(|e| e.to_string()),
         SystemAction::ViewLog => launch_detached(
             &[
                 "konsole".into(),
@@ -181,6 +212,7 @@ pub fn run_system_action(
             ],
             None,
         )
+        .map(drop)
         .map_err(|e| e.to_string()),
         SystemAction::Autostart => {
             let now = current_autostart_enabled();
@@ -223,8 +255,16 @@ pub fn handle_tray_click(host: &std::sync::Arc<crate::host::AppHost>, id: &str) 
     if let Some(sys_act) = system_action(id) {
         let repo_root = crate::core::paths::repo_root();
         let data_dir = host.paths.data_dir.clone();
+        let actor = host.actor.handle.clone();
         std::thread::spawn(move || {
-            if let Err(error) = run_system_action(sys_act, &repo_root, &data_dir) {
+            let quit = move || {
+                crate::core::runtime::spawn(async move {
+                    if let Err(error) = actor.dispatch(UiIntent::Quit.into()).await {
+                        tracing::warn!(%error, "Tray restart quit failed");
+                    }
+                });
+            };
+            if let Err(error) = run_system_action(sys_act, &repo_root, &data_dir, quit) {
                 tracing::warn!(%error, "Tray system action failed");
             }
         });

@@ -59,7 +59,9 @@ GONE_FRAC = float(os.environ.get('P13C_GONE_FRAC', '0.05'))
 FRAME_MS = 1000.0 / 60.0
 GREEN_QML = '''import QtQuick
 import QtQuick.Window
-Window { width: 1280; height: 800; visible: true; visibility: Window.FullScreen; color: "#00ff00"; title: "p13c-backdrop" }
+Window { width: 1280; height: 800; visible: true; visibility: Window.FullScreen; color: "#00ff00"; title: "p13c-backdrop"
+    Rectangle { width: 16; height: 16; color: "red" } // orientation witness in the native output texture
+}
 '''
 # Frame tuple: (seq, pts, recv, w, wx, h, hy, content, hseq, hflags, ndiff)
 SEQ, PTS, RECV, FW, FWX, FH, FHY, CONTENT, HSEQ, HFLAGS, NDIFF = range(11)
@@ -85,6 +87,15 @@ def wait_for(label, fn, timeout=30.0, step=0.05):
 
 
 def build_recorder():
+    REC_BIN.parent.mkdir(parents=True, exist_ok=True)
+    version = subprocess.check_output(['pkg-config', '--modversion', 'Qt6Gui'], text=True).strip()
+    kwin = subprocess.check_output(['kwin_wayland', '--version'], text=True,
+                                   env={'PATH': '/usr/bin:/bin', 'QT_QPA_PLATFORM': 'offscreen'}).strip()
+    if not version.startswith('6.') or '6.8.3' not in kwin:
+        raise RuntimeError(f'output probe requires validated KWin 6.8.3 ABI, got {kwin}')
+    flags = subprocess.check_output(['pkg-config', '--cflags', '--libs', 'Qt6Gui'], text=True).split()
+    subprocess.run(['c++', '-shared', '-fPIC', '-O2', '-Wall', '-Wextra', str(HERE / 'output-clock.cpp'),
+                    *flags, '-ldl', '-o', str(REC_BIN.parent / 'output-clock.so')], check=True)
     src = HERE / 'bench-rec.c'
     if REC_BIN.exists() and REC_BIN.stat().st_mtime >= src.stat().st_mtime:
         return
@@ -164,15 +175,23 @@ class Session:
         wait_for('bus', lambda: (r / 'bus').exists())
         self.spawn('pipewire', ['pipewire', '-c', str(HERE / 'bench-pw.conf')], extra={'PIPEWIRE_DEBUG': '2'})
         wait_for('pipewire', lambda: (r / 'rt' / 'pipewire-0').exists())
-        self.spawn('kwin', ['kwin_wayland', '--virtual', '--socket', self.sock, '--width', str(W), '--height', str(H),
+        # The packaged executable has cap_sys_nice. Use an *unprivileged* private copy;
+        # do not change the installed executable, inherit caps, or request RT scheduling.
+        kwin = r / 'kwin_wayland'
+        shutil.copyfile('/usr/bin/kwin_wayland', kwin)
+        kwin.chmod(0o700)
+        self.spawn('kwin', [str(kwin), '--virtual', '--socket', self.sock, '--width', str(W), '--height', str(H),
                             '--no-lockscreen', '--no-global-shortcuts', '--no-kactivities'],
-                   extra={'QT_QPA_PLATFORM': 'offscreen', 'PIPEWIRE_DEBUG': '2'})
+                   extra={'QT_QPA_PLATFORM': 'offscreen', 'PIPEWIRE_DEBUG': '2',
+                          'LD_PRELOAD': str(REC_BIN.parent / 'output-clock.so'),
+                          'P13C_OUTPUT_LOG': str(self.out.resolve() / 'output.tsv')})
         wait_for('kwin socket', lambda: (r / 'rt' / self.sock).exists())
         self.wl_env = {**self.base_env, 'WAYLAND_DISPLAY': self.sock}
         (r / 'backdrop.qml').write_text(GREEN_QML)
         self.spawn('backdrop', ['/usr/lib/qt6/bin/qml', str(r / 'backdrop.qml')], extra={'QT_QPA_PLATFORM': 'wayland', **self.wl_env})
         self.start_recorder()
         wait_for('backdrop paint', lambda: self.frames and self.thumb_at(-1)[50, 80, 1] > 200)
+        wait_for('primary output presentation + orientation witness', lambda: (self.out / 'output.tsv').exists(), 5)
         self.start_app()
 
     def spawn(self, name, argv, extra=None, stdin=None, stdout=None):
@@ -546,6 +565,9 @@ def close_cycle(s, kind, view):
         x, y = topline_xy(s, kind)
         s.seat(f'move {x} {y}')
         s.wait_quiet(250, 5)   # hover feedback settles before the measured click
+    pre_status = s.status()
+    if kind != 'leave' and (pre_status.get('view') != view or m_open not in ('pinned', 'large')):
+        raise RuntimeError(f'expected pinned {view}, got {pre_status}')
     with s.lock:
         start_idx = len(s.frames)
     if kind == 'pin':
@@ -572,9 +594,11 @@ def close_cycle(s, kind, view):
         end_idx = len(s.frames)
         frames, thumbs = list(s.frames), list(s.thumbs)
     mode_after = s.mode()
-    if end_idx <= start_idx:
-        return {'error': 'no frame', 'kind': kind, 'view': view, 'mode_open': m_open, 'mode_after': mode_after}
-    r = {'recv': analyse(frames, thumbs, t0, start_idx, end_idx, False)}
+    from output_metrics import measure
+    if mode_after not in ('idle', 'still') or end_idx <= start_idx:
+        raise RuntimeError(f'failed {kind} close: {m_open} -> {mode_after}')
+    r = {'output': measure(s.out / 'output.tsv', t0, now_ns()),
+         'recv': analyse(frames, thumbs, t0, start_idx, end_idx, False)}
     r['pts'] = analyse(frames, thumbs, t0, start_idx, end_idx, True) if s.pts_ok else None
     r.update(kind=kind, view=view, t0=t0, mode_open=m_open, mode_after=mode_after, open_content=pre_content, **tick)
     s.cycle = getattr(s, 'cycle', 0) + 1
@@ -651,7 +675,7 @@ def run_series(app, binary, out, speed, scheme, views, kinds, runs, tag, full):
             raw = list(s.raw)
         meta = {'app': app, 'binary': str(binary), 'speed': speed, 'scheme': scheme, 'pss_closed_start_kib': pss0,
                 'pss_closed_end_kib': s.pss_kib(), 'frames': len(s.frames), 'pts_check': pc,
-                'ndiff_min': NDIFF_MIN, 'gone_frac': GONE_FRAC, 'primary_clock': 'recv (CLOCK_MONOTONIC at PipeWire dequeue)',
+                'ndiff_min': NDIFF_MIN, 'gone_frac': GONE_FRAC, 'primary_clock': 'KWin VirtualEglLayer pixels + same OutputFrame::presented vblank; per-run output',
                 'binary_sha256': sha(binary)}
         (out / 'frames.raw.txt').write_text('\n'.join(raw) + '\n')
     finally:
@@ -719,9 +743,18 @@ def main():
     out.mkdir(parents=True, exist_ok=True)
     meta, results = run_series(a.app, a.bin, out, a.speed, a.scheme, a.views.split(','), a.kinds.split(','), a.runs,
                                a.tag or f'{a.app}{a.speed}', a.sheet)
-    summary = {'recv': summarise(results, 'recv'), 'pts': summarise(results, 'pts')}
+    output_summary = {}
+    for view, kind in sorted({(r['view'], r['kind']) for r in results}):
+        trials = [r['output'] for r in results if (r['view'], r['kind']) == (view, kind)]
+        if len(trials) != a.runs:
+            raise RuntimeError(f'incomplete cell {view}/{kind}')
+        output_summary[f'{view}/{kind}'] = {'n': len(trials),
+            **{metric: {'median': pctl([v[metric] for v in trials], .5), 'p90': pctl([v[metric] for v in trials], .9)}
+               for metric in ('first_ms', 'size90_ms', 'content95_ms')},
+            'missed_refresh_slots': sum(v['missed_refresh_slots'] for v in trials)}
+    summary = {'output': output_summary, 'recv_diagnostic': summarise(results, 'recv'), 'pts_diagnostic': summarise(results, 'pts')}
     (out / 'results.json').write_text(json.dumps({'meta': meta, 'summary': summary, 'runs': results}, indent=1))
-    print(json.dumps({'meta': meta, 'summary': summary['recv']}, indent=1))
+    print(json.dumps({'meta': meta, 'summary': output_summary}, indent=1))
 
 
 if __name__ == '__main__':

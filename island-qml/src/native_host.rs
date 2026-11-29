@@ -402,6 +402,9 @@ impl NativeHost {
                 let mut last_live = initial_live;
                 let mut last_body = Value::Null;
                 let mut last_status_write: Option<Instant> = None;
+                let mut next_discovery = Instant::now() + HEARTBEAT;
+                let plasma = !is_test
+                    && anchor::plasma_session(std::env::var("XDG_CURRENT_DESKTOP").ok().as_deref());
 
                 'worker: loop {
                     let msg = rx.recv_timeout(HEARTBEAT);
@@ -431,28 +434,27 @@ impl NativeHost {
                         }
                     }
 
-                    let desktop = std::env::var("XDG_CURRENT_DESKTOP").ok();
-                    if moved && !is_test && anchor::plasma_session(desktop.as_deref()) {
-                        if let Ok(fresh) = crate::core::runtime::block_on(
-                            anchor::discover_at_startup(anchor::STARTUP_WAIT),
-                        ) {
+                    let retry_startup = anchor.is_none() && Instant::now() >= next_discovery;
+                    if plasma && (moved || retry_startup) {
+                        let discovered = crate::core::runtime::block_on(anchor::discover());
+                        next_discovery = Instant::now() + HEARTBEAT;
+                        if let Ok(fresh) = discovered {
                             if anchor.as_ref() != Some(&fresh) {
                                 if let Ok((x, y, w, h, pill)) = placement_for_anchor(&fresh) {
-                                    crate::bridge::apply_relocation_via_qt(
-                                        x,
-                                        y,
-                                        w as i32,
-                                        h as i32,
-                                        fresh.native,
-                                        Some(pill),
-                                        &fresh.output,
-                                    );
                                     if let Ok(mut region) = host_worker.region.lock() {
                                         region
                                             .backend_mut()
                                             .set_window_bounds(x, y, w as i32, h as i32);
                                         let _ = region.relocated(Some(pill));
                                     }
+                                    crate::bridge::apply_relocation_via_qt(
+                                        x,
+                                        y,
+                                        w as i32,
+                                        h as i32,
+                                        Some(pill),
+                                        &fresh.output,
+                                    );
                                     anchor = Some(fresh);
                                 }
                             }

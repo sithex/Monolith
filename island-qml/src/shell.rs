@@ -819,6 +819,7 @@ impl ShellAnimator {
     pub fn set_native_pill(&mut self, pill: Option<RoundedRect>, output: String) {
         self.native_pill = pill;
         self.native_output = output;
+        self.last_report_key.clear();
         self.retarget(true);
     }
 

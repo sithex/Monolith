@@ -143,14 +143,16 @@ def layout_fixture():
 class SharedCompositor:
     """ONE shared private D-Bus + PipeWire + instrumented KWin + green backdrop + persistent seat."""
 
-    def __init__(self, out_dir, tag='shared', dump_dir=None):
-        if not tag.isalnum():
+    def __init__(self, out_dir, tag='shared', dump_dir=None, *, prefix='p13h', outputs=1):
+        if not tag.isalnum() or not prefix.isalnum() or outputs not in (1, 2):
             raise ValueError(f'non-alphanumeric tag: {tag!r}')
         SCRATCH.mkdir(parents=True, exist_ok=True)
         self.out = Path(out_dir).resolve()
         self.out.mkdir(parents=True, exist_ok=True)
-        self.root = Path(tempfile.mkdtemp(prefix='p13h-', dir=SCRATCH))
-        self.sock = f'p13h-wl-{os.getpid()}-{tag}'[:40]
+        self.prefix = prefix
+        self.outputs = outputs
+        self.root = Path(tempfile.mkdtemp(prefix=f'{prefix}-', dir=SCRATCH))
+        self.sock = f'{prefix}-wl-{os.getpid()}-{tag}'[:40]
         self.output_tsv = self.out / 'output.tsv'
         if self.output_tsv.exists():
             self.output_tsv.unlink()
@@ -174,7 +176,7 @@ class SharedCompositor:
         if env.get('ALSA_CONFIG_PATH') != '/dev/null':
             raise RuntimeError(f'non-private ALSA_CONFIG_PATH={env.get("ALSA_CONFIG_PATH")!r}')
         wl = env.get('WAYLAND_DISPLAY', '')
-        if not wl.startswith('p13h-') or '/' in wl:
+        if wl != self.sock or '/' in wl:
             raise RuntimeError(f'non-private WAYLAND_DISPLAY={wl!r}')
 
     def spawn(self, name, argv, env, stdin=None, stdout=None, cwd=None):
@@ -227,17 +229,15 @@ class SharedCompositor:
         kwin = r / 'kwin_wayland'
         shutil.copyfile('/usr/bin/kwin_wayland', kwin)
         kwin.chmod(0o700)
-        kwin_env = {
-            **self.base_env,
-            'QT_QPA_PLATFORM': 'offscreen',
-            'LD_PRELOAD': str(OUTPUT_SO),
-            'P13C_OUTPUT_LOG': str(self.output_tsv),
-        }
-        if self.dump_dir:
-            kwin_env['P13H_DUMP_DIR'] = str(self.dump_dir)
+        kwin_env = {**self.base_env, 'QT_QPA_PLATFORM': 'offscreen'}
+        # The presentation probe owns one pending frame and is single-output only.
+        if self.outputs == 1:
+            kwin_env.update(LD_PRELOAD=str(OUTPUT_SO), P13C_OUTPUT_LOG=str(self.output_tsv))
+            if self.dump_dir:
+                kwin_env['P13H_DUMP_DIR'] = str(self.dump_dir)
         self.spawn('kwin', [
             str(kwin), '--virtual', '--socket', self.sock, '--width', str(W), '--height', str(H),
-            '--no-lockscreen', '--no-global-shortcuts', '--no-kactivities',
+            '--no-lockscreen', '--no-global-shortcuts', '--no-kactivities', '--output-count', str(self.outputs),
         ], kwin_env)
         wait_for('kwin socket', lambda: (self.rt_dir / self.sock).exists())
 
@@ -248,9 +248,10 @@ class SharedCompositor:
         self.spawn('backdrop', ['/usr/lib/qt6/bin/qml', str(r / 'backdrop.qml')],
                    {**self.wl_env, 'QT_QPA_PLATFORM': 'wayland'})
         self._start_recorder()
-        wait_for('output.tsv + backdrop witness', lambda: self.output_tsv.exists() and self.output_tsv.stat().st_size > 0, 10)
-        self.seat(f'move {PARK[0]} {PARK[1]}')
-        self.wait_quiet(600, 10)
+        if self.outputs == 1:
+            wait_for('output.tsv + backdrop witness', lambda: self.output_tsv.exists() and self.output_tsv.stat().st_size > 0, 10)
+            self.seat(f'move {PARK[0]} {PARK[1]}')
+            self.wait_quiet(600, 10)
 
     def _start_recorder(self):
         self.rec = self.spawn(

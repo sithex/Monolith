@@ -1258,16 +1258,55 @@ Item {
                                         easing.bezierCurve: Theme.reduce_motion ? root.easeOut : [.25, .1, .25, 1, 1, 1]
                                     }
                                 }
-                                layer.enabled: li.onScreen && !Theme.reduce_motion && li.blurPx > 0.02
-                                // Qt5Compat GaussianBlur bakes sigma into its shader; using
-                                // it here would build a shader on every near-line frame.
-                                layer.effect: MultiEffect {
-                                    blurEnabled: true
-                                    blurMax: 8
-                                    blur: Math.min(1, li.blurPx * .25)
+                                // CSS blur() is sigma, not a fraction of an effect's
+                                // maximum radius. Compile once; interpolate only uniforms.
+                                // Allow a six-pixel kernel on each side of the button,
+                                // including around its hover fill; never filter the stage.
+                                Item {
+                                    id: paddedInk
+                                    objectName: "lyricInk"
+                                    x: -6; y: -6
+                                    width: Math.ceil(btn.width) + 12
+                                    height: Math.ceil(btn.height) + 12
+                                    layer.enabled: li.onScreen && !Theme.reduce_motion && li.blurPx > 0.15
+                                    layer.smooth: true
+                                    layer.effect: ShaderEffect {
+                                        id: horizontalBlur
+                                        property var source
+                                        readonly property url shader: Qt.resolvedUrl("lyric-gaussian.frag.qsb").toString().startsWith("file:")
+                                            ? Qt.resolvedUrl("lyric-gaussian.frag.qsb") : "qrc:/qml/views/lyric-gaussian.frag.qsb"
+                                        readonly property vector2d stepPx: Qt.vector2d(1 / width, 0)
+                                        readonly property var kernel: {
+                                            const w = [1];
+                                            const inv = -0.5 / Math.max(.01, li.blurPx * li.blurPx);
+                                            let sum = 1;
+                                            for (let n = 1; n <= 6; ++n) {
+                                                w[n] = Math.exp(n * n * inv);
+                                                sum += 2 * w[n];
+                                            }
+                                            return w.map(weight => weight / sum);
+                                        }
+                                        readonly property vector4d weights: Qt.vector4d(kernel[0], kernel[1] + kernel[2],
+                                            kernel[3] + kernel[4], kernel[5] + kernel[6])
+                                        readonly property vector3d offsets: Qt.vector3d(1 + kernel[2] / Math.max(weights.y, 1e-30),
+                                            3 + kernel[4] / Math.max(weights.z, 1e-30), 5 + kernel[6] / Math.max(weights.w, 1e-30))
+                                        fragmentShader: shader
+                                        layer.enabled: true
+                                        layer.smooth: true
+                                        layer.effect: ShaderEffect {
+                                            property var source
+                                            readonly property vector2d stepPx: Qt.vector2d(0, 1 / height)
+                                            readonly property vector4d weights: horizontalBlur.weights
+                                            readonly property vector3d offsets: horizontalBlur.offsets
+                                            fragmentShader: horizontalBlur.shader
+                                        }
+                                    }
                                 }
                                 Rectangle {
-                                    anchors.fill: parent
+                                    parent: paddedInk
+                                    x: 6; y: 6
+                                    width: btn.width
+                                    height: btn.height
                                     radius: 12
                                     color: btn.hot ? Qt.rgba(1, 1, 1, 0.07) : "transparent"
                                     Behavior on color {
@@ -1277,10 +1316,11 @@ Item {
                                 }
                                 Text {
                                     id: lineText
+                                    parent: paddedInk
                                     visible: !li.gap
-                                    x: 12
-                                    y: 7
-                                    width: parent.width - 24
+                                    x: 18
+                                    y: 13
+                                    width: btn.width - 24
                                     text: li.modelData.text
                                     color: Theme.text
                                     font.family: Theme.font_family
@@ -1294,9 +1334,10 @@ Item {
                                 // .am-dots: an instrumental break breathes as three dots while it is the current line
                                 Row {
                                     id: dots
+                                    parent: paddedInk
                                     visible: li.gap
-                                    x: 12
-                                    y: 7 + 0.3 * lyricsStage.fontPx
+                                    x: 18
+                                    y: 13 + 0.3 * lyricsStage.fontPx
                                     spacing: 8
                                     Repeater {
                                         model: 3

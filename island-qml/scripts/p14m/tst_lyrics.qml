@@ -7,6 +7,7 @@ import "../qml/views"
 Item {
     id: host
     width: 724; height: 600
+    Rectangle { anchors.fill: parent; color: "black" }
     QtObject {
         id: fixture
         property bool lyricsEnabled: true
@@ -101,6 +102,66 @@ Item {
             Theme.reduce_motion = true;
             tryCompare(line(1), "blurPx", 0);
             tryCompare(line(1), "scale", 1);
+        }
+        function test_rendered_gaussian() {
+            Theme.reduce_motion = false;
+            host.emitIndex(null);
+            tryVerify(() => line(4) !== null);
+            const li = line(4), btn = button(li);
+            // Bypass viewport mask's intermediate texture resampling; this
+            // measures the row filter response at the opaque part of the mask.
+            host.scroll.layer.enabled = false;
+            const ink = btn.children.find(item => item.objectName === "lyricInk") ?? btn;
+            li.scale = 1;
+            host.scroll.contentY = host.scroll.topPad + li.y - Math.round(.45 * host.scroll.height);
+            tryCompare(li, "scale", 1);
+            tryCompare(li.parent.parent, "opacity", 1);
+            const dx = Math.floor(btn.width * .76), dy = 22;
+            const origin = ink.mapToItem(host, dx, dy);
+            const bars = Qt.createQmlObject(`import QtQuick; Item {
+                Rectangle { x: ${dx}; y: ${dy-9}; width: 1; height: 19; color: 'white' }
+                Rectangle { x: ${dx+14}; y: ${dy}; width: 19; height: 1; color: 'white' }
+            }`, ink);
+            bars.parent = ink;
+            bars.width = btn.width;
+            bars.height = btn.height;
+            // Isolate the rendered blur transfer on each axis, at the CSS opacities.
+            // Use strips (not a 2D impulse) to avoid double 8-bit quantization at .3.
+            li.blurPx = 0;
+            tryCompare(btn, "opacity", .3);
+            function render() {
+                verify(waitForRendering(btn));
+                return grabImage(host);
+            }
+            const sharp = render();
+            let x = Math.round(origin.x), y = Math.floor(origin.y);
+            if (sharp.red(x+1,y) > sharp.red(x,y)) ++x;
+            if (sharp.red(x+23,y+1) > sharp.red(x+23,y)) ++y;
+            const amp = sharp.red(x, y) - sharp.red(x-8, y);
+            console.log("P14M_GAUSS_GEOMETRY", origin, li.onScreen, btn.visible, bars.visible, host.scroll.contentY,
+                JSON.stringify(Array.from({length: 9}, (_, n) => sharp.red(x+n-4,y))));
+            verify(amp >= 72 && amp <= 80, `unfiltered .3 white strip: ${amp}`);
+            let worst = 0;
+            for (const sigma of [.5, 1, 1.5, 2]) {
+                li.blurPx = sigma;
+                tryCompare(li, "blurPx", sigma);
+                const pixels = render();
+                const kernel = Array.from({length: 13}, (_, n) => Math.exp(-Math.pow(n - 6, 2) / (2 * sigma * sigma)));
+                const total = kernel.reduce((a, b) => a + b, 0);
+                const h = [], v = [];
+                for (let n = -6; n <= 6; ++n) {
+                    const want = amp * kernel[n+6] / total;
+                    h.push(pixels.red(x+n,y) - sharp.red(x-8,y));
+                    v.push(pixels.red(x+23,y+n) - sharp.red(x+23,y-8));
+                    worst = Math.max(worst, Math.abs(h[h.length-1]-want), Math.abs(v[v.length-1]-want));
+                }
+                console.log("P14M_GAUSS_PIXELS", sigma, "h", JSON.stringify(h), "v", JSON.stringify(v), "worst", worst);
+            }
+            bars.destroy();
+            verify(worst <= 5, `both axes must match Gaussian transfer: ${worst}/255`);
+            music.visible = false;
+            tryCompare(ink.layer, "enabled", false);
+            music.visible = true;
         }
     }
 }

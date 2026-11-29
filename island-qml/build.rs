@@ -515,6 +515,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 "qml/views/P8ClaudeCodeStore.js",
                 "qml/views/P8LiveFormat.js",
                 "qml/notices/NoticeModel.js",
+                "qml/views/lyric-gaussian.frag.qsb",
             ])
             .cpp_file("src/qt_app.cpp");
 

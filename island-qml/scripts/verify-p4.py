@@ -315,7 +315,12 @@ def verify_kwin_suite(mode_kind: str, run_dir: str, app_bin: str, probe_bin: str
             ul_after_corner = open(underlay_log, encoding="utf-8", errors="replace").read().count("UNDERLAY_PRESS")
             assert ul_after_corner == ul_before + 1, f"expected corner click to pass through once and center+side hit island: before={ul_before} after={ul_after_corner}"
 
-            # 7. Real Escape key collapses island, deferred remap returns focus to underlay for KEY_A (30)
+            # 7. Real Escape key collapses island, deferred remap returns focus to underlay for KEY_A (30).
+            # The remap is idle-gated like Tauri focus.rs remap_when_idle (150 ms min, 120 ms paint quiet,
+            # 1500 ms cap), so wait for the underlay's NEXT keyboard enter instead of a fixed delay.
+            def ul_read():
+                return open(underlay_log, encoding="utf-8", errors="replace").read()
+            enters_before_esc = ul_read().count("UNDERLAY_KBD_ENTER")
             subprocess.run([probe_bin, "--key-inject", "1"], env=probe_env, check=True, timeout=5)
             _, st_closed = wait_for_state(
                 app_log,
@@ -323,7 +328,10 @@ def verify_kwin_suite(mode_kind: str, run_dir: str, app_bin: str, probe_bin: str
                 timeout=8.0,
                 desc="collapsed after Esc",
             )
-            time.sleep(0.6) # wait > BLUR_RELEASE_MS (80ms) + focus remap (420ms)
+            enter_deadline = time.monotonic() + 3.0  # > Tauri MAX 1500 ms after release, plus slack
+            while ul_read().count("UNDERLAY_KBD_ENTER") <= enters_before_esc:
+                assert time.monotonic() < enter_deadline, f"underlay never regained keyboard focus after collapse:\n{ul_read()}"
+                time.sleep(0.02)
             _, st_remapped = wait_for_state(
                 app_log,
                 lambda _t, o: o["mode"] == "still" and o["windowDebug"]["kbdMode"] == 0,
@@ -332,8 +340,10 @@ def verify_kwin_suite(mode_kind: str, run_dir: str, app_bin: str, probe_bin: str
             )
             assert st_remapped["windowDebug"]["blurRectCount"] == 0, f"blur must release after collapse: {st_remapped}"
             subprocess.run([probe_bin, "--key-inject", "30"], env=probe_env, check=True, timeout=5)
-            time.sleep(0.25)
-            ul_keys = open(underlay_log, encoding="utf-8", errors="replace").read()
+            key_deadline = time.monotonic() + 1.0
+            while "UNDERLAY_KEY code=30" not in ul_read() and time.monotonic() < key_deadline:
+                time.sleep(0.02)
+            ul_keys = ul_read()
             assert "UNDERLAY_KEY code=30" in ul_keys, f"keyboard focus did not return to underlay after collapse:\n{ul_keys}"
             print("P4_KWIN_NATIVE_CHECKS=PASS")
         else:

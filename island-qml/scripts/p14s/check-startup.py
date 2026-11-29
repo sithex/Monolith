@@ -17,7 +17,9 @@ def first_map(log):
     for line in log.splitlines():
         if m := re.search(r'wl_output#(\d+)\.name\("([^"]+)"\)', line):
             outputs[m[1]] = m[2]
-        if m := re.search(r'get_layer_surface\(new id zwlr_layer_surface_v1#\d+, wl_surface#(\d+), (.*?), \d+, "hermes-island"\)', line):
+        # The baseline maps before attach_root_window can set the scope, so it
+        # appears as LayerShellQt's default "window" on the wire.
+        if m := re.search(r'get_layer_surface\(new id zwlr_layer_surface_v1#\d+, wl_surface#(\d+), (.*?), \d+, "(?:window|hermes-island)"\)', line):
             layers[m[1]] = m[2]
         if m := re.search(r'wl_surface#(\d+)\.attach\(wl_buffer#\d+,', line):
             attached.add(m[1])

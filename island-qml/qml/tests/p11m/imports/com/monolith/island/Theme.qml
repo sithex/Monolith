@@ -19,12 +19,18 @@ QtObject {
     property color v_fill_soft: "#0dffffff"
     property color v_hover: "#1affffff"
     property color v_stroke: "#1fffffff"
+    property color v_stroke_hi: "#33ffffff"
     property real animation_speed: 100
     property bool reduce_motion: true
     property bool is_light: false
+    property bool translucent: true
+    property string scheme_id: "skin"
     property string font_family: "Noto Sans"
     property string mono_family: "monospace"
     property string lastAlbumSeed: ""
+    function select_scheme(id) {
+        scheme_id = String(id || "skin");
+    }
     function set_album_seed(hex) {
         lastAlbumSeed = String(hex || "");
     }

@@ -99,6 +99,10 @@ public slots:
   virtual void focusLost();
   virtual void focusGained();
 
+Q_SIGNALS:
+  // DECSET 1004 reports the current focus as well as later transitions.
+  void focusReportRequested();
+
 protected:
   // reimplemented from Emulation
   void setMode(int mode) override;

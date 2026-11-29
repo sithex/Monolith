@@ -33,6 +33,13 @@ MonolithTerminal::MonolithTerminal(QQuickItem *parent) : TerminalDisplay(parent)
 
     connect(this, &TerminalDisplay::keyPressedSignal, &emulation, &Emulation::sendKeyEvent);
     connect(this, &TerminalDisplay::mouseSignal, &emulation, &Emulation::sendMouseEvent);
+    // A fullscreen TUI may use DECSET 1004 focus-in to restore its full frame.
+    connect(this, &TerminalDisplay::termGetFocus, &emulation, &Vt102Emulation::focusGained);
+    connect(this, &TerminalDisplay::termLostFocus, &emulation, &Vt102Emulation::focusLost);
+    connect(&emulation, &Vt102Emulation::focusReportRequested, this, [this] {
+        if (hasActiveFocus() && isVisible()) emulation.focusGained();
+        else emulation.focusLost();
+    });
     connect(this, &TerminalDisplay::sendStringToEmu, &emulation,
             [this](const char *text) { emulation.sendString(text); });
     connect(this, &TerminalDisplay::changedContentSizeSignal, this, &MonolithTerminal::setGrid);

@@ -87,10 +87,14 @@ Item {
             respawn.start();
         }
     }
+    function focusTerminalIfVisible() {
+        if (visible)
+            display.forceActiveFocus(Qt.OtherFocusReason);
+    }
     onReadyGeometryChanged: {
         settle();
         if (readyGeometry)
-            Qt.callLater(display.forceActiveFocus);
+            Qt.callLater(root.focusTerminalIfVisible);
     }
     onWidthChanged: settle()
     onHeightChanged: settle()
@@ -190,7 +194,7 @@ Item {
     readonly property bool fullGate: Backend.test_mode === "p5-terminal-full"
     property size acknowledgedGrid
     Loader {
-        active: Backend.test_mode === "p5-terminal" || root.fullGate || Backend.test_mode === "p5-terminal-rapid" || Backend.test_mode === "p12t-repro"
+        active: Backend.test_mode === "p5-terminal" || root.fullGate || Backend.test_mode === "p5-terminal-rapid" || Backend.test_mode === "p12t-repro" || Backend.test_mode === "p13t-reopen"
         sourceComponent: TerminalGate {
             ready: root.readyGeometry
             pid: root.pid
@@ -205,6 +209,7 @@ Item {
             ansiCount: root.ansi.length
             snapshots: root.snapshots
             resizes: root.resizes
+            detached: root.parent?.objectName === "terminalKeeperLoader"
         }
     }
 

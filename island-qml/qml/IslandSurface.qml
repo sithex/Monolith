@@ -50,6 +50,7 @@ Item {
     }
     Loader {
         id: terminalLoader
+        objectName: "terminalKeeperLoader"
         visible: false
         active: terminalKeeper.wanted
         sourceComponent: Component { TerminalView {} }

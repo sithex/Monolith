@@ -1,5 +1,6 @@
 pragma ComponentBehavior: Bound
 import QtQuick
+import QtQuick.Shapes
 import com.monolith.island 1.0
 
 // Capsule range slider with local draft while dragging (DraftRange semantics from AppPrimitives.tsx)
@@ -23,7 +24,17 @@ Item {
     implicitWidth: showOutput ? 295 : 220
     opacity: controlEnabled ? 1.0 : 0.4
 
+    readonly property real motionSpeed: Math.max(0.5, Math.min(2, Theme.animation_speed / 100))
     property real draftValue: value
+    property real shownRatio: ratioFor(draftValue)
+    Behavior on shownRatio {
+        enabled: !root.dragging && !Theme.reduce_motion
+        NumberAnimation {
+            duration: Math.round(180 / root.motionSpeed)
+            easing.type: Easing.BezierSpline
+            easing.bezierCurve: [0.23, 1, 0.32, 1, 1, 1]
+        }
+    }
     property bool dragging: false
     property real lastFlushMs: 0
     property bool hasPending: false
@@ -106,6 +117,24 @@ Item {
         onTriggered: root.flush(false)
     }
 
+    // The part of a w-wide fill that lies inside a W x h stadium of radius r (h = 2r), as SVG path data.
+    function fillSvg(w, W, h, r): string {
+        if (w <= 0 || W < 2 * r)
+            return "";
+        w = Math.min(w, W);
+        if (w < r) {
+            const dy = Math.sqrt(r * r - (r - w) * (r - w));
+            return "M " + w + " " + (r - dy) + " A " + r + " " + r + " 0 0 0 " + w + " " + (r + dy) + " Z";
+        }
+        if (w <= W - r)
+            return "M " + r + " 0 L " + w + " 0 L " + w + " " + h + " L " + r + " " + h + " A " + r + " " + r + " 0 0 1 " + r + " 0 Z";
+        const dx = w - (W - r);
+        const dy = Math.sqrt(Math.max(0, r * r - dx * dx));
+        return "M " + r + " 0 L " + (W - r) + " 0 A " + r + " " + r + " 0 0 1 " + w + " " + (r - dy)
+            + " L " + w + " " + (r + dy) + " A " + r + " " + r + " 0 0 1 " + (W - r) + " " + h
+            + " L " + r + " " + h + " A " + r + " " + r + " 0 0 1 " + r + " 0 Z";
+    }
+
     Item {
         id: trackWrap
         anchors.left: parent.left
@@ -116,43 +145,45 @@ Item {
 
         Rectangle {
             id: track
-            readonly property real trackH: root.dragging || dragArea.containsMouse ? 20 : 14
             anchors.left: parent.left
             anchors.right: parent.right
             anchors.verticalCenter: parent.verticalCenter
-            height: trackH
+            height: 14
             radius: 10
             color: Theme.v_track
-            clip: true
-
-            Behavior on height {
-                enabled: !Theme.reduce_motion
-                NumberAnimation { duration: 120; easing.type: Easing.OutCubic }
+            // A rounded Rectangle's clip is rectangular in Qt Quick, so the fill is drawn pre-cut to the
+            // stadium (fillSvg) and hover/drag swell uses Scale without moving the hitbox (range.css:76-82).
+            transform: Scale {
+                origin.x: track.width / 2
+                origin.y: track.height / 2
+                yScale: Theme.reduce_motion ? 1 : (root.dragging || dragArea.containsMouse ? 1.428571 : 1)
+                Behavior on yScale {
+                    enabled: !Theme.reduce_motion
+                    NumberAnimation {
+                        duration: Math.round(120 / root.motionSpeed)
+                        easing.type: Easing.BezierSpline
+                        easing.bezierCurve: [0.23, 1, 0.32, 1, 1, 1]
+                    }
+                }
             }
 
-            Rectangle {
-                id: fillRect
-                anchors.left: parent.left
-                anchors.top: parent.top
-                anchors.bottom: parent.bottom
-                radius: Math.min(parent.radius, width / 2)
-                width: Math.max(0, parent.width * root.ratioFor(root.draftValue))
-                color: Theme.accent
-
-                Behavior on width {
-                    enabled: !root.dragging && !Theme.reduce_motion
-                    NumberAnimation { duration: 180; easing.type: Easing.OutCubic }
+            Shape {
+                anchors.fill: parent
+                preferredRendererType: Shape.CurveRenderer
+                ShapePath {
+                    strokeWidth: -1
+                    fillColor: Theme.accent
+                    PathSvg { path: root.fillSvg(root.shownRatio * track.width, track.width, track.height, Math.min(track.radius, track.height / 2)) }
                 }
             }
 
             Rectangle {
                 id: grip
-                readonly property real inset: 4
+                x: 3 + root.shownRatio * (track.width - 6) - 1.5
                 width: 3
-                height: parent.height * 0.5
-                radius: 1.5
+                height: track.height / 2
+                radius: 1
                 anchors.verticalCenter: parent.verticalCenter
-                x: Math.max(inset, Math.min(parent.width - inset - width, fillRect.width - inset - width))
                 color: Theme.is_light ? "#ffffff" : Theme.background
             }
         }

@@ -8,6 +8,9 @@ QtObject {
     property color text_secondary: "#b8ffffff"
     property color text_hint: "#a3ffffff"
     property color background: "#000000"
+    property color raised: "#1c1c20"
+    property color surface: "#242428"
+    property color primary: "#479dff"
     property color error: "#ff6b6b"
     property color border: "#303034"
     property color v_track: "#33ffffff"
@@ -20,6 +23,7 @@ QtObject {
     property bool reduce_motion: true
     property bool is_light: false
     property string font_family: "Noto Sans"
+    property string mono_family: "monospace"
     property string lastAlbumSeed: ""
     function set_album_seed(hex) {
         lastAlbumSeed = String(hex || "");

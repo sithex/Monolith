@@ -40,7 +40,6 @@ const MIN_WRITE_INTERVAL: Duration = Duration::from_millis(100);
 pub enum StatusMsg {
     Stop,
     Refresh,
-    PinAt(u32),
     Moved,
 }
 
@@ -354,16 +353,11 @@ impl NativeHost {
                         let _ = actor.dispatch(Intent::PanelLeave).await;
                     });
                 }
-                PanelCommand::Pin => {
+                // This port has one attached notch. As on Tauri's same-output route,
+                // dispatch every press here rather than coalescing it with status writes.
+                PanelCommand::Pin | PanelCommand::PinAt(_) => {
+                    host_for_sock.actor.handle.try_dispatch(Intent::PanelPin)?;
                     mutated = true;
-                    let actor = host_for_sock.actor.handle.clone();
-                    crate::core::runtime::spawn(async move {
-                        let _ = actor.dispatch(Intent::PanelPin).await;
-                    });
-                }
-                PanelCommand::PinAt(widget) => {
-                    mutated = true;
-                    let _ = tx_for_sock.try_send(StatusMsg::PinAt(widget));
                 }
                 PanelCommand::Moved => {
                     let _ = tx_for_sock.try_send(StatusMsg::Moved);
@@ -409,30 +403,21 @@ impl NativeHost {
                 'worker: loop {
                     let msg = rx.recv_timeout(HEARTBEAT);
                     let mut moved = matches!(msg, Ok(StatusMsg::Moved));
-                    let mut pin_widget = match msg {
-                        Ok(StatusMsg::Stop) | Err(mpsc::RecvTimeoutError::Disconnected) => break,
-                        Ok(StatusMsg::PinAt(w)) => Some(w),
-                        Ok(StatusMsg::Refresh | StatusMsg::Moved)
-                        | Err(mpsc::RecvTimeoutError::Timeout) => None,
-                    };
+                    if matches!(
+                        msg,
+                        Ok(StatusMsg::Stop) | Err(mpsc::RecvTimeoutError::Disconnected)
+                    ) {
+                        break;
+                    }
                     while let Ok(next_msg) = rx.try_recv() {
                         match next_msg {
                             StatusMsg::Stop => break 'worker,
-                            StatusMsg::PinAt(w) => pin_widget = Some(w),
                             StatusMsg::Moved => moved = true,
                             StatusMsg::Refresh => {}
                         }
                     }
 
                     std::thread::sleep(MIN_WRITE_INTERVAL.saturating_sub(last_write.elapsed()));
-
-                    if pin_widget.is_some() {
-                        if let Err(error) = crate::core::runtime::block_on(
-                            host_worker.actor.handle.dispatch(Intent::PanelPin),
-                        ) {
-                            tracing::warn!(%error, "panel.sock PinAt dispatch failed");
-                        }
-                    }
 
                     let retry_startup = anchor.is_none() && Instant::now() >= next_discovery;
                     if plasma && (moved || retry_startup) {

@@ -389,7 +389,7 @@ class AppSession:
             "def get_color(self,key,fallback): return fallback\ndef get_active_skin(): return Skin()\n")
         return home
 
-    def start(self):
+    def start(self, *, extra_env=None):
         s = self.sdir
         for d in ('home', 'config', 'data', 'state', 'cache', 'appdata', 'runtime'):
             (s / d).mkdir(parents=True, exist_ok=True)
@@ -449,6 +449,7 @@ class AppSession:
             self.panel_sock = (s / 'runtime') / 'panel.sock'
             self.test_sock = appdata / 'test-control.sock'
 
+        env.update(extra_env or {})
         self.comp._assert_private_env(env)
         self.log_path = self.comp.out / f'app-{self.tag}.log'
         self.log_handle = open(self.log_path, 'w')

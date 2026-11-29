@@ -36,7 +36,8 @@ FILE *logfile() {
     static FILE *fp = [] {
         const char *rt = std::getenv("XDG_RUNTIME_DIR");
         const char *log = std::getenv("P13C_OUTPUT_LOG");
-        if (!rt || (!std::strstr(rt, "/p13h-") && !std::strstr(rt, "/p13c-")) || !log) std::abort();
+        if (!rt || (!std::strstr(rt, "/p13h-") && !std::strstr(rt, "/p13c-") &&
+                    !std::strstr(rt, "/p14s-")) || !log) std::abort();
         FILE *f = std::fopen(log, "wx");
         if (!f) std::abort();
         setvbuf(f, nullptr, _IOLBF, 0);

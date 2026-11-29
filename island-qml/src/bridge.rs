@@ -300,6 +300,7 @@ pub mod qobject {
         pub fn configure_window_placement(x: i32, y: i32, w: i32, h: i32, centered_top: bool);
         pub fn apply_mask_and_blur(input_flat: &[i32], blur_flat: &[i32]);
         pub fn set_focus_mode(mode: i32);
+        pub fn note_shell_still(still: bool);
         pub fn create_system_tray(icon_png: &[u8], autostart_on: bool);
         pub fn update_system_tray(dnd: bool, game_mode: bool, autostart_on: bool, tooltip: &str);
         pub fn destroy_system_tray();
@@ -911,6 +912,7 @@ fn sync_shell_properties(
         None => "",
     };
 
+    qobject::note_shell_still(anim.state.mode == IslandMode::Still);
     shell.as_mut().set_mode(QString::from(mode_str));
     shell.as_mut().set_view(QString::from(view_str));
     shell

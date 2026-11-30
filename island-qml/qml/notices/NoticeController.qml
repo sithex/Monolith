@@ -21,6 +21,83 @@ Item {
     property int storeVersion: 0
     property var store: Model.createStore()
     property string errorText: ""
+    property var mutedNotice: null
+    property var muteQueue: []
+    property bool muteBusy: false
+    property var popupPauseOwners: new Map()
+
+    // The backend takes a boolean, not a lease. A departing hover stack must
+    // not resume a popup already held by the newly mounted open banner.
+    function setPopupPaused(data, owner, id, paused) {
+        const owners = popupPauseOwners.get(id) || new Set();
+        const wasPaused = owners.size > 0;
+        if (paused) owners.add(owner);
+        else owners.delete(owner);
+        const stillPaused = owners.size > 0;
+        if (stillPaused) popupPauseOwners.set(id, owners);
+        else popupPauseOwners.delete(id);
+        if (wasPaused !== stillPaused)
+            data.changePopup({type: "pause", id, paused: stillPaused}, (ok, error) => {
+                if (!ok) root.fail(error);
+            });
+    }
+
+    // notification-mute.ts / notification-rules.ts. Keep this outside either lazy
+    // presentation: moving from hover to open does not lose the Undo window.
+    function mutePopup(data, app, id) {
+        queueMute(data, app, id, null);
+    }
+    function undoMute(data) {
+        if (mutedNotice)
+            queueMute(data, mutedNotice.app, "", mutedNotice);
+    }
+    function queueMute(data, app, id, restore) {
+        muteQueue.push({data, app, id, restore});
+        pumpMute();
+    }
+    function finishMute() {
+        muteBusy = false;
+        pumpMute();
+    }
+    function pumpMute() {
+        if (muteBusy || !muteQueue.length) return;
+        const op = muteQueue.shift();
+        muteBusy = true;
+        op.data.call("settings_get", {}, function(ok, settings) {
+            if (!ok || !settings) {
+                root.fail(settings || "Could not read notification settings");
+                root.finishMute();
+                return;
+            }
+            const rules = (settings.notificationAppRules || []).slice();
+            const index = rules.findIndex(r => r.app === op.app);
+            const previous = index < 0 ? null : rules[index];
+            const next = op.restore ? op.restore.previous
+                : Object.assign({urgency: "app", soundId: ""}, previous,
+                                {app: op.app, popup: false, sound: false});
+            if (index >= 0) rules.splice(index, 1, ...(next ? [next] : []));
+            else if (next) rules.push(next);
+            op.data.call("settings_patch", {patch: {notificationAppRules: rules}}, function(saved, result) {
+                if (!saved) root.fail(result || "Could not save notification settings");
+                else if (op.restore) {
+                    if (root.mutedNotice === op.restore) root.mutedNotice = null;
+                } else {
+                    root.mutedNotice = {app: op.app, previous};
+                    muteExpiry.restart();
+                    op.data.changePopup({type: "dismiss", id: op.id}, function(ok, error) {
+                        if (!ok) root.fail(error);
+                    });
+                }
+                root.finishMute();
+            });
+        });
+    }
+    Timer {
+        id: muteExpiry
+        interval: 6500
+        onTriggered: root.mutedNotice = null
+    }
+    onMutedNoticeChanged: { if (!mutedNotice) muteExpiry.stop(); }
 
     readonly property bool seeded: islandState !== null
     readonly property real rev: islandState ? islandState.rev : 0

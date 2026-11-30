@@ -1,0 +1,101 @@
+import QtQuick
+import QtQuick.Window
+import com.monolith.island 1.0
+import "notices"
+import "views"
+
+Window {
+    id: win
+    visibility: Window.FullScreen
+    color: Theme.backdrop
+    property var popups: []
+    property real started: 0
+    property real motionStarted: 0
+    property int stage: 0
+    property int wire: 0
+    property var ops: []
+    readonly property var entries: [
+        item("c", "Colour picker", "Copied #12ab34", "The colour is on your clipboard.", "alert", "low", [], null),
+        item("m", "Mail", "New message from Sam", "First line\nSecond line", "system", "normal",
+             [{key: "open", label: "Open"}, {key: "inline-reply", label: "Reply"}], 4200),
+        item("s", "Calendar", "Standup in 5 minutes", null, "system", "critical", [], null),
+        item("f", "Colour picker", "Couldn't pick a colour", "Fixture picker failure", "alert", "low", [], 4000)
+    ]
+    function item(id, app, title, body, source, urgency, actions, remaining) {
+        return {notification: {id, appName:app, title, body, source, urgency, actions, canInvokeActions: !!actions.length},
+                ttlMs:6500, remainingMs:remaining, paused:remaining !== null};
+    }
+    function log(label, obj) { console.log("P14N_STACK " + label + " " + JSON.stringify(obj)); }
+    function fail(message) { log("FAIL", message); Qt.exit(1); }
+    function cards(parent) { return parent.children.filter(x => typeof x.uid === "string"); }
+    QtObject {
+        id: data
+        property var settings: ({})
+        readonly property var shownPopups: win.popups
+        function changePopup(op, done) {
+            win.ops.push(op);
+            win.log("OP", {op, at: Date.now()});
+            if (done) done(true, null);
+        }
+    }
+    NoticeController { id: notice }
+    Rectangle {
+        id: scene
+        width: 420
+        height: stack.y + stack.height + 12
+        radius: 22
+        x: 430; y: 36
+        color: Theme.background
+        HoverNotice {
+            id: stack
+            showStack: true
+            viewData: data
+            notices: notice
+            width: 400
+            x: 10; y:42
+        }
+    }
+    FrameAnimation {
+        running: win.stage < 6
+        onTriggered: {
+            if (stack.stackItem === undefined) { win.fail("shared notification stack missing"); return; }
+            if (!stack.stackItem) return;
+            const rows = win.cards(stack.stackItem);
+            const now = Date.now();
+            if (win.started === 0) win.started = now;
+            if (now - win.started > 10000) { win.fail("timeout in stage " + win.stage); return; }
+            if (win.stage === 0) {
+                win.stage++;
+                win.motionStarted = now;
+                win.popups = win.entries;
+            } else if (win.stage === 1 && rows.length === 3) {
+                win.log("ENTER", [now - win.motionStarted, rows[0].phase]);
+                if (rows.some(x => x.phase !== 1)) return;
+                if (!win.ops.some(x => x.id === "f" && x.type === "pause" && x.paused)) { win.fail("overflow did not pause"); return; }
+                win.stage++;
+                win.log("READY", {target: [scene.x + stack.x + 175, scene.y + stack.y + rows[1].y + 16],
+                                   rects: rows.map(r => [stack.x, stack.y + r.y, r.width, r.height])});
+                scene.grabToImage(r => r.saveToFile("stack.png"));
+            } else if (win.stage === 2 && win.ops.some(x => x.id === "m" && x.paused)) {
+                win.stage++;
+                win.log("HELD", {});
+            } else if (win.stage === 3 && win.ops.some(x => x.id === "m" && x.paused === false)) {
+                win.stage++;
+                win.motionStarted = now;
+                win.popups = win.entries.slice(1);
+            } else if (win.stage === 4) {
+                const exit = rows.find(r => r.uid === "c");
+                win.log("EXIT", [now - win.motionStarted, exit ? exit.phase : 0]);
+                if (exit || rows.length !== 3 || rows.some(x => x.phase !== 1)) return;
+                if (!win.ops.some(x => x.id === "f" && x.paused === false)) { win.fail("promoted card remained paused"); return; }
+                win.stage++;
+                stack.open = true;
+            } else if (win.stage === 5 && rows.length === 1 && rows[0].phase === 1) {
+                win.stage++;
+                if (rows[0].height !== 40 || rows[0].uid !== "m") { win.fail("wrong open banner"); return; }
+                win.log("PASS", {bannerHeight: rows[0].height, id: rows[0].uid});
+                Qt.exit(0);
+            }
+        }
+    }
+}

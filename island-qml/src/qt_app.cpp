@@ -315,21 +315,44 @@ rust::String primary_screen_geometry(int32_t x, int32_t y) {
     return rust::String(utf8.constData(), static_cast<size_t>(utf8.size()));
 }
 
-void configure_window_placement(int32_t x, int32_t y, int32_t w, int32_t h, bool centered_top) {
+bool multiple_screens() {
+    return QGuiApplication::screens().size() > 1;
+}
+
+void show_root_window() {
+    if (g_window && !g_window->isVisible())
+        g_window->show();
+}
+
+void configure_window_placement(int32_t x, int32_t y, int32_t w, int32_t h, bool centered_top,
+                                rust::Str output) {
     if (!g_window) {
         return;
     }
     g_window->resize(w, h);
     if (auto *ls = LayerShellQt::Window::get(g_window)) {
+        const QString name = QString::fromUtf8(output.data(), output.size());
+        QScreen *s = nullptr;
+        for (auto *screen : QGuiApplication::screens()) {
+            if (!name.isEmpty() && screen->name() == name) {
+                s = screen;
+                break;
+            }
+        }
+        if (!s)
+            s = screen_at_point(x + 1, y + 1);
+        if (s && ls->screen() != s) {
+            // The output argument belongs to the layer-surface role, not its margins.
+            // Drop the role before switching outputs; the caller shows after shell sync.
+            g_window->hide();
+            g_window->setScreen(s);
+            ls->setScreen(s);
+        }
         ls->setDesiredSize(QSize(w, h));
         if (centered_top) {
             ls->setAnchors(LayerShellQt::Window::AnchorTop);
             ls->setMargins(QMargins(0, 0, 0, 0));
         } else {
-            QScreen *s = screen_at_point(x + 1, y + 1);
-            if (s && ls->screen() != s) {
-                ls->setScreen(s);
-            }
             const QRect area = s ? s->geometry() : QRect(0, 0, 1280, 800);
             ls->setAnchors(LayerShellQt::Window::Anchors(LayerShellQt::Window::AnchorTop) |
                            LayerShellQt::Window::AnchorLeft);

@@ -216,16 +216,6 @@ pub fn surface_radius(height: f64) -> f64 {
     }
 }
 
-/// Corner radius helper for standalone (non-notch) pill (`closed=20`, `open=min(28, h*0.34)`).
-pub fn island_corner_radius(height: f64, closed_h: f64, closed_r: f64) -> f64 {
-    if height <= closed_h {
-        return closed_r;
-    }
-    let open_r = surface_radius(height);
-    let t = ((height - closed_h) / 40.0).clamp(0.0, 1.0);
-    closed_r + (open_r.max(closed_r) - closed_r) * t
-}
-
 /// Opacity during hand-off to the native notch (`handOffFade` in `motion-profile.ts`).
 pub fn hand_off_fade(width: f64, height: f64, pill_w: f64, pill_h: f64) -> f64 {
     let by_h = (height - pill_h) / HAND_OFF_HEIGHT;
@@ -464,8 +454,8 @@ mod tests {
 
     #[test]
     fn corner_radius_and_notch_handoff_bounds() {
-        assert_eq!(island_corner_radius(42.0, 42.0, 20.0), 20.0);
-        assert_eq!(island_corner_radius(440.0, 42.0, 20.0), 28.0);
+        assert_eq!(surface_radius(50.0), 17.0);
+        assert_eq!(surface_radius(440.0), 28.0);
         assert_eq!(hand_off_fade(150.0, 36.0, 150.0, 36.0), 0.0);
         assert_eq!(hand_off_fade(150.0, 50.0, 150.0, 36.0), 1.0);
         // Wide bar at notch height stays opaque until width narrows within 24 px

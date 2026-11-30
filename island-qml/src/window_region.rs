@@ -132,6 +132,7 @@ impl<B: RegionBackend> QtRegionController<B> {
     }
 
     pub fn relocated(&mut self, pill: Option<RoundedRect>) -> Result<(), IslandError> {
+        self.native_pill = pill.is_some();
         self.pill_exclusion = pill;
         self.applied_input = None;
         self.applied_blur = None;

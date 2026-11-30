@@ -40,7 +40,6 @@ const MIN_WRITE_INTERVAL: Duration = Duration::from_millis(100);
 pub enum StatusMsg {
     Stop,
     Refresh,
-    PinAt(u32),
     Moved,
 }
 
@@ -354,16 +353,11 @@ impl NativeHost {
                         let _ = actor.dispatch(Intent::PanelLeave).await;
                     });
                 }
-                PanelCommand::Pin => {
+                // This port has one attached notch. As on Tauri's same-output route,
+                // dispatch every press here rather than coalescing it with status writes.
+                PanelCommand::Pin | PanelCommand::PinAt(_) => {
+                    host_for_sock.actor.handle.try_dispatch(Intent::PanelPin)?;
                     mutated = true;
-                    let actor = host_for_sock.actor.handle.clone();
-                    crate::core::runtime::spawn(async move {
-                        let _ = actor.dispatch(Intent::PanelPin).await;
-                    });
-                }
-                PanelCommand::PinAt(widget) => {
-                    mutated = true;
-                    let _ = tx_for_sock.try_send(StatusMsg::PinAt(widget));
                 }
                 PanelCommand::Moved => {
                     let _ = tx_for_sock.try_send(StatusMsg::Moved);
@@ -402,20 +396,22 @@ impl NativeHost {
                 let mut last_live = initial_live;
                 let mut last_body = Value::Null;
                 let mut last_status_write: Option<Instant> = None;
+                let mut next_discovery = Instant::now() + HEARTBEAT;
+                let plasma = !is_test
+                    && anchor::plasma_session(std::env::var("XDG_CURRENT_DESKTOP").ok().as_deref());
 
                 'worker: loop {
                     let msg = rx.recv_timeout(HEARTBEAT);
                     let mut moved = matches!(msg, Ok(StatusMsg::Moved));
-                    let mut pin_widget = match msg {
-                        Ok(StatusMsg::Stop) | Err(mpsc::RecvTimeoutError::Disconnected) => break,
-                        Ok(StatusMsg::PinAt(w)) => Some(w),
-                        Ok(StatusMsg::Refresh | StatusMsg::Moved)
-                        | Err(mpsc::RecvTimeoutError::Timeout) => None,
-                    };
+                    if matches!(
+                        msg,
+                        Ok(StatusMsg::Stop) | Err(mpsc::RecvTimeoutError::Disconnected)
+                    ) {
+                        break;
+                    }
                     while let Ok(next_msg) = rx.try_recv() {
                         match next_msg {
                             StatusMsg::Stop => break 'worker,
-                            StatusMsg::PinAt(w) => pin_widget = Some(w),
                             StatusMsg::Moved => moved = true,
                             StatusMsg::Refresh => {}
                         }
@@ -423,36 +419,27 @@ impl NativeHost {
 
                     std::thread::sleep(MIN_WRITE_INTERVAL.saturating_sub(last_write.elapsed()));
 
-                    if pin_widget.is_some() {
-                        if let Err(error) = crate::core::runtime::block_on(
-                            host_worker.actor.handle.dispatch(Intent::PanelPin),
-                        ) {
-                            tracing::warn!(%error, "panel.sock PinAt dispatch failed");
-                        }
-                    }
-
-                    let desktop = std::env::var("XDG_CURRENT_DESKTOP").ok();
-                    if moved && !is_test && anchor::plasma_session(desktop.as_deref()) {
-                        if let Ok(fresh) = crate::core::runtime::block_on(
-                            anchor::discover_at_startup(anchor::STARTUP_WAIT),
-                        ) {
+                    let retry_startup = anchor.is_none() && Instant::now() >= next_discovery;
+                    if plasma && (moved || retry_startup) {
+                        let discovered = crate::core::runtime::block_on(anchor::discover());
+                        next_discovery = Instant::now() + HEARTBEAT;
+                        if let Ok(fresh) = discovered {
                             if anchor.as_ref() != Some(&fresh) {
                                 if let Ok((x, y, w, h, pill)) = placement_for_anchor(&fresh) {
-                                    crate::bridge::apply_relocation_via_qt(
-                                        x,
-                                        y,
-                                        w as i32,
-                                        h as i32,
-                                        fresh.native,
-                                        Some(pill),
-                                        &fresh.output,
-                                    );
                                     if let Ok(mut region) = host_worker.region.lock() {
                                         region
                                             .backend_mut()
                                             .set_window_bounds(x, y, w as i32, h as i32);
                                         let _ = region.relocated(Some(pill));
                                     }
+                                    crate::bridge::apply_relocation_via_qt(
+                                        x,
+                                        y,
+                                        w as i32,
+                                        h as i32,
+                                        Some(pill),
+                                        &fresh.output,
+                                    );
                                     anchor = Some(fresh);
                                 }
                             }

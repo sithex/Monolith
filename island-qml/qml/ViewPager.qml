@@ -223,6 +223,15 @@ Item {
             }
         }
 
+        Loader {
+            Layout.fillWidth: true
+            Layout.preferredHeight: implicitHeight
+            active: Shell.mode === "large" && !!root.viewData && !!root.p8Notices
+                && (root.viewData.shownPopups.length > 0 || !!root.p8Notices.mutedNotice)
+            visible: active
+            sourceComponent: HoverNotice { viewData: root.viewData; notices: root.p8Notices; open: true }
+        }
+
         // Swipe / pager stage
         Item {
             id: stage
@@ -408,9 +417,31 @@ Item {
                 viewData: root.viewData
             }
 
+            Connections {
+                target: root.viewData
+                function onOpenNotificationSettings() {
+                    settingsSlot.notificationJumpPending = true;
+                    Shell.select_view("settings");
+                    Qt.callLater(settingsSlot.applyNotificationJump);
+                }
+            }
+
             ViewSlot {
                 id: settingsSlot
                 viewName: "settings"
+                property bool notificationJumpPending: false
+                function applyNotificationJump() {
+                    const page = item as SettingsView;
+                    if (!notificationJumpPending || !visible || !page)
+                        return;
+                    notificationJumpPending = false;
+                    page.jumpToSetting("notificationsEnabled");
+                }
+                onVisibleChanged: Qt.callLater(applyNotificationJump)
+                Connections {
+                    target: settingsSlot
+                    function onLoaded() { settingsSlot.applyNotificationJump(); }
+                }
                 sourceComponent: Component {
                     SettingsView {
                         active: Shell.view === "settings" && Shell.mode !== "still"

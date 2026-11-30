@@ -233,6 +233,8 @@ def live(args, r, spawn, seat, wayland):
                     moduleRegistry={'modules': [{'id': 'system-tiles', 'enabled': True}]})
     prior_rules = [dict(app='Colour picker', urgency='app', soundId='', popup=True, sound=False),
                    dict(app='Other app', urgency='app', soundId='', popup=False, sound=True)]
+    if args.live_banner:
+        settings.update(systemNotificationMirror=True, silenceKdePopups=True)
     if args.live_mute:
         settings['notificationAppRules'] = prior_rules
     layout = {'version': 1, 'preset': {'custom': {'width': 760, 'maxHeight': 640}},
@@ -249,6 +251,10 @@ def live(args, r, spawn, seat, wayland):
     (stub / 'hermes_cli/config.py').write_text('def load_config_readonly(): return {}\n')
     (stub / 'hermes_cli/skin_engine.py').write_text('class Skin:\n name="scratch"\n def get_color(self,k,d): return d\ndef init_skin_from_config(c): pass\ndef get_active_skin(): return Skin()\n')
     args.out = args.out.resolve()
+    owner = None
+    if args.live_banner:
+        owner = spawn(['/usr/bin/python3', str(HERE / 'notification-owner.py')], pipe=True)
+        stream(owner, 'P14N_OWNER_READY')
     # A second private monitor observes when the real KWin picker has received its request.
     monitor = spawn(['dbus-monitor', '--session', "type='method_call',interface='org.kde.kwin.ColorPicker',member='pick'"], pipe=True)
     stream(monitor, 'NameAcquired', 10)
@@ -271,6 +277,33 @@ def live(args, r, spawn, seat, wayland):
         return send('release')
 
     stream(app, 'P12S_READY', 40)
+
+    if owner is not None:
+        stream(owner, 'Inhibit', 15)
+        click(640, 20)
+        stream(app, 'P12S_BUTTONS', 15)
+        def notify(title):
+            sender = spawn(['notify-send', '-a', 'P14N Probe', '-t', '7000', title, 'First line\nSecond line'], pipe=True)
+            assert sender.wait(timeout=4) == 0, sender.stdout.read()
+            return int(stream(owner, r'P14N_OWNER (\d+) Notify'))
+
+        def banner(at, queued, old_id=None):
+            frames = []
+            while not frames or frames[-1]['phase'] < 1:
+                frame = json.loads(stream(app, r'P14N_LIVE_BANNER (.*)', 4))
+                assert frame['app'] == 'P14N Probe' and frame['queued'] == queued and frame['id'] != old_id, frame
+                frames.append(frame)
+            t0, end = frames[0]['at'], frames[-1]['at']
+            assert 0 <= t0 - at < 500, frames
+            assert len(frames) >= 3 and 80 <= end - t0 <= 210, frames
+            assert all(a['phase'] <= b['phase'] for a, b in zip(frames, frames[1:])), frames
+            assert abs(frames[-1]['rect'][3] - 36) <= 2, frames
+            print(f'P14N_BANNER id={frames[-1]["id"]} queued={queued} ingress={t0-at}ms approach={end-t0}ms frames={len(frames)}')
+            return frames[-1]
+        first = banner(notify('First notification'), 0)
+        banner(notify('Second notification'), 1, first['id'])
+        print('P14N_LIVE_BANNER=PASS')
+        return
 
     def pick_colour():
         click(640, 20)
@@ -339,10 +372,12 @@ def main():
     ap.add_argument('--skin', choices=['dark', 'latte'], default='dark')
     ap.add_argument('--font', choices=['system', 'openrunde'], default='system')
     ap.add_argument('--out', type=Path, required=True)
-    ap.add_argument('--live-mute', action='store_true', help='exercise real settings persistence through the picker card; requires --binary')
+    live_modes = ap.add_mutually_exclusive_group()
+    live_modes.add_argument('--live-mute', action='store_true', help='exercise real settings persistence through the picker card; requires --binary')
+    live_modes.add_argument('--live-banner', action='store_true', help='monitor real private D-Bus notifications with the island open; requires --binary')
     args = ap.parse_args()
-    if args.live_mute and not args.binary:
-        ap.error('--live-mute requires --binary')
+    if (args.live_mute or args.live_banner) and not args.binary:
+        ap.error('live probes require --binary')
     out = args.out.resolve()
     out.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix='p14n-probe-', dir=os.environ['MONOLITH_SCRATCH']) as r:

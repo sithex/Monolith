@@ -507,7 +507,24 @@ Item {
                     Component.onDestruction: { if (holding) cards.hold(entry.uid, false); }
                 }
                 Loader {
-                    active: Backend.test_mode === "p12s-probe" && !!card.hex
+                    active: Backend.test_mode === "p12s-probe" && cards.open && !!card.row
+                    sourceComponent: Item {
+                        FrameAnimation {
+                            running: true
+                            onTriggered: {
+                                if (!card.visible || !card.width || !card.height || !entry.phase || entry.departing) return;
+                                const p = card.mapToGlobal(0, 0);
+                                console.log("P14N_LIVE_BANNER " + JSON.stringify({at: Date.now(), id: entry.uid, phase: entry.phase, rect: [p.x, p.y, card.width, card.height], queued: card.queued, app: card.row.item.appName}));
+                                if (entry.phase === 1) {
+                                    card.grabToImage(image => image.saveToFile("p14n-banner-" + entry.uid + ".png"));
+                                    running = false;
+                                }
+                            }
+                        }
+                    }
+                }
+                Loader {
+                    active: Backend.test_mode === "p12s-probe" && !!card.hex && !cards.open
                     sourceComponent: Component {
                         Item {
                             id: probe

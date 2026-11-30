@@ -76,7 +76,8 @@ def probe(args, out, r):
     ui_font = 'Noto Sans' if args.font == 'system' else 'OpenRunde'
     (module / 'Theme.qml').write_text('pragma Singleton\nimport QtQuick\nQtObject {\n' + '\n'.join(f'property color {k}: "{v}"' for k, v in colors.items()) + '\nproperty bool reduce_motion: false\nproperty int animation_speed: 100\n' + f'property string font_family: "{ui_font}"\n' + 'property string mono_family: "DejaVu Sans Mono"\n' + font_loader + '}\n')
     shutil.copy(HERE / 'StubBackend.qml', module / 'Backend.qml')
-    scene = 'PingProbe.qml' if args.ping else 'StackProbe.qml' if args.stack else 'StatesProbe.qml' if args.states else 'Probe.qml'
+    scene = ('PingProbe.qml' if args.ping else 'TopicsProbe.qml' if args.topics else
+             'StackProbe.qml' if args.stack else 'StatesProbe.qml' if args.states else 'Probe.qml')
     shutil.copy(HERE / scene, r)
     if args.states:
         from fixture_data import POPUPS
@@ -93,6 +94,8 @@ def probe(args, out, r):
             shutil.copy(ROOT / 'island-qml/qml' / name, dest)
     if not args.before or args.ping:
         source('notices/NoticeModel.js')
+    if args.topics:
+        source('views/ViewData.qml')
     if args.ping:
         for icon_file in ('views/ViewData.qml', 'IslandIcon.qml', 'IconMotion.js', 'ThemeCache.js'):
             dest = r / icon_file
@@ -154,6 +157,10 @@ def probe(args, out, r):
 
         if args.ping:
             assert stream(a, r'P14N_PING (PASS|FAIL)', 12) == 'PASS'
+            assert a.wait(timeout=5) == 0
+            return
+        if args.topics:
+            assert stream(a, r'P14N_TOPICS (PASS|FAIL)', 12) == 'PASS'
             assert a.wait(timeout=5) == 0
             return
         if args.states:
@@ -326,6 +333,7 @@ def main():
     modes = ap.add_mutually_exclusive_group()
     modes.add_argument('--ping', action='store_true', help='exercise bell reaction on popup arrival')
     modes.add_argument('--stack', action='store_true', help='exercise the shared stack, including fake-seat pause and promotion')
+    modes.add_argument('--topics', action='store_true', help='exercise out-of-order approval snapshots')
     modes.add_argument('--states', action='store_true', help='capture settled standalone card variants')
     modes.add_argument('--binary', type=Path, help='use the real app, picker and clipboard instead of the component fixture')
     ap.add_argument('--skin', choices=['dark', 'latte'], default='dark')

@@ -85,13 +85,18 @@ Item {
     function dismiss() {
         Shell.dispatch_intent(JSON.stringify({ type: "dismissPreview", rev: root.viewData.stateRev }));
     }
-    function answer(choice, detailOk) {
+    function answer(choice) {
         if (!prompt || pending || !armed || !prompt.answerable || prompt.answered)
             return;
+        const id = prompt.id;
         pending = true;
-        root.viewData.call("approval_answer", { answer: { promptId: prompt.id, choice: choice.id } }, function (ok) {
-            if (!ok)
+        root.viewData.call("approval_answer", { answer: { promptId: id, choice: choice.id } }, function (ok, state) {
+            if (ok)
+                root.viewData.acceptApproval(state);
+            else if (root.promptId === id) {
                 root.pending = false;
+                root.notices.fail(state);
+            }
         });
     }
 

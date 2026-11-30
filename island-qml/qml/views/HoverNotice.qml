@@ -529,6 +529,7 @@ Item {
         }
         AppButton {
             visible: !cards.open && cards.shown.length > cards.limit
+            variant: "quiet" // controls.css:42,45 — transparent until hovered
             anchors.horizontalCenter: parent.horizontalCenter
             text: "+" + (cards.shown.length - cards.limit) + " more · Open history"
             onClicked: cards.notices.selectView("notifications")

@@ -5,7 +5,7 @@ import com.monolith.island 1.0
 Window {
     id: win
     visibility: Window.FullScreen
-    color: Theme.background
+    color: Theme.backdrop
     property int phase: 0
     property real samples: 0
     property double copiedAt: 0

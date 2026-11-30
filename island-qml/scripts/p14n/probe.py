@@ -32,7 +32,7 @@ def stream(proc, pattern, timeout=6):
             print(line.rstrip(), flush=True)
             match = re.search(pattern, line)
             if match:
-                return match.group(1) if match.lastindex else None
+                return match.group(1) if match.lastindex else ''
     raise AssertionError(f'timeout waiting for {pattern}')
 
 
@@ -55,7 +55,7 @@ def probe(args, out, r):
     module.mkdir(parents=True)
     (module / 'qmldir').write_text('module com.monolith.island\nsingleton Theme 1.0 Theme.qml\nsingleton Backend 1.0 Backend.qml\n')
     d = args.skin == 'dark'
-    colors = dict(background='#000000' if d else '#eff1f5', surface='#111111' if d else '#e6e9ef',
+    colors = dict(backdrop='#000000' if d else '#d6d7dc', background='#000000' if d else '#eff1f5', surface='#111111' if d else '#e6e9ef',
                   text='#eeeeef' if d else '#4c4f69', accent='#eeeeef' if d else '#8839ef',
                   error='#ff8888' if d else '#d20f39', border='#444444' if d else '#bcc0cc',
                   text_hint='#a3ffffff' if d else '#a3000000', text_secondary='#b8ffffff' if d else '#b8000000',
@@ -98,6 +98,9 @@ def probe(args, out, r):
         readyfile(r / 'rt' / name)
         s = spawn([str(r / 'p14n-seat')], pipe=True, **wayland)
         stream(s, 'P5_SEAT_ACK 0', 20)
+        if args.binary:
+            live(args, r, spawn, s, wayland)
+            return
         a = spawn(['/usr/lib/qt6/bin/qml', str(r / 'Probe.qml')], pipe=True, **wayland)
 
         def send(cmd, event=None):
@@ -147,9 +150,78 @@ def probe(args, out, r):
                     p.wait()
 
 
+def live(args, r, spawn, seat, wayland):
+    conf = r / 'conf'
+    settings = dict(displayBackend='wayland', animationSpeed=100, notificationsEnabled=True,
+                    hoverDelay=1200, toastTtlMs=6500,
+                    moduleRegistry={'modules': [{'id': 'system-tiles', 'enabled': True}]})
+    layout = {'version': 1, 'preset': {'custom': {'width': 760, 'maxHeight': 640}},
+              'buttonDiameter': 40, 'gap': 10,
+              'buttons': [{'id': 'pick', 'side': 'left', 'slot': 0, 'action': 'pickColour'}]}
+    for name, value in [('settings', settings), ('layout', layout),
+                        ('appearance', 'catppuccin-latte' if args.skin == 'latte' else 'skin')]:
+        (conf / f'{name}.json').write_text(json.dumps(value))
+    stub = r / 'home/.hermes/hermes-agent'
+    for sub in ['.hermes/bin', 'pm', 'hermes_cli']:
+        (stub / sub).mkdir(parents=True)
+    (stub / '.hermes/bin/hermes').write_text('exec /usr/bin/python3\n')
+    (stub / 'pm/environments.py').write_text('def selected_venv(r): return r\ndef site_packages(v): return []\n')
+    (stub / 'hermes_cli/config.py').write_text('def load_config_readonly(): return {}\n')
+    (stub / 'hermes_cli/skin_engine.py').write_text('class Skin:\n name="scratch"\n def get_color(self,k,d): return d\ndef init_skin_from_config(c): pass\ndef get_active_skin(): return Skin()\n')
+    args.out = args.out.resolve()
+    # A second private monitor observes when the real KWin picker has received its request.
+    monitor = spawn(['dbus-monitor', '--session', "type='method_call',interface='org.kde.kwin.ColorPicker',member='pick'"], pipe=True)
+    stream(monitor, 'NameAcquired', 10)
+    app = spawn([str(args.binary.resolve()), '--test-instance', '--data-dir', str(r / 'data'),
+                 '--fixture-pty', '--ui', 'island', '--test-mode', 'p12s-probe'],
+                pipe=True, **wayland, QML_IMPORT_PATH='', HERMES_ISLAND_TEST='1',
+                MONOLITH_CONFIG_DIR=str(conf), MONOLITH_RUNTIME_DIR=str(r / 'rt'),
+                HERMES_ISLAND_CONTROLS_SESSION_BUS=f'unix:path={r}/bus',
+                MONOLITH_REPO_ROOT=str(ROOT))
+    def send(cmd):
+        at = time.time_ns() // 1_000_000
+        print(f'INPUT {at} {cmd}', flush=True)
+        seat.stdin.write((cmd + '\n').encode())
+        stream(seat, r'P5_SEAT_ACK \d+')
+        return at
+
+    def click(x, y):
+        send(f'move {x} {y}')
+        send('press')
+        return send('release')
+
+    stream(app, 'P12S_READY', 40)
+    clipboard = spawn(['wl-paste', '--watch', 'sh', '-c', 'cat; printf "\\n"'], pipe=True, **wayland)
+    for fmt in ('hex', 'rgb'):
+        click(640, 20)
+        buttons = json.loads(stream(app, r'P12S_BUTTONS (.*)', 12))
+        pick = next(b for b in buttons if b['name'] == 'picker')
+        click(pick['x'], pick['y'])
+        stream(monitor, 'member=pick', 12)
+        click(300, 500)
+        card = json.loads(stream(app, r'P14N_LIVE_CARD (.*)', 15))
+        wanted = card[fmt]
+        # Replace the picker's initial hex so the hex button must actually change the clipboard too.
+        sentinel = f'p14n-sentinel-{fmt}'
+        owner = spawn(['wl-copy', '--foreground', '--type', 'text/plain', sentinel], **wayland)
+        stream(clipboard, f'^{sentinel}$')
+        released = click(*card[f'{fmt}Button'])
+        ack = json.loads(stream(app, r'P14N_LIVE_COPIED (.*)'))
+        actual = stream(clipboard, f'^({re.escape(wanted)})$')
+        assert actual == wanted == ack['text'], (actual, wanted, ack)
+        assert 0 <= ack['at'] - released < 200, (ack, released)
+        dismiss = int(stream(app, r'P14N_LIVE_DISMISS (\d+)'))
+        assert 625 <= dismiss - ack['at'] <= 700, (ack, dismiss)
+        print(f'P14N_CLIPBOARD {fmt} {actual!r} ack={ack["at"] - released}ms dismiss={dismiss - ack["at"]}ms', flush=True)
+        owner.terminate()
+        owner.wait(timeout=5)
+    print('P14N_LIVE=PASS')
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('--before', action='store_true')
+    ap.add_argument('--binary', type=Path, help='use the real app, picker and clipboard instead of the component fixture')
     ap.add_argument('--skin', choices=['dark', 'latte'], default='dark')
     ap.add_argument('--out', type=Path, required=True)
     args = ap.parse_args()

@@ -1,6 +1,7 @@
 pragma ComponentBehavior: Bound
 import QtQuick
 import com.monolith.island 1.0
+import "../notices/NoticeModel.js" as Notices
 
 // P6 shared view state: latest-value topics from Backend events plus a tiny request/reply helper.
 // One instance lives in IslandSurface; views receive it through ViewPager's `viewData`.
@@ -23,8 +24,11 @@ Item {
             return;
         if (popupRevision >= 0 && ((snapshot.rev - popupRevision) | 0) < 0)
             return;
+        const ring = Notices.ringsBell(popupRevision < 0 ? null : popups, snapshot.items);
         popupRevision = snapshot.rev;
         popups = snapshot.items;
+        if (ring)
+            Notices.pingIcon("bell");
     }
     function changePopup(op, done) {
         popupQueue.push({ op: op, done: done });

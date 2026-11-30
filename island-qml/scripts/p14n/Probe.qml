@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Window
 import com.monolith.island 1.0
+import "views"
 
 Window {
     id: win

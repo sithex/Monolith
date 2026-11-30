@@ -8,6 +8,38 @@ var ERROR_MS = 8000;
 var NOTIFICATION_CAPACITY = 200;
 var TOMBSTONE_CAPACITY = 256;
 
+// NotificationCards.tsx:16–19,195–199. The first accepted snapshot is a seed;
+// moving an id that was already anywhere in the queue to the front is not an arrival.
+function pickedHex(n) {
+    if (n.source !== "alert" || n.appName !== "Colour picker") return "";
+    var match = /^Copied (#[0-9a-f]{6})$/i.exec(n.title || "");
+    return match ? match[1].toLowerCase() : "";
+}
+
+function ringsBell(previous, items) {
+    if (!previous || !items.length) return false;
+    var top = items[0].notification;
+    return !pickedHex(top) && !previous.some(p => p.notification.id === top.id);
+}
+
+// Icon.tsx:47–69 dispatches to every mounted icon. Only reactive glyphs
+// subscribe, and Icon.play itself ignores hidden and reduced-motion instances.
+var iconListeners = [];
+
+function watchIcon(icon) {
+    iconListeners.push(icon);
+}
+
+function unwatchIcon(icon) {
+    var index = iconListeners.indexOf(icon);
+    if (index >= 0) iconListeners.splice(index, 1);
+}
+
+function pingIcon(name) {
+    for (var icon of iconListeners)
+        if (icon.name === name) icon.play("ping");
+}
+
 // island-state-core.ts revBefore: wrapping u32 "strictly older".
 function revBefore(a, b) {
     return ((a - b) | 0) < 0;

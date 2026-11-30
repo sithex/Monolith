@@ -63,25 +63,42 @@ def probe(args, out, r):
                   v_fill='#12ffffff', v_fill_soft='#0affffff', v_stroke='#24ffffff', v_track='#16ffffff')
     (module / 'Theme.qml').write_text('pragma Singleton\nimport QtQuick\nQtObject {\n' + '\n'.join(f'property color {k}: "{v}"' for k, v in colors.items()) + '\nproperty bool reduce_motion: false\nproperty int animation_speed: 100\nproperty string font_family: "OpenRunde"\nproperty string mono_family: "DejaVu Sans Mono"\n}\n')
     shutil.copy(HERE / 'StubBackend.qml', module / 'Backend.qml')
-    scene = 'StackProbe.qml' if args.stack else 'Probe.qml'
+    scene = 'PingProbe.qml' if args.ping else 'StackProbe.qml' if args.stack else 'Probe.qml'
     shutil.copy(HERE / scene, r)
+    # Preserve the real relative imports (NotificationCard/ViewData and IslandIcon).
+    (r / 'views').mkdir()
+    (r / 'notices').mkdir()
+    def source(name):
+        dest = r / name
+        if args.before:
+            dest.write_bytes(sp.check_output(['git', 'show', '6fe03b4:island-qml/qml/' + name], cwd=ROOT))
+        else:
+            shutil.copy(ROOT / 'island-qml/qml' / name, dest)
+    if not args.before or args.ping:
+        source('notices/NoticeModel.js')
+    if args.ping:
+        for icon_file in ('views/ViewData.qml', 'IslandIcon.qml', 'IconMotion.js', 'ThemeCache.js'):
+            dest = r / icon_file
+            if args.before and icon_file != 'views/ViewData.qml':
+                # The S icon renderer is common to both runs; no event handling is stubbed.
+                dest.write_bytes(sp.check_output(['git', 'show', '0e0ff6e:island-qml/qml/' + icon_file], cwd=ROOT))
+            else:
+                source(icon_file)
+        theme = module / 'Theme.qml'
+        theme.write_text(theme.read_text().removesuffix('}\n') + 'function glyph_paths_json(name, active) { return "[]" }\n}\n')
     if args.stack:
         with (module / 'qmldir').open('a') as f:
             f.write('singleton Shell 1.0 Shell.qml\n')
         (module / 'Shell.qml').write_text('pragma Singleton\nimport QtQuick\nQtObject { function report_hover_size(w, h) {} }\n')
-        prod = ROOT / 'island-qml/qml'
-        for source in ('views/HoverNotice.qml', 'views/AppButton.qml', 'views/ButtonFeedback.qml',
-                       'notices/NoticeController.qml', 'notices/NoticeModel.js'):
-            if args.before:
-                (r / Path(source).name).write_bytes(sp.check_output(['git', 'show', '6fe03b4:island-qml/qml/' + source], cwd=ROOT))
-            else:
-                shutil.copy(prod / source, r)
-    card = 'island-qml/qml/views/NotificationCard.qml'
-    if args.before:
-        (r / 'NotificationCard.qml').write_bytes(sp.check_output(['git', 'show', '6fe03b4:' + card], cwd=ROOT))
-        (r / 'IslandIcon.qml').write_text('import QtQuick\nItem { property string name; property int size; property color tintColor }\n')
-    else:
-        shutil.copy(ROOT / card, r)
+        for stack_file in ('views/HoverNotice.qml', 'views/AppButton.qml', 'views/ButtonFeedback.qml',
+                           'notices/NoticeController.qml'):
+            source(stack_file)
+        if args.before:
+            source('notices/NoticeModel.js')
+    if not args.ping:
+        source('views/NotificationCard.qml')
+        if args.before:
+            (r / 'views/IslandIcon.qml').write_text('import QtQuick\nItem { property string name; property int size; property color tintColor }\n')
     # Re-use the audited P5 driver with a stricter lane-specific path prefix.
     seat = (SCRIPTS / 'p5-seat.c').read_text().replace('"p5-virtual-", 11', '"p14n-wl-", 8')
     seat = seat.replace('strncmp(strrchr(resolved, \'/\') + 1, "p5-qml.", 7)', 'memcmp(strrchr(runtime, \'/\') + 1, "rt", 3) || !strstr(resolved, "/p14n-probe-")')
@@ -115,6 +132,10 @@ def probe(args, out, r):
             return
         a = spawn(['/usr/lib/qt6/bin/qml', str(r / scene)], pipe=True, **wayland)
 
+        if args.ping:
+            assert stream(a, r'P14N_PING (PASS|FAIL)', 12) == 'PASS'
+            assert a.wait(timeout=5) == 0
+            return
         if args.stack:
             assert s.stdin is not None
             ready = json.loads(stream(a, 'P14N_STACK (?:READY|FAIL) (.*)', 15))
@@ -245,8 +266,10 @@ def live(args, r, spawn, seat, wayland):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('--before', action='store_true')
-    ap.add_argument('--stack', action='store_true', help='exercise the shared stack, including fake-seat pause and promotion')
-    ap.add_argument('--binary', type=Path, help='use the real app, picker and clipboard instead of the component fixture')
+    modes = ap.add_mutually_exclusive_group()
+    modes.add_argument('--ping', action='store_true', help='exercise bell reaction on popup arrival')
+    modes.add_argument('--stack', action='store_true', help='exercise the shared stack, including fake-seat pause and promotion')
+    modes.add_argument('--binary', type=Path, help='use the real app, picker and clipboard instead of the component fixture')
     ap.add_argument('--skin', choices=['dark', 'latte'], default='dark')
     ap.add_argument('--out', type=Path, required=True)
     args = ap.parse_args()

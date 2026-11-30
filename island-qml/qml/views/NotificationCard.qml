@@ -5,6 +5,7 @@ import QtQuick.Effects
 import QtQuick.Layouts
 import QtQuick.Shapes
 import com.monolith.island 1.0
+import "../notices/NoticeModel.js" as Notices
 
 // NotificationCards.tsx: retain row/dismiss/action for the existing hover host.
 // The stack and open banner can supply the full Popup and own the operation queue.
@@ -25,12 +26,7 @@ Rectangle {
     readonly property string notificationId: item.id || ""
     readonly property bool banner: queued >= 0
     readonly property bool critical: item.urgency === "critical"
-    readonly property string pickedHex: {
-        if (item.source !== "alert" || item.appName !== "Colour picker")
-            return "";
-        const match = /^Copied (#[0-9a-f]{6})$/i.exec(item.title || "");
-        return match ? match[1].toLowerCase() : "";
-    }
+    readonly property string pickedHex: Notices.pickedHex(item)
     readonly property string hex: banner ? "" : pickedHex
     readonly property string rgb: {
         const v = parseInt(hex.slice(1), 16);
@@ -148,6 +144,7 @@ Rectangle {
                 width: column.width
                 active: card.visible && !card.banner
                 sourceComponent: card.hex ? colourBody : plainBody
+                onLoaded: { if (card.hex) Notices.pingIcon("picker"); }
             }
         }
 

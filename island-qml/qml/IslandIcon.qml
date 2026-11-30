@@ -4,6 +4,7 @@ import QtQuick.Shapes
 import com.monolith.island 1.0
 import "ThemeCache.js" as ThemeCache
 import "IconMotion.js" as Motion
+import "notices/NoticeModel.js" as Notices
 
 Item {
     id: root
@@ -86,6 +87,12 @@ Item {
             if (hovered) hoverAnimation.start();
         }
     }
+    readonly property bool wantsNoticePing: initialized && (name === "bell" || name === "picker")
+    onWantsNoticePingChanged: {
+        if (wantsNoticePing) Notices.watchIcon(root);
+        else Notices.unwatchIcon(root);
+    }
+    Component.onDestruction: { if (wantsNoticePing) Notices.unwatchIcon(root); }
     Component.onCompleted: {
         initialized = true;
         appear();

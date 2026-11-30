@@ -32,10 +32,67 @@ FIXTURES = {'colour': [COLOUR], 'plain': [PLAIN], 'critical': [CRITICAL], 'picke
 
 
 class NotificationRunner(parity.Runner):
-    def set_popups(self, rows):
+    def popup_emit(self, rows):
         self.fixture_rev += 1
         envelope = json.dumps(dict(event='notification-popups', payload=dict(rev=self.fixture_rev, items=rows)))
-        assert self.ev(f"window.__TAURI_INTERNALS__.invoke('plugin:event|emit', {envelope}).then(() => true)") is True
+        return f"window.__TAURI_INTERNALS__.invoke('plugin:event|emit', {envelope})"
+
+    def set_popups(self, rows):
+        assert self.ev(self.popup_emit(rows) + '.then(() => true)') is True
+
+    def trace(self, rows, title, exiting):
+        # Capture the Motion wrapper (not its child's hover/countdown transform).
+        # sample in rAF; DOM styles are not presented-frame timestamps.
+        js = '''new Promise((resolve, reject) => {
+          const selector = '[data-testid=notification-toast]';
+          const frames = [], start = performance.now();
+          const get = () => [...document.querySelectorAll(selector)].find(e => e.querySelector('strong')?.textContent === TITLE);
+          function sample(now) {
+            const card = get();
+            if (card) {
+              const s = getComputedStyle(card.parentElement);
+              const m = new DOMMatrix(s.transform === 'none' ? undefined : s.transform);
+              frames.push([now - start, Number(s.opacity), m.f, m.a]);
+            } else if (EXITING && frames.length) {
+              frames.push([now - start, 0, -8, .97]);
+              resolve(frames);
+              return;
+            }
+            if (!EXITING && frames.length && frames[frames.length - 1][1] === 1) resolve(frames);
+            else if (now - start > 1200) reject('motion did not settle');
+            else requestAnimationFrame(sample);
+          }
+          if (EXITING) sample(start);
+          else requestAnimationFrame(sample);
+          EMIT.catch(reject);
+        })'''.replace('TITLE', json.dumps(title)).replace('EXITING', str(exiting).lower()).replace('EMIT', self.popup_emit(rows))
+        frames = self.ev(js)
+        assert isinstance(frames, list) and len(frames) >= 5, frames
+        return frames
+
+    def state_notice_motion(self, st):
+        # Seed plain before mounting the hover slot (AnimatePresence initial=false).
+        # Add a critical sibling at the end: no layout displacement obscures its
+        # entry/exit transform, and it has no expiry that could race this trace.
+        self.dispatch({'type': 'collapse'})
+        self.set_popups([PLAIN])
+        self.dispatch({'type': 'pointerEnter'})
+        ready = self.ev('''new Promise((resolve, reject) => {
+          const until = performance.now() + 3000;
+          function frame() {
+            const n = document.querySelector('[data-testid=notification-toast]');
+            if (n?.getBoundingClientRect().width > 390 && document.querySelector('.island').dataset.state === 'hover') resolve(true);
+            else if (performance.now() > until) reject('seed card missing');
+            else requestAnimationFrame(frame);
+          }
+          requestAnimationFrame(frame);
+        })''')
+        assert ready is True
+        title = 'Standup in 5 minutes'
+        self.meta['notice_motion'] = {'entry': self.trace([PLAIN, CRITICAL], title, False),
+                                      'exit': self.trace([PLAIN], title, True)}
+        self.set_popups([])
+        self.dispatch({'type': 'pointerLeave'})
 
     def capture_notices(self, st):
         name = st['id']

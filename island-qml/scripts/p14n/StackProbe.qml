@@ -11,6 +11,7 @@ Window {
     property var popups: []
     property real started: 0
     property real motionStarted: 0
+    property real wallStarted: 0
     property int stage: 0
     property int wire: 0
     property var ops: []
@@ -61,15 +62,21 @@ Window {
             if (stack.stackItem === undefined) { win.fail("shared notification stack missing"); return; }
             if (!stack.stackItem) return;
             const rows = win.cards(stack.stackItem);
-            const now = Date.now();
+            // FrameAnimation's monotonic clock is sampled on the same tick as Qt
+            // animations; Date.now() can batch several callback timestamps on a stall.
+            const now = elapsedTime * 1000;
+            const wall = Date.now();
             if (win.started === 0) win.started = now;
             if (now - win.started > 10000) { win.fail("timeout in stage " + win.stage); return; }
             if (win.stage === 0) {
                 win.stage++;
                 win.motionStarted = now;
+                win.wallStarted = wall;
                 win.popups = win.entries;
             } else if (win.stage === 1 && rows.length === 3) {
-                win.log("ENTER", [now - win.motionStarted, rows[0].phase]);
+                const visual = rows[0].children.find(x => x.notificationId === rows[0].uid);
+                win.log("ENTER", [now - win.motionStarted, visual.opacity, visual.y, visual.scale]);
+                win.log("ENTER_WALL", wall - win.wallStarted);
                 if (rows.some(x => x.phase !== 1)) return;
                 if (!win.ops.some(x => x.id === "f" && x.type === "pause" && x.paused)) { win.fail("overflow did not pause"); return; }
                 win.stage++;
@@ -86,10 +93,13 @@ Window {
             } else if (win.stage === 3 && win.ops.some(x => x.id === "m" && x.paused === false)) {
                 win.stage++;
                 win.motionStarted = now;
+                win.wallStarted = wall;
                 win.popups = win.entries.slice(1);
             } else if (win.stage === 4) {
                 const exit = rows.find(r => r.uid === "c");
-                win.log("EXIT", [now - win.motionStarted, exit ? exit.phase : 0]);
+                const visual = exit ? exit.children.find(x => x.notificationId === exit.uid) : null;
+                win.log("EXIT", [now - win.motionStarted, visual ? visual.opacity : 0, visual ? visual.y : -8, visual ? visual.scale : .97]);
+                win.log("EXIT_WALL", wall - win.wallStarted);
                 if (exit || rows.length !== 3 || rows.some(x => x.phase !== 1)) return;
                 if (!win.ops.some(x => x.id === "f" && x.paused === false)) { win.fail("promoted card remained paused"); return; }
                 win.stage++;

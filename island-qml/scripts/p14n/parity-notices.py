@@ -119,7 +119,13 @@ class NotificationRunner(parity.Runner):
             const nodes = [...document.querySelectorAll(SEL)];
             const rects = Object.fromEntries(SELECTORS.map(s => [s, [...document.querySelectorAll(s)].map(e => {
               const r = e.getBoundingClientRect(), c = getComputedStyle(e);
-              return {rect: [r.x, r.y, r.width, r.height], radius: c.borderRadius, color: c.color, background: c.backgroundColor};
+              const textRange = document.createRange();
+              textRange.selectNodeContents(e);
+              const textWidth = e.children.length ? null : textRange.getBoundingClientRect().width;
+              return {rect: [r.x, r.y, r.width, r.height], radius: c.borderRadius, color: c.color,
+                      background: c.backgroundColor, font: [c.fontFamily, c.fontSize, c.fontWeight, c.lineHeight], textWidth,
+                      ...(textWidth === null ? {} : {text: e.textContent, padding: [c.paddingLeft, c.paddingRight],
+                         letterSpacing: c.letterSpacing, fontKerning: c.fontKerning})};
             })]));
             const r = el.getBoundingClientRect(), key = JSON.stringify([r.width,r.height,rects]);
             stable = nodes.length === COUNT && el.dataset.state === MODE && key === previous ? stable + 1 : 0;

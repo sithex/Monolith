@@ -38,6 +38,28 @@ Window {
         return null;
     }
     property real resumeAt: 0
+    TextMetrics {
+        id: fullText
+        font.family: Theme.font_family
+        font.pixelSize: 13
+        text: "+1 more · Open history"
+    }
+    Text {
+        id: nativeLabel
+        visible: false
+        font: fullText.font
+        text: fullText.text
+        renderType: Text.NativeRendering
+    }
+    Text {
+        id: hintedLabel
+        visible: false
+        font.family: Theme.font_family
+        font.pixelSize: 13
+        font.hintingPreference: Font.PreferFullHinting
+        text: fullText.text
+        renderType: Text.NativeRendering
+    }
     QtObject {
         id: data
         property var settings: ({})
@@ -91,6 +113,7 @@ Window {
                 win.stage++;
                 const overflow = stack.stackItem.children.find(x => typeof x.text === "string" && x.text.includes("Open history"));
                 if (!overflow) { win.fail("overflow button missing"); return; }
+                win.log("FONT", {defaultAdvance: fullText.advanceWidth, native: nativeLabel.implicitWidth, hinted: hintedLabel.implicitWidth});
                 const pos = overflow.mapToItem(scene, 0, 0);
                 win.log("READY", {target: [scene.x + stack.x + 175, scene.y + stack.y + rows[1].y + 16],
                                    overflow: [pos.x, pos.y, overflow.width, overflow.height],

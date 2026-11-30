@@ -1,5 +1,6 @@
 pragma ComponentBehavior: Bound
 import QtQuick
+import QtQuick.Controls.Basic as Controls
 import QtQuick.Layouts
 import com.monolith.island 1.0
 
@@ -527,11 +528,47 @@ Item {
                 }
             }
         }
-        AppButton {
+        Controls.Button {
+            id: overflow
             visible: !cards.open && cards.shown.length > cards.limit
-            variant: "quiet" // controls.css:42,45 — transparent until hovered
             anchors.horizontalCenter: parent.horizontalCenter
             text: "+" + (cards.shown.length - cards.limit) + " more · Open history"
+            implicitWidth: overflowLabel.implicitWidth + 26
+            implicitHeight: 25.6
+            padding: 0
+            hoverEnabled: true
+            HoverHandler { cursorShape: Qt.PointingHandCursor }
+            ButtonFeedback { id: feedback; down: overflow.down }
+            background: Rectangle {
+                radius: 6
+                // controls.css:40–48 — inside focus edge, quiet at rest.
+                color: overflow.hovered ? Theme.v_hover : "transparent"
+                scale: feedback.pressScale
+                border.width: overflow.visualFocus ? 2 : 0
+                border.color: Theme.accent
+                Behavior on color {
+                    enabled: !Theme.reduce_motion
+                    ColorAnimation {
+                        duration: Math.round(150 / feedback.speed)
+                        easing.type: Easing.BezierSpline
+                        easing.bezierCurve: [.25, .1, .25, 1, 1, 1]
+                    }
+                }
+            }
+            contentItem: Text {
+                id: overflowLabel
+                text: overflow.text
+                color: Theme.text_secondary
+                font.family: Theme.font_family
+                font.pixelSize: 13
+                // Match the small, pixel-hinted WebKit action label; the default
+                // Qt distance field advances give this label a 4 px wider box.
+                renderType: Text.NativeRendering
+                font.hintingPreference: Font.PreferFullHinting
+                horizontalAlignment: Text.AlignHCenter
+                verticalAlignment: Text.AlignVCenter
+                scale: feedback.pressScale
+            }
             onClicked: cards.notices.selectView("notifications")
         }
     }

@@ -58,6 +58,8 @@ def main():
         x, y, w, h = marker['overflow']
         dw = w - stack_rects['.notification-overflow'][0]['rect'][2]
         print(skin, 'overflow width difference', round(dw, 3), 'px')
+        if abs(dw) > 2:
+            failures.append(f'{skin} overflow width {w} vs Tauri {w-dw}')
         probe = stack.getpixel((round(x)+6, round(y+h/2)))
         off = stack.getpixel((round(x)-6, round(y+h/2)))
         assert isinstance(probe, tuple) and isinstance(off, tuple)

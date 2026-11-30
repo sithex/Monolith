@@ -65,7 +65,7 @@ def probe(args, out, r):
     # qml(1) doesn't register the application fonts that main.rs registers.
     # Use the same converted files from this worktree, and fail if not built.
     font_loader = ''
-    if not args.binary and not args.ping:
+    if not args.binary and not args.ping and args.font == 'openrunde':
         regular = next((ROOT / 'island-qml/target').glob('*/build/monolith-qml-island/*/out/OpenRunde-Regular.ttf'), None)
         assert regular, 'Build island-qml before probing paint (OpenRunde .ttf not found)'
         for weight in ('Regular', 'Medium', 'Semibold', 'Bold'):
@@ -73,7 +73,8 @@ def probe(args, out, r):
             assert font.is_file(), font
             shutil.copy(font, module)
             font_loader += f'property FontLoader font{weight}: FontLoader {{ source: "{font.name}" }}\n'
-    (module / 'Theme.qml').write_text('pragma Singleton\nimport QtQuick\nQtObject {\n' + '\n'.join(f'property color {k}: "{v}"' for k, v in colors.items()) + '\nproperty bool reduce_motion: false\nproperty int animation_speed: 100\nproperty string font_family: "OpenRunde"\nproperty string mono_family: "DejaVu Sans Mono"\n' + font_loader + '}\n')
+    ui_font = 'Noto Sans' if args.font == 'system' else 'OpenRunde'
+    (module / 'Theme.qml').write_text('pragma Singleton\nimport QtQuick\nQtObject {\n' + '\n'.join(f'property color {k}: "{v}"' for k, v in colors.items()) + '\nproperty bool reduce_motion: false\nproperty int animation_speed: 100\n' + f'property string font_family: "{ui_font}"\n' + 'property string mono_family: "DejaVu Sans Mono"\n' + font_loader + '}\n')
     shutil.copy(HERE / 'StubBackend.qml', module / 'Backend.qml')
     scene = 'PingProbe.qml' if args.ping else 'StackProbe.qml' if args.stack else 'Probe.qml'
     shutil.copy(HERE / scene, r)
@@ -289,6 +290,7 @@ def main():
     modes.add_argument('--stack', action='store_true', help='exercise the shared stack, including fake-seat pause and promotion')
     modes.add_argument('--binary', type=Path, help='use the real app, picker and clipboard instead of the component fixture')
     ap.add_argument('--skin', choices=['dark', 'latte'], default='dark')
+    ap.add_argument('--font', choices=['system', 'openrunde'], default='system')
     ap.add_argument('--out', type=Path, required=True)
     args = ap.parse_args()
     out = args.out.resolve()

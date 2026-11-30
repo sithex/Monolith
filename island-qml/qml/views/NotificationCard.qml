@@ -244,6 +244,8 @@ Rectangle {
             verticalAlignment: Text.AlignVCenter
             font.family: Theme.font_family
             font.pixelSize: button.labelSize
+            renderType: Text.NativeRendering
+            font.hintingPreference: Font.PreferFullHinting
             elide: Text.ElideRight
             textFormat: Text.PlainText
         }

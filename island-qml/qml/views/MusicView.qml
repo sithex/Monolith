@@ -3,6 +3,7 @@ import QtQuick
 import QtQuick.Layouts
 import QtQuick.Shapes
 import QtQuick.Effects
+import Qt5Compat.GraphicalEffects as Effects
 import com.monolith.island 1.0
 
 // Now playing: NowPlaying.tsx + media.css + motion-media.css + media-progress.ts.
@@ -295,58 +296,104 @@ Item {
         }
     }
 
-    // .np-backdrop: the artwork blurred and saturated behind the whole page, faded out by a radial mask.
-    Item {
-        id: backdrop
-        visible: root.stage && root.track !== null && !!root.track.artUrl
+    // media.css:49–55 + workshop-apps.css:29. The filter operates on a
+    // quarter-size cover, not on a copy stretched over the entire panel.
+    Loader {
+        active: root.visible && root.stage && !!root.track?.artUrl
         x: -6
         y: -6
         z: -1
         width: root.width + 12
         height: root.height + 12
-        opacity: 0.34
-        Image {
-            id: backdropArt
-            visible: false
-            anchors.fill: parent
-            fillMode: Image.PreserveAspectCrop
-            sourceSize: Qt.size(48, 48)
-            source: root.track && root.track.artUrl ? root.track.artUrl : ""
-            smooth: true
-        }
-        // radial-gradient(ellipse at 30% 35%, #000 25%, transparent 78%), farthest-corner sizing.
-        Canvas {
-            id: backdropMask
-            visible: false
-            width: 256
-            height: 256
-            layer.enabled: true
-            Component.onCompleted: requestPaint()
-            onPaint: {
-                const ctx = getContext("2d");
-                ctx.clearRect(0, 0, width, height);
-                ctx.save();
-                ctx.translate(0.3 * width, 0.35 * height);
-                ctx.scale(0.7 * width * Math.SQRT2, 0.65 * height * Math.SQRT2);
-                const g = ctx.createRadialGradient(0, 0, 0, 0, 0, 1);
-                g.addColorStop(0.25, "rgba(0,0,0,1)");
-                g.addColorStop(0.78, "rgba(0,0,0,0)");
-                ctx.fillStyle = g;
-                ctx.fillRect(-2, -2, 4, 4);
-                ctx.restore();
+        sourceComponent: Item {
+            id: backdrop
+            objectName: "musicBackdrop"
+
+            Item {
+                id: backdropContent
+                anchors.fill: parent
+                visible: false
+                clip: true
+                layer.enabled: true
+                Item {
+                    id: glow
+                    x: -0.7 * width
+                    y: 10 - 0.7 * height
+                    width: backdrop.width / 4
+                    height: Math.min(45, backdrop.height / 4)
+                    scale: 5.4
+                    transformOrigin: Item.TopLeft
+                    Image {
+                        id: backdropArt
+                        visible: false
+                        anchors.fill: parent
+                        fillMode: Image.PreserveAspectCrop
+                        sourceSize: Qt.size(Math.ceil(width), Math.ceil(height))
+                        source: root.track?.artUrl ?? ""
+                    }
+                    Effects.GaussianBlur {
+                        id: blurredArt
+                        anchors.fill: parent
+                        visible: false
+                        source: backdropArt
+                        deviation: 14
+                        radius: 42
+                        samples: 85
+                        transparentBorder: true
+                    }
+                    // Keep the transparent padding around the low-resolution
+                    // Gaussian, including where it bleeds past the source rect.
+                    MultiEffect {
+                        x: -blurredArt.radius
+                        y: x
+                        width: glow.width + 2 * blurredArt.radius
+                        height: glow.height + 2 * blurredArt.radius
+                        source: paddedArt
+                        saturation: 0.6
+                    }
+                    ShaderEffectSource {
+                        id: paddedArt
+                        visible: false
+                        sourceItem: blurredArt
+                        sourceRect: Qt.rect(-blurredArt.radius, -blurredArt.radius,
+                                            glow.width + 2 * blurredArt.radius, glow.height + 2 * blurredArt.radius)
+                        textureSize: Qt.size(Math.ceil(sourceRect.width), Math.ceil(sourceRect.height))
+                        smooth: true
+                    }
+                }
             }
-        }
-        MultiEffect {
-            anchors.fill: parent
-            source: backdropArt
-            blurEnabled: true
-            blurMax: 64
-            blur: 1.0
-            saturation: 0.6
-            maskEnabled: true
-            maskSource: backdropMask
-            maskThresholdMin: 0.5
-            maskSpreadAtMin: 0.2
+            Canvas {
+                id: backdropMask
+                visible: false
+                anchors.fill: parent
+                layer.enabled: true
+                onWidthChanged: requestPaint()
+                onHeightChanged: requestPaint()
+                onPaint: {
+                    const ctx = getContext("2d");
+                    ctx.reset();
+                    ctx.clearRect(0, 0, width, height);
+                    if (width <= 0 || height <= 0)
+                        return;
+                    ctx.beginPath();
+                    ctx.roundedRect(0, 0, width, height, 22, 22);
+                    ctx.clip();
+                    ctx.translate(.30 * width, .35 * height);
+                    // CSS farthest-corner ellipse.
+                    ctx.scale(.70 * width * Math.SQRT2, .65 * height * Math.SQRT2);
+                    const gradient = ctx.createRadialGradient(0, 0, 0, 0, 0, 1);
+                    gradient.addColorStop(.25, "black");
+                    gradient.addColorStop(.78, "transparent");
+                    ctx.fillStyle = gradient;
+                    ctx.fillRect(-2, -2, 4, 4);
+                }
+            }
+            Effects.OpacityMask {
+                anchors.fill: parent
+                source: backdropContent
+                maskSource: backdropMask
+                opacity: .34
+            }
         }
     }
 
@@ -966,44 +1013,93 @@ Item {
         readonly property bool ready: root.lyricsEnabled && (root.lyr.status === "synced" || !!root.lyr.plain)
         readonly property real fontPx: Math.max(19, Math.min(28, 3.3 * root.pane / 100))
 
-        // A Timer dies with the stage: a Qt.callLater closure could run after the stage was torn down (TypeError "scrollToActive is not a function").
-        property bool followAnimate: false
-        function queueFollow(animate) {
-            followAnimate = animate;
-            followTimer.restart();
+        // JSON snapshots can include a new array on every active-index tick.
+        // Keep the delegates for identical lyrics, as React's keyed <li>s do.
+        property var lineModel: []
+        property string lineKey: ""
+        function updateLines() {
+            const next = synced ? root.lyr.lines ?? [] : [];
+            const key = JSON.stringify(next);
+            if (key !== lineKey) {
+                lineKey = key;
+                lineModel = next;
+            }
+        }
+        onSyncedChanged: updateLines()
+        Component.onCompleted: updateLines()
+
+        // Coalesce follow with Column's deferred layout. Don't run the timer
+        // or the follow animation for a retained, invisible page.
+        property real scrollTarget: 0
+        function queueFollow() {
+            if (visible && synced)
+                followTimer.restart();
+        }
+        onVisibleChanged: {
+            if (visible) {
+                queueFollow();
+            } else {
+                followTimer.stop();
+                scrollAnim.stop();
+                contentFade.stop();
+                content.opacity = 1;
+            }
+        }
+        function holdFollow() {
+            scrollAnim.stop();
+            userUntil = Date.now() + 3500;
         }
         Timer {
             id: followTimer
             interval: 0
-            onTriggered: lyricsStage.scrollToActive(lyricsStage.followAnimate)
+            onTriggered: lyricsStage.scrollToActive()
         }
-        function scrollToActive(animate) {
+        function scrollToActive() {
             const idx = root.lyr.activeIndex;
-            if (idx === null || idx === undefined || Date.now() < userUntil || lines.count === 0)
+            if (!visible || !synced || idx == null || Date.now() < userUntil)
                 return;
+            lines.forceLayout();
             const li = linesRepeater.itemAt(idx);
             if (!li)
                 return;
             const maxY = Math.max(0, scroller.contentHeight - scroller.height);
-            const target = Math.max(0, Math.min(maxY, scroller.topPad + li.y - scroller.height * 0.3));
+            const target = Math.round(Math.max(0, Math.min(maxY, scroller.topPad + li.y - scroller.height * .3)));
+            if (scrollAnim.running && target === scrollTarget && !Theme.reduce_motion)
+                return;
+            const retarget = scrollAnim.running;
             scrollAnim.stop();
-            if (!animate || Theme.reduce_motion) {
+            scrollTarget = target;
+            const distance = Math.abs(target - scroller.contentY);
+            if (Theme.reduce_motion || distance < 1) {
                 scroller.contentY = target;
                 return;
             }
+            // NowPlaying.tsx:124 invokes WebKitGTK scrollTo(smooth), not a
+            // Motion spring. ScrollAnimationSmooth.cpp (2.54.3): 1000 px/s
+            // capped at 200 ms, CSS ease-in-out (ease-out on retarget).
+            scrollAnim.duration = Math.min(200, Math.round(distance));
+            scrollAnim.easing.bezierCurve = retarget ? [0, 0, .58, 1, 1, 1] : [.42, 0, .58, 1, 1, 1];
+            scrollAnim.from = scroller.contentY;
             scrollAnim.to = target;
             scrollAnim.start();
         }
         Connections {
             target: root
             function onLyrChanged() {
-                lyricsStage.queueFollow(true);
+                lyricsStage.updateLines();
+                lyricsStage.queueFollow();
             }
         }
-        onHeightChanged: queueFollow(false)
+        Connections {
+            target: Theme
+            function onReduce_motionChanged() { lyricsStage.queueFollow(); }
+        }
+        onHeightChanged: queueFollow()
+        onWidthChanged: queueFollow()
 
         onContentKeyChanged: {
-            if (ready && !Theme.reduce_motion)
+            contentFade.stop();
+            if (visible && ready)
                 contentFade.restart();
             else
                 content.opacity = 1;
@@ -1040,22 +1136,22 @@ Item {
             readonly property real botPad: 0.55 * width
             contentWidth: width
             contentHeight: topPad + content.implicitHeight + botPad
-            layer.enabled: true
-            layer.effect: MultiEffect {
-                maskEnabled: true
-                maskSource: scrollMask
+            layer.enabled: lyricsStage.visible
+            layer.effect: Effects.OpacityMask { maskSource: scrollMask }
+            onMovementStarted: lyricsStage.holdFollow()
+            onContentHeightChanged: lyricsStage.queueFollow()
+            PointHandler {
+                onActiveChanged: if (active) lyricsStage.holdFollow()
             }
-            onMovementStarted: {
-                scrollAnim.stop();
-                lyricsStage.userUntil = Date.now() + 3500;
+            WheelHandler {
+                blocking: false
+                onWheel: lyricsStage.holdFollow()
             }
-            onContentHeightChanged: lyricsStage.queueFollow(false)
             NumberAnimation {
                 id: scrollAnim
                 target: scroller
                 property: "contentY"
-                duration: 420 / root.sp
-                easing.type: Easing.OutCubic
+                easing.type: Easing.BezierSpline
             }
 
             Item {
@@ -1072,7 +1168,7 @@ Item {
                     running: false
                     from: 0
                     to: 1
-                    duration: 280 / root.sp
+                    duration: (Theme.reduce_motion ? 120 : 280) / root.sp
                     easing.type: Easing.BezierSpline
                     easing.bezierCurve: root.easeOut
                 }
@@ -1108,13 +1204,12 @@ Item {
                 // .am-lyrics: big bold lines, the current one bright, the rest dimmed and softly blurred by distance
                 Column {
                     id: lines
-                    property int count: root.lyr.lines ? root.lyr.lines.length : 0
-                    visible: root.lyricsEnabled && root.lyr.status === "synced"
+                    visible: lyricsStage.synced
                     width: parent.width
                     spacing: 0
                     Repeater {
                         id: linesRepeater
-                        model: lines.visible ? root.lyr.lines : []
+                        model: lyricsStage.lineModel
                         delegate: Item {
                             id: li
                             required property var modelData
@@ -1127,66 +1222,121 @@ Item {
                             readonly property bool seekable: root.track !== null && root.track.canControl && root.track.canSeek
                             width: lines.width
                             height: btn.height
-                            scale: current ? 1 : 0.965
+                            readonly property bool onScreen: lyricsStage.visible && scroller.topPad + y + height + 8 >= scroller.contentY
+                                && scroller.topPad + y - 8 < scroller.contentY + scroller.height
+                            scale: current || Theme.reduce_motion ? 1 : 0.965
                             transformOrigin: Item.Left
                             Behavior on scale {
-                                enabled: !Theme.reduce_motion
-                                NumberAnimation { duration: 700 / root.sp; easing.type: Easing.BezierSpline; easing.bezierCurve: [0.2, 0.9, 0.25, 1, 1, 1] }
+                                enabled: li.onScreen && !Theme.reduce_motion
+                                NumberAnimation { duration: 700; easing.type: Easing.BezierSpline; easing.bezierCurve: [0.2, 0.9, 0.25, 1, 1, 1] }
                             }
-                            // distance blur: blur(d * .5px), transitioned over .55 s, only drawn while non-zero (hover clears blur).
+                            // CSS filter blur() specifies Gaussian sigma in CSS px.
+                            // Only visible text rows need a texture/filter; only near
+                            // rows interpolate their filter (media.css:71–76).
                             property real blurPx: Theme.reduce_motion || current || btn.hot ? 0 : dist * 0.5
                             Behavior on blurPx {
-                                enabled: !Theme.reduce_motion
-                                NumberAnimation { duration: 550 / root.sp; easing.type: Easing.InOutQuad }
-                            }
-                            layer.enabled: blurPx > 0.02
-                            layer.effect: MultiEffect {
-                                blurEnabled: true
-                                blurMax: 16
-                                blur: Math.min(1, li.blurPx * 1.5 / 16)
+                                enabled: li.onScreen && li.delta >= 0 && li.delta <= 4 && !Theme.reduce_motion
+                                NumberAnimation { duration: 550; easing.type: Easing.BezierSpline; easing.bezierCurve: [.25, .1, .25, 1, 1, 1] }
                             }
                             Item {
                                 id: btn
                                 width: parent.width
-                                height: lineText.implicitHeight + 14
+                                height: Math.max(1, lineText.lineCount) * lineText.lineHeight + 14
                                 scale: lineMouse.pressed && li.seekable && !Theme.reduce_motion ? 0.97 : 1
                                 transformOrigin: Item.Left
                                 Behavior on scale {
-                                    enabled: !Theme.reduce_motion
+                                    enabled: li.onScreen && !Theme.reduce_motion
                                     NumberAnimation { duration: 120 / root.sp; easing.type: Easing.BezierSpline; easing.bezierCurve: root.easeOut }
                                 }
                                 readonly property bool hot: lineMouse.containsMouse && li.seekable
                                 opacity: li.current ? 1 : (hot ? 0.62 : 0.3)
                                 Behavior on opacity {
-                                    NumberAnimation { duration: (Theme.reduce_motion ? 120 : 550) / root.sp; easing.type: Easing.InOutQuad }
+                                    enabled: li.onScreen
+                                    NumberAnimation {
+                                        duration: Theme.reduce_motion ? 120 / root.sp : 550
+                                        easing.type: Easing.BezierSpline
+                                        easing.bezierCurve: Theme.reduce_motion ? root.easeOut : [.25, .1, .25, 1, 1, 1]
+                                    }
+                                }
+                                // CSS blur() is sigma, not a fraction of an effect's
+                                // maximum radius. Compile once; interpolate only uniforms.
+                                // Allow a six-pixel kernel on each side of the button,
+                                // including around its hover fill; never filter the stage.
+                                Item {
+                                    id: paddedInk
+                                    objectName: "lyricInk"
+                                    x: -6; y: -6
+                                    width: Math.ceil(btn.width) + 12
+                                    height: Math.ceil(btn.height) + 12
+                                    layer.enabled: li.onScreen && !Theme.reduce_motion && li.blurPx > 0.15
+                                    layer.smooth: true
+                                    layer.effect: ShaderEffect {
+                                        id: horizontalBlur
+                                        property var source
+                                        readonly property url shader: Qt.resolvedUrl("lyric-gaussian.frag.qsb")
+                                        readonly property vector2d stepPx: Qt.vector2d(1 / width, 0)
+                                        readonly property var kernel: {
+                                            const w = [1];
+                                            const inv = -0.5 / Math.max(.01, li.blurPx * li.blurPx);
+                                            let sum = 1;
+                                            for (let n = 1; n <= 6; ++n) {
+                                                w[n] = Math.exp(n * n * inv);
+                                                sum += 2 * w[n];
+                                            }
+                                            return w.map(weight => weight / sum);
+                                        }
+                                        readonly property vector4d weights: Qt.vector4d(kernel[0], kernel[1] + kernel[2],
+                                            kernel[3] + kernel[4], kernel[5] + kernel[6])
+                                        readonly property vector3d offsets: Qt.vector3d(1 + kernel[2] / Math.max(weights.y, 1e-30),
+                                            3 + kernel[4] / Math.max(weights.z, 1e-30), 5 + kernel[6] / Math.max(weights.w, 1e-30))
+                                        fragmentShader: shader
+                                        layer.enabled: true
+                                        layer.smooth: true
+                                        layer.effect: ShaderEffect {
+                                            property var source
+                                            readonly property vector2d stepPx: Qt.vector2d(0, 1 / height)
+                                            readonly property vector4d weights: horizontalBlur.weights
+                                            readonly property vector3d offsets: horizontalBlur.offsets
+                                            fragmentShader: horizontalBlur.shader
+                                        }
+                                    }
                                 }
                                 Rectangle {
-                                    anchors.fill: parent
+                                    parent: paddedInk
+                                    x: 6; y: 6
+                                    width: btn.width
+                                    height: btn.height
                                     radius: 12
-                                    color: btn.hot ? (Theme.is_light ? Qt.alpha(Theme.text, 0.07) : Qt.rgba(1, 1, 1, 0.07)) : "transparent"
+                                    color: btn.hot ? Qt.rgba(1, 1, 1, 0.07) : "transparent"
+                                    Behavior on color {
+                                        enabled: li.onScreen && !Theme.reduce_motion
+                                        ColorAnimation { duration: 200 / root.sp; easing.type: Easing.BezierSpline; easing.bezierCurve: root.easeOut }
+                                    }
                                 }
                                 Text {
                                     id: lineText
+                                    parent: paddedInk
                                     visible: !li.gap
-                                    x: 12
-                                    y: 7
-                                    width: parent.width - 24
+                                    x: 18
+                                    y: 13
+                                    width: btn.width - 24
                                     text: li.modelData.text
                                     color: Theme.text
                                     font.family: Theme.font_family
                                     font.pixelSize: lyricsStage.fontPx
                                     font.weight: 750
                                     font.letterSpacing: -0.012 * lyricsStage.fontPx
-                                    lineHeightMode: Text.ProportionalHeight
-                                    lineHeight: 1.24
+                                    lineHeightMode: Text.FixedHeight
+                                    lineHeight: lyricsStage.fontPx * 1.24
                                     wrapMode: Text.WrapAtWordBoundaryOrAnywhere
                                 }
                                 // .am-dots: an instrumental break breathes as three dots while it is the current line
                                 Row {
                                     id: dots
+                                    parent: paddedInk
                                     visible: li.gap
-                                    x: 12
-                                    y: 7 + 0.3 * lyricsStage.fontPx
+                                    x: 18
+                                    y: 13 + 0.3 * lyricsStage.fontPx
                                     spacing: 8
                                     Repeater {
                                         model: 3
@@ -1197,22 +1347,28 @@ Item {
                                             height: width
                                             radius: width / 2
                                             color: Theme.text
-                                            readonly property bool live: li.current && root.track !== null && root.track.playing && !Theme.reduce_motion
+                                            readonly property bool live: li.onScreen && li.gap && li.current && root.track !== null && root.track.playing && !Theme.reduce_motion
                                             property real k: 0
-                                            opacity: live ? 0.35 + 0.65 * k : 0.55
-                                            scale: live ? 0.82 + 0.3 * k : 1
+                                            property bool breathing: false
+                                            opacity: live && breathing ? 0.35 + 0.65 * k : 0.55
+                                            scale: live && breathing ? 0.82 + 0.3 * k : 1
+                                            onLiveChanged: {
+                                                breathing = false;
+                                                k = 0;
+                                            }
                                             SequentialAnimation {
                                                 running: dot.live
-                                                loops: Animation.Infinite
                                                 PauseAnimation { duration: dot.index * 250 }
-                                                NumberAnimation { target: dot; property: "k"; from: 0; to: 1; duration: 750; easing.type: Easing.InOutSine }
-                                                NumberAnimation { target: dot; property: "k"; from: 1; to: 0; duration: 750; easing.type: Easing.InOutSine }
+                                                PropertyAction { target: dot; property: "breathing"; value: true }
+                                                SequentialAnimation {
+                                                    loops: Animation.Infinite
+                                                    NumberAnimation { target: dot; property: "k"; from: 0; to: 1; duration: 750; easing.type: Easing.BezierSpline; easing.bezierCurve: [.42, 0, .58, 1, 1, 1] }
+                                                    NumberAnimation { target: dot; property: "k"; from: 1; to: 0; duration: 750; easing.type: Easing.BezierSpline; easing.bezierCurve: [.42, 0, .58, 1, 1, 1] }
+                                                }
                                             }
                                         }
                                     }
-                                    // the empty line keeps the text line's height
                                 }
-                                Component.onCompleted: if (li.gap) height = lyricsStage.fontPx * 1.24 + 14
                                 MouseArea {
                                     id: lineMouse
                                     anchors.fill: parent

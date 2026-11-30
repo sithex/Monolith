@@ -13,7 +13,10 @@ Item {
         ? Object.assign({}, n, {hidden: true, body: null, iconPng: null, actions: []}) : n)
     readonly property bool redact: !!viewData.settings.redactBodies
     readonly property bool dnd: !!viewData.settings.dnd
-    property string unavailable: ""
+    readonly property string unavailable: {
+        const status = viewData.notificationService;
+        return status && !status.available && status.detail !== "starting" ? status.detail : "";
+    }
     readonly property var groups: groupNotifications(items)
     property real nowMs: Date.now()
 
@@ -143,7 +146,8 @@ Item {
                         anchors.fill: parent
                         hoverEnabled: true
                         cursorShape: Qt.PointingHandCursor
-                        onClicked: root.viewData.call("island_dispatch", { intent: { type: "selectView", view: "settings" } })
+                        Accessible.name: "Notification settings"
+                        onClicked: root.viewData.openNotificationSettings()
                     }
                 }
                 Pill {

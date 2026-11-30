@@ -417,9 +417,31 @@ Item {
                 viewData: root.viewData
             }
 
+            Connections {
+                target: root.viewData
+                function onOpenNotificationSettings() {
+                    settingsSlot.notificationJumpPending = true;
+                    Shell.select_view("settings");
+                    Qt.callLater(settingsSlot.applyNotificationJump);
+                }
+            }
+
             ViewSlot {
                 id: settingsSlot
                 viewName: "settings"
+                property bool notificationJumpPending: false
+                function applyNotificationJump() {
+                    const page = item as SettingsView;
+                    if (!notificationJumpPending || !visible || !page)
+                        return;
+                    notificationJumpPending = false;
+                    page.jumpToSetting("notificationsEnabled");
+                }
+                onVisibleChanged: Qt.callLater(applyNotificationJump)
+                Connections {
+                    target: settingsSlot
+                    function onLoaded() { settingsSlot.applyNotificationJump(); }
+                }
                 sourceComponent: Component {
                     SettingsView {
                         active: Shell.view === "settings" && Shell.mode !== "still"

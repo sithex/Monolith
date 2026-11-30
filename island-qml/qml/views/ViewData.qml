@@ -45,6 +45,16 @@ Item {
         });
     }
     property var notifications: []
+    property var notificationService: null
+    signal openNotificationSettings
+
+    function acceptNotificationService(status) {
+        if (!status || status.service !== "notifications" || typeof status.rev !== "number")
+            return;
+        if (notificationService && ((status.rev - notificationService.rev) | 0) < 0)
+            return;
+        notificationService = status;
+    }
     property var timer: null
     property var scratchpad: null
     property var clipboardStatus: null
@@ -134,6 +144,9 @@ Item {
             break;
         case "notification-popups":
             acceptPopups(p);
+            break;
+        case "service-status":
+            acceptNotificationService(p);
             break;
         case "notification-snapshot":
             notifications = p.items || [];
@@ -228,6 +241,7 @@ Item {
             if (snap.state && snap.state.rev !== undefined)
                 stateRev = snap.state.rev;
             notifications = snap.notifications || [];
+            acceptNotificationService(snap.capabilities?.notificationsStatus);
             if (snap.settings)
                 settings = snap.settings;
             if (snap.state && snap.state.dnd !== undefined)

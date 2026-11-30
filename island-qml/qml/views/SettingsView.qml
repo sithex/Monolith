@@ -459,6 +459,10 @@ Item {
                             font.family: Theme.font_family
                             font.pixelSize: 13
                             font.weight: Font.Normal
+                            // Keep WebKit-like small-font rasterization at fractional
+                            // row offsets without rounding the layout or changing ink.
+                            renderType: Text.NativeRendering
+                            font.hintingPreference: Font.PreferFullHinting
                             lineHeightMode: Text.FixedHeight
                             lineHeight: 19.5
                             width: rowLabel.width

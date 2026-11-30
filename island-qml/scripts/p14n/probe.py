@@ -80,11 +80,13 @@ def probe(args, out, r):
     (module / 'Theme.qml').write_text('pragma Singleton\nimport QtQuick\nQtObject {\n' + '\n'.join(f'property color {k}: "{v}"' for k, v in colors.items()) + '\nproperty bool reduce_motion: false\nproperty int animation_speed: 100\n' + f'property string font_family: "{ui_font}"\n' + 'property string mono_family: "DejaVu Sans Mono"\n' + font_loader + '}\n')
     shutil.copy(HERE / 'StubBackend.qml', module / 'Backend.qml')
     scene = ('PingProbe.qml' if args.ping else 'TopicsProbe.qml' if args.topics else
-             'StackProbe.qml' if args.stack else 'StatesProbe.qml' if args.states else 'Probe.qml')
+             'StackProbe.qml' if args.stack else 'StatesProbe.qml' if args.states or args.approvals else 'Probe.qml')
     shutil.copy(HERE / scene, r)
-    if args.states:
-        from fixture_data import POPUPS
-        (r / 'Fixtures.js').write_text('.pragma library\nvar popups = ' + json.dumps(POPUPS) + ';\n')
+    if args.states or args.approvals:
+        from fixture_data import APPROVALS, POPUPS
+        fixtures = ('var approvals = ' + json.dumps(APPROVALS if args.approvals else {}) + ';\n'
+                    'var popups = ' + json.dumps(POPUPS) + ';\n')
+        (r / 'Fixtures.js').write_text('.pragma library\n' + fixtures)
     # Preserve the real relative imports (NotificationCard/ViewData and IslandIcon).
     (r / 'views').mkdir()
     (r / 'notices').mkdir()
@@ -109,7 +111,7 @@ def probe(args, out, r):
                 source(icon_file)
         theme = module / 'Theme.qml'
         theme.write_text(theme.read_text().removesuffix('}\n') + 'function glyph_paths_json(name, active) { return "[]" }\n}\n')
-    if args.stack or args.states:
+    if args.stack or args.states or args.approvals:
         with (module / 'qmldir').open('a') as f:
             f.write('singleton Shell 1.0 Shell.qml\n')
         (module / 'Shell.qml').write_text('pragma Singleton\nimport QtQuick\nQtObject { function report_hover_size(w, h) {} }\n')
@@ -166,7 +168,7 @@ def probe(args, out, r):
             assert stream(a, r'P14N_TOPICS (PASS|FAIL)', 12) == 'PASS'
             assert a.wait(timeout=5) == 0
             return
-        if args.states:
+        if args.states or args.approvals:
             stream(a, r'P14N_STATES PASS', 20)
             assert a.wait(timeout=5) == 0
             return
@@ -428,6 +430,7 @@ def main():
     modes.add_argument('--stack', action='store_true', help='exercise the shared stack, including fake-seat pause and promotion')
     modes.add_argument('--topics', action='store_true', help='exercise out-of-order approval snapshots')
     modes.add_argument('--states', action='store_true', help='capture settled standalone card variants')
+    modes.add_argument('--approvals', action='store_true', help='capture approval, clarify and read-only notices')
     modes.add_argument('--binary', type=Path, help='use the real app, picker and clipboard instead of the component fixture')
     ap.add_argument('--skin', choices=['dark', 'latte'], default='dark')
     ap.add_argument('--font', choices=['system', 'openrunde'], default='system')

@@ -13,7 +13,7 @@ parity = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(parity)
 
 
-from fixture_data import CRITICAL, PLAIN, POPUPS as FIXTURES
+from fixture_data import APPROVALS, CRITICAL, PLAIN, POPUPS as FIXTURES
 
 COPY_STATES = ('copied_hex', 'copied_rgb', 'copy_error')
 
@@ -114,10 +114,16 @@ class NotificationRunner(parity.Runner):
         })'''.replace('INDEX', str(index)).replace('WANT', json.dumps(want)).replace('FAIL', json.dumps(fail))
         assert self.ev(js) is True, name
 
+    def set_approval(self, approval):
+        self.fixture_rev += 1
+        envelope = json.dumps(dict(event='approval-changed', payload=dict(approval, rev=self.fixture_rev)))
+        assert self.ev(f"window.__TAURI_INTERNALS__.invoke('plugin:event|emit', {envelope}).then(() => true)") is True
+
     def capture_notices(self, st):
         name = st['id']
         copy_state = name in COPY_STATES
-        rows = FIXTURES['colour' if copy_state else name]
+        approval = APPROVALS.get(name)
+        rows = [] if approval else FIXTURES['colour' if copy_state else name]
         if copy_state:
             # Force a fresh card for each click, independent of prior exit animations.
             rows = [dict(row, notification=dict(row['notification'], id=name)) for row in rows]
@@ -127,6 +133,8 @@ class NotificationRunner(parity.Runner):
         else:
             self.dispatch({'type': 'collapse'})
             self.set_popups(rows)
+            if approval:
+                self.set_approval(approval)
             self.dispatch({'type': 'pointerEnter'})
         if name == 'banner':
             self.set_popups(rows)
@@ -136,6 +144,10 @@ class NotificationRunner(parity.Runner):
         # Wait on React + Motion's actual committed geometry; only then capture the X11 drawable.
         sel = selectors[1 if name == 'banner' else 0]
         count = 1 if name == 'banner' else min(3, len(rows))
+        armed = approval and approval.get('prompt') and approval['prompt']['answerable']
+        if approval:
+            sel, count = '.approval-notice', 1
+            selectors = (sel, '.approval-head', '.approval-text', '.approval-actions', '.approval-choice', '.approval-open')
         js = '''new Promise((resolve, reject) => {
           let stable = 0, previous = '', deadline = performance.now() + 5000;
           function frame() {
@@ -152,14 +164,15 @@ class NotificationRunner(parity.Runner):
                          letterSpacing: c.letterSpacing, fontKerning: c.fontKerning})};
             })]));
             const r = el.getBoundingClientRect(), key = JSON.stringify([r.width,r.height,rects]);
-            stable = nodes.length === COUNT && el.dataset.state === MODE && key === previous ? stable + 1 : 0;
+            const ready = !ARMED || !!document.querySelector('.approval-actions[data-armed=true]');
+            stable = ready && nodes.length === COUNT && el.dataset.state === MODE && key === previous ? stable + 1 : 0;
             previous = key;
             if (stable >= 4) resolve(rects);
             else if (performance.now() > deadline) reject('notification rects never settled');
             else requestAnimationFrame(frame);
           }
           requestAnimationFrame(frame);
-        })'''.replace('SELECTORS', json.dumps(selectors)).replace('SEL', json.dumps(sel)).replace('COUNT', str(count)).replace('MODE', json.dumps('large' if name == 'banner' else 'hover'))
+        })'''.replace('SELECTORS', json.dumps(selectors)).replace('SEL', json.dumps(sel)).replace('COUNT', str(count)).replace('ARMED', json.dumps(bool(armed))).replace('MODE', json.dumps('large' if name == 'banner' else 'hover'))
         rects = self.ev(js)
         if copy_state:
             self.copy_result(name)
@@ -184,6 +197,8 @@ class NotificationRunner(parity.Runner):
         else:
             self.record(name, frame, True, self.island_rect(), rects=rects, dom_origin=list(self.origin))
         self.set_popups([])
+        if approval:
+            self.set_approval(dict(waitingUnknown=False, prompt=None))
         if name != 'banner':
             self.dispatch({'type': 'pointerLeave'})
 
@@ -191,7 +206,7 @@ class NotificationRunner(parity.Runner):
         return {}
 
 
-for name in (*FIXTURES, *COPY_STATES):
+for name in (*FIXTURES, *COPY_STATES, *APPROVALS):
     setattr(NotificationRunner, 'state_' + name, NotificationRunner.capture_notices)
 parity.Runner = NotificationRunner
 

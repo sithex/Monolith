@@ -12,7 +12,8 @@ Window {
     id: win
     visibility: Window.FullScreen
     color: Theme.backdrop
-    readonly property var cases: ["colour", "plain", "critical", "picker_failure", "banner"]
+    readonly property var cases: Object.keys(Fixtures.approvals).length ? Object.keys(Fixtures.approvals)
+        : ["colour", "plain", "critical", "picker_failure", "banner"]
     property int index: 0
     property bool grabbing: false
     property real stableSince: 0
@@ -24,12 +25,13 @@ Window {
         id: data
         readonly property var settings: ({})
         readonly property var shownPopups: Fixtures.popups[win.stateName] || []
+        readonly property var approval: Fixtures.approvals[win.stateName] || null
         function changePopup(op, done) { if (done) done(true, null); }
     }
     Rectangle {
         id: scene
         width: win.stateName === "banner" ? 558 : 420
-        height: stack.y + stack.height + 12
+        height: stack.y + stack.height + (data.approval ? 14 : 12)
         x: (parent.width - width) / 2; y: 36
         radius: 22
         color: Theme.background
@@ -39,15 +41,28 @@ Window {
             open: win.stateName === "banner"
             viewData: data
             notices: notice
-            width: scene.width - 20
-            x: 10; y: 42
+            width: scene.width - (data.approval ? 30 : 20)
+            x: data.approval ? 15 : 10; y: 42
         }
     }
     FrameAnimation {
         running: win.index < win.cases.length
         onTriggered: {
             if (elapsedTime > 15) { win.emit("FAIL", win.stateName); Qt.exit(1); return; }
-            if (win.grabbing || !stack.stackItem) return;
+            if (win.grabbing) return;
+            if (data.approval) {
+                if (!stack.presentingApproval || (stack.prompt?.answerable && !stack.armed)) return;
+                const rect = [stack.x, stack.y, stack.width, stack.height + 2];
+                const tag = JSON.stringify([win.stateName, rect, stack.armed]);
+                if (win.lastRect !== tag) {
+                    win.lastRect = tag;
+                    win.stableSince = currentFrame;
+                } else if (rect[3] > 2 && currentFrame - win.stableSince >= 4) {
+                    win.capture(rect);
+                }
+                return;
+            }
+            if (!stack.stackItem) return;
             const rows = stack.stackItem.children.filter(r => typeof r.uid === "string");
             if (rows.length !== 1 || rows[0].phase !== 1 || rows[0].departing || rows[0].uid !== data.shownPopups[0].notification.id)
                 return;
@@ -85,18 +100,21 @@ Window {
                     return;
                 }
             }
-            win.grabbing = true;
-            const state = win.stateName;
-            scene.grabToImage(r => {
-                if (!r.saveToFile(state + ".png")) { win.emit("FAIL", state); Qt.exit(1); return; }
-                win.emit("CAPTURE", {state, rect});
-                win.index++;
-                win.grabbing = false;
-                if (win.index === win.cases.length) {
-                    win.emit("PASS", win.cases);
-                    Qt.exit(0);
-                }
-            });
+            win.capture(rect);
         }
+    }
+    function capture(rect) {
+        grabbing = true;
+        const state = stateName;
+        scene.grabToImage(r => {
+            if (!r.saveToFile(state + ".png")) { win.emit("FAIL", state); Qt.exit(1); return; }
+            win.emit("CAPTURE", {state, rect});
+            win.index++;
+            win.grabbing = false;
+            if (win.index === win.cases.length) {
+                win.emit("PASS", win.cases);
+                Qt.exit(0);
+            }
+        });
     }
 }

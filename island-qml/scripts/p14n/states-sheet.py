@@ -23,22 +23,28 @@ def card_crop(path, rect, origin):
 def main():
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument('scratch', type=Path)
-    scratch = ap.parse_args().scratch
+    ap.add_argument('--approvals', action='store_true')
+    args = ap.parse_args()
+    scratch = args.scratch
+    from fixture_data import APPROVALS
+    states = tuple(APPROVALS) if args.approvals else STATES
+    prefix = 'approval' if args.approvals else 'states'
     sheet = Image.new('RGB', (1136, 1300), '#272932')
     draw = ImageDraw.Draw(sheet)
     failures = []
     y = 8
     for skin, bg in [('dark', '#000000'), ('latte', '#d6d7dc')]:
-        ref = scratch / f'p14n-states-ref-{skin}'
-        qt = scratch / f'p14n-states-qt-{skin}'
+        ref = scratch / f'p14n-{prefix}-ref-{skin}'
+        qt = scratch / f'p14n-{prefix}-qt-{skin}'
         meta = json.loads((ref / 'meta.json').read_text())
         marks = [json.loads(m) for m in re.findall(r'P14N_STATES CAPTURE (.+)', qt.with_suffix('.log').read_text())]
-        assert [r['state'] for r in marks] == list(STATES), marks
-        for name, qt_mark in zip(STATES, marks):
+        assert [r['state'] for r in marks] == list(states), marks
+        for name, qt_mark in zip(states, marks):
             m = meta[name]
             assert 'error' not in m and m['settled'], (skin, name, m)
             kind = 'banner' if name == 'banner' else 'toast'
-            [dom] = m['rects'][f'[data-testid=notification-{kind}]']
+            selector = '.approval-notice' if args.approvals else f'[data-testid=notification-{kind}]'
+            [dom] = m['rects'][selector]
             q, t = qt_mark['rect'], dom['rect']
             print(f'{skin:5} {name:14} Tauri {t[2]} x {t[3]}   QML {q[2]} x {q[3]}')
             if max(abs(a-b) for a, b in zip(t[2:], q[2:])) > 2:
@@ -52,7 +58,7 @@ def main():
                 sheet.paste(backing.convert('RGB'), (x, y + 17))
             y += max(im.height for im in crops) + 24
     assert y <= sheet.height, y
-    sheet.crop((0, 0, sheet.width, y)).save(scratch / 'p14n-states-contact.png')
+    sheet.crop((0, 0, sheet.width, y)).save(scratch / f'p14n-{prefix}-contact.png')
     if failures:
         raise SystemExit(f'card sizes differ by more than 2 px: {failures}')
     print('P14N_STATES_GEOMETRY=PASS')

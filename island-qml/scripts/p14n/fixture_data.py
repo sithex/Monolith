@@ -17,3 +17,20 @@ CRITICAL = popup(note('s', 'Calendar', 'Standup in 5 minutes', None, urgency='cr
 FAILURE = popup(note('f', 'Colour picker', "Couldn't pick a colour", 'Fixture picker failure', source='alert', urgency='low'), 4000)
 POPUPS = {'colour': [COLOUR], 'plain': [PLAIN], 'critical': [CRITICAL], 'picker_failure': [FAILURE],
           'stack': [COLOUR, PLAIN, CRITICAL, FAILURE], 'banner': [PLAIN, CRITICAL]}
+
+
+def prompt(name, kind, text, choices, **fields):
+    return dict(id=name, kind=kind, text=text, textTruncated=False, description='', answerable=True,
+                answered=False, note=None, more=0, choices=[dict(id=k, label=v, style=s) for k,v,s in choices]) | fields
+
+
+APPROVALS = {
+    'approval_waiting': dict(waitingUnknown=True, prompt=None),
+    'approval_prompt': dict(waitingUnknown=False, prompt=prompt('copy-fixture', 'approval', 'printf "fixture only"',
+                            [('once', 'Once', 'once'), ('session', 'Session', 'session'),
+                             ('always', 'Always', 'always'), ('deny', 'Deny', 'deny')], more=2)),
+    'approval_clarify': dict(waitingUnknown=False, prompt=prompt('clarify-fixture', 'clarify', 'Which colour?',
+                             [('1', 'Green', 'choice'), ('2', 'Blue', 'choice')])),
+    'approval_readonly': dict(waitingUnknown=False, prompt=prompt('readonly-fixture', 'approval', 'Read-only fixture', [],
+                              answerable=False, note='Open the terminal to answer this')),
+}

@@ -73,7 +73,11 @@ Window {
                 if (rows.some(x => x.phase !== 1)) return;
                 if (!win.ops.some(x => x.id === "f" && x.type === "pause" && x.paused)) { win.fail("overflow did not pause"); return; }
                 win.stage++;
+                const overflow = stack.stackItem.children.find(x => typeof x.text === "string" && x.text.includes("Open history"));
+                if (!overflow) { win.fail("overflow button missing"); return; }
+                const pos = overflow.mapToItem(scene, 0, 0);
                 win.log("READY", {target: [scene.x + stack.x + 175, scene.y + stack.y + rows[1].y + 16],
+                                   overflow: [pos.x, pos.y, overflow.width, overflow.height],
                                    rects: rows.map(r => [stack.x, stack.y + r.y, r.width, r.height])});
                 scene.grabToImage(r => r.saveToFile("stack.png"));
             } else if (win.stage === 2 && win.ops.some(x => x.id === "m" && x.paused)) {

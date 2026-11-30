@@ -82,8 +82,9 @@ def probe(args, out, r):
     (r / 'notices').mkdir()
     def source(name):
         dest = r / name
-        if args.before:
-            dest.write_bytes(sp.check_output(['git', 'show', '6fe03b4:island-qml/qml/' + name], cwd=ROOT))
+        rev = '6fe03b4' if args.before else args.source_rev
+        if rev:
+            dest.write_bytes(sp.check_output(['git', 'show', rev + ':island-qml/qml/' + name], cwd=ROOT))
         else:
             shutil.copy(ROOT / 'island-qml/qml' / name, dest)
     if not args.before or args.ping:
@@ -139,6 +140,9 @@ def probe(args, out, r):
         readyfile(r / 'rt' / name)
         s = spawn([str(r / 'p14n-seat')], pipe=True, **wayland)
         stream(s, 'P5_SEAT_ACK 0', 20)
+        assert s.stdin is not None
+        s.stdin.write(b'move 1200 700\n')
+        stream(s, r'P5_SEAT_ACK \d+')
         if args.binary:
             live(args, r, spawn, s, wayland)
             return
@@ -277,7 +281,9 @@ def live(args, r, spawn, seat, wayland):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument('--before', action='store_true')
+    refs = ap.add_mutually_exclusive_group()
+    refs.add_argument('--before', action='store_true')
+    refs.add_argument('--source-rev', help='Use QML from a specified commit (e.g. pre-shadow or pre-overflow fix)')
     modes = ap.add_mutually_exclusive_group()
     modes.add_argument('--ping', action='store_true', help='exercise bell reaction on popup arrival')
     modes.add_argument('--stack', action='store_true', help='exercise the shared stack, including fake-seat pause and promotion')

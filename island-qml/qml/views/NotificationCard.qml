@@ -308,6 +308,9 @@ Rectangle {
                         radius: swatch.radius
                         offset: Qt.vector2d(0, 4)
                         blur: 14
+                        // RectangularShadow's finite kernel falls off faster than WebKit's
+                        // 14px CSS box-shadow. Match the painted edge, with the same tint.
+                        spread: 1.5
                         color: Qt.rgba(0, 0, 0, 1 / 3)
                     }
                     NumberAnimation {

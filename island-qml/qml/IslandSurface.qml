@@ -286,7 +286,7 @@ Item {
                 anchors.leftMargin: contentWrap.approvalHover ? 15 : 10
                 anchors.rightMargin: anchors.leftMargin
                 anchors.topMargin: contentWrap.approvalHover ? 11 : 42
-                onLoaded: contentWrap.noticeExiting = (item as HoverNotice).keepingPopup
+                onLoaded: contentWrap.noticeExiting = !!(item as HoverNotice)?.keepingPopup
                 onActiveChanged: { if (!active) contentWrap.noticeExiting = false; }
                 sourceComponent: Component {
                     HoverNotice {

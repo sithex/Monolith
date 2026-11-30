@@ -28,7 +28,7 @@ def stream(proc, pattern, timeout=6):
         while sel.select(max(0, deadline - time.monotonic())):
             line = proc.stdout.readline().decode(errors='replace')
             if not line:
-                raise AssertionError(f'exit before {pattern}')
+                raise AssertionError(f'exit ({proc.wait(timeout=3)}) before {pattern}')
             print(line.rstrip(), flush=True)
             match = re.search(pattern, line)
             if match:
@@ -221,9 +221,13 @@ def probe(args, out, r):
 
 def live(args, r, spawn, seat, wayland):
     conf = r / 'conf'
-    settings = dict(displayBackend='wayland', animationSpeed=100, notificationsEnabled=True,
+    settings: dict[str, object] = dict(displayBackend='wayland', animationSpeed=100, notificationsEnabled=True,
                     hoverDelay=1200, toastTtlMs=6500,
                     moduleRegistry={'modules': [{'id': 'system-tiles', 'enabled': True}]})
+    prior_rules = [dict(app='Colour picker', urgency='app', soundId='', popup=True, sound=False),
+                   dict(app='Other app', urgency='app', soundId='', popup=False, sound=True)]
+    if args.live_mute:
+        settings['notificationAppRules'] = prior_rules
     layout = {'version': 1, 'preset': {'custom': {'width': 760, 'maxHeight': 640}},
               'buttonDiameter': 40, 'gap': 10,
               'buttons': [{'id': 'pick', 'side': 'left', 'slot': 0, 'action': 'pickColour'}]}
@@ -260,15 +264,42 @@ def live(args, r, spawn, seat, wayland):
         return send('release')
 
     stream(app, 'P12S_READY', 40)
-    clipboard = spawn(['wl-paste', '--watch', 'sh', '-c', 'cat; printf "\\n"'], pipe=True, **wayland)
-    for fmt in ('hex', 'rgb'):
+
+    def pick_colour():
         click(640, 20)
         buttons = json.loads(stream(app, r'P12S_BUTTONS (.*)', 12))
         pick = next(b for b in buttons if b['name'] == 'picker')
         click(pick['x'], pick['y'])
         stream(monitor, 'member=pick', 12)
         click(300, 500)
-        card = json.loads(stream(app, r'P14N_LIVE_CARD (.*)', 15))
+        return json.loads(stream(app, r'P14N_LIVE_CARD (.*)', 15))
+
+    if args.live_mute:
+        card = pick_colour()
+        assert card['muteButton'], card
+        released = click(*card['muteButton'])
+        muted = json.loads(stream(app, r'P14N_LIVE_RULES (.*)'))
+        expected = [dict(prior_rules[0], popup=False), prior_rules[1]]
+        assert muted['rules'] == expected and 0 <= muted['at'] - released < 500, muted
+        # Keep the seat inside the shrinking hover surface while the card exits.
+        send('move 640 20')
+        marker = stream(app, r'(P14N_LIVE_UNDO .*|TypeError: .*)')
+        assert marker.startswith('P14N_LIVE_UNDO '), marker
+        undo = json.loads(marker.removeprefix('P14N_LIVE_UNDO '))
+        assert 0 <= undo['at'] - muted['at'] < 6500, (undo, muted)
+        # The 6500ms deadline is the reference lifetime, not a claim that
+        # the shrink/morph settles as quickly as WebKit.
+        at = click(*undo['center'])
+        restored = json.loads(stream(app, r'P14N_LIVE_RULES (.*)'))
+        assert restored['rules'] == prior_rules and 0 <= restored['at'] - at < 500, restored
+        disk = json.loads((conf / 'settings.json').read_text())
+        assert disk['notificationAppRules'] == prior_rules, disk['notificationAppRules']
+        print(f'P14N_LIVE_MUTE=PASS undo_visible={undo["at"]-muted["at"]}ms restore={restored["at"]-at}ms', flush=True)
+        return
+
+    clipboard = spawn(['wl-paste', '--watch', 'sh', '-c', 'cat; printf "\\n"'], pipe=True, **wayland)
+    for fmt in ('hex', 'rgb'):
+        card = pick_colour()
         wanted = card[fmt]
         # Replace the picker's initial hex so the hex button must actually change the clipboard too.
         sentinel = f'p14n-sentinel-{fmt}'
@@ -300,7 +331,10 @@ def main():
     ap.add_argument('--skin', choices=['dark', 'latte'], default='dark')
     ap.add_argument('--font', choices=['system', 'openrunde'], default='system')
     ap.add_argument('--out', type=Path, required=True)
+    ap.add_argument('--live-mute', action='store_true', help='exercise real settings persistence through the picker card; requires --binary')
     args = ap.parse_args()
+    if args.live_mute and not args.binary:
+        ap.error('--live-mute requires --binary')
     out = args.out.resolve()
     out.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix='p14n-probe-', dir=os.environ['MONOLITH_SCRATCH']) as r:

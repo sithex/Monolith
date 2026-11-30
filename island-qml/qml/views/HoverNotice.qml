@@ -425,7 +425,25 @@ Item {
                 font.pixelSize: 13
                 color: Theme.text
             }
-            AppButton { id: undo; text: "Undo"; onClicked: cards.notices.undoMute(cards.viewData) }
+            AppButton {
+                id: undo
+                text: "Undo"
+                onClicked: cards.notices.undoMute(cards.viewData)
+                Loader {
+                    active: Backend.test_mode === "p12s-probe" && undo.visible
+                    sourceComponent: Item {
+                        FrameAnimation {
+                            running: true
+                            onTriggered: {
+                                if (Shell.animating || !undo.visible) return;
+                                const p = undo.mapToGlobal(undo.width / 2, undo.height / 2);
+                                console.log("P14N_LIVE_UNDO " + JSON.stringify({at: Date.now(), center: [Math.round(p.x), Math.round(p.y)]}));
+                                running = false;
+                            }
+                        }
+                    }
+                }
+            }
             Item { Layout.fillWidth: true }
         }
         Repeater {
@@ -510,7 +528,8 @@ Item {
                                     if (!hex || !rgb) return;
                                     probe.captured = true;
                                     card.grabToImage(result => result.saveToFile("p14n-colour.png"));
-                                    console.log("P14N_LIVE_CARD " + JSON.stringify({id: entry.uid, width: card.width, height: card.height, hex: card.hex, rgb: card.rgb, hexButton: probe.center(hex), rgbButton: probe.center(rgb)}));
+                                    const mute = probe.find(card, "notification-mute");
+                                    console.log("P14N_LIVE_CARD " + JSON.stringify({id: entry.uid, width: card.width, height: card.height, hex: card.hex, rgb: card.rgb, hexButton: probe.center(hex), rgbButton: probe.center(rgb), muteButton: mute ? probe.center(mute) : null}));
                                 }
                             }
                             Connections {

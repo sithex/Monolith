@@ -251,6 +251,7 @@ Rectangle {
         }
     }
     component MuteButton: NoticeButton {
+        objectName: "notification-mute"
         visible: card.canMute
         opacity: card.interacting ? 1 : 0
         text: "Mute"

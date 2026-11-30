@@ -55,13 +55,25 @@ def probe(args, out, r):
     module.mkdir(parents=True)
     (module / 'qmldir').write_text('module com.monolith.island\nsingleton Theme 1.0 Theme.qml\nsingleton Backend 1.0 Backend.qml\n')
     d = args.skin == 'dark'
-    colors = dict(backdrop='#000000' if d else '#d6d7dc', background='#000000' if d else '#eff1f5', surface='#111111' if d else '#e6e9ef',
-                  text='#eeeeef' if d else '#4c4f69', accent='#eeeeef' if d else '#8839ef',
+    # Match the parity harness's generated skin (not the neutral theme).
+    colors = dict(backdrop='#000000' if d else '#d6d7dc', background='#111111' if d else '#eff1f5', surface='#222222' if d else '#e6e9ef',
+                  text='#dddddd' if d else '#4c4f69', accent='#dddddd' if d else '#8839ef',
                   error='#ff8888' if d else '#d20f39', border='#444444' if d else '#bcc0cc',
                   text_hint='#a3ffffff' if d else '#a3000000', text_secondary='#b8ffffff' if d else '#b8000000',
-                  v_fill_hi='#1fffffff' if d else '#1f4c4f69', v_hover='#2effffff' if d else '#294c4f69',
+                  v_fill_hi='#1fffffff' if d else '#1f4c4f69', v_hover='#17ffffff' if d else '#174c4f69',
                   v_fill='#12ffffff', v_fill_soft='#0affffff', v_stroke='#24ffffff', v_track='#16ffffff')
-    (module / 'Theme.qml').write_text('pragma Singleton\nimport QtQuick\nQtObject {\n' + '\n'.join(f'property color {k}: "{v}"' for k, v in colors.items()) + '\nproperty bool reduce_motion: false\nproperty int animation_speed: 100\nproperty string font_family: "OpenRunde"\nproperty string mono_family: "DejaVu Sans Mono"\n}\n')
+    # qml(1) doesn't register the application fonts that main.rs registers.
+    # Use the same converted files from this worktree, and fail if not built.
+    font_loader = ''
+    if not args.binary and not args.ping:
+        regular = next((ROOT / 'island-qml/target').glob('*/build/monolith-qml-island/*/out/OpenRunde-Regular.ttf'), None)
+        assert regular, 'Build island-qml before probing paint (OpenRunde .ttf not found)'
+        for weight in ('Regular', 'Medium', 'Semibold', 'Bold'):
+            font = regular.with_name(f'OpenRunde-{weight}.ttf')
+            assert font.is_file(), font
+            shutil.copy(font, module)
+            font_loader += f'property FontLoader font{weight}: FontLoader {{ source: "{font.name}" }}\n'
+    (module / 'Theme.qml').write_text('pragma Singleton\nimport QtQuick\nQtObject {\n' + '\n'.join(f'property color {k}: "{v}"' for k, v in colors.items()) + '\nproperty bool reduce_motion: false\nproperty int animation_speed: 100\nproperty string font_family: "OpenRunde"\nproperty string mono_family: "DejaVu Sans Mono"\n' + font_loader + '}\n')
     shutil.copy(HERE / 'StubBackend.qml', module / 'Backend.qml')
     scene = 'PingProbe.qml' if args.ping else 'StackProbe.qml' if args.stack else 'Probe.qml'
     shutil.copy(HERE / scene, r)

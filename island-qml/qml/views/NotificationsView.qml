@@ -9,7 +9,11 @@ Item {
     id: root
     required property var viewData
 
-    readonly property var items: root.viewData.notifications || []
+    readonly property var items: (root.viewData.notifications || []).map(n => redact
+        ? Object.assign({}, n, {hidden: true, body: null, iconPng: null, actions: []}) : n)
+    readonly property bool redact: !!viewData.settings.redactBodies
+    readonly property bool dnd: !!viewData.settings.dnd
+    property string unavailable: ""
     readonly property var groups: groupNotifications(items)
     property real nowMs: Date.now()
 
@@ -19,18 +23,18 @@ Item {
     function groupNotifications(list) {
         const sorted = list.slice().sort((a, b) => b.receivedAt - a.receivedAt);
         const order = [];
-        const map = {};
+        const map = new Map();
         for (const item of sorted) {
-            let g = map[item.appName];
+            let g = map.get(item.appName);
             if (!g) {
-                g = { name: item.appName, count: 0, rows: [], folded: {} };
-                map[item.appName] = g;
+                g = { name: item.appName, count: 0, rows: [], folded: new Map() };
+                map.set(item.appName, g);
                 order.push(g);
             }
             g.count += 1;
             const foldable = item.actions.length === 0 && item.urgency !== "critical" && item.progress === null;
             const sig = foldable ? JSON.stringify([item.title, item.body, item.urgency]) : null;
-            const twin = sig === null ? undefined : g.folded[sig];
+            const twin = sig === null ? undefined : g.folded.get(sig);
             if (twin) {
                 twin.ids.push(item.id);
                 twin.count += 1;
@@ -39,7 +43,7 @@ Item {
             const row = { key: item.id, ids: [item.id], count: 1, item: item };
             g.rows.push(row);
             if (sig !== null)
-                g.folded[sig] = row;
+                g.folded.set(sig, row);
         }
         return order.map(g => ({ name: g.name, count: g.count, rows: g.rows }));
     }
@@ -151,16 +155,49 @@ Item {
             }
         }
 
-        Text {
+        ServiceNotice {
+            width: parent.width
+            visible: root.unavailable !== ""
+            icon: "bell"
+            reason: root.unavailable
+        }
+        Rectangle {
+            visible: root.dnd
+            width: parent.width
+            height: 40
+            radius: 16
+            color: Theme.v_fill
+            border.color: Theme.v_stroke
+            border.width: 1
+            Row {
+                x: 12
+                anchors.verticalCenter: parent.verticalCenter
+                spacing: 8
+                IslandIcon { name: "moon"; size: 18; tintColor: Theme.text }
+                Text {
+                    anchors.verticalCenter: parent.verticalCenter
+                    text: "Do Not Disturb · Notifications are quiet"
+                    textFormat: Text.PlainText
+                    font.family: Theme.font_family
+                    font.pixelSize: 13
+                    color: Theme.text
+                }
+            }
+        }
+        Column {
             visible: root.items.length === 0
             width: parent.width
-            horizontalAlignment: Text.AlignHCenter
-            topPadding: 18
-            bottomPadding: 18
-            text: "All caught up"
-            color: Theme.text_hint
-            font.family: Theme.font_family
-            font.pixelSize: 13
+            topPadding: 36
+            bottomPadding: 36
+            spacing: 8
+            IslandIcon { anchors.horizontalCenter: parent.horizontalCenter; name: "bell"; size: 32; tintColor: Theme.accent }
+            Text {
+                anchors.horizontalCenter: parent.horizontalCenter
+                text: "All caught up"
+                color: Theme.text_hint
+                font.family: Theme.font_family
+                font.pixelSize: 14
+            }
         }
 
         Repeater {
@@ -224,13 +261,10 @@ Item {
                             id: nrow
                             required property var modelData
                             readonly property var item: modelData.item
-                            readonly property bool critical: item.urgency === "critical"
                             width: (parent ? parent.width : 0)
                             height: 8 + rowCol.implicitHeight
                             radius: 10
-                            color: Theme.raised
-                            border.width: critical ? 1 : 0
-                            border.color: Theme.error
+                            color: Theme.surface
                             Column {
                                 id: rowCol
                                 x: 12
@@ -254,7 +288,7 @@ Item {
                                             color: "transparent"
                                             Image {
                                                 anchors.fill: parent
-                                                source: nrow.item.iconPng ? "data:image/png;base64," + nrow.item.iconPng : ""
+                                                source: /^(data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+)$/.test(nrow.item.iconPng || "") ? nrow.item.iconPng : ""
                                                 fillMode: Image.PreserveAspectFit
                                             }
                                         }
@@ -311,13 +345,13 @@ Item {
                                     }
                                 }
                                 Item {
-                                    visible: nrow.item.body !== null && nrow.item.body !== ""
+                                    visible: nrow.item.hidden === true || !!nrow.item.body
                                     width: parent.width
-                                    height: bodyText.implicitHeight + 10
+                                    height: bodyText.implicitHeight + 8
                                     Text {
                                         id: bodyText
                                         width: parent.width - 12
-                                        text: nrow.item.body || ""
+                                        text: nrow.item.hidden === true ? "Content hidden" : (nrow.item.body || "")
                                         color: Theme.text_secondary
                                         font.family: Theme.font_family
                                         font.pixelSize: 13

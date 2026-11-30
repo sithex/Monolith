@@ -50,6 +50,34 @@ Item {
         onTriggered: root.armed = true
     }
 
+    Loader {
+        active: Backend.test_mode === "p12s-probe" && root.presentingApproval && !!root.prompt
+        sourceComponent: Item {
+            id: approvalProbe
+            property string previous: ""
+            FrameAnimation {
+                running: true
+                onTriggered: {
+                    if (!root.visible || !root.prompt || !root.prompt.answerable || choices.width <= 0) return;
+                    const buttons = {};
+                    for (const row of choices.children) {
+                        if (!row.modelData || !row.width || !row.height) continue;
+                        const p = row.mapToGlobal(row.width / 2, row.height / 2);
+                        buttons[row.modelData.id] = [Math.round(p.x), Math.round(p.y)];
+                    }
+                    if (Object.keys(buttons).length !== root.prompt.choices.length) return;
+                    const value = {id: root.promptId, text: root.prompt.text, armed: root.armed, pending: root.pending, buttons};
+                    const signature = JSON.stringify({id: value.id, armed: value.armed, pending: value.pending});
+                    if (approvalProbe.previous === signature) return;
+                    approvalProbe.previous = signature;
+                    value.at = Date.now();
+                    value.visiblePopups = root.stackItem ? root.stackItem.hasRows : false;
+                    console.log("P14N_LIVE_APPROVAL " + JSON.stringify(value));
+                }
+            }
+        }
+    }
+
     function needsExpand(text) {
         return text.split("\n").length > 3 || text.length > 150;
     }

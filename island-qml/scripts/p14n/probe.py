@@ -10,8 +10,11 @@ import os
 from pathlib import Path
 import re
 import selectors
+import shlex
 import shutil
 import signal
+import socket
+import sys
 import subprocess as sp
 import tempfile
 import time
@@ -233,8 +236,10 @@ def live(args, r, spawn, seat, wayland):
                     moduleRegistry={'modules': [{'id': 'system-tiles', 'enabled': True}]})
     prior_rules = [dict(app='Colour picker', urgency='app', soundId='', popup=True, sound=False),
                    dict(app='Other app', urgency='app', soundId='', popup=False, sound=True)]
-    if args.live_banner:
-        settings.update(systemNotificationMirror=True, silenceKdePopups=True)
+    if args.live_banner or args.live_approval:
+        settings.update(systemNotificationMirror=True, silenceKdePopups=True, notificationSound=False)
+    if args.live_approval:
+        settings.update(terminalCommand=shlex.join([sys.executable, str(HERE / 'approval-child.py'), str(r)]), approvalsInNotch=True)
     if args.live_mute:
         settings['notificationAppRules'] = prior_rules
     layout = {'version': 1, 'preset': {'custom': {'width': 760, 'maxHeight': 640}},
@@ -252,14 +257,21 @@ def live(args, r, spawn, seat, wayland):
     (stub / 'hermes_cli/skin_engine.py').write_text('class Skin:\n name="scratch"\n def get_color(self,k,d): return d\ndef init_skin_from_config(c): pass\ndef get_active_skin(): return Skin()\n')
     args.out = args.out.resolve()
     owner = None
-    if args.live_banner:
+    if args.live_banner or args.live_approval:
         owner = spawn(['/usr/bin/python3', str(HERE / 'notification-owner.py')], pipe=True)
         stream(owner, 'P14N_OWNER_READY')
+    listener = None
+    if args.live_approval:
+        listener = socket.socket(socket.AF_UNIX)
+        listener.bind(str(r / 'p14n-a'))
+        listener.listen(1)
+        listener.settimeout(12)
     # A second private monitor observes when the real KWin picker has received its request.
     monitor = spawn(['dbus-monitor', '--session', "type='method_call',interface='org.kde.kwin.ColorPicker',member='pick'"], pipe=True)
     stream(monitor, 'NameAcquired', 10)
+    pty_args = [] if args.live_approval else ['--fixture-pty']
     app = spawn([str(args.binary.resolve()), '--test-instance', '--data-dir', str(r / 'data'),
-                 '--fixture-pty', '--ui', 'island', '--test-mode', 'p12s-probe'],
+                 *pty_args, '--ui', 'island', '--test-mode', 'p12s-probe'],
                 pipe=True, **wayland, QML_IMPORT_PATH='', HERMES_ISLAND_TEST='1',
                 MONOLITH_CONFIG_DIR=str(conf), MONOLITH_RUNTIME_DIR=str(r / 'rt'),
                 HERMES_ISLAND_CONTROLS_SESSION_BUS=f'unix:path={r}/bus',
@@ -278,14 +290,60 @@ def live(args, r, spawn, seat, wayland):
 
     stream(app, 'P12S_READY', 40)
 
-    if owner is not None:
+    if args.live_banner or args.live_approval:
+        assert owner is not None
         stream(owner, 'Inhibit', 15)
         click(640, 20)
         stream(app, 'P12S_BUTTONS', 15)
+
         def notify(title):
             sender = spawn(['notify-send', '-a', 'P14N Probe', '-t', '7000', title, 'First line\nSecond line'], pipe=True)
             assert sender.wait(timeout=4) == 0, sender.stdout.read()
             return int(stream(owner, r'P14N_OWNER (\d+) Notify'))
+
+        if args.live_approval:
+            assert listener is not None
+            conn, _ = listener.accept()
+            listener.close()
+            with conn, conn.makefile('rwb', buffering=0) as tty_events:
+                def read_pty():
+                    value = json.loads(tty_events.readline())
+                    print('P14N_PTY', value, flush=True)
+                    return value
+
+                def approval():
+                    return json.loads(stream(app, r'P14N_LIVE_APPROVAL (.*)', 5))
+
+                assert read_pty()['event'] == 'ready'
+                notify('Queued under approval')
+                stream(app, r'P14N_LIVE_BANNER .*"phase":1,')
+                click(640, 20)  # toggle the open island away
+                send('move 1200 700')
+                send('move 640 20')  # if closing leaves it still, hover it again
+                tty_events.write(b'"p1"\n')
+                assert read_pty()['event'] == 'request'
+                first = approval()
+                first_armed = approval() if not first['armed'] else first
+                assert first_armed['armed'] and not first_armed['visiblePopups'], first_armed
+                send('move ' + ' '.join(map(str, first_armed['buttons']['deny'])))
+                tty_events.write(b'"p2"\n')
+                assert read_pty()['event'] == 'request'
+                second = approval()
+                assert second['id'] != first_armed['id'] and second['text'] == 'echo scratch p2' and not second['armed'], second
+                early = click(*second['buttons']['deny'])
+                with selectors.DefaultSelector() as sel:
+                    sel.register(conn, selectors.EVENT_READ)
+                    armed = approval()
+                    assert armed['id'] == second['id'] and armed['armed'] and not armed['pending'], armed
+                    assert not sel.select(0), 'early click reached the PTY'
+                # Qt Date.now and Python's wall clock can round the same instant differently.
+                assert second['at'] - 3 <= early < armed['at'] and 400 <= armed['at'] - second['at'] <= 500, (second, early, armed)
+                late = click(*armed['buttons']['deny'])
+                event = read_pty()
+                assert event['event'] == 'key' and event['prompt'] == 'p2' and event['value'] == '32', event
+                assert 0 <= event['at'] - late <= 300, event
+                print(f'P14N_LIVE_APPROVAL=PASS arm={armed["at"]-second["at"]}ms deny={event["at"]-late}ms', flush=True)
+            return
 
         def banner(at, queued, old_id=None):
             frames = []
@@ -375,8 +433,9 @@ def main():
     live_modes = ap.add_mutually_exclusive_group()
     live_modes.add_argument('--live-mute', action='store_true', help='exercise real settings persistence through the picker card; requires --binary')
     live_modes.add_argument('--live-banner', action='store_true', help='monitor real private D-Bus notifications with the island open; requires --binary')
+    live_modes.add_argument('--live-approval', action='store_true', help='exercise arming and denial with a scratch PTY; requires --binary and Python websockets')
     args = ap.parse_args()
-    if (args.live_mute or args.live_banner) and not args.binary:
+    if (args.live_mute or args.live_banner or args.live_approval) and not args.binary:
         ap.error('live probes require --binary')
     out = args.out.resolve()
     out.mkdir(parents=True, exist_ok=True)

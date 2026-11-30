@@ -233,13 +233,13 @@ Rectangle {
                         Row {
                             id: choice
                             required property var modelData
-                            height: 19.5
+                            height: 20
                             spacing: 4
                             SettingsSwitch {
                                 small: true
                                 anchors.verticalCenter: parent.verticalCenter
                                 checked: choice.modelData.checked
-                                onToggled: root.patchValue("notchMonitors", modelHelper.toggleMonitor(root.savedMonitors, root.knownOutputs, choice.modelData.name))
+                                onToggled: next => root.patchValue("notchMonitors", modelHelper.toggleMonitor(root.savedMonitors, root.knownOutputs, choice.modelData.name, next))
                             }
                             Text {
                                 anchors.verticalCenter: parent.verticalCenter
@@ -247,6 +247,8 @@ Rectangle {
                                 color: choice.modelData.connected ? Theme.text : Theme.text_secondary
                                 font.family: Theme.mono_family
                                 font.pixelSize: 13
+                                // switch.css:48 uses WebKit's hinted 13px mono text.
+                                font.hintingPreference: Font.PreferFullHinting
                             }
                         }
                     }

@@ -379,8 +379,10 @@ def live(args, r, spawn, seat, wayland):
         muted = json.loads(stream(app, r'P14N_LIVE_RULES (.*)'))
         expected = [dict(prior_rules[0], popup=False), prior_rules[1]]
         assert muted['rules'] == expected and 0 <= muted['at'] - released < 500, muted
-        # Keep the seat inside the shrinking hover surface while the card exits.
-        send('move 640 20')
+        # The production test restores the real rule; the strict variant diagnoses
+        # whether the shell retains a clickable Undo without parking on the topline.
+        if not args.keep_mute_pointer:
+            send('move 640 20')
         marker = stream(app, r'(P14N_LIVE_UNDO .*|TypeError: .*)')
         assert marker.startswith('P14N_LIVE_UNDO '), marker
         undo = json.loads(marker.removeprefix('P14N_LIVE_UNDO '))
@@ -434,9 +436,12 @@ def main():
     live_modes.add_argument('--live-mute', action='store_true', help='exercise real settings persistence through the picker card; requires --binary')
     live_modes.add_argument('--live-banner', action='store_true', help='monitor real private D-Bus notifications with the island open; requires --binary')
     live_modes.add_argument('--live-approval', action='store_true', help='exercise arming and denial with a scratch PTY; requires --binary and Python websockets')
+    ap.add_argument('--keep-mute-pointer', action='store_true', help='require Undo without moving the pointer away from Mute')
     args = ap.parse_args()
     if (args.live_mute or args.live_banner or args.live_approval) and not args.binary:
         ap.error('live probes require --binary')
+    if args.keep_mute_pointer and not args.live_mute:
+        ap.error('--keep-mute-pointer requires --live-mute')
     out = args.out.resolve()
     out.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix='p14n-probe-', dir=os.environ['MONOLITH_SCRATCH']) as r:

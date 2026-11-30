@@ -553,15 +553,22 @@ Rectangle {
             color: Qt.rgba(1, 1, 1, 10 / 255)
             readonly property real remaining: card.snapshot ? (card.snapshot.remainingMs || 0) : 0
             readonly property real total: card.snapshot ? (card.snapshot.ttlMs || 1) : 1
-            readonly property bool held: card.holding || !!(card.snapshot && card.snapshot.paused)
+            readonly property bool backendPaused: !!(card.snapshot && card.snapshot.paused)
+            readonly property bool held: card.holding || backendPaused
             function sync(): void {
                 decay.stop();
                 bar.fraction = Math.min(1, track.remaining / track.total);
-                if (!track.held) decay.start();
+                if (!track.held && bar.fraction > 0) decay.start();
             }
             onRemainingChanged: sync()
             onTotalChanged: sync()
-            onHeldChanged: { decay.paused = held; }
+            // TSX keys the countdown on (remainingMs, paused). Rust may
+            // toggle paused without changing remainingMs.
+            onBackendPausedChanged: sync()
+            onHeldChanged: {
+                if (decay.running) decay.paused = held;
+                else if (!held && bar.fraction > 0) decay.start();
+            }
             Component.onCompleted: sync()
             Rectangle {
                 id: bar

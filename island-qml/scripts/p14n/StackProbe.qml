@@ -29,6 +29,15 @@ Window {
     function log(label, obj) { console.log("P14N_STACK " + label + " " + JSON.stringify(obj)); }
     function fail(message) { log("FAIL", message); Qt.exit(1); }
     function cards(parent) { return parent.children.filter(x => typeof x.uid === "string"); }
+    function findFraction(node) {
+        if (typeof node.fraction === "number") return node;
+        for (const child of node.children || []) {
+            const bar = findFraction(child);
+            if (bar) return bar;
+        }
+        return null;
+    }
+    property real resumeAt: 0
     QtObject {
         id: data
         property var settings: ({})
@@ -91,6 +100,18 @@ Window {
                 win.stage++;
                 win.log("HELD", {});
             } else if (win.stage === 3 && win.ops.some(x => x.id === "m" && x.paused === false)) {
+                if (win.resumeAt === 0) {
+                    win.resumeAt = wall;
+                    win.popups = win.popups.map(p => p.notification.id === "m" ? Object.assign({}, p, {paused: false}) : p);
+                    win.log("RESUME", {at: wall, remainingMs: 4200});
+                    return;
+                }
+                const bar = win.findFraction(rows[1]);
+                if (!bar || bar.fraction >= 4200 / 6500) {
+                    if (wall - win.resumeAt > 300) win.fail("countdown never resumed at unchanged remainingMs");
+                    return;
+                }
+                win.log("TICK", {at: wall, fraction: bar.fraction, delay: wall - win.resumeAt});
                 win.stage++;
                 win.motionStarted = now;
                 win.wallStarted = wall;

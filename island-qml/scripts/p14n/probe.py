@@ -76,8 +76,11 @@ def probe(args, out, r):
     ui_font = 'Noto Sans' if args.font == 'system' else 'OpenRunde'
     (module / 'Theme.qml').write_text('pragma Singleton\nimport QtQuick\nQtObject {\n' + '\n'.join(f'property color {k}: "{v}"' for k, v in colors.items()) + '\nproperty bool reduce_motion: false\nproperty int animation_speed: 100\n' + f'property string font_family: "{ui_font}"\n' + 'property string mono_family: "DejaVu Sans Mono"\n' + font_loader + '}\n')
     shutil.copy(HERE / 'StubBackend.qml', module / 'Backend.qml')
-    scene = 'PingProbe.qml' if args.ping else 'StackProbe.qml' if args.stack else 'Probe.qml'
+    scene = 'PingProbe.qml' if args.ping else 'StackProbe.qml' if args.stack else 'StatesProbe.qml' if args.states else 'Probe.qml'
     shutil.copy(HERE / scene, r)
+    if args.states:
+        from fixture_data import POPUPS
+        (r / 'Fixtures.js').write_text('.pragma library\nvar popups = ' + json.dumps(POPUPS) + ';\n')
     # Preserve the real relative imports (NotificationCard/ViewData and IslandIcon).
     (r / 'views').mkdir()
     (r / 'notices').mkdir()
@@ -100,7 +103,7 @@ def probe(args, out, r):
                 source(icon_file)
         theme = module / 'Theme.qml'
         theme.write_text(theme.read_text().removesuffix('}\n') + 'function glyph_paths_json(name, active) { return "[]" }\n}\n')
-    if args.stack:
+    if args.stack or args.states:
         with (module / 'qmldir').open('a') as f:
             f.write('singleton Shell 1.0 Shell.qml\n')
         (module / 'Shell.qml').write_text('pragma Singleton\nimport QtQuick\nQtObject { function report_hover_size(w, h) {} }\n')
@@ -151,6 +154,10 @@ def probe(args, out, r):
 
         if args.ping:
             assert stream(a, r'P14N_PING (PASS|FAIL)', 12) == 'PASS'
+            assert a.wait(timeout=5) == 0
+            return
+        if args.states:
+            stream(a, r'P14N_STATES PASS', 20)
             assert a.wait(timeout=5) == 0
             return
         if args.stack:
@@ -288,6 +295,7 @@ def main():
     modes = ap.add_mutually_exclusive_group()
     modes.add_argument('--ping', action='store_true', help='exercise bell reaction on popup arrival')
     modes.add_argument('--stack', action='store_true', help='exercise the shared stack, including fake-seat pause and promotion')
+    modes.add_argument('--states', action='store_true', help='capture settled standalone card variants')
     modes.add_argument('--binary', type=Path, help='use the real app, picker and clipboard instead of the component fixture')
     ap.add_argument('--skin', choices=['dark', 'latte'], default='dark')
     ap.add_argument('--font', choices=['system', 'openrunde'], default='system')

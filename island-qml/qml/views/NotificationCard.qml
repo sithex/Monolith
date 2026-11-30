@@ -492,33 +492,34 @@ Rectangle {
             NoticeButton {
                 id: bannerOpen
                 Layout.fillWidth: true
-                Layout.fillHeight: true
-                bare: true
+                implicitHeight: 22 // 20px icon plus the 1px transparent action border
                 Accessible.name: "Open " + card.item.appName + ": " + card.item.title
                 onClicked: {
                     if (card.pickedHex) card.dismissRequested();
                     else card.actionInvoked("default");
                 }
+                leftPadding: 1
+                rightPadding: 1
                 contentItem: RowLayout {
                     spacing: 8
                     scale: bannerOpen.pressScale
                     CardIcon { Layout.preferredWidth: 20; Layout.preferredHeight: 20 }
                     Text {
                         Layout.maximumWidth: bannerOpen.width * .3
-                        text: card.item.appName || ""
+                        text: (card.item.appName || "").replace(/[ \t\r\n\f]+/g, " ").trim()
                         color: Theme.text_hint
                         font.family: Theme.font_family
-                        font.pixelSize: 14
+                        font.pixelSize: 13
                         textFormat: Text.PlainText
                         elide: Text.ElideRight
                     }
                     Text {
                         Layout.fillWidth: card.bodyText === ""
                         Layout.minimumWidth: 0
-                        text: card.item.title || ""
+                        text: (card.item.title || "").replace(/[ \t\r\n\f]+/g, " ").trim()
                         color: Theme.text
                         font.family: Theme.font_family
-                        font.pixelSize: 14
+                        font.pixelSize: 13
                         font.weight: Font.Bold
                         textFormat: Text.PlainText
                         elide: Text.ElideRight
@@ -527,10 +528,11 @@ Rectangle {
                         Layout.fillWidth: true
                         Layout.minimumWidth: 0
                         visible: card.bodyText !== ""
-                        text: card.bodyText
+                        // notification-cards.css:39 — nowrap collapses HTML whitespace.
+                        text: card.bodyText.replace(/[ \t\r\n\f]+/g, " ").trim()
                         color: Theme.text_hint
                         font.family: Theme.font_family
-                        font.pixelSize: 14
+                        font.pixelSize: 13
                         textFormat: Text.PlainText
                         elide: Text.ElideRight
                     }

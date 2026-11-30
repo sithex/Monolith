@@ -13,22 +13,7 @@ parity = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(parity)
 
 
-def note(uid, app, title, body, *, source='system', urgency='normal', actions=()):
-    return dict(id=uid, appName=app, title=title, body=body, iconPng=None, source=source,
-                urgency=urgency, actions=[dict(key=k, label=v) for k, v in actions],
-                progress=None, receivedAt=1796006000000, canInvokeActions=bool(actions), rev=1)
-
-
-def popup(n, remaining=None):
-    return dict(notification=n, ttlMs=6500, remainingMs=remaining, paused=remaining is not None)
-
-
-COLOUR = popup(note('c', 'Colour picker', 'Copied #12ab34', 'The colour is on your clipboard.', source='alert', urgency='low'))
-PLAIN = popup(note('m', 'Mail', 'New message from Sam', 'First line\nSecond line', actions=(('open','Open'),('inline-reply','Reply'))), 4200)
-CRITICAL = popup(note('s', 'Calendar', 'Standup in 5 minutes', None, urgency='critical'))
-FAILURE = popup(note('f', 'Colour picker', "Couldn't pick a colour", 'Fixture picker failure', source='alert', urgency='low'), 4000)
-FIXTURES = {'colour': [COLOUR], 'plain': [PLAIN], 'critical': [CRITICAL], 'picker_failure': [FAILURE],
-            'stack': [COLOUR, PLAIN, CRITICAL, FAILURE], 'banner': [PLAIN, CRITICAL]}
+from fixture_data import CRITICAL, PLAIN, POPUPS as FIXTURES
 
 
 class NotificationRunner(parity.Runner):
@@ -151,7 +136,7 @@ class NotificationRunner(parity.Runner):
         if frame is None:
             self.meta[name] = {'error': 'X11 drawable did not paint the settled DOM', 'rects': rects}
         else:
-            self.record(name, frame, True, self.island_rect(), rects=rects)
+            self.record(name, frame, True, self.island_rect(), rects=rects, dom_origin=list(self.origin))
         self.set_popups([])
         if name != 'banner':
             self.dispatch({'type': 'pointerLeave'})

@@ -13,7 +13,8 @@ Item {
     signal saveShortcut(string shortcut)
 
     implicitWidth: 260
-    implicitHeight: col.implicitHeight
+    // settings-controls.css:18 — 4px block padding on either side of the recorder.
+    implicitHeight: col.implicitHeight + 8
 
     property bool recording: false
     property bool typing: false
@@ -90,6 +91,8 @@ Item {
     ColumnLayout {
         id: col
         anchors.fill: parent
+        anchors.topMargin: 4
+        anchors.bottomMargin: 4
         spacing: 6
 
         RowLayout {

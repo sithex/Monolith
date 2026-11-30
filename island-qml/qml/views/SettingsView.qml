@@ -395,7 +395,7 @@ Item {
     onActiveChanged: if (active && ipc.bootstrapAllowed) refreshAll()
 
     // Helper component to render a single Settings row
-    component SettingsRowItem: ColumnLayout {
+    component SettingsRowItem: Item {
         id: rowItem
         required property var rowSpec
         property bool rowDisabled: false
@@ -409,41 +409,47 @@ Item {
         readonly property bool isStepper: root.stepperKeys.indexOf(primaryKey) >= 0
 
         Layout.fillWidth: true
-        spacing: 0
         opacity: rowDisabled ? 0.45 : 1.0
         enabled: !rowDisabled
+        // surface.css:254–255: the divider is included in the 44px minimum.
+        // Preserve fractional line boxes instead of summing rounded layout hints.
+        implicitHeight: Math.max(44, naturalHeight + (showDivider ? 1 : 0))
+        readonly property real naturalHeight: bodyEditorLoader.visible || !mainLine.visible
+            ? innerCol.implicitHeight : Math.max(rowLabel.implicitHeight, inlineControlLoader.item?.implicitHeight ?? 0)
 
         Rectangle {
-            visible: rowItem.showDivider
-            Layout.fillWidth: true
-            Layout.preferredHeight: 1
-            color: Theme.v_stroke
-        }
-
-        Rectangle {
-            Layout.fillWidth: true
-            implicitHeight: Math.max(44, innerCol.implicitHeight + (rowItem.isHighlighted ? 8 : 10))
+            anchors.fill: parent
             radius: 8
             color: rowItem.isHighlighted ? Theme.v_fill_hi : "transparent"
             border.width: rowItem.isHighlighted ? 1 : 0
             border.color: rowItem.isHighlighted ? Theme.accent : "transparent"
+
+            Rectangle {
+                visible: rowItem.showDivider
+                width: parent.width
+                height: 1
+                color: Theme.v_stroke
+            }
 
             ColumnLayout {
                 id: innerCol
                 anchors.left: parent.left
                 anchors.right: parent.right
                 anchors.verticalCenter: parent.verticalCenter
+                anchors.verticalCenterOffset: rowItem.showDivider ? 0.5 : 0
                 anchors.leftMargin: rowItem.isHighlighted ? 4 : 0
                 anchors.rightMargin: rowItem.isHighlighted ? 4 : 0
                 spacing: 6
 
                 // Main row line
                 RowLayout {
+                    id: mainLine
                     visible: rowItem.rId !== "scheme" && rowItem.rId !== "terminalCommand"
                     Layout.fillWidth: true
                     spacing: 12
 
-                    ColumnLayout {
+                    Column {
+                        id: rowLabel
                         Layout.fillWidth: true
                         spacing: 0 // surface.css:256–257
 
@@ -455,7 +461,7 @@ Item {
                             font.weight: Font.Normal
                             lineHeightMode: Text.FixedHeight
                             lineHeight: 19.5
-                            Layout.fillWidth: true
+                            width: rowLabel.width
                             wrapMode: Text.WordWrap
                         }
 
@@ -469,7 +475,7 @@ Item {
                             font.pixelSize: 11
                             lineHeightMode: Text.FixedHeight
                             lineHeight: 14.3
-                            Layout.fillWidth: true
+                            width: rowLabel.width
                             wrapMode: Text.WordWrap
                         }
                     }
@@ -481,8 +487,8 @@ Item {
                         visible: status === Loader.Ready
                         Layout.preferredWidth: {
                             if (rowItem.rangeTuple && !rowItem.isStepper) {
-                                let trackMax = innerCol.width > 0 ? Math.min(200, Math.round(innerCol.width * 0.44)) : 180;
-                                return Math.max(100, trackMax) + 12 + 63;
+                                const trackWidth = Math.min(220, Math.max(50, innerCol.width * 0.46));
+                                return trackWidth + 12 + 63;
                             }
                             if (rowItem.rId === "displayId") return 220;
                             if (rowItem.rId === "openShortcut" || rowItem.rId === "paletteShortcut") return 220;
@@ -1055,7 +1061,7 @@ Item {
         // Search input bar
         Rectangle {
             Layout.fillWidth: true
-            Layout.preferredHeight: 35
+            Layout.preferredHeight: 36 // polish.css:142: 13px × 1.4 + 16px padding + snapped border
             radius: 10
             color: Theme.v_fill
             border.width: searchInput.activeFocus ? 1.5 : 0.5
@@ -1386,7 +1392,7 @@ Item {
                     }
 
                     // ── ACTIVE SECTION VIEW ──────────────────────────────
-                    ColumnLayout {
+                    Column {
                         id: activeCardsHost
                         visible: !contentCol.searching
                         Layout.fillWidth: true
@@ -1394,7 +1400,8 @@ Item {
 
                         // Section header + two-tap SectionReset
                         RowLayout {
-                            Layout.fillWidth: true
+                            width: activeCardsHost.width
+                            height: 19.5
                             spacing: 12
 
                             Text {
@@ -1454,7 +1461,7 @@ Item {
                             Loader {
                                 id: cardHolder
                                 required property var modelData
-                                Layout.fillWidth: true
+                                width: activeCardsHost.width
                                 sourceComponent: {
                                     if (cardHolder.modelData.id === "notch" || cardHolder.modelData.id === "companion") return notchCardComp;
                                     if (cardHolder.modelData.id === "layoutEditor") return layoutCardComp;
@@ -1488,41 +1495,45 @@ Item {
                                     id: stdCardComp
                                     Rectangle {
                                         id: stdCard
-                                        implicitHeight: stdCol.implicitHeight + 8
+                                        implicitHeight: stdCol.implicitHeight + 10 // 4px padding + 1px snapped border per side (surface.css:252)
                                         radius: 16
                                         color: root.cardFill
                                         border.width: 0.5
                                         border.color: Theme.v_stroke
 
-                                        ColumnLayout {
+                                        Column {
                                             id: stdCol
                                             anchors.left: parent.left
                                             anchors.right: parent.right
                                             anchors.top: parent.top
-                                            anchors.topMargin: 4
-                                            anchors.bottomMargin: 4
-                                            anchors.leftMargin: 14
-                                            anchors.rightMargin: 14
+                                            anchors.topMargin: 5
+                                            anchors.leftMargin: 15
+                                            anchors.rightMargin: 15
                                             spacing: 0
 
-                                            Text {
+                                            Item {
                                                 visible: !modelHelper.titleRepeats(cardHolder.modelData)
-                                                text: cardHolder.modelData.title
-                                                color: Theme.text_secondary
-                                                font.family: Theme.font_family
-                                                font.pixelSize: 11
-                                                font.weight: Font.DemiBold
-                                                font.capitalization: Font.AllUppercase
-                                                font.letterSpacing: 0.4
-                                                Layout.topMargin: 10
-                                                Layout.bottomMargin: 2
-                                                Layout.fillWidth: true
+                                                width: stdCol.width
+                                                height: 10 + heading.height + 2
+
+                                                Text {
+                                                    id: heading
+                                                    y: 10
+                                                    height: 16.5
+                                                    text: cardHolder.modelData.title
+                                                    color: Theme.text_secondary
+                                                    font.family: Theme.font_family
+                                                    font.pixelSize: 11
+                                                    font.weight: Font.DemiBold
+                                                    font.capitalization: Font.AllUppercase
+                                                    font.letterSpacing: 0.4
+                                                }
                                             }
 
                                             // Backup card specialized content
                                             ColumnLayout {
                                                 visible: cardHolder.modelData.id === "backup"
-                                                Layout.fillWidth: true
+                                                width: stdCol.width
                                                 spacing: 8
 
                                             RowLayout {
@@ -1666,13 +1677,14 @@ Item {
                                         Loader {
                                             active: cardHolder.modelData.id !== "backup"
                                             visible: status === Loader.Ready
-                                            Layout.fillWidth: true
+                                            width: stdCol.width
                                             sourceComponent: regularSegmentsComp
                                         }
 
                                         Component {
                                             id: regularSegmentsComp
-                                            ColumnLayout {
+                                            Column {
+                                                id: segments
                                                 spacing: 0
 
                                                 Repeater {
@@ -1682,7 +1694,7 @@ Item {
                                                         id: segHolder
                                                         required property var modelData
                                                         required property int index
-                                                        Layout.fillWidth: true
+                                                        width: segments.width
                                                         sourceComponent: modelData.isGroup ? groupSegmentComp : singleRowSegmentComp
 
                                                         Component {

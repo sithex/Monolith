@@ -11,6 +11,7 @@ Rectangle {
     property bool controlEnabled: true
     property bool pressedHighlight: false
     property real horizontalPadding: 12
+    property string fontFamily: Theme.font_family
 
     signal clicked()
 
@@ -51,7 +52,7 @@ Rectangle {
             if (root.variant === "quiet") return btnMouse.containsMouse && root.controlEnabled ? Theme.text : Theme.text_secondary;
             return Theme.text;
         }
-        font.family: Theme.font_family
+        font.family: root.fontFamily
         font.pixelSize: 13
         font.weight: root.variant === "primary" ? Font.DemiBold : Font.Normal
     }

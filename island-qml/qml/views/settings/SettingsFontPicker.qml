@@ -60,7 +60,7 @@ Item {
             Rectangle {
                 id: trigger
                 Layout.fillWidth: true
-                Layout.preferredHeight: 28
+                Layout.preferredHeight: 30 // dropdown.css: trigger height
                 radius: 8
                 color: triggerArea.containsMouse ? Theme.v_hover : Theme.v_fill
                 border.width: 1

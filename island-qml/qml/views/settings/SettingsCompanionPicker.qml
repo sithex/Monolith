@@ -517,7 +517,8 @@ ColumnLayout {
 
                 GridLayout {
                     Layout.fillWidth: true
-                    columns: 3
+                    // surface.css:54 — repeat(auto-fill, minmax(92px, 1fr)).
+                    columns: Math.max(1, Math.floor((root.width + columnSpacing) / (92 + columnSpacing)))
                     columnSpacing: 6
                     rowSpacing: 6
 

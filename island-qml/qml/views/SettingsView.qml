@@ -499,6 +499,7 @@ Item {
                             if (rowItem.rId === "displayId") return 220;
                             if (rowItem.rId === "openShortcut" || rowItem.rId === "paletteShortcut") return 220;
                             if (rowItem.rId === "terminalFontFamily") return 220;
+                            if (rowItem.rId === "notificationSoundId") return 256; // settings-controls.css:63
                             if (rowItem.rId === "clipboardDenyPatterns") return 280;
                             if (rowItem.rId === "weatherLocation") return 320;
                             return -1;
@@ -822,6 +823,8 @@ Item {
                                 SettingsButton {
                                     required property string modelData
                                     text: modelData
+                                    fontFamily: Theme.mono_family // polish.css:107
+                                    height: 25.6 // controls.css:6–8 (13px × 1.2 + 2 × 5px)
                                     variant: "secondary"
                                     onClicked: {
                                         root.termCmdDraft = modelData;
@@ -856,6 +859,7 @@ Item {
                             spacing: 8
                             SettingsButton {
                                 text: "Save command"
+                                height: 25.6 // controls.css:6–8
                                 variant: "primary"
                                 controlEnabled: !(root.termCmdDraft === (root.settings.terminalCommand || ""))
                                 onClicked: {
@@ -869,6 +873,7 @@ Item {
                             }
                             SettingsButton {
                                 text: "Reset to built-in"
+                                height: 25.6
                                 variant: "quiet"
                                 controlEnabled: !((root.settings.terminalCommand || "") === "" && root.termCmdDraft === "")
                                 onClicked: {
@@ -1557,17 +1562,19 @@ Item {
                                             }
 
                                             // Backup card specialized content
-                                            ColumnLayout {
+                                            Column {
+                                                id: backupColumn
                                                 visible: cardHolder.modelData.id === "backup"
                                                 width: stdCol.width
-                                                spacing: 8
+                                                spacing: 0
 
                                             RowLayout {
-                                                Layout.fillWidth: true
+                                                width: backupColumn.width
+                                                height: 44
                                                 spacing: 12
                                                 ColumnLayout {
                                                     Layout.fillWidth: true
-                                                    spacing: 2
+                                                    spacing: 0
                                                     Text { text: "Export settings"; color: Theme.text; font.family: Theme.font_family; font.pixelSize: 13; font.weight: Font.Normal }
                                                     Text {
                                                         text: root.backupStatus || "Copies your settings as JSON to the clipboard"
@@ -1592,11 +1599,12 @@ Item {
                                             }
 
                                             RowLayout {
-                                                Layout.fillWidth: true
+                                                width: backupColumn.width
+                                                height: 44
                                                 spacing: 12
                                                 ColumnLayout {
                                                     Layout.fillWidth: true
-                                                    spacing: 2
+                                                    spacing: 0
                                                     Text { text: "Import settings"; color: Theme.text; font.family: Theme.font_family; font.pixelSize: 13; font.weight: Font.Normal }
                                                     Text { text: "Paste exported JSON; applied all at once or not at all"; color: Theme.text_secondary; font.family: Theme.font_family; font.pixelSize: 11 }
                                                 }
@@ -1612,7 +1620,7 @@ Item {
 
                                             ColumnLayout {
                                                 visible: root.importOpen
-                                                Layout.fillWidth: true
+                                                width: backupColumn.width
                                                 spacing: 6
 
                                                 Rectangle {

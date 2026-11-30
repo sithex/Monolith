@@ -485,6 +485,8 @@ Item {
                         id: inlineControlLoader
                         active: rowItem.rId !== "scheme" && rowItem.rId !== "terminalCommand" && sourceComponent !== null
                         visible: status === Loader.Ready
+                        Layout.minimumWidth: 0
+                        Layout.maximumWidth: Math.max(0, innerCol.width - mainLine.spacing)
                         Layout.preferredWidth: {
                             if (rowItem.rangeTuple && !rowItem.isStepper) {
                                 const trackWidth = Math.min(220, Math.max(50, innerCol.width * 0.46));
@@ -493,6 +495,8 @@ Item {
                             if (rowItem.rId === "displayId") return 220;
                             if (rowItem.rId === "openShortcut" || rowItem.rId === "paletteShortcut") return 220;
                             if (rowItem.rId === "terminalFontFamily") return 220;
+                            if (rowItem.rId === "clipboardDenyPatterns") return 280;
+                            if (rowItem.rId === "weatherLocation") return 320;
                             return -1;
                         }
                         sourceComponent: {
@@ -509,6 +513,8 @@ Item {
                             if (rowItem.rId === "deniedApps") return deniedAppsBtnComp;
                             if (rowItem.rId === "appRules") return appRulesBtnComp;
                             if (rowItem.rId === "mutedApps" && root.mutedRulesList().length === 0) return mutedEmptyComp;
+                            if (rowItem.rId === "clipboardDenyPatterns") return clipPatternsBodyComp;
+                            if (rowItem.rId === "weatherLocation") return weatherLocationBodyComp;
                             return null;
                         }
                     }
@@ -590,6 +596,9 @@ Item {
                         id: segmentedEditorComp
                         // 4. Segmented controls
                         SettingsSegmented {
+                            // WebKit's pixel-snapped Noto Sans runs are 46px each;
+                            // surface.css:259 and controls.css:7 add 20px + 2px.
+                            optionWidth: rowItem.rId === "hourFormat" && Theme.font_family === "Noto Sans" ? 68 : 0
                             value: String((rowItem.primaryKey && root.settings[rowItem.primaryKey]) || "")
                             options: {
                                 if (rowItem.rId === "hourFormat") return [{ value: "h12", label: "12 hour" }, { value: "h24", label: "24 hour" }];
@@ -732,8 +741,6 @@ Item {
                         if (rowItem.rId === "deniedApps" && root.deniedOpen) return deniedAppsBodyComp;
                         if (rowItem.rId === "mutedApps" && root.mutedRulesList().length > 0) return mutedAppsBodyComp;
                         if (rowItem.rId === "appRules" && root.rulesOpen) return appRulesBodyComp;
-                        if (rowItem.rId === "clipboardDenyPatterns") return clipPatternsBodyComp;
-                        if (rowItem.rId === "weatherLocation") return weatherLocationBodyComp;
                         return null;
                     }
                 }
@@ -754,9 +761,10 @@ Item {
 
                 Component {
                     id: terminalCommandBodyComp
-                    // 11. Terminal command settings
-                    ColumnLayout {
-                        spacing: 6
+                    // TerminalCommandSettings.tsx:28–50, polish.css:100–107.
+                    Column {
+                        id: commandForm
+                        spacing: 10
 
                         Text {
                             text: "Hermes launch command"
@@ -764,12 +772,13 @@ Item {
                             font.family: Theme.font_family
                             font.pixelSize: 13
                             font.weight: Font.Normal
+                            height: 19.5
                         }
 
                         Rectangle {
-                            Layout.fillWidth: true
-                            Layout.preferredHeight: 28
-                            radius: 8
+                            width: commandForm.width
+                            height: 40.1875
+                            radius: 10
                             color: root.inputFill
                             border.width: 1
                             border.color: termCmdInput.activeFocus ? Theme.accent : Theme.v_stroke_hi
@@ -777,9 +786,10 @@ Item {
                             TextInput {
                                 id: termCmdInput
                                 anchors.fill: parent
-                                anchors.leftMargin: 8
-                                anchors.rightMargin: 8
+                                anchors.leftMargin: 12
+                                anchors.rightMargin: 12
                                 verticalAlignment: TextInput.AlignVCenter
+                                maximumLength: 4096
                                 text: root.termCmdDraft
                                 color: Theme.text
                                 font.family: Theme.mono_family
@@ -801,8 +811,8 @@ Item {
                         }
 
                         Flow {
-                            Layout.fillWidth: true
-                            spacing: 6
+                            width: commandForm.width
+                            spacing: 8
                             Repeater {
                                 model: ["hermes", "hermes --tui", "hermes --cli", "hermes-local"]
                                 SettingsButton {
@@ -818,17 +828,27 @@ Item {
                             }
                         }
 
-                        Text {
-                            text: "Leave blank for the built-in launcher. Applies to the next terminal session."
-                            color: Theme.text_secondary
-                            font.family: Theme.font_family
-                            font.pixelSize: 11
-                            wrapMode: Text.WordWrap
-                            Layout.fillWidth: true
+                        Repeater {
+                            model: [
+                                "Leave blank for the built-in launcher. Plain hermes follows your Hermes interface setting; --tui and --cli override it. Flags are lowercase.",
+                                "Runs an executable and quoted arguments, not a shell. Shell aliases, pipes and variable expansion are not supported. Use a full executable path if it is not found.",
+                                "Saving does not end the current chat. The command is used after Hermes exits and you restart the terminal, or after the island restarts. A custom wrapper may omit your usual voice or startup customizations."
+                            ]
+                            Text {
+                                required property string modelData
+                                text: modelData
+                                width: commandForm.width
+                                color: Theme.text_secondary
+                                font.family: Theme.font_family
+                                font.pixelSize: 11
+                                lineHeightMode: Text.FixedHeight
+                                lineHeight: 16.5
+                                wrapMode: Text.Wrap
+                            }
                         }
 
-                        RowLayout {
-                            Layout.fillWidth: true
+                        Flow {
+                            width: commandForm.width
                             spacing: 8
                             SettingsButton {
                                 text: "Save command"
@@ -977,15 +997,15 @@ Item {
 
                 Component {
                     id: clipPatternsBodyComp
-                    // 15. Clipboard deny patterns
+                    // WidgetControls.tsx:14–20; surface.css:226–229.
                     ColumnLayout {
                         spacing: 6
 
                         Rectangle {
                             Layout.fillWidth: true
-                            Layout.preferredHeight: 68
-                            radius: 8
-                            color: root.inputFill
+                            Layout.preferredHeight: 57 // three textarea rows plus the snapped border
+                            radius: 10
+                            color: Theme.v_fill
                             border.width: 1
                             border.color: clipEdit.activeFocus ? Theme.accent : Theme.v_stroke_hi
 
@@ -1025,7 +1045,9 @@ Item {
                             Item { visible: root.clipPatternsError === ""; Layout.fillWidth: true }
                             SettingsButton {
                                 text: "Save patterns"
-                                variant: "secondary"
+                                variant: "quiet"
+                                implicitHeight: 25.6 // controls.css:5–10
+                                controlEnabled: root.clipPatternsDraft !== (root.settings.clipboardDenyPatterns || []).join("\n")
                                 onClicked: {
                                     let list = root.clipPatternsDraft === "" ? [] : root.clipPatternsDraft.split("\n");
                                     root.patchSetting({ clipboardDenyPatterns: list }, function(ok, msg) {

@@ -10,6 +10,7 @@ Rectangle {
     property string value: ""
     property var options: [] // [{ value: string, label: string }]
     property bool controlEnabled: true
+    property real optionWidth: 0 // 0 uses the label's intrinsic width
 
     signal selected(string nextValue)
 
@@ -32,7 +33,7 @@ Rectangle {
                 id: segBtn
                 required property var modelData
                 readonly property bool isSelected: segBtn.modelData.value === root.value
-                Layout.preferredWidth: segText.implicitWidth + 20
+                Layout.preferredWidth: root.optionWidth > 0 ? root.optionWidth : segText.implicitWidth + 20
                 Layout.fillHeight: true
                 radius: 8
                 color: isSelected ? Theme.v_fill_hi : (segMouse.containsMouse && root.controlEnabled ? Theme.v_hover : "transparent")

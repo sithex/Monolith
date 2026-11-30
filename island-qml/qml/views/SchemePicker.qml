@@ -17,7 +17,9 @@ ColumnLayout {
     signal patchSetting(var patchObj)
     signal recentAdded(string hex)
 
-    spacing: 10
+    // scheme-picker.css:3–13: grids and heading abut; the list alone has
+    // 4px top and 8px bottom padding. The custom editor follows the list.
+    spacing: 0
     Layout.fillWidth: true
 
     SettingsIpc { id: ipc }
@@ -149,10 +151,11 @@ ColumnLayout {
         color: picked ? Theme.v_fill_hi : (tileArea.containsMouse ? Theme.v_fill_hi : Theme.v_fill)
         border.width: picked ? 1.5 : 0.5
         border.color: picked ? Theme.accent : Theme.v_stroke
+        scale: tileArea.pressed && !Theme.reduce_motion ? 0.985 : 1
 
         ColumnLayout {
             anchors.centerIn: parent
-            width: parent.width - 12
+            width: Math.max(0, parent.width - 18)
             spacing: 8
 
             Row {
@@ -195,7 +198,10 @@ ColumnLayout {
 
     GridLayout {
         Layout.fillWidth: true
+        Layout.topMargin: 4
+        Layout.bottomMargin: root.communitySchemes.length ? 0 : 8
         columns: 4
+        uniformCellWidths: true
         columnSpacing: 8
         rowSpacing: 8
 
@@ -215,7 +221,8 @@ ColumnLayout {
         font.family: Theme.font_family
         font.pixelSize: 11
         font.weight: Font.DemiBold
-        font.letterSpacing: 1.0
+        font.letterSpacing: 0.99
+        Layout.leftMargin: 12
         Layout.topMargin: 12
         Layout.bottomMargin: 4
     }
@@ -223,7 +230,9 @@ ColumnLayout {
     GridLayout {
         visible: root.communitySchemes.length > 0
         Layout.fillWidth: true
+        Layout.bottomMargin: 8
         columns: 4
+        uniformCellWidths: true
         columnSpacing: 8
         rowSpacing: 8
 

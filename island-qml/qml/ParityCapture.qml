@@ -619,7 +619,10 @@ Item {
                 const scheme = driver.find(view, c => c.catalog !== undefined && c.communitySchemes !== undefined);
                 if (!scheme?.catalog?.length || result.cards.length !== 6) return;
             }
-            if (["notch", "companion", "advanced"].includes(view.currentTab) && view.outputs === null) return;
+            if (["notch", "companion", "advanced"].includes(view.currentTab)) {
+                if (view.outputs === null) return;
+                result.outputs = view.outputs;
+            }
             if (view.currentTab === "terminal" && view.fonts === null) return;
             const snapshot = JSON.stringify(result);
             if (snapshot !== previous) {

@@ -18,6 +18,18 @@ assert spec and spec.loader
 cap: Any = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(cap)
 original_load = cap.load
+OUTPUTS = ['DP-1']
+
+
+def output_fixture(root):
+    """Both capture apps must read the same monitors, not Xvfb/KWin defaults."""
+    helpers = root / 'p14m-bin'
+    helpers.mkdir()
+    helper = helpers / 'kscreen-doctor'
+    data = json.dumps({'outputs': [dict(name=name, connected=True, enabled=True) for name in OUTPUTS]})
+    helper.write_text(f'#!/bin/sh\n[ "$#" = 1 ] && [ "$1" = -j ] || exit 2\nprintf \'%s\\n\' \'{data}\'\n')
+    helper.chmod(0o700)
+    return f'{helpers}:/usr/bin:/bin'
 
 
 def start_neutral_seat(env, procs):
@@ -54,17 +66,30 @@ def load(name, file):
             ("sock = f'parity-qml-{os.getpid()}'", "sock = f'p14m-wl-{os.getpid()}'"),
             ("app_plan['out'] = str(out)", "app_plan['out'] = str(out)\n    if os.environ.get('P14M_SETTINGS_RECTS') == '1': app_plan['settingsRects'] = True"),
             ("env = dict(app_env, WAYLAND_DISPLAY=sock, QT_QPA_PLATFORM='wayland')",
-             "env = dict(app_env, WAYLAND_DISPLAY=sock, QT_QPA_PLATFORM='wayland')\n            start_neutral_seat(env, procs)"),
+             "env = dict(app_env, WAYLAND_DISPLAY=sock, QT_QPA_PLATFORM='wayland')\n"
+             "            if app_plan.get('settingsRects'): env['PATH'] = output_fixture(root)\n"
+             "            start_neutral_seat(env, procs)"),
         ):
             assert src.count(old) == 1, old
             src = src.replace(old, new)
         m = ModuleType(name)
-        m.__dict__.update(__file__=str(path), start_neutral_seat=start_neutral_seat)
+        m.__dict__.update(__file__=str(path), start_neutral_seat=start_neutral_seat, output_fixture=output_fixture)
         exec(compile(src, str(path), 'exec'), m.__dict__)
         return m
     m = original_load(name, file)
     if file == 'parity-tauri.py':
         grab = m.Grabber
+        fixtures = os.environ.get('P14M_SETTINGS_RECTS') == '1'
+        old_wrap = m.wrap_prefix
+
+        def wrap(root, binary, display):
+            argv = old_wrap(root, binary, display)
+            if fixtures:
+                i = argv.index('--chdir')
+                argv[i:i] = ['--setenv', 'PATH', output_fixture(root)]
+            return argv
+
+        m.wrap_prefix = wrap
 
         class NeutralGrabber(grab):
             def __init__(self):
@@ -96,6 +121,8 @@ def load(name, file):
                 assert self.ev("document.querySelector('.settings-rail [aria-current=page]').dataset.section") == section
                 pages[section] = self.ev(script)
                 assert pages[section]['cards'] and pages[section]['rows'], section
+            if fixtures:
+                assert pages['notch']['monitors'] == OUTPUTS, pages['notch']['monitors']
             (self.out / 'settings-dom.json').write_text(json.dumps(pages, indent=2) + '\n')
 
         m.Runner.state_settings = settings

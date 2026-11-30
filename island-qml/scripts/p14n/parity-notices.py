@@ -76,8 +76,19 @@ class NotificationRunner(parity.Runner):
         rects = self.ev(js)
         if not isinstance(rects, dict) or len(rects.get(sel, ())) != count:
             raise AssertionError(f'{name}: {rects}')
-        frame = self.grab.grab()
-        self.record(name, frame, True, self.island_rect(), rects=rects)
+        # GTK can remap/repaint after DOM geometry has settled. A full-width
+        # black drawable is not a reference, even if all rects were correct.
+        frame = None
+        for _ in range(12):
+            candidate = self.grab.grab()
+            if parity.valid_morph_frame(candidate) and candidate.getcolors(16) is None:
+                frame = candidate
+                break
+            self.ev('new Promise(r => requestAnimationFrame(() => r(true)))')
+        if frame is None:
+            self.meta[name] = {'error': 'X11 drawable did not paint the settled DOM', 'rects': rects}
+        else:
+            self.record(name, frame, True, self.island_rect(), rects=rects)
         self.set_popups([])
         if name != 'banner':
             self.dispatch({'type': 'pointerLeave'})

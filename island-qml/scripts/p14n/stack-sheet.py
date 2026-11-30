@@ -46,11 +46,12 @@ def main():
     motion_ok = True
     for row, (skin, scheme, backdrop) in enumerate((('dark', 'skin', '#000000'), ('latte', 'catppuccin-latte', '#d6d7dc'))):
         qml = root / f'p14n-stack-{skin}'
-        ref = root / f'p14n-reference-{scheme}'
+        ref = root / f'p14n-repaint-{scheme}'
         events = [line.split('P14N_STACK ', 1)[1].split(' ', 1) for line in qml.with_suffix('.log').read_text().splitlines()
                   if 'P14N_STACK ' in line]
         geometry = next(json.loads(content)['rects'] for tag, content in events if tag == 'READY')
         reference = json.loads((ref / 'meta.json').read_text())['stack']
+        assert 'error' not in reference, reference.get('error')
         dom = [n['rect'] for n in reference['rects']['[data-testid=notification-toast]']]
         # Both harnesses crop the shell at distinct screen origins. Register the first card.
         assert len(dom) == len(geometry) == 3

@@ -28,6 +28,10 @@ Window {
         walk(view, (item) => {
             if (item.modelData?.tab === view.currentTab && item.item?.width > 100)
                 data.cards.push([item.modelData.title, rect(item.item)]);
+            if (item.objectName === "companion-picker") {
+                data.companion = item.children.filter(c => c.visible).map(c => [rect(c), c.implicitHeight,
+                    c.children.filter(k => k.visible).map(k => [rect(k), k.implicitHeight, k.children[1]?.columns ?? null])]);
+            }
             if (!item.rowSpec || item.rId === undefined) return;
             const body = item.children.find(i => i.height > 1);
             const inner = body?.children.find(i => i.spacing !== undefined);

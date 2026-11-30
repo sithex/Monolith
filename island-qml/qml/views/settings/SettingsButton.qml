@@ -12,11 +12,15 @@ Rectangle {
     property bool pressedHighlight: false
     property real horizontalPadding: 12
     property string fontFamily: Theme.font_family
+    property int fontPixelSize: 13
+    // CSS .link in Settings rows: 13px/1.2, 4px vertical padding,
+    // and 1px transparent border (controls.css:5–14).
+    property bool inlineLink: false
 
     signal clicked()
 
-    implicitWidth: labelText.implicitWidth + horizontalPadding * 2
-    implicitHeight: 28
+    implicitWidth: labelText.implicitWidth + (horizontalPadding + (inlineLink ? 1 : 0)) * 2
+    implicitHeight: inlineLink ? (fontPixelSize === 13 ? 25.59375 : labelText.implicitHeight + 10) : 28
     radius: 6
     opacity: controlEnabled ? 1.0 : 0.4
     layer.enabled: !controlEnabled
@@ -53,7 +57,7 @@ Rectangle {
             return Theme.text;
         }
         font.family: root.fontFamily
-        font.pixelSize: 13
+        font.pixelSize: root.fontPixelSize
         font.weight: root.variant === "primary" ? Font.DemiBold : Font.Normal
     }
 

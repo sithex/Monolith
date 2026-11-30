@@ -65,7 +65,9 @@ RowLayout {
     }
 
     Rectangle {
-        Layout.preferredWidth: 74
+        // controls.css:54: 8ch of the 13px UI mono, border-box.
+        Layout.preferredWidth: Math.round(monoMetrics.advanceWidth) * 8
+        TextMetrics { id: monoMetrics; text: "0"; font.family: Theme.mono_family; font.pixelSize: 13 }
         Layout.preferredHeight: 28
         radius: 6
         color: Theme.v_fill
@@ -133,6 +135,6 @@ RowLayout {
         color: Theme.text_secondary
         font.family: Theme.font_family
         font.pixelSize: 13
-        Layout.preferredWidth: 44
+        Layout.preferredWidth: 49 // 7ch of the 13px tabular UI font (controls.css:61)
     }
 }

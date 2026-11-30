@@ -3,7 +3,7 @@ import QtQuick
 import QtQuick.Layouts
 import com.monolith.island 1.0
 
-ColumnLayout {
+Column {
     id: root
 
     property string value: "blob"
@@ -351,7 +351,7 @@ ColumnLayout {
 
     // Current selected companion hero (.companion-current + .companion-preview-large)
     RowLayout {
-        Layout.fillWidth: true
+        width: root.width
         spacing: 14
 
         Rectangle {
@@ -402,14 +402,15 @@ ColumnLayout {
         }
     }
 
-    // Search + Filter chips
-    RowLayout {
-        Layout.fillWidth: true
+    // surface.css:45–53: 160px search basis; the chips wrap as a group.
+    Flow {
+        id: tools
+        width: root.width
         spacing: 8
 
         Rectangle {
-            Layout.preferredWidth: 160
-            Layout.preferredHeight: 28
+            width: tools.width >= 160 + tools.spacing + chips.naturalWidth ? tools.width - tools.spacing - chips.naturalWidth : tools.width
+            height: 36.1875
             radius: 8
             color: Theme.surface
             border.width: 1
@@ -439,8 +440,13 @@ ColumnLayout {
         }
 
         Flow {
-            Layout.fillWidth: true
-            spacing: 4
+            id: chips
+            readonly property real naturalWidth: {
+                const items = children.filter(child => child.width > 0);
+                return items.reduce((sum, child) => sum + child.width, 0) + Math.max(0, items.length - 1) * spacing;
+            }
+            width: Math.min(naturalWidth, tools.width)
+            spacing: 6
 
             Repeater {
                 model: ["All"].concat(root.groupNames)
@@ -448,22 +454,21 @@ ColumnLayout {
                     id: chipItem
                     required property string modelData
                     readonly property bool activeChip: root.filterGroup === modelData
-                    height: 24
-                    width: chipLabel.implicitWidth + 14
-                    radius: 12
-                    color: activeChip ? Theme.primary : Theme.v_fill_soft
+                    height: 23.1875
+                    width: chipLabel.implicitWidth + 22
+                    radius: height / 2
+                    color: activeChip ? Theme.v_fill_hi : Theme.v_fill
                     border.width: 1
-                    border.color: activeChip ? Theme.primary : Theme.border
+                    border.color: activeChip ? Theme.accent : "transparent"
                     opacity: root.disabled ? 0.45 : 1.0
 
                     Text {
                         id: chipLabel
                         anchors.centerIn: parent
                         text: chipItem.modelData + " " + root.groupCount(chipItem.modelData)
-                        color: chipItem.activeChip ? Theme.background : Theme.text_secondary
+                        color: Theme.text_secondary
                         font.family: Theme.font_family
-                        font.pixelSize: 10
-                        font.weight: Font.Medium
+                        font.pixelSize: 11
                     }
 
                     MouseArea {
@@ -485,9 +490,9 @@ ColumnLayout {
         font.pixelSize: 12
     }
 
-    ColumnLayout {
-        Layout.fillWidth: true
-        spacing: 8
+    Column {
+        width: root.width
+        spacing: 6
         visible: root.filteredChars().length > 0
 
         readonly property bool showHeadings: root.filterGroup === "All" && root.query.trim() === ""
@@ -496,40 +501,50 @@ ColumnLayout {
         Repeater {
             model: parent.showHeadings ? parent.sectionList : [{ group: "", items: root.filteredChars() }]
 
-            ColumnLayout {
+            Column {
                 id: compSection
                 required property var modelData
                 required property int index
-                Layout.fillWidth: true
+                width: root.width
                 spacing: 6
 
-                Text {
+                Item {
                     visible: compSection.modelData.group !== ""
-                    text: compSection.modelData.group
-                    color: Theme.text_secondary
-                    font.family: Theme.font_family
-                    font.pixelSize: 11
-                    font.capitalization: Font.AllUppercase
-                    font.letterSpacing: 0.66
-                    Layout.topMargin: compSection.index > 0 ? 4 : 0
-                    Layout.fillWidth: true
+                    width: compSection.width
+                    height: 16.5 + (compSection.index > 0 ? 4 : 0)
+                    Text {
+                        y: compSection.index > 0 ? 4 : 0
+                        text: compSection.modelData.group
+                        color: Theme.text_secondary
+                        font.family: Theme.font_family
+                        font.pixelSize: 11
+                        font.capitalization: Font.AllUppercase
+                        font.letterSpacing: 0.66
+                    }
                 }
 
-                GridLayout {
-                    Layout.fillWidth: true
+                Item {
+                    id: tileGrid
+                    width: compSection.width
                     // surface.css:54 — repeat(auto-fill, minmax(92px, 1fr)).
-                    columns: Math.max(1, Math.floor((root.width + columnSpacing) / (92 + columnSpacing)))
-                    columnSpacing: 6
-                    rowSpacing: 6
+                    readonly property real spacing: 6
+                    readonly property int columns: Math.max(1, Math.floor((width + spacing) / (92 + spacing)))
+                    readonly property real tileWidth: (width - (columns - 1) * spacing) / columns
+                    readonly property real tileHeight: 91.1875 // 56px preview + 6px gap + 13.1875px line + 16px padding and border
+                    readonly property int rows: Math.ceil(compSection.modelData.items.length / columns)
+                    height: rows * tileHeight + Math.max(0, rows - 1) * spacing
 
                     Repeater {
                         model: compSection.modelData.items
                         Rectangle {
                             id: tile
                             required property var modelData
+                            required property int index
                             readonly property bool chosen: root.value === modelData.id
-                            Layout.fillWidth: true
-                            Layout.preferredHeight: 88
+                            x: (index % tileGrid.columns) * (tileGrid.tileWidth + tileGrid.spacing)
+                            y: Math.floor(index / tileGrid.columns) * (tileGrid.tileHeight + tileGrid.spacing)
+                            width: tileGrid.tileWidth
+                            height: tileGrid.tileHeight
                             radius: 10
                             color: chosen ? Theme.v_fill_hi : (tileArea.containsMouse ? Theme.v_hover : Theme.v_fill)
                             border.width: 1

@@ -552,7 +552,18 @@ Item {
                     result.cards.push([item.modelData.title, rect(item.item)]);
                 }
             }
-            if (item.rId !== undefined) {
+            if (item.rId !== undefined && item.geometryLabel) {
+                const controls = [];
+                for (const child of item.geometryControls.filter(c => c.visible)) {
+                    if (child.showOutput !== undefined) {
+                        controls.push(["pill-range", rect(child.children[0])]);
+                        if (child.showOutput) controls.push(["", rect(child.children[1])]);
+                    } else {
+                        controls.push([child.objectName, rect(child)]);
+                    }
+                }
+                result.rows[item.rId] = {rect: rect(item), label: rect(item.geometryLabel), controls};
+            } else if (item.rId !== undefined) {
                 const body = item.rowSpec ? item.children.find(c => c.height > 1) : item;
                 const inner = item.rowSpec ? body?.children.find(c => c.spacing !== undefined) : null;
                 const line = inner?.children[0] ?? item;

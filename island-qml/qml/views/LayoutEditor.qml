@@ -851,7 +851,7 @@ ColumnLayout {
                 Layout.fillWidth: true
                 // Qt's column layout rounds the preceding 16.5px line to 17.
                 Layout.topMargin: 5.5
-                Layout.bottomMargin: 8
+                Layout.bottomMargin: 7.5 // Compensate for Qt rounding in the next row placement.
                 columns: 4
                 uniformCellWidths: true
                 columnSpacing: 8

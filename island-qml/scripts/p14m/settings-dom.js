@@ -6,7 +6,7 @@
     content:r(panel.querySelector('.settings-content')),
     head:r(panel.querySelector('.settings-section-head')),
     font:getComputedStyle(panel).fontFamily,
-    layoutStyles:[...panel.querySelectorAll('[data-setting-id="sideButtons"] > *, [data-setting-id="islandSize"] > *, .le-chip')].map(e=>{
+    layoutStyles:[...panel.querySelectorAll('[data-setting-id="sideButtons"] > *, [data-setting-id="islandSize"] > *, .le-chip, .companion-picker > *, .companion-group-title, .companion-grid > button, .companion-chip, .settings-checklist, .notch-color-control > *')].map(e=>{
       const s=getComputedStyle(e);
       return [e.className,r(e),s.marginTop,s.marginBottom,s.fontSize,s.lineHeight];
     }),

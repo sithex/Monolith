@@ -3,6 +3,7 @@ import QtQuick
 import QtQuick.Layouts
 import com.monolith.island 1.0
 
+// NotchControls.tsx:37–60. Only the selected card body is instantiated.
 Rectangle {
     id: root
 
@@ -18,470 +19,321 @@ Rectangle {
     signal patchSetting(var patchObj)
     signal recentAdded(string hex)
 
-    color: Theme.is_light && Theme.translucent
-        ? Qt.rgba(Qt.color(Theme.text).r, Qt.color(Theme.text).g, Qt.color(Theme.text).b, 0.06)
-        : Theme.v_fill
+    color: Theme.is_light && Theme.translucent ? Qt.alpha(Theme.text, 0.06) : Theme.v_fill
     radius: 16
-    border.width: 1
+    border.width: 0.5
     border.color: Theme.v_stroke
-    implicitHeight: cardCol.implicitHeight + 24
+    implicitHeight: body.implicitHeight + 10
 
     SettingsModel { id: modelHelper }
 
     readonly property bool isNotchCard: cardId === "notch"
-    readonly property string panelFallback: (settings && settings.background) ? settings.background : Theme.surface
-    readonly property string borderFallback: (settings && settings.accent) ? settings.accent : Theme.accent
-    readonly property bool shelfGroupEnabled: modelHelper.groupEnabled("shelf", settings)
-    readonly property bool borderGroupEnabled: modelHelper.groupEnabled("notchBorder", settings)
-    readonly property var savedMonitors: Array.isArray(settings && settings.notchMonitors) ? settings.notchMonitors : []
+    readonly property var savedMonitors: Array.isArray(settings.notchMonitors) ? settings.notchMonitors : []
     readonly property var knownOutputs: Array.isArray(outputs) ? outputs : []
     readonly property var monitorChoicesList: modelHelper.monitorChoices(savedMonitors, knownOutputs)
-
-    function flagOn(key) {
-        if (!settings) return key !== "showNotchOnEveryMonitor";
-        if (key === "showNotchOnEveryMonitor") return settings[key] === true;
-        return settings[key] !== false;
+    readonly property var companionOptions: {
+        const names = new Set(knownOutputs);
+        if (settings.companionMonitor) names.add(settings.companionMonitor);
+        return [{ value: "", label: "Every notch" }, ...Array.from(names, name => ({ value: name, label: name }))];
     }
 
-    function companionMonitorOptions() {
-        let opts = [{ value: "", label: "Every notch" }];
-        let seen = { "": true };
-        for (let i = 0; i < knownOutputs.length; ++i) {
-            if (!seen[knownOutputs[i]]) {
-                seen[knownOutputs[i]] = true;
-                opts.push({ value: knownOutputs[i], label: knownOutputs[i] });
-            }
-        }
-        let cur = (settings && settings.companionMonitor) ? settings.companionMonitor : "";
-        if (cur && !seen[cur]) opts.push({ value: cur, label: cur });
-        return opts;
+    function patchValue(key, val) {
+        const change = {};
+        change[key] = val;
+        patchSetting(change);
     }
 
-    ColumnLayout {
-        id: cardCol
-        anchors.left: parent.left
-        anchors.right: parent.right
-        anchors.top: parent.top
-        anchors.margins: 12
-        spacing: 10
+    // surface.css:254–257: the 1px divider sits inside the 44px minimum.
+    component ControlRow: Item {
+        id: row
+        required property string rId
+        property bool divided: true
+        property bool dimmed: false
+        property var rowData: modelHelper.settingLocation(rId)?.row
+        property string hint: rowData?.hint ?? ""
+        default property alias controls: line.data
+        readonly property Item geometryLabel: rowLabel
+        readonly property var geometryControls: line.children.filter(child => child !== rowLabel)
+        width: parent.width
+        height: Math.max(44, Math.max(rowLabel.implicitHeight, line.implicitHeight) + (divided ? 1 : 0))
 
-        Text {
-            visible: root.isNotchCard
-            text: root.label
-            color: Theme.text_secondary
-            font.family: Theme.font_family
-            font.pixelSize: 11
-            font.weight: Font.DemiBold
-            font.capitalization: Font.AllUppercase
-            font.letterSpacing: 0.4
-            Layout.fillWidth: true
+        Rectangle {
+            anchors.fill: parent
+            radius: 8
+            visible: root.highlightRowId === row.rId
+            color: Theme.v_fill_hi
+            border.color: Theme.accent
         }
-
-        Text {
-            visible: root.showNote && root.isNotchCard
-            text: "Taskbar notch only. The open island keeps its own appearance."
-            color: Theme.text_secondary
-            font.family: Theme.font_family
-            font.pixelSize: 11
-            wrapMode: Text.WordWrap
-            Layout.fillWidth: true
+        Rectangle {
+            visible: row.divided
+            width: parent.width
+            height: 1
+            color: Theme.v_stroke
         }
+        RowLayout {
+            id: line
+            anchors.fill: parent
+            anchors.topMargin: row.divided ? 1 : 0
+            opacity: row.dimmed ? 0.4 : 1
+            enabled: !row.dimmed
+            spacing: 12
 
-        Loader {
-            Layout.fillWidth: true
-            sourceComponent: root.isNotchCard ? notchCardComp : companionCardComp
-        }
-    }
-
-    Component {
-        id: notchCardComp
-
-        // ── NOTCH CARD ROWS ──────────────────────────────────────────────
-        ColumnLayout {
-            Layout.fillWidth: true
-            spacing: 10
-
-            // showNotchOnEveryMonitor
-            RowLayout {
+            Column {
+                id: rowLabel
                 Layout.fillWidth: true
-                spacing: 12
-                ColumnLayout {
-                    Layout.fillWidth: true
-                    spacing: 2
-                    Text { text: "Show notch on every monitor"; color: Theme.text; font.family: Theme.font_family; font.pixelSize: 13; font.weight: Font.Normal }
-                    Text { text: "Adds notches to existing top panels, without creating panels"; color: Theme.text_secondary; font.family: Theme.font_family; font.pixelSize: 11; wrapMode: Text.WordWrap; Layout.fillWidth: true }
-                }
-                SettingsSwitch {
-                    checked: root.flagOn("showNotchOnEveryMonitor")
-                    onToggled: function(v) { root.patchSetting({ showNotchOnEveryMonitor: v }); }
-                }
-            }
-
-            // notchMonitors checklist
-            ColumnLayout {
-                Layout.fillWidth: true
-                spacing: 4
-                RowLayout {
-                    Layout.fillWidth: true
-                    spacing: 12
-                    ColumnLayout {
-                        Layout.fillWidth: true
-                        spacing: 2
-                        Text { text: "Notch monitors"; color: Theme.text; font.family: Theme.font_family; font.pixelSize: 13; font.weight: Font.Normal }
-                        Text {
-                            text: (root.savedMonitors.length ? (root.savedMonitors.length + " selected") : "All monitors") + (root.outputs === null ? " · detecting…" : "")
-                            color: Theme.text_secondary
-                            font.family: Theme.font_family
-                            font.pixelSize: 11
-                        }
-                    }
-                }
-                Flow {
-                    Layout.fillWidth: true
-                    spacing: 10
-                    Repeater {
-                        model: root.monitorChoicesList
-                        Row {
-                            id: monRow
-                            required property var modelData
-                            spacing: 6
-                            SettingsSwitch {
-                                small: true
-                                checked: monRow.modelData.checked
-                                onToggled: function(v) {
-                                    let next = modelHelper.toggleMonitor(root.savedMonitors, root.knownOutputs, monRow.modelData.name, v);
-                                    root.patchSetting({ notchMonitors: next });
-                                }
-                            }
-                            Text {
-                                text: monRow.modelData.name + (monRow.modelData.connected ? "" : " (disconnected)")
-                                color: monRow.modelData.connected ? Theme.text : Theme.text_hint
-                                font.family: Theme.font_family
-                                font.pixelSize: 11
-                                anchors.verticalCenter: parent.verticalCenter
-                            }
-                        }
-                    }
+                Text {
+                    width: rowLabel.width
+                    text: row.rowData?.label ?? ""
+                    color: Theme.text
+                    font.family: Theme.font_family
+                    font.pixelSize: 13
+                    lineHeightMode: Text.FixedHeight
+                    lineHeight: 19.5
+                    wrapMode: Text.WordWrap
                 }
                 Text {
-                    visible: root.monitorChoicesList.length === 0
-                    text: root.outputs === null ? "Detecting monitors…" : "No monitors reported"
+                    width: rowLabel.width
+                    visible: text !== ""
+                    text: row.hint
                     color: Theme.text_secondary
                     font.family: Theme.font_family
                     font.pixelSize: 11
-                }
-            }
-
-            // waitingPulse
-            RowLayout {
-                Layout.fillWidth: true
-                spacing: 12
-                ColumnLayout {
-                    Layout.fillWidth: true
-                    spacing: 2
-                    Text { text: "Pulse while waiting"; color: Theme.text; font.family: Theme.font_family; font.pixelSize: 13; font.weight: Font.Normal }
-                    Text { text: "The notch breathes while Hermes waits for you"; color: Theme.text_secondary; font.family: Theme.font_family; font.pixelSize: 11; wrapMode: Text.WordWrap; Layout.fillWidth: true }
-                }
-                SettingsSwitch {
-                    checked: root.flagOn("notchWaitingPulse")
-                    onToggled: function(v) { root.patchSetting({ notchWaitingPulse: v }); }
-                }
-            }
-
-            // hoverPeek
-            RowLayout {
-                Layout.fillWidth: true
-                spacing: 12
-                ColumnLayout {
-                    Layout.fillWidth: true
-                    spacing: 2
-                    Text { text: "Hover peek"; color: Theme.text; font.family: Theme.font_family; font.pixelSize: 13; font.weight: Font.Normal }
-                    Text { text: "Hovering the notch previews the island"; color: Theme.text_secondary; font.family: Theme.font_family; font.pixelSize: 11; wrapMode: Text.WordWrap; Layout.fillWidth: true }
-                }
-                SettingsSwitch {
-                    checked: root.flagOn("notchHoverPeek")
-                    onToggled: function(v) { root.patchSetting({ notchHoverPeek: v }); }
-                }
-            }
-
-            // copyProgress
-            RowLayout {
-                Layout.fillWidth: true
-                spacing: 12
-                ColumnLayout {
-                    Layout.fillWidth: true
-                    spacing: 2
-                    Text { text: "File-copy progress"; color: Theme.text; font.family: Theme.font_family; font.pixelSize: 13; font.weight: Font.Normal }
-                    Text { text: "Shows KDE copy and move progress in the notch and on the Downloads page"; color: Theme.text_secondary; font.family: Theme.font_family; font.pixelSize: 11; wrapMode: Text.WordWrap; Layout.fillWidth: true }
-                }
-                SettingsSwitch {
-                    checked: root.flagOn("notchCopyProgress")
-                    onToggled: function(v) { root.patchSetting({ notchCopyProgress: v }); }
-                }
-            }
-
-            // shelfEnabled group
-            ColumnLayout {
-                Layout.fillWidth: true
-                spacing: 8
-                RowLayout {
-                    Layout.fillWidth: true
-                    spacing: 12
-                    ColumnLayout {
-                        Layout.fillWidth: true
-                        spacing: 2
-                        Text { text: "Drop shelf"; color: Theme.text; font.family: Theme.font_family; font.pixelSize: 13; font.weight: Font.Normal }
-                        Text { text: "Drag files onto the notch to park them on the Shelf page (paths only)"; color: Theme.text_secondary; font.family: Theme.font_family; font.pixelSize: 11; wrapMode: Text.WordWrap; Layout.fillWidth: true }
-                    }
-                    SettingsSwitch {
-                        checked: root.flagOn("shelfEnabled")
-                        onToggled: function(v) { root.patchSetting({ shelfEnabled: v }); }
-                    }
-                }
-                Item {
-                    Layout.fillWidth: true
-                    Layout.leftMargin: 12
-                    implicitHeight: shelfGroupCol.implicitHeight + 4
-                    opacity: root.shelfGroupEnabled ? 1.0 : 0.45
-                    enabled: root.shelfGroupEnabled
-
-                    Rectangle {
-                        anchors.left: parent.left
-                        anchors.top: parent.top
-                        anchors.bottom: parent.bottom
-                        width: 1
-                        color: Theme.v_stroke
-                    }
-
-                    ColumnLayout {
-                        id: shelfGroupCol
-                        anchors.left: parent.left
-                        anchors.right: parent.right
-                        anchors.top: parent.top
-                        anchors.leftMargin: 12
-                        spacing: 8
-
-                        RowLayout {
-                            Layout.fillWidth: true
-                            spacing: 12
-                            ColumnLayout {
-                                Layout.fillWidth: true
-                                spacing: 2
-                                Text { text: "Shelf size"; color: Theme.text; font.family: Theme.font_family; font.pixelSize: 13; font.weight: Font.Normal }
-                                Text { text: "Most files kept on the shelf; the oldest go first"; color: Theme.text_secondary; font.family: Theme.font_family; font.pixelSize: 11; wrapMode: Text.WordWrap; Layout.fillWidth: true }
-                            }
-                            SettingsStepper {
-                                minimumValue: 1
-                                maximumValue: 50
-                                stepSize: 1
-                                value: Number(root.settings.shelfMaxItems !== undefined ? root.settings.shelfMaxItems : 12)
-                                controlEnabled: root.shelfGroupEnabled
-                                onCommitted: function(val, isFinal) { if (isFinal) root.patchSetting({ shelfMaxItems: val }); }
-                            }
-                        }
-
-                        RowLayout {
-                            Layout.fillWidth: true
-                            spacing: 12
-                            ColumnLayout {
-                                Layout.fillWidth: true
-                                spacing: 2
-                                Text { text: "Remove after dragging out"; color: Theme.text; font.family: Theme.font_family; font.pixelSize: 13; font.weight: Font.Normal }
-                                Text { text: "A file dragged from the shelf into another app leaves the shelf"; color: Theme.text_secondary; font.family: Theme.font_family; font.pixelSize: 11; wrapMode: Text.WordWrap; Layout.fillWidth: true }
-                            }
-                            SettingsSwitch {
-                                checked: root.flagOn("shelfRemoveAfterDrag")
-                                controlEnabled: root.shelfGroupEnabled
-                                onToggled: function(v) { root.patchSetting({ shelfRemoveAfterDrag: v }); }
-                            }
-                        }
-                    }
-                }
-            }
-
-            // notchColor (panelClockColor)
-            RowLayout {
-                Layout.fillWidth: true
-                spacing: 12
-                Text { text: "Notch colour"; color: Theme.text; font.family: Theme.font_family; font.pixelSize: 13; font.weight: Font.Normal; Layout.fillWidth: true }
-                SettingsColorField {
-                    label: "Notch colour"
-                    value: root.settings.panelClockColor || ""
-                    fallback: root.panelFallback
-                    recentColors: root.recentColors
-                    anchorRoot: root.anchorRoot
-                    onChangeColor: function(hex) { root.patchSetting({ panelClockColor: hex }); }
-                    onRecentAdded: function(hex) { root.recentAdded(hex); }
-                }
-            }
-
-            // notchWidth
-            RowLayout {
-                Layout.fillWidth: true
-                spacing: 12
-                Text { text: "Notch width"; color: Theme.text; font.family: Theme.font_family; font.pixelSize: 13; font.weight: Font.Normal; Layout.fillWidth: true }
-                SettingsRange {
-                    Layout.preferredWidth: 160
-                    minimumValue: 110
-                    maximumValue: 320
-                    stepSize: 2
-                    value: Number(root.settings.notchWidth !== undefined ? root.settings.notchWidth : 144)
-                    unit: "px"
-                    onCommitted: function(val, isFinal) { if (isFinal) root.patchSetting({ notchWidth: val }); }
-                }
-            }
-
-            // notchBorder group
-            ColumnLayout {
-                Layout.fillWidth: true
-                spacing: 8
-                RowLayout {
-                    Layout.fillWidth: true
-                    spacing: 12
-                    Text { text: "Notch border"; color: Theme.text; font.family: Theme.font_family; font.pixelSize: 13; font.weight: Font.Normal; Layout.fillWidth: true }
-                    SettingsSwitch {
-                        checked: root.flagOn("notchBorderEnabled")
-                        onToggled: function(v) { root.patchSetting({ notchBorderEnabled: v }); }
-                    }
-                }
-                Item {
-                    Layout.fillWidth: true
-                    Layout.leftMargin: 12
-                    implicitHeight: borderGroupCol.implicitHeight + 4
-                    opacity: root.borderGroupEnabled ? 1.0 : 0.45
-                    enabled: root.borderGroupEnabled
-
-                    Rectangle {
-                        anchors.left: parent.left
-                        anchors.top: parent.top
-                        anchors.bottom: parent.bottom
-                        width: 1
-                        color: Theme.v_stroke
-                    }
-
-                    ColumnLayout {
-                        id: borderGroupCol
-                        anchors.left: parent.left
-                        anchors.right: parent.right
-                        anchors.top: parent.top
-                        anchors.leftMargin: 12
-                        spacing: 8
-
-                        RowLayout {
-                            Layout.fillWidth: true
-                            spacing: 12
-                            Text { text: "Notch border colour"; color: Theme.text; font.family: Theme.font_family; font.pixelSize: 13; font.weight: Font.Normal; Layout.fillWidth: true }
-                            SettingsColorField {
-                                label: "Notch border colour"
-                                value: root.settings.notchBorderColor || ""
-                                fallback: root.borderFallback
-                                disabled: !root.borderGroupEnabled
-                                recentColors: root.recentColors
-                                anchorRoot: root.anchorRoot
-                                onChangeColor: function(hex) { root.patchSetting({ notchBorderColor: hex }); }
-                                onRecentAdded: function(hex) { root.recentAdded(hex); }
-                            }
-                        }
-
-                        RowLayout {
-                            Layout.fillWidth: true
-                            spacing: 12
-                            Text { text: "Border opacity"; color: Theme.text; font.family: Theme.font_family; font.pixelSize: 13; font.weight: Font.Normal; Layout.fillWidth: true }
-                            SettingsRange {
-                                Layout.preferredWidth: 160
-                                minimumValue: 0
-                                maximumValue: 100
-                                stepSize: 1
-                                value: Math.round(Number(root.settings.notchBorderOpacity !== undefined ? root.settings.notchBorderOpacity : 0.1) * 100)
-                                unit: "%"
-                                controlEnabled: root.borderGroupEnabled
-                                onCommitted: function(val, isFinal) { if (isFinal) root.patchSetting({ notchBorderOpacity: val / 100 }); }
-                            }
-                        }
-
-                        RowLayout {
-                            Layout.fillWidth: true
-                            spacing: 12
-                            Text { text: "Border thickness"; color: Theme.text; font.family: Theme.font_family; font.pixelSize: 13; font.weight: Font.Normal; Layout.fillWidth: true }
-                            SettingsRange {
-                                Layout.preferredWidth: 160
-                                minimumValue: 0
-                                maximumValue: 4
-                                stepSize: 0.1
-                                value: Number(root.settings.notchBorderWidth !== undefined ? root.settings.notchBorderWidth : 0.8)
-                                unit: "px"
-                                controlEnabled: root.borderGroupEnabled
-                                onCommitted: function(val, isFinal) { if (isFinal) root.patchSetting({ notchBorderWidth: val }); }
-                            }
-                        }
-                    }
+                    lineHeightMode: Text.FixedHeight
+                    lineHeight: 14.3
+                    wrapMode: Text.WordWrap
                 }
             }
         }
     }
 
-    Component {
-        id: companionCardComp
+    component Flag: ControlRow {
+        id: flag
+        required property string key
+        SettingsSwitch {
+            objectName: "switch-track"
+            checked: flag.key === "showNotchOnEveryMonitor" ? root.settings[flag.key] === true : root.settings[flag.key] !== false
+            onToggled: v => root.patchValue(flag.key, v)
+        }
+    }
 
-        // ── COMPANION CARD ROWS ──────────────────────────────────────────
-        ColumnLayout {
-            Layout.fillWidth: true
+    // settings-controls.css:9–14: 25px indentation and 4px bottom margin.
+    component DependentRows: Item {
+        id: group
+        default property alias rows: childrenColumn.data
+        width: parent.width
+        height: childrenColumn.implicitHeight + 4
+        Rectangle {
+            x: 12
+            height: childrenColumn.height
+            width: 1
+            color: Theme.v_stroke
+        }
+        Column {
+            id: childrenColumn
+            x: 25
+            width: Math.max(0, group.width - x)
+        }
+    }
+
+    component RangeSetting: ControlRow {
+        id: rangeRow
+        required property string key
+        required property real fallback
+        property real factor: 1
+        readonly property var bounds: modelHelper.ranges[key]
+        SettingsRange {
+            Layout.preferredWidth: 75 + Math.min(220, rangeRow.width * 0.46)
+            value: Math.round(Number(root.settings[rangeRow.key] ?? rangeRow.fallback) * rangeRow.factor / stepSize) * stepSize
+            minimumValue: rangeRow.bounds[0]
+            maximumValue: rangeRow.bounds[1]
+            stepSize: rangeRow.bounds[2]
+            unit: rangeRow.bounds[3]
+            onCommitted: (val, final) => { if (final) root.patchValue(rangeRow.key, val / rangeRow.factor); }
+        }
+    }
+
+    component ColorSetting: ControlRow {
+        id: colorRow
+        required property string key
+        required property string fallback
+        RowLayout {
+            objectName: "notch-color-control"
             spacing: 10
+            SettingsColorField {
+                label: colorRow.rowData?.label ?? ""
+                value: root.settings[colorRow.key] || ""
+                fallback: colorRow.fallback
+                allowClear: false
+                swatchWidth: 36
+                swatchHeight: 26
+                recentColors: root.recentColors
+                anchorRoot: root.anchorRoot
+                onChangeColor: hex => root.patchValue(colorRow.key, hex)
+                onRecentAdded: hex => root.recentAdded(hex)
+            }
+            SettingsButton {
+                text: root.settings[colorRow.key] || "Follow skin"
+                fontFamily: Theme.mono_family
+                fontPixelSize: 11
+                horizontalPadding: 14
+                implicitHeight: 23
+                inlineLink: true
+                variant: "quiet"
+                onClicked: root.patchValue(colorRow.key, "")
+            }
+        }
+    }
 
-            RowLayout {
-                Layout.fillWidth: true
-                spacing: 12
-                ColumnLayout {
-                    Layout.fillWidth: true
-                    spacing: 2
-                    Text { text: "Companion"; color: Theme.text; font.family: Theme.font_family; font.pixelSize: 13; font.weight: Font.Normal }
-                    Text { text: "A small face in the notch whose eyes follow your pointer"; color: Theme.text_secondary; font.family: Theme.font_family; font.pixelSize: 11; wrapMode: Text.WordWrap; Layout.fillWidth: true }
+    Loader {
+        id: body
+        anchors.left: parent.left
+        anchors.right: parent.right
+        anchors.top: parent.top
+        anchors.leftMargin: 15
+        anchors.rightMargin: 15
+        anchors.topMargin: 5
+        sourceComponent: root.isNotchCard ? notchCard : companionCard
+    }
+
+    Component {
+        id: notchCard
+        Column {
+            // The section header already says Notch. SettingsView.tsx supplies
+            // no repeated card h3 here; the note has the pane's paragraph margins.
+            Item {
+                visible: root.showNote
+                width: parent.width
+                Text {
+                    id: note
+                    y: 6
+                    width: parent.width
+                    text: "Taskbar notch only. The open island keeps its own appearance."
+                    font.family: Theme.font_family
+                    font.pixelSize: 13
+                    color: Theme.text_hint
+                    lineHeightMode: Text.FixedHeight
+                    lineHeight: 19.5
+                    wrapMode: Text.WordWrap
                 }
-                SettingsSwitch {
-                    checked: root.flagOn("companionEnabled")
-                    onToggled: function(v) { root.patchSetting({ companionEnabled: v }); }
+                // The reference note occupies 27px total including its margins.
+                height: Math.max(27, note.implicitHeight + 7.5)
+            }
+            Flag { rId: "everyMonitor"; key: "showNotchOnEveryMonitor"; divided: false }
+            ControlRow {
+                id: monitors
+                rId: "notchMonitors"
+                hint: (root.savedMonitors.length ? root.savedMonitors.length + " selected" : "All monitors") + (root.outputs === null ? " · detecting…" : "")
+                Flow {
+                    objectName: "settings-checklist"
+                    layoutDirection: Qt.RightToLeft
+                    Layout.preferredWidth: Math.min(implicitWidth, monitors.width * 0.6)
+                    spacing: 12
+                    Repeater {
+                        model: root.monitorChoicesList
+                        Row {
+                            id: choice
+                            required property var modelData
+                            height: 19.5
+                            spacing: 4
+                            SettingsSwitch {
+                                small: true
+                                anchors.verticalCenter: parent.verticalCenter
+                                checked: choice.modelData.checked
+                                onToggled: root.patchValue("notchMonitors", modelHelper.toggleMonitor(root.savedMonitors, root.knownOutputs, choice.modelData.name))
+                            }
+                            Text {
+                                anchors.verticalCenter: parent.verticalCenter
+                                text: choice.modelData.name
+                                color: choice.modelData.connected ? Theme.text : Theme.text_secondary
+                                font.family: Theme.mono_family
+                                font.pixelSize: 13
+                            }
+                        }
+                    }
+                    Text {
+                        visible: !root.monitorChoicesList.length
+                        text: root.outputs === null ? "Detecting monitors…" : "No monitors reported"
+                        color: Theme.text_hint
+                        font.family: Theme.font_family
+                        font.pixelSize: 13
+                        height: 19.5
+                    }
                 }
             }
+            Flag { rId: "waitingPulse"; key: "notchWaitingPulse" }
+            Flag { rId: "hoverPeek"; key: "notchHoverPeek" }
+            Flag { rId: "copyProgress"; key: "notchCopyProgress" }
+            Rectangle { width: parent.width; height: 1; color: Theme.v_stroke }
+            Flag { rId: "shelfEnabled"; key: "shelfEnabled"; divided: false }
+            DependentRows {
+                id: shelfRows
+                readonly property bool off: !modelHelper.groupEnabled("shelf", root.settings)
+                ControlRow {
+                    rId: "shelfMaxItems"
+                    dimmed: shelfRows.off
+                    SettingsStepper {
+                        objectName: "number-stepper"
+                        minimumValue: 1
+                        maximumValue: 50
+                        value: root.settings.shelfMaxItems ?? 12
+                        onCommitted: (val, final) => { if (final) root.patchValue("shelfMaxItems", val); }
+                    }
+                }
+                Flag { rId: "shelfRemoveAfterDrag"; key: "shelfRemoveAfterDrag"; dimmed: shelfRows.off }
+            }
+            ColorSetting { rId: "notchColor"; key: "panelClockColor"; fallback: root.settings.background || Theme.surface }
+            RangeSetting { rId: "notchWidth"; key: "notchWidth"; fallback: 144 }
+            Rectangle { width: parent.width; height: 1; color: Theme.v_stroke }
+            Flag { rId: "notchBorder"; key: "notchBorderEnabled"; divided: false }
+            DependentRows {
+                id: borderRows
+                readonly property bool off: !modelHelper.groupEnabled("notchBorder", root.settings)
+                ColorSetting { rId: "notchBorderColor"; key: "notchBorderColor"; fallback: root.settings.accent || Theme.accent; dimmed: borderRows.off }
+                RangeSetting { rId: "notchBorderOpacity"; key: "notchBorderOpacity"; fallback: 0.1; factor: 100; dimmed: borderRows.off }
+                RangeSetting { rId: "notchBorderWidth"; key: "notchBorderWidth"; fallback: 0.8; dimmed: borderRows.off }
+            }
+        }
+    }
 
-            ColumnLayout {
-                Layout.fillWidth: true
-                spacing: 6
-                Text { text: "Companion character"; color: Theme.text; font.family: Theme.font_family; font.pixelSize: 13; font.weight: Font.Normal }
+    Component {
+        id: companionCard
+        Column {
+            Flag { rId: "companion"; key: "companionEnabled"; divided: false }
+            Item {
+                readonly property string rId: "companionCharacter"
+                readonly property Item geometryLabel: characterLabel
+                readonly property list<Item> geometryControls: [picker]
+                width: parent.width
+                height: 52.5 + picker.implicitHeight
+                Rectangle { width: parent.width; height: 1; color: Theme.v_stroke }
+                Text {
+                    id: characterLabel
+                    y: 11
+                    width: parent.width
+                    height: 19.5
+                    text: "Companion character"
+                    font.family: Theme.font_family
+                    font.pixelSize: 13
+                    color: Theme.text
+                }
                 SettingsCompanionPicker {
-                    value: (root.settings && root.settings.companionCharacter) ? root.settings.companionCharacter : "blob"
-                    onPickCharacter: function(cid) { root.patchSetting({ companionCharacter: cid }); }
+                    id: picker
+                    objectName: "companion-picker"
+                    y: 42.5
+                    width: parent.width
+                    value: root.settings.companionCharacter || "blob"
+                    onPickCharacter: cid => root.patchValue("companionCharacter", cid)
                 }
             }
-
-            RowLayout {
-                Layout.fillWidth: true
-                spacing: 12
-                ColumnLayout {
-                    Layout.fillWidth: true
-                    spacing: 2
-                    Text { text: "Reactive companion"; color: Theme.text; font.family: Theme.font_family; font.pixelSize: 13; font.weight: Font.Normal }
-                    Text { text: "The companion reacts to Hermes working, waiting and finishing"; color: Theme.text_secondary; font.family: Theme.font_family; font.pixelSize: 11; wrapMode: Text.WordWrap; Layout.fillWidth: true }
-                }
-                SettingsSwitch {
-                    checked: root.flagOn("companionReactive")
-                    onToggled: function(v) { root.patchSetting({ companionReactive: v }); }
-                }
-            }
-
-            RowLayout {
-                Layout.fillWidth: true
-                spacing: 12
-                ColumnLayout {
-                    Layout.fillWidth: true
-                    spacing: 2
-                    Text { text: "Companion monitor"; color: Theme.text; font.family: Theme.font_family; font.pixelSize: 13; font.weight: Font.Normal }
-                    Text { text: "Which notch shows the companion"; color: Theme.text_secondary; font.family: Theme.font_family; font.pixelSize: 11; wrapMode: Text.WordWrap; Layout.fillWidth: true }
-                }
+            Flag { rId: "companionReactive"; key: "companionReactive" }
+            ControlRow {
+                rId: "companionMonitor"
                 SettingsDropdown {
-                    Layout.preferredWidth: 168
-                    value: (root.settings && root.settings.companionMonitor) ? root.settings.companionMonitor : ""
-                    options: root.companionMonitorOptions()
-                    onSelected: function(val) { root.patchSetting({ companionMonitor: val }); }
+                    objectName: "dropdown"
+                    Layout.preferredWidth: 220
+                    value: root.settings.companionMonitor || ""
+                    options: root.companionOptions
+                    onSelected: val => root.patchValue("companionMonitor", val)
                 }
             }
         }

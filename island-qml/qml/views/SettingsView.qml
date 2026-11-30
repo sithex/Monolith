@@ -683,6 +683,8 @@ Item {
                         // 9. Action links
                         SettingsButton {
                             text: "Clear overrides"
+                            horizontalPadding: 10.5
+                            inlineLink: true
                             variant: "quiet"
                             onClicked: root.patchSetting({ accent: "", background: "", borderColor: "", panelClockColor: "" })
                         }
@@ -692,6 +694,8 @@ Item {
                         id: arrangeAppsComp
                         SettingsButton {
                             text: "Open Apps"
+                            horizontalPadding: 11
+                            inlineLink: true
                             variant: "quiet"
                             onClicked: Shell.select_view("launcher")
                         }
@@ -701,6 +705,7 @@ Item {
                         id: deniedAppsBtnComp
                         SettingsButton {
                             text: root.deniedOpen ? "Close" : "Edit"
+                            inlineLink: true
                             variant: "quiet"
                             onClicked: {
                                 if (!root.deniedOpen) {
@@ -717,6 +722,7 @@ Item {
                         id: appRulesBtnComp
                         SettingsButton {
                             text: root.rulesOpen ? "Close" : "Edit"
+                            inlineLink: true
                             variant: "quiet"
                             onClicked: root.rulesOpen = !root.rulesOpen
                         }
@@ -730,6 +736,8 @@ Item {
                             color: Theme.text_hint
                             font.family: Theme.font_family
                             font.pixelSize: 11
+                            lineHeightMode: Text.FixedHeight
+                            lineHeight: 16.5
                         }
                     }
                 }
@@ -1572,11 +1580,15 @@ Item {
                                                 width: backupColumn.width
                                                 height: 44
                                                 spacing: 12
-                                                ColumnLayout {
+                                                Column {
                                                     Layout.fillWidth: true
                                                     spacing: 0
-                                                    Text { text: "Export settings"; color: Theme.text; font.family: Theme.font_family; font.pixelSize: 13; font.weight: Font.Normal }
+                                                    Text { width: parent.width; text: "Export settings"; color: Theme.text; font.family: Theme.font_family; font.pixelSize: 13; lineHeightMode: Text.FixedHeight; lineHeight: 19.5 }
                                                     Text {
+                                                        width: parent.width
+                                                        wrapMode: Text.WordWrap
+                                                        lineHeightMode: Text.FixedHeight
+                                                        lineHeight: 14.3
                                                         text: root.backupStatus || "Copies your settings as JSON to the clipboard"
                                                         color: root.backupStatus ? Theme.primary : Theme.text_secondary
                                                         font.family: Theme.font_family
@@ -1585,6 +1597,7 @@ Item {
                                                 }
                                                 SettingsButton {
                                                     text: "Copy JSON"
+                                                    inlineLink: true
                                                     variant: "quiet"
                                                     onClicked: {
                                                         root.backupError = "";
@@ -1602,14 +1615,15 @@ Item {
                                                 width: backupColumn.width
                                                 height: 44
                                                 spacing: 12
-                                                ColumnLayout {
+                                                Column {
                                                     Layout.fillWidth: true
                                                     spacing: 0
-                                                    Text { text: "Import settings"; color: Theme.text; font.family: Theme.font_family; font.pixelSize: 13; font.weight: Font.Normal }
-                                                    Text { text: "Paste exported JSON; applied all at once or not at all"; color: Theme.text_secondary; font.family: Theme.font_family; font.pixelSize: 11 }
+                                                    Text { width: parent.width; text: "Import settings"; color: Theme.text; font.family: Theme.font_family; font.pixelSize: 13; lineHeightMode: Text.FixedHeight; lineHeight: 19.5 }
+                                                    Text { width: parent.width; wrapMode: Text.WordWrap; text: "Paste exported JSON; applied all at once or not at all"; color: Theme.text_secondary; font.family: Theme.font_family; font.pixelSize: 11; lineHeightMode: Text.FixedHeight; lineHeight: 14.3 }
                                                 }
                                                 SettingsButton {
                                                     text: root.importOpen ? "Close" : "Paste…"
+                                                    inlineLink: true
                                                     variant: "quiet"
                                                     onClicked: {
                                                         root.importOpen = !root.importOpen;
@@ -1744,13 +1758,20 @@ Item {
                                                             ColumnLayout {
                                                                 spacing: 0
 
+                                                                Rectangle {
+                                                                    visible: segHolder.index > 0
+                                                                    Layout.fillWidth: true
+                                                                    Layout.preferredHeight: 1
+                                                                    color: Theme.v_stroke
+                                                                }
+
                                                                 // Group parents
                                                                 Repeater {
                                                                     model: segHolder.modelData.parents
                                                                     SettingsRowItem {
                                                                         required property var modelData
                                                                         required property int index
-                                                                        showDivider: segHolder.index > 0 || index > 0
+                                                                        showDivider: index > 0
                                                                         rowSpec: modelData
                                                                     }
                                                                 }
@@ -1776,7 +1797,7 @@ Item {
                                                                         anchors.left: parent.left
                                                                         anchors.right: parent.right
                                                                         anchors.top: parent.top
-                                                                        anchors.leftMargin: 12
+                                                                        anchors.leftMargin: 13 // 12px fieldset padding plus its 1px border
                                                                         spacing: 0
 
                                                                         Repeater {

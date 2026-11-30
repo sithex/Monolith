@@ -601,9 +601,7 @@ Item {
                         id: segmentedEditorComp
                         // 4. Segmented controls
                         SettingsSegmented {
-                            // WebKit's pixel-snapped Noto Sans runs are 46px each;
-                            // surface.css:259 and controls.css:7 add 20px + 2px.
-                            optionWidth: rowItem.rId === "hourFormat" && Theme.font_family === "Noto Sans" ? 68 : 0
+                            cssButtonMetrics: true
                             value: String((rowItem.primaryKey && root.settings[rowItem.primaryKey]) || "")
                             options: {
                                 if (rowItem.rId === "hourFormat") return [{ value: "h12", label: "12 hour" }, { value: "h24", label: "24 hour" }];

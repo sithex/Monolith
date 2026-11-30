@@ -489,8 +489,141 @@ Item {
             driver.hidden = [];
             if (!ok)
                 meta.notext = null;
-            driver.meta(meta);
-            driver.advance();
+            if (driver.plan.settingsRects === true && driver.cur.id === "settings") {
+                settingsRectProbe.begin(meta);
+            } else {
+                driver.meta(meta);
+                driver.advance();
+            }
+        }
+    }
+
+    // Opt-in, packaged Settings geometry readback. Never visits tabs in the
+    // ordinary capture path. Wait for populated, unchanged layouts across frames.
+    FrameAnimation {
+        id: settingsRectProbe
+        running: false
+        readonly property var tabs: ["general", "appearance", "notch", "companion", "notifications", "apps", "terminal", "advanced"]
+        property int page: 0
+        property double deadline: 0
+        property string previous: ""
+        property var pages
+        property var captureMeta
+
+        function begin(m) {
+            captureMeta = m;
+            page = 0;
+            pages = {};
+            previous = "";
+            deadline = Date.now() + 10000;
+            driver.settingsView.selectTab(tabs[page]);
+            running = true;
+        }
+        function rect(item) {
+            const p = item.mapToItem(null, 0, 0);
+            return [p.x - origin.x, p.y - origin.y, item.width, item.height];
+        }
+        property point origin
+        readonly property var bespokeLabels: ({
+            "Show notch on every monitor": "everyMonitor", "Notch monitors": "notchMonitors",
+            "Pulse while waiting": "waitingPulse", "Hover peek": "hoverPeek", "File-copy progress": "copyProgress",
+            "Drop shelf": "shelfEnabled", "Shelf size": "shelfMaxItems", "Remove after dragging out": "shelfRemoveAfterDrag",
+            "Notch colour": "notchColor", "Notch width": "notchWidth", "Notch border": "notchBorder",
+            "Notch border colour": "notchBorderColor", "Border opacity": "notchBorderOpacity", "Border thickness": "notchBorderWidth",
+            "Companion": "companion", "Companion character": "companionCharacter", "Reactive companion": "companionReactive",
+            "Companion monitor": "companionMonitor", "Export settings": "exportSettings", "Import settings": "importSettings"
+        })
+        function walk(item, result) {
+            if (!item.visible) return;
+            if (item.modelData?.tab === tabs[page] && item.item) {
+                if (item.modelData.id === "layoutEditor") {
+                    if (item.item.geometry) {
+                        const cards = item.item.children.filter(c => c.visible && c.implicitHeight > 0);
+                        const keys = [["Layout editor", "sideButtons"], ["Island size", "islandSize"]];
+                        for (let i = 0; i < Math.min(cards.length, 2); ++i) {
+                            const box = rect(cards[i]);
+                            result.cards.push([keys[i][0], box]);
+                            result.rows[keys[i][1]] = {rect: box, label: null, controls: []};
+                        }
+                    }
+                } else {
+                    result.cards.push([item.modelData.title, rect(item.item)]);
+                }
+            }
+            if (item.rId !== undefined) {
+                const body = item.rowSpec ? item.children.find(c => c.height > 1) : item;
+                const inner = item.rowSpec ? body?.children.find(c => c.spacing !== undefined) : null;
+                const line = inner?.children[0] ?? item;
+                const label = line?.children[0], loader = line?.children[1];
+                const control = item.rowSpec ? loader?.item : loader;
+                const controls = [];
+                if (control?.visible) {
+                    if (control.showOutput !== undefined && control.children.length >= 2) {
+                        controls.push(["pill-range", rect(control.children[0])]);
+                        if (control.showOutput) controls.push(["", rect(control.children[1])]);
+                    } else {
+                        controls.push([String(control).split("(")[0], rect(control)]);
+                    }
+                } else if (inner && !line?.visible) {
+                    const editor = inner.children.find(c => c.visible && c.item)?.item;
+                    if (editor) controls.push([String(editor).split("(")[0], rect(editor)]);
+                }
+                result.rows[item.rId] = {rect: rect(item), label: label?.visible ? rect(label) : null, controls};
+            }
+            const children = item.children.filter(c => c.visible);
+            const label = children[0];
+            const bespokeKey = bespokeLabels[label?.text ?? label?.children[0]?.text];
+            const looksLikeRow = String(item).startsWith("QQuickRowLayout") || bespokeKey === "companionCharacter";
+            if (item.rId === undefined && looksLikeRow && bespokeKey && children.length >= 1 && !result.rows[bespokeKey]) {
+                const controls = [];
+                for (const child of children.slice(1)) {
+                    if (child.showOutput !== undefined) {
+                        controls.push(["pill-range", rect(child.children[0])]);
+                        if (child.showOutput) controls.push(["", rect(child.children[1])]);
+                    } else {
+                        controls.push([child.objectName, rect(child)]);
+                    }
+                }
+                result.rows[bespokeKey] = {rect: rect(item), label: rect(label), controls};
+            }
+            for (const child of item.children) walk(child, result);
+        }
+        onTriggered: {
+            const view = driver.settingsView;
+            if (Date.now() >= deadline) {
+                running = false;
+                driver.fail("Settings geometry did not settle: " + tabs[page]);
+                return;
+            }
+            if (Shell.animating || !view || view.currentTab !== tabs[page] || !driver.loadedSettings) return;
+            const p = view.mapToItem(null, 0, 0);
+            // SettingsView starts after the app-stack's 6px horizontal / 4px top inset.
+            origin = Qt.point(p.x + 6, p.y + 4);
+            const result = {cards: [], rows: {}};
+            walk(view, result);
+            if (!result.cards.length || result.cards.some(c => c[1][3] <= 0) || !Object.keys(result.rows).length) return;
+            if (view.currentTab === "appearance") {
+                const scheme = driver.find(view, c => c.catalog !== undefined && c.communitySchemes !== undefined);
+                if (!scheme?.catalog?.length || result.cards.length !== 6) return;
+            }
+            if (["notch", "companion", "advanced"].includes(view.currentTab) && view.outputs === null) return;
+            if (view.currentTab === "terminal" && view.fonts === null) return;
+            const snapshot = JSON.stringify(result);
+            if (snapshot !== previous) {
+                previous = snapshot;
+                return;
+            }
+            pages[tabs[page]] = result;
+            if (++page < tabs.length) {
+                deadline = Date.now() + 10000;
+                previous = "";
+                view.selectTab(tabs[page]);
+            } else {
+                running = false;
+                captureMeta.settingsRects = pages;
+                driver.meta(captureMeta);
+                driver.advance();
+            }
         }
     }
 

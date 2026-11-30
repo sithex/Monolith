@@ -52,6 +52,7 @@ def load(name, file):
         for old, new in (
             ('prefix=\'q-\'', "prefix='p14m-q-'"),
             ("sock = f'parity-qml-{os.getpid()}'", "sock = f'p14m-wl-{os.getpid()}'"),
+            ("app_plan['out'] = str(out)", "app_plan['out'] = str(out)\n    if os.environ.get('P14M_SETTINGS_RECTS') == '1': app_plan['settingsRects'] = True"),
             ("env = dict(app_env, WAYLAND_DISPLAY=sock, QT_QPA_PLATFORM='wayland')",
              "env = dict(app_env, WAYLAND_DISPLAY=sock, QT_QPA_PLATFORM='wayland')\n            start_neutral_seat(env, procs)"),
         ):

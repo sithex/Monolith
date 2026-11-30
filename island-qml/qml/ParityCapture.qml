@@ -543,7 +543,9 @@ Item {
                         for (let i = 0; i < Math.min(cards.length, 2); ++i) {
                             const box = rect(cards[i]);
                             result.cards.push([keys[i][0], box]);
-                            result.rows[keys[i][1]] = {rect: box, label: null, controls: []};
+                            const controls = (cards[i].geometryParts ?? []).filter(c => c.visible)
+                                .map(c => [c.objectName, rect(c)]);
+                            result.rows[keys[i][1]] = {rect: box, label: null, controls};
                         }
                     }
                 } else {

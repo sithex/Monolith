@@ -59,6 +59,18 @@ fn run() -> Result<std::process::ExitCode, String> {
         }
     }
 
+    // Tauri already shares the bounded Plasma startup discovery with this port.
+    // If it expires on a multi-output Plasma desktop, don't map a generic pill
+    // on an unrelated output. The native host keeps looking and maps on recovery.
+    let waiting_for_anchor = initial_anchor.is_none()
+        && !cfg.test_instance
+        && qobject::multiple_screens()
+        && core::integrations::plasma::anchor::plasma_session(
+            std::env::var("XDG_CURRENT_DESKTOP").ok().as_deref(),
+        );
+    let output = initial_anchor
+        .as_ref()
+        .map_or("", |anchor| anchor.output.as_str());
     let screen: ScreenGeo = initial_anchor
         .as_ref()
         .map(|a| {
@@ -169,9 +181,19 @@ fn run() -> Result<std::process::ExitCode, String> {
             qobject::destroy_qapplication();
             return Err("Failed to load root window from Main.qml".into());
         }
-        qobject::configure_window_placement(win_x, win_y, win_w, win_h, native_pill.is_none());
-        if native_pill.is_some() {
+        qobject::configure_window_placement(
+            win_x,
+            win_y,
+            win_w,
+            win_h,
+            initial_anchor.is_none(),
+            output,
+        );
+        if native_pill.is_some() || waiting_for_anchor {
             qobject::apply_mask_and_blur(&[], &[]);
+        }
+        if !waiting_for_anchor {
+            qobject::show_root_window();
         }
     }
 

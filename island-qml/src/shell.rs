@@ -11,8 +11,8 @@ use crate::core::contract::{
     },
 };
 use crate::spring::{
-    arrival_time, glass_fade_plan, glass_openness, hand_off_fade, island_corner_radius,
-    notch_morph_path, notch_morph_span, notch_progress, side_drop_path, side_pose, GlassFade,
+    arrival_time, glass_fade_plan, glass_openness, hand_off_fade, notch_morph_path,
+    notch_morph_span, notch_progress, side_drop_path, side_pose, surface_radius, GlassFade,
     Spring1D, SpringParams, BLUR_RELEASE_MS, GLASS_OPEN, GLASS_SHUT, NOTCH_MORPH_SPAN,
     WITHDRAW_LEAD, WITHDRAW_SECONDS,
 };
@@ -819,6 +819,7 @@ impl ShellAnimator {
     pub fn set_native_pill(&mut self, pill: Option<RoundedRect>, output: String) {
         self.native_pill = pill;
         self.native_output = output;
+        self.last_report_key.clear();
         self.retarget(true);
     }
 
@@ -1241,13 +1242,10 @@ impl ShellAnimator {
             height: cur_h,
         };
 
-        let radius = if let Some(_pill) = self.native_pill {
-            let r_base = if self.state.mode == IslandMode::Still {
-                0.0
-            } else {
-                28.0_f64.min((target_h * 0.34).round())
-            };
-            island_corner_radius(cur_h, cur_h, r_base)
+        let radius = if self.native_pill.is_some() {
+            // IslandSurface.tsx onUpdate: native shells derive their radius from the
+            // drawn height, even after the actor has already published Still.
+            surface_radius(cur_h)
         } else if self.state.mode == IslandMode::Still {
             20.0
         } else {

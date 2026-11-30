@@ -179,7 +179,6 @@ pub fn apply_relocation_via_qt(
     win_y: i32,
     win_w: i32,
     win_h: i32,
-    native_pill: bool,
     pill: Option<RoundedRect>,
     output: &str,
 ) {
@@ -187,25 +186,32 @@ pub fn apply_relocation_via_qt(
         return;
     }
     let output_owned = output.to_owned();
-    if let Ok(guard) = QT_THREAD.lock() {
-        if let Some(qt) = guard.as_ref() {
-            let _ = qt.queue(move |_| {
-                qobject::configure_window_placement(win_x, win_y, win_w, win_h, !native_pill);
-                qobject::apply_mask_and_blur(&[], &[]);
-            });
-        }
-    }
     if let Ok(guard) = SHELL_THREAD.lock() {
         if let Some(st) = guard.as_ref() {
             let _ = st.queue(move |mut obj| {
+                qobject::configure_window_placement(
+                    win_x,
+                    win_y,
+                    win_w,
+                    win_h,
+                    false,
+                    &output_owned,
+                );
+                qobject::apply_mask_and_blur(&[], &[]);
                 if let Ok(mut slot) = SHELL_ANIMATOR.lock() {
                     if let Some(anim) = slot.as_mut() {
                         anim.set_viewport(f64::from(win_w), f64::from(win_h), anim.scale);
                         anim.set_native_pill(pill, output_owned);
                         let frame = anim.step(0.0);
                         sync_shell_properties(obj.as_mut(), anim, &frame);
+                        if let (Some(host), Some(report)) =
+                            (INSTALLED_HOST.get(), frame.geometry_report)
+                        {
+                            schedule_geometry_drain(host.clone(), report);
+                        }
                     }
                 }
+                qobject::show_root_window();
             });
         }
     }
@@ -297,7 +303,16 @@ pub mod qobject {
         pub fn current_thread_id_str() -> String;
         pub fn attach_root_window(engine: Pin<&mut QQmlApplicationEngine>) -> bool;
         pub fn primary_screen_geometry(x: i32, y: i32) -> String;
-        pub fn configure_window_placement(x: i32, y: i32, w: i32, h: i32, centered_top: bool);
+        pub fn multiple_screens() -> bool;
+        pub fn show_root_window();
+        pub fn configure_window_placement(
+            x: i32,
+            y: i32,
+            w: i32,
+            h: i32,
+            centered_top: bool,
+            output: &str,
+        );
         pub fn apply_mask_and_blur(input_flat: &[i32], blur_flat: &[i32]);
         pub fn set_focus_mode(mode: i32);
         pub fn note_shell_still(still: bool);

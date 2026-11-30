@@ -251,9 +251,9 @@ static int private_socket(void) {
     char socket_path[PATH_MAX];
     struct stat st;
     if (!runtime || !display || getenv("WAYLAND_SOCKET") ||
-        (strncmp(display, "p13h-", 5) && strncmp(display, "p13c-", 5)) || strchr(display, '/') ||
-        !realpath(runtime, resolved) || !strncmp(resolved, "/run/", 5) ||
-        (!strstr(resolved, "/p13h-") && !strstr(resolved, "/p13c-")) ||
+        (strncmp(display, "p13h-", 5) && strncmp(display, "p13c-", 5) && strncmp(display, "p14s-", 5)) ||
+        strchr(display, '/') || !realpath(runtime, resolved) || !strncmp(resolved, "/run/", 5) ||
+        (!strstr(resolved, "/p13h-") && !strstr(resolved, "/p13c-") && !strstr(resolved, "/p14s-")) ||
         stat(resolved, &st) || st.st_uid != geteuid() || (st.st_mode & 0777) != 0700)
         return 0;
     int n = snprintf(socket_path, sizeof(socket_path), "%s/%s", resolved, display);

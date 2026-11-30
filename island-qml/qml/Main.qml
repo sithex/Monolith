@@ -10,7 +10,8 @@ Window {
 
     width: isP3Test ? 400 : Shell.viewport_w
     height: isP3Test ? 200 : Shell.viewport_h
-    visible: true
+    // Native code sets the layer-shell output and input region before the first map.
+    visible: false
     color: "transparent"
     flags: Qt.FramelessWindowHint
 

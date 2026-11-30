@@ -56,6 +56,8 @@ Window {
     property int downPhase: -1
     property int hoveredPhase: -1
     property int resultPhase: -1
+    property int capturePhase: -1
+    property int resultFrame: -1
     FrameAnimation {
         running: win.phase < 4
         onTriggered: {
@@ -93,7 +95,16 @@ Window {
             const error = win.named(c, "colour-card-error");
             if ((button.text === "Copied" || (error && error.visible)) && win.resultPhase !== win.phase) {
                 win.resultPhase = win.phase;
-                win.log("RESULT", {phase:win.phase, at:Date.now(), copied:button.text === "Copied", failed:error.visible, card:win.rect(c)});
+                win.resultFrame = currentFrame;
+                win.log("RESULT", {phase:win.phase, at:Date.now(), copied:button.text === "Copied", failed:error.visible,
+                    card:win.rect(c), swatch:win.rect(s), hex:win.rect(a), rgb:win.rect(b), error:error.visible ? win.rect(error) : null});
+                // Record click timing on the first result frame, but wait for
+                // the scene's own height binding to catch up before grabbing it.
+            }
+            const paintSettled = !button.copySelected || button.background.color === Qt.color(Theme.accent);
+            if (win.resultPhase === win.phase && win.capturePhase !== win.phase && currentFrame > win.resultFrame
+                    && paintSettled && scene.height >= c.y + c.height + 12) {
+                win.capturePhase = win.phase;
                 const name = "result-" + win.phase + ".png";
                 scene.grabToImage(r => { r.saveToFile(name); });
             }

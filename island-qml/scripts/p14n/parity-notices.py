@@ -15,6 +15,8 @@ spec.loader.exec_module(parity)
 
 from fixture_data import CRITICAL, PLAIN, POPUPS as FIXTURES
 
+COPY_STATES = ('copied_hex', 'copied_rgb', 'copy_error')
+
 
 class NotificationRunner(parity.Runner):
     def popup_emit(self, rows):
@@ -79,9 +81,46 @@ class NotificationRunner(parity.Runner):
         self.set_popups([])
         self.dispatch({'type': 'pointerLeave'})
 
+    def copy_result(self, name):
+        index = 1 if name == 'copied_rgb' else 0
+        fail = name == 'copy_error'
+        want = FIXTURES['colour'][0]['notification']['title'].split()[-1] if index == 0 else 'rgb(18, 171, 52)'
+        # Stub only the copy transport in this private webview. Exercise the
+        # actual React handler and verify its exact arg before sampling paint.
+        js = '''new Promise((resolve, reject) => {
+          const fetchReal = window.fetch;
+          const url = window.__TAURI_INTERNALS__.convertFileSrc('terminal_copy', 'ipc');
+          const button = document.querySelectorAll('.colour-card-copy button')[INDEX];
+          if (!button) { reject('copy button missing'); return; }
+          let calls = 0, text;
+          window.fetch = function(input, init) {
+            if (input !== url) return fetchReal.call(this, input, init);
+            calls++;
+            text = JSON.parse(init.body)?.text;
+            return Promise.resolve(new Response(FAIL ? JSON.stringify({code:'Unavailable', message:'Fixture clipboard unavailable'}) : 'null', {
+              headers: {'Content-Type':'application/json', 'Tauri-Response': FAIL ? 'error' : 'ok'},
+            }));
+          };
+          const start = performance.now();
+          button.click();
+          function frame() {
+            const ready = FAIL ? document.querySelector('.colour-card-error') : button.dataset.copied === 'true';
+            if (ready || performance.now() - start > 350) {
+              window.fetch = fetchReal;
+              ready && calls === 1 && text === WANT ? resolve(true) : reject(`copy result missing (${calls} calls, ${text})`);
+            } else requestAnimationFrame(frame);
+          }
+          requestAnimationFrame(frame);
+        })'''.replace('INDEX', str(index)).replace('WANT', json.dumps(want)).replace('FAIL', json.dumps(fail))
+        assert self.ev(js) is True, name
+
     def capture_notices(self, st):
         name = st['id']
-        rows = FIXTURES[name]
+        copy_state = name in COPY_STATES
+        rows = FIXTURES['colour' if copy_state else name]
+        if copy_state:
+            # Force a fresh card for each click, independent of prior exit animations.
+            rows = [dict(row, notification=dict(row['notification'], id=name)) for row in rows]
         self.set_popups([])
         if name == 'banner':
             self.open_view('launcher')
@@ -93,7 +132,7 @@ class NotificationRunner(parity.Runner):
             self.set_popups(rows)
         selectors = ('[data-testid=notification-toast]', '[data-testid=notification-banner]',
                      '.colour-card-swatch', '.colour-card-copy button', '.notification-card-head',
-                     '.notification-content', '.notification-timer', '.notification-overflow')
+                     '.notification-content', '.notification-timer', '.notification-overflow', '.colour-card-error')
         # Wait on React + Motion's actual committed geometry; only then capture the X11 drawable.
         sel = selectors[1 if name == 'banner' else 0]
         count = 1 if name == 'banner' else min(3, len(rows))
@@ -122,6 +161,13 @@ class NotificationRunner(parity.Runner):
           requestAnimationFrame(frame);
         })'''.replace('SELECTORS', json.dumps(selectors)).replace('SEL', json.dumps(sel)).replace('COUNT', str(count)).replace('MODE', json.dumps('large' if name == 'banner' else 'hover'))
         rects = self.ev(js)
+        if copy_state:
+            self.copy_result(name)
+            rects = self.ev(js)
+            labels = [button['text'] for button in rects['.colour-card-copy button']]
+            expected = {'copied_hex': ['Copied', 'Copy rgb'], 'copied_rgb': ['Copy hex', 'Copied'],
+                        'copy_error': ['Copy hex', 'Copy rgb']}[name]
+            assert labels == expected and len(rects['.colour-card-error']) == (name == 'copy_error'), (name, rects)
         if not isinstance(rects, dict) or len(rects.get(sel, ())) != count:
             raise AssertionError(f'{name}: {rects}')
         # GTK can remap/repaint after DOM geometry has settled. A full-width
@@ -145,7 +191,7 @@ class NotificationRunner(parity.Runner):
         return {}
 
 
-for name in FIXTURES:
+for name in (*FIXTURES, *COPY_STATES):
     setattr(NotificationRunner, 'state_' + name, NotificationRunner.capture_notices)
 parity.Runner = NotificationRunner
 

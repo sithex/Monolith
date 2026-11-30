@@ -263,7 +263,10 @@ Item {
                 anchors.topMargin: Shell.has_native_pill ? 0 : 1
             }
 
-            readonly property bool hoverNoticeActive: Boolean((p6Data.approval && (p6Data.approval.prompt || p6Data.approval.waitingUnknown)) || p6Data.shownPopups.length > 0)
+            readonly property bool approvalHover: !!(p6Data.approval && (p6Data.approval.prompt || p6Data.approval.waitingUnknown))
+            readonly property bool notificationHover: Shell.hover_cause !== "alert" && (p6Data.shownPopups.length > 0 || !!noticeState.mutedNotice)
+            property bool noticeExiting: false
+            readonly property bool hoverNoticeActive: approvalHover || notificationHover || noticeExiting
             function reportPlainHover(): void {
                 // approval-model.ts: the ordinary preview is 360 × (42 + 64 + 10).
                 if (!hoverNoticeActive)
@@ -279,15 +282,18 @@ Item {
                 visible: Shell.mode === "hover" && contentWrap.hoverNoticeActive
                 anchors.left: parent.left
                 anchors.right: parent.right
-                anchors.top: topline.bottom
-                // preview-notice.css: 14 px inline plus the island's 1 px border.
-                // island.css:43 gives the buttons a 20 px top margin inside the 64 px row.
-                anchors.leftMargin: 15
-                anchors.rightMargin: 15
-                anchors.topMargin: 11
+                anchors.top: contentWrap.approvalHover ? topline.bottom : parent.top
+                anchors.leftMargin: contentWrap.approvalHover ? 15 : 10
+                anchors.rightMargin: anchors.leftMargin
+                anchors.topMargin: contentWrap.approvalHover ? 11 : 42
+                onLoaded: contentWrap.noticeExiting = (item as HoverNotice).keepingPopup
+                onActiveChanged: { if (!active) contentWrap.noticeExiting = false; }
                 sourceComponent: Component {
                     HoverNotice {
                         viewData: p6Data
+                        notices: noticeState
+                        showStack: contentWrap.notificationHover && Shell.mode === "hover"
+                        onKeepingPopupChanged: contentWrap.noticeExiting = keepingPopup
                     }
                 }
             }

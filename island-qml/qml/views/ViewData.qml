@@ -12,6 +12,38 @@ Item {
     property var launcher: ({ items: [], editing: false })
     property var approval: null
     property var popups: []
+    property real popupRevision: -1
+    property var popupQueue: []
+    property bool popupBusy: false
+
+    // notifications.ts:34–53: events and command replies share one wrapping revision,
+    // and no mutation (especially pause(false)) may overtake an earlier one.
+    function acceptPopups(snapshot) {
+        if (!snapshot || !Array.isArray(snapshot.items) || typeof snapshot.rev !== "number")
+            return;
+        if (popupRevision >= 0 && ((snapshot.rev - popupRevision) | 0) < 0)
+            return;
+        popupRevision = snapshot.rev;
+        popups = snapshot.items;
+    }
+    function changePopup(op, done) {
+        popupQueue.push({ op: op, done: done });
+        pumpPopup();
+    }
+    function pumpPopup() {
+        if (popupBusy || popupQueue.length === 0)
+            return;
+        popupBusy = true;
+        const next = popupQueue.shift();
+        call("notification_popup", { op: next.op }, function (ok, reply) {
+            if (ok)
+                acceptPopups(reply);
+            popupBusy = false;
+            if (next.done)
+                next.done(ok, reply);
+            pumpPopup();
+        });
+    }
     property var notifications: []
     property var timer: null
     property var scratchpad: null
@@ -36,12 +68,8 @@ Item {
         if (!popupsEnabled)
             return [];
         const rules = settings.notificationAppRules || [];
-        const off = {};
-        for (const r of rules) {
-            if (r.popup === false)
-                off[r.app] = true;
-        }
-        return popups.filter(p => !off[p.notification.appName]);
+        const off = new Set(rules.filter(r => r.popup === false).map(r => r.app));
+        return popups.filter(p => !off.has(p.notification.appName));
     }
     property bool ready: false
     property int stateRev: 0
@@ -105,7 +133,7 @@ Item {
             approval = p;
             break;
         case "notification-popups":
-            popups = p.items || [];
+            acceptPopups(p);
             break;
         case "notification-snapshot":
             notifications = p.items || [];
@@ -232,9 +260,6 @@ Item {
             if (ok)
                 approval = a;
         });
-        call("notification_popup", { op: { type: "list" } }, function (ok, r) {
-            if (ok && r && r.items)
-                popups = r.items;
-        });
+        changePopup({ type: "list" });
     }
 }

@@ -25,12 +25,13 @@ Rectangle {
     readonly property string notificationId: item.id || ""
     readonly property bool banner: queued >= 0
     readonly property bool critical: item.urgency === "critical"
-    readonly property string hex: {
-        if (banner || item.source !== "alert" || item.appName !== "Colour picker")
+    readonly property string pickedHex: {
+        if (item.source !== "alert" || item.appName !== "Colour picker")
             return "";
         const match = /^Copied (#[0-9a-f]{6})$/i.exec(item.title || "");
         return match ? match[1].toLowerCase() : "";
     }
+    readonly property string hex: banner ? "" : pickedHex
     readonly property string rgb: {
         const v = parseInt(hex.slice(1), 16);
         return `rgb(${v >> 16 & 255}, ${v >> 8 & 255}, ${v & 255})`;
@@ -45,9 +46,8 @@ Rectangle {
         return buttons;
     }
     readonly property bool interacting: hover.hovered || focusScope.activeFocus
-    readonly property bool holding: visible && !hex && !!snapshot && interacting
+    readonly property bool holding: visible && enabled && !hex && !!snapshot && interacting
     onHoldingChanged: pauseRequested(holding)
-    Component.onDestruction: { if (holding) pauseRequested(false); }
 
     onNotificationIdChanged: {
         // The P6 host reuses a single delegate. A late result must not dismiss its next row.
@@ -83,6 +83,7 @@ Rectangle {
     implicitHeight: banner ? 36 : (popup ? 22 : 30) + column.implicitHeight
     height: implicitHeight
     radius: banner ? 10 : 16
+    antialiasing: true
     color: banner ? Theme.surface : (popup ? Qt.alpha(Theme.text, .05) : Theme.background)
     border.width: critical || !popup || banner ? 1 : 0
     border.color: critical ? Theme.error : (banner ? Theme.border : Qt.alpha(Theme.accent, .24))
@@ -418,7 +419,9 @@ Rectangle {
             NoticeButton {
                 id: open
                 width: card.width - 2 * column.x
-                implicitHeight: message.implicitHeight + 10
+                // The column already carries the 8px/2px content padding.
+                // Reserve only the button's two 1px borders (controls.css).
+                implicitHeight: message.implicitHeight + 2
                 bare: true
                 Accessible.name: "Open " + card.item.appName + ": " + card.item.title
                 onClicked: card.actionInvoked("default")
@@ -490,7 +493,10 @@ Rectangle {
                 Layout.fillHeight: true
                 bare: true
                 Accessible.name: "Open " + card.item.appName + ": " + card.item.title
-                onClicked: card.actionInvoked("default")
+                onClicked: {
+                    if (card.pickedHex) card.dismissRequested();
+                    else card.actionInvoked("default");
+                }
                 contentItem: RowLayout {
                     spacing: 8
                     scale: bannerOpen.pressScale

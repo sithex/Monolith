@@ -223,6 +223,15 @@ Item {
             }
         }
 
+        Loader {
+            Layout.fillWidth: true
+            Layout.preferredHeight: implicitHeight
+            active: Shell.mode === "large" && !!root.viewData && !!root.p8Notices
+                && (root.viewData.shownPopups.length > 0 || !!root.p8Notices.mutedNotice)
+            visible: active
+            sourceComponent: HoverNotice { viewData: root.viewData; notices: root.p8Notices; open: true }
+        }
+
         // Swipe / pager stage
         Item {
             id: stage

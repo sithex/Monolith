@@ -63,7 +63,19 @@ def probe(args, out, r):
                   v_fill='#12ffffff', v_fill_soft='#0affffff', v_stroke='#24ffffff', v_track='#16ffffff')
     (module / 'Theme.qml').write_text('pragma Singleton\nimport QtQuick\nQtObject {\n' + '\n'.join(f'property color {k}: "{v}"' for k, v in colors.items()) + '\nproperty bool reduce_motion: false\nproperty int animation_speed: 100\nproperty string font_family: "OpenRunde"\nproperty string mono_family: "DejaVu Sans Mono"\n}\n')
     shutil.copy(HERE / 'StubBackend.qml', module / 'Backend.qml')
-    shutil.copy(HERE / 'Probe.qml', r)
+    scene = 'StackProbe.qml' if args.stack else 'Probe.qml'
+    shutil.copy(HERE / scene, r)
+    if args.stack:
+        with (module / 'qmldir').open('a') as f:
+            f.write('singleton Shell 1.0 Shell.qml\n')
+        (module / 'Shell.qml').write_text('pragma Singleton\nimport QtQuick\nQtObject { function report_hover_size(w, h) {} }\n')
+        prod = ROOT / 'island-qml/qml'
+        for source in ('views/HoverNotice.qml', 'views/AppButton.qml', 'views/ButtonFeedback.qml',
+                       'notices/NoticeController.qml', 'notices/NoticeModel.js'):
+            if args.before:
+                (r / Path(source).name).write_bytes(sp.check_output(['git', 'show', '6fe03b4:island-qml/qml/' + source], cwd=ROOT))
+            else:
+                shutil.copy(prod / source, r)
     card = 'island-qml/qml/views/NotificationCard.qml'
     if args.before:
         (r / 'NotificationCard.qml').write_bytes(sp.check_output(['git', 'show', '6fe03b4:' + card], cwd=ROOT))
@@ -101,7 +113,19 @@ def probe(args, out, r):
         if args.binary:
             live(args, r, spawn, s, wayland)
             return
-        a = spawn(['/usr/lib/qt6/bin/qml', str(r / 'Probe.qml')], pipe=True, **wayland)
+        a = spawn(['/usr/lib/qt6/bin/qml', str(r / scene)], pipe=True, **wayland)
+
+        if args.stack:
+            assert s.stdin is not None
+            ready = json.loads(stream(a, 'P14N_STACK (?:READY|FAIL) (.*)', 15))
+            assert isinstance(ready, dict), ready
+            for dest, result in [(list(map(round, ready['target'])), 'HELD'), ([1200, 700], 'PASS')]:
+                s.stdin.write(('move ' + ' '.join(map(str, dest)) + '\n').encode())
+                stream(s, 'P5_SEAT_ACK [0-9]+')
+                response = json.loads(stream(a, f'P14N_STACK (?:{result}|FAIL) (.*)', 15))
+                assert isinstance(response, dict), response
+            assert a.wait(timeout=5) == 0
+            return
 
         def send(cmd, event=None):
             now = time.time_ns() // 1_000_000
@@ -221,6 +245,7 @@ def live(args, r, spawn, seat, wayland):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('--before', action='store_true')
+    ap.add_argument('--stack', action='store_true', help='exercise the shared stack, including fake-seat pause and promotion')
     ap.add_argument('--binary', type=Path, help='use the real app, picker and clipboard instead of the component fixture')
     ap.add_argument('--skin', choices=['dark', 'latte'], default='dark')
     ap.add_argument('--out', type=Path, required=True)

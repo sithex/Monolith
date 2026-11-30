@@ -9,12 +9,25 @@ import com.monolith.island 1.0
 Item {
     id: root
     required property var viewData
-
+    required property var notices
+    property bool showStack: false
+    property bool open: false
+    readonly property bool presentingApproval: !open && (prompt !== null || waiting)
     readonly property var approval: root.viewData.approval
     readonly property var prompt: approval && approval.prompt ? approval.prompt : null
-    readonly property bool waiting: !prompt && approval && approval.waitingUnknown
-    readonly property var popup: root.viewData.shownPopups.length > 0 ? root.viewData.shownPopups[0] : null
-    readonly property bool active: prompt !== null || waiting || popup !== null
+    readonly property bool waiting: !!(!prompt && approval && approval.waitingUnknown)
+    readonly property Stack stackItem: stack.item as Stack
+    readonly property bool keepingPopup: stackItem ? stackItem.hasRows : false
+    readonly property bool active: presentingApproval || showStack
+    implicitHeight: presentingApproval ? body.implicitHeight : stack.implicitHeight
+    height: implicitHeight
+    focus: !open
+    Keys.onEscapePressed: event => {
+        if (root.presentingApproval) {
+            root.dismiss();
+            event.accepted = true;
+        } else event.accepted = false;
+    }
 
     // approval-model.ts constants
     readonly property int armDelayMs: 450
@@ -27,7 +40,7 @@ Item {
         armed = false;
         pending = false;
         expanded = false;
-        if (promptId !== "")
+        if (promptId !== "" && !open)
             armTimer.restart();
     }
     Timer {
@@ -44,7 +57,7 @@ Item {
         if (waiting)
             return CHROME + 96;
         if (!prompt)
-            return popup ? 42 + 14 + body.implicitHeight : 116;
+            return showStack || keepingPopup ? 42 + Math.ceil(implicitHeight) + 12 : 116;
         const p = prompt;
         const textLines = expanded ? 9 : Math.min(3, Math.max(1, p.text.split("\n").length));
         const expandRow = (needsExpand(p.text) || p.textTruncated) ? 22 : 0;
@@ -53,7 +66,7 @@ Item {
         const note = !p.answerable ? 40 : 0;
         return CHROME + 14 + 24 + textLines * LINE + 12 + expandRow + desc + choices + note + 14;
     }
-    readonly property real wantW: (prompt || waiting) ? 420 : 360
+    readonly property real wantW: active || keepingPopup ? 420 : 360
     readonly property real wantH: noticeHeight()
 
     function report() {
@@ -61,7 +74,7 @@ Item {
         Qt.callLater(root.doReport);
     }
     function doReport() {
-        if (active)
+        if (!open && (active || keepingPopup))
             Shell.report_hover_size(wantW, wantH);
     }
     onWantWChanged: report()
@@ -94,10 +107,12 @@ Item {
         anchors.left: parent.left
         anchors.right: parent.right
         anchors.top: parent.top
+        height: implicitHeight
         anchors.leftMargin: 4
         anchors.topMargin: 2
         anchors.rightMargin: 4
-        implicitHeight: popupCard.visible ? popupCard.implicitHeight : col.implicitHeight
+        visible: root.presentingApproval
+        implicitHeight: col.implicitHeight
 
         // Approval / clarify prompt
         ColumnLayout {
@@ -187,7 +202,7 @@ Item {
             }
 
             Text {
-                visible: root.prompt !== null && root.prompt.description !== ""
+                visible: !!root.prompt?.description
                 Layout.fillWidth: true
                 text: root.prompt ? root.prompt.description : ""
                 color: Theme.text_hint
@@ -218,9 +233,22 @@ Item {
                              : st === "deny" ? Qt.alpha(Theme.error, hov ? 0.24 : 0.16)
                              : (hov ? Theme.v_hover : Theme.v_fill_hi)
                         opacity: root.pending ? 0.4 : (live ? 1 : 0.55)
+                        scale: chMouse.pressed && live ? .97 : 1
                         Behavior on opacity {
                             enabled: !Theme.reduce_motion
-                            NumberAnimation { duration: 150; easing.type: Easing.OutCubic }
+                            NumberAnimation {
+                                duration: Math.round(20000 / Math.min(200, Math.max(50, Theme.animation_speed)))
+                                easing.type: Easing.BezierSpline
+                                easing.bezierCurve: [.23, 1, .32, 1, 1, 1]
+                            }
+                        }
+                        Behavior on scale {
+                            enabled: !Theme.reduce_motion
+                            NumberAnimation {
+                                duration: Math.round((chMouse.pressed ? 12000 : 20000) / Math.min(200, Math.max(50, Theme.animation_speed)))
+                                easing.type: Easing.BezierSpline
+                                easing.bezierCurve: [.23, 1, .32, 1, 1, 1]
+                            }
                         }
                         Text {
                             anchors.fill: parent
@@ -261,24 +289,249 @@ Item {
                 }
                 AppButton {
                     Layout.preferredHeight: 32
-                    variant: "quiet"
+                    visible: root.waiting || !!(root.prompt && !root.prompt.answered)
                     text: "Open terminal ↗"
                     onClicked: Shell.select_view("terminal")
                 }
             }
         }
 
-        // Newest notification popup
-        NotificationCard {
-            id: popupCard
-            visible: root.prompt === null && !root.waiting && root.popup !== null
-            width: parent.width
-            popup: true
-            row: root.popup ? { item: root.popup.notification, ids: [root.popup.notification.id], count: 1 } : { item: ({ id: "", title: "", body: "", appName: "", iconPng: null, actions: [], canInvokeActions: false, progress: null, urgency: "normal", receivedAt: 0 }), ids: [], count: 1 }
-            onDismissRequested: root.viewData.call("notification_popup", { op: { type: "dismiss", id: root.popup.notification.id } })
-            onActionInvoked: function (key) {
-                root.viewData.call("notification_popup", { op: { type: "invoke", id: root.popup.notification.id, key: key } });
+    }
+
+    Loader {
+        id: stack
+        width: root.width
+        active: !root.presentingApproval
+        sourceComponent: Stack { viewData: root.viewData; notices: root.notices; parentHover: root.showStack; open: root.open }
+    }
+
+    // NotificationCards.tsx:140–185. Keep keyed delegates alive across snapshot
+    // updates, including during exit. Only live rows participate in input.
+    component Stack: Column {
+        id: cards
+        required property var viewData
+        required property var notices
+        property bool open: false
+        property bool parentHover: false
+        readonly property int limit: open ? 1 : 3
+        readonly property var shown: open || parentHover ? viewData.shownPopups : []
+        move: Transition {
+            NumberAnimation {
+                properties: "y"
+                duration: Theme.reduce_motion ? 0 : cards.motionMs
+                easing.type: Easing.BezierSpline
+                easing.bezierCurve: [.23, 1, .32, 1, 1, 1]
             }
+        }
+        readonly property bool hasRows: slots.count > 0
+        readonly property int motionMs: Math.round(150 / Math.min(2, Math.max(.5, Theme.animation_speed / 100)))
+        property bool initialized: false
+        property var deferredIds: []
+        property var heldIds: new Set()
+        readonly property var pauseOwner: ({})
+        spacing: 6
+
+        function hold(id, value) {
+            if (value === heldIds.has(id)) return;
+            if (value) heldIds.add(id);
+            else heldIds.delete(id);
+            if (!deferredIds.includes(id)) pause(id, value);
+        }
+
+        function pause(id, value) {
+            notices.setPopupPaused(viewData, pauseOwner, id, value);
+        }
+
+        function perform(op) {
+            const notice = notices;
+            viewData.changePopup(op, (ok, error) => { if (!ok) notice.fail(error); });
+        }
+        function invoke(notification, key) {
+            if (notification.source !== "system") {
+                const notice = notices;
+                const data = viewData;
+                data.call("island_dispatch", {intent: {type: "selectView", view: notification.appName === "Agents" ? "agents" : "notifications"}}, function(ok, error) {
+                    if (!ok) notice.fail(error);
+                    else data.changePopup({type: "dismiss", id: notification.id}, (done, err) => { if (!done) notice.fail(err); });
+                });
+            } else perform({type: "invoke", id: notification.id, key});
+        }
+        function removeRow(uid) {
+            for (let i = 0; i < slots.count; ++i) {
+                if (slots.get(i).uid !== uid) continue;
+                if (slots.get(i).departing) slots.remove(i);
+                break;
+            }
+        }
+        function releasePauses() {
+            for (const id of new Set([...deferredIds, ...heldIds]))
+                pause(id, false);
+        }
+        function sync() {
+            if (!initialized) return;
+            const live = shown.slice(0, limit);
+            const ids = new Set(live.map(p => p.notification.id));
+            for (let i = slots.count - 1; i >= 0; --i) {
+                if (ids.has(slots.get(i).uid)) continue;
+                if (open) slots.remove(i, 1);
+                else slots.setProperty(i, "departing", true);
+            }
+            for (let row = 0; row < live.length; ++row) {
+                const uid = live[row].notification.id;
+                let pos = row;
+                // Keep exiting elements at their previous flow position until their fade completes.
+                for (let i = 0; i <= pos && i < slots.count; ++i)
+                    if (slots.get(i).departing && !ids.has(slots.get(i).uid)) pos++;
+                let prev = -1;
+                for (let i = 0; i < slots.count; ++i) if (slots.get(i).uid === uid) { prev = i; break; }
+                if (prev < 0) slots.insert(Math.min(pos, slots.count), {uid, departing: false, enter: readyForEntry});
+                else {
+                    slots.setProperty(prev, "departing", false);
+                    if (prev !== pos) slots.move(prev, Math.min(pos, slots.count - 1), 1);
+                }
+            }
+            const deferred = open ? [] : shown.slice(limit).map(p => p.notification.id);
+            for (const id of deferredIds) if (!deferred.includes(id) && !heldIds.has(id)) pause(id, false);
+            for (const id of deferred) if (!deferredIds.includes(id) && !heldIds.has(id)) pause(id, true);
+            deferredIds = deferred;
+        }
+        property bool readyForEntry: false
+        onShownChanged: sync()
+        onLimitChanged: sync()
+        Component.onCompleted: {
+            initialized = true;
+            readyForEntry = open;
+            sync();
+            readyForEntry = true;
+        }
+        Component.onDestruction: releasePauses()
+        ListModel { id: slots }
+
+        RowLayout {
+            visible: !!cards.notices.mutedNotice
+            width: cards.width
+            height: muteLabel.implicitHeight + 8 > undo.implicitHeight + 8 ? muteLabel.implicitHeight + 8 : undo.implicitHeight + 8
+            spacing: 8
+            Item { Layout.preferredWidth: 0 }
+            Text {
+                id: muteLabel
+                Layout.minimumWidth: 0
+                Layout.maximumWidth: Math.max(0, cards.width - undo.implicitWidth - 24)
+                text: cards.notices.mutedNotice ? "Muted " + cards.notices.mutedNotice.app : ""
+                textFormat: Text.PlainText
+                elide: Text.ElideRight
+                font.family: Theme.font_family
+                font.pixelSize: 13
+                color: Theme.text
+            }
+            AppButton { id: undo; text: "Undo"; onClicked: cards.notices.undoMute(cards.viewData) }
+            Item { Layout.fillWidth: true }
+        }
+        Repeater {
+            model: slots
+            delegate: Item {
+                id: entry
+                required property string uid
+                required property bool departing
+                required property bool enter
+                property var cached: null
+                readonly property var current: cards.shown.find(p => p.notification.id === uid) || null
+                onCurrentChanged: { if (current) cached = current; }
+                width: cards.width
+                height: card.implicitHeight + (cards.open ? 4 : 0)
+                property real phase: 1
+                property bool mounted: false
+                onDepartingChanged: {
+                    if (mounted) {
+                        motion.to = departing ? 0 : 1;
+                        motion.restart();
+                    }
+                }
+                Component.onCompleted: {
+                    mounted = true;
+                    if (current) cached = current;
+                    if (enter && !(cards.open && Theme.reduce_motion)) {
+                        phase = 0;
+                        motion.start();
+                    }
+                }
+                NumberAnimation {
+                    id: motion
+                    target: entry; property: "phase"; to: 1
+                    duration: cards.motionMs
+                    easing.type: Easing.BezierSpline
+                    easing.bezierCurve: [.23, 1, .32, 1, 1, 1]
+                    onFinished: { if (entry.departing) cards.removeRow(entry.uid); }
+                }
+                NotificationCard {
+                    id: card
+                    popup: true
+                    snapshot: entry.cached
+                    row: entry.cached ? {item: entry.cached.notification} : null
+                    canMute: true
+                    redact: !!cards.viewData.settings.redactBodies
+                    queued: cards.open ? Math.max(0, cards.shown.length - 1) : -1
+                    enabled: !entry.departing
+                    opacity: entry.phase
+                    transformOrigin: Item.Top
+                    y: Theme.reduce_motion ? 0 : (cards.open ? -4 : -8) * (1 - entry.phase)
+                    scale: Theme.reduce_motion || cards.open ? 1 : .97 + .03 * entry.phase
+                    onDismissRequested: cards.perform({type: "dismiss", id: entry.uid})
+                    onActionInvoked: key => { if (entry.cached) cards.invoke(entry.cached.notification, key); }
+                    onMuteRequested: (app, id) => cards.notices.mutePopup(cards.viewData, app, id)
+                    onPauseRequested: paused => cards.hold(entry.uid, paused)
+                    Component.onDestruction: { if (holding) cards.hold(entry.uid, false); }
+                }
+                Loader {
+                    active: Backend.test_mode === "p12s-probe" && !!card.hex
+                    sourceComponent: Component {
+                        Item {
+                            id: probe
+                            property bool captured: false
+                            function find(item: Item, name: string): Item {
+                                if (item.objectName === name) return item;
+                                for (const child of item.children) {
+                                    const match = find(child, name);
+                                    if (match) return match;
+                                }
+                                return null;
+                            }
+                            function center(item: Item): var {
+                                const p = item.mapToGlobal(item.width / 2, item.height / 2);
+                                return [Math.round(p.x), Math.round(p.y)];
+                            }
+                            FrameAnimation {
+                                running: !probe.captured
+                                onTriggered: {
+                                    if (Shell.animating || !card.visible || Shell.mode !== "hover") return;
+                                    const hex = probe.find(card, "copy-hex");
+                                    const rgb = probe.find(card, "copy-rgb");
+                                    if (!hex || !rgb) return;
+                                    probe.captured = true;
+                                    card.grabToImage(result => result.saveToFile("p14n-colour.png"));
+                                    console.log("P14N_LIVE_CARD " + JSON.stringify({id: entry.uid, width: card.width, height: card.height, hex: card.hex, rgb: card.rgb, hexButton: probe.center(hex), rgbButton: probe.center(rgb)}));
+                                }
+                            }
+                            Connections {
+                                target: card
+                                function onCopiedChanged() {
+                                    if (card.copied)
+                                        console.log("P14N_LIVE_COPIED " + JSON.stringify({text: card.copied, at: Date.now()}));
+                                }
+                                function onDismissRequested() {
+                                    console.log("P14N_LIVE_DISMISS " + Date.now());
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        AppButton {
+            visible: !cards.open && cards.shown.length > cards.limit
+            anchors.horizontalCenter: parent.horizontalCenter
+            text: "+" + (cards.shown.length - cards.limit) + " more · Open history"
+            onClicked: cards.notices.selectView("notifications")
         }
     }
 }

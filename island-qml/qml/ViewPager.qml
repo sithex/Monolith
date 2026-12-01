@@ -430,17 +430,46 @@ Item {
                 id: settingsSlot
                 viewName: "settings"
                 property bool notificationJumpPending: false
+                property bool notificationFocusPending: false
+                readonly property string notificationRow: "notificationsEnabled"
                 function applyNotificationJump() {
                     const page = item as SettingsView;
                     if (!notificationJumpPending || !visible || !page)
                         return;
                     notificationJumpPending = false;
-                    page.jumpToSetting("notificationsEnabled");
+                    notificationFocusPending = true;
+                    // This is a navigation action, not a parity driver's scroll-only jump.
+                    page.scrollToSetting(notificationRow, true);
+                    Qt.callLater(focusNotificationRow);
                 }
-                onVisibleChanged: Qt.callLater(applyNotificationJump)
+                function focusNotificationRow() {
+                    const page = item as SettingsView;
+                    if (!notificationFocusPending || !visible || !page)
+                        return;
+                    const row = page.findSettingItem(page, notificationRow, "") as Item;
+                    if (row && row.visible && row.enabled && page.highlightRowId === notificationRow) {
+                        notificationFocusPending = false;
+                        row.forceActiveFocus(Qt.OtherFocusReason);
+                    }
+                }
+                onVisibleChanged: {
+                    if (!visible)
+                        notificationFocusPending = false;
+                    else
+                        Qt.callLater(applyNotificationJump);
+                }
                 Connections {
                     target: settingsSlot
                     function onLoaded() { settingsSlot.applyNotificationJump(); }
+                }
+                Connections {
+                    target: settingsSlot.item as SettingsView
+                    function onPendingScrollRowChanged() {
+                        if (settingsSlot.notificationFocusPending && !target.pendingScrollRow) {
+                            settingsSlot.focusNotificationRow();
+                            settingsSlot.notificationFocusPending = false;
+                        }
+                    }
                 }
                 sourceComponent: Component {
                     SettingsView {

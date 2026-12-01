@@ -158,6 +158,12 @@ def probe(args, out, r):
         if args.binary:
             live(args, r, spawn, s, wayland)
             return
+        if args.gear:
+            import gear
+            path = gear.prepare(r, ROOT / 'island-qml/qml', HERE, module, args.source_rev)
+            a = spawn(['/usr/lib/qt6/bin/qml', str(path)], pipe=True, **wayland)
+            gear.check(a, s, stream)
+            return
         a = spawn(['/usr/lib/qt6/bin/qml', str(r / scene)], pipe=True, **wayland)
 
         if args.ping:
@@ -431,6 +437,7 @@ def main():
     modes.add_argument('--topics', action='store_true', help='exercise out-of-order approval snapshots')
     modes.add_argument('--states', action='store_true', help='capture settled standalone card variants')
     modes.add_argument('--approvals', action='store_true', help='capture approval, clarify and read-only notices')
+    modes.add_argument('--gear', action='store_true', help='verify the real history gear with cold and warm Settings')
     modes.add_argument('--binary', type=Path, help='use the real app, picker and clipboard instead of the component fixture')
     ap.add_argument('--skin', choices=['dark', 'latte'], default='dark')
     ap.add_argument('--font', choices=['system', 'openrunde'], default='system')

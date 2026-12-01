@@ -11,9 +11,7 @@ def find_repo_root(start):
         return os.path.realpath(override)
     cur = os.path.dirname(os.path.realpath(start))
     while True:
-        if os.path.isfile(os.path.join(cur, "island-tauri", "run.sh")) or os.path.isfile(
-            os.path.join(cur, "island-qml", "Cargo.toml")
-        ):
+        if os.path.isfile(os.path.join(cur, "island-qml", "Cargo.toml")):
             return cur
         parent = os.path.dirname(cur)
         if parent == cur:

@@ -88,7 +88,7 @@ cat > "$RT_DIR/config/settings.json" <<'JSON'
   "notchWidth": 180,
   "notchHoverPeek": true,
   "animationSpeed": 75,
-  "tauriFutureReserved": {"nested": [1, 2, 3]}
+  "futureReservedKey": {"nested": [1, 2, 3]}
 }
 JSON
 cat > "$RT_DIR/config/layout.json" <<'JSON'
@@ -129,7 +129,7 @@ assert s.get("notchWidth") == 180, f"notchWidth lost: {s}"
 assert s.get("animationSpeed") == 75, f"animationSpeed lost: {s}"
 assert s.get("notchHoverPeek") is True, f"notchHoverPeek lost: {s}"
 assert s.get("hoverDelay") == 345, f"hoverDelay patch not persisted: {s}"
-assert s.get("tauriFutureReserved") == {"nested": [1, 2, 3]}, f"unknown key lost: {s}"
+assert s.get("futureReservedKey") == {"nested": [1, 2, 3]}, f"unknown key lost: {s}"
 l = json.load(open(os.path.join(cfg_dir, "layout.json")))
 assert l.get("version") == 1, f"layout corrupted: {l}"
 a = json.load(open(os.path.join(cfg_dir, "appearance.json")))

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Read-only status report for Monolith Tauri vs QML cutover state, versions, and backups.
+# Read-only status report for Monolith QML install state, version, and backups.
 set -euo pipefail
 
 SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
@@ -35,13 +35,13 @@ require_human_or_dry_run "$DRY_RUN" "$I_AM_NICK"
 
 if [[ "$DRY_RUN" == "1" ]]; then
   cat <<EOF
-[dry-run] Monolith cutover status checks (read-only, nothing touched):
+[dry-run] Monolith QML status checks (read-only, nothing touched):
 [dry-run] - Inspect status.json: $MONOLITH_STATE_DIR/status.json
 [dry-run] - Query panel socket: $MONOLITH_RUNTIME_DIR/panel.sock
 [dry-run] - Inspect autostart desktop: $AUTOSTART_FILE
 [dry-run] - Inspect panel helper link: $ANCHOR_LINK
-[dry-run] - Inspect binaries & versions: $TAURI_BIN and $QML_BIN
-[dry-run] - List cutover backups under: $BACKUP_ROOT
+[dry-run] - Inspect QML binary & version: $QML_BIN
+[dry-run] - List install backups under: $BACKUP_ROOT
 EOF
   exit 0
 fi
@@ -77,8 +77,8 @@ autostart_target="missing"
 if [[ -f "$AUTOSTART_FILE" ]]; then
   exec_val="$(grep -E '^Exec=' "$AUTOSTART_FILE" | head -n1 | cut -d= -f2- || true)"
   case "$exec_val" in
+    *"$QML_RUN"*|*"$QML_BIN"*) autostart_target="current ($exec_val)" ;;
     *"monolith-qml-island"*|*"run-qml.sh"*) autostart_target="qml ($exec_val)" ;;
-    *"hermes-island"*|*"island-tauri/run.sh"*) autostart_target="tauri ($exec_val)" ;;
     *) autostart_target="other ($exec_val)" ;;
   esac
 fi
@@ -86,11 +86,11 @@ fi
 anchor_target="missing"
 if [[ -L "$ANCHOR_LINK" ]]; then
   link_dest="$(readlink -- "$ANCHOR_LINK" 2>/dev/null || true)"
-  case "$link_dest" in
-    *"anchor-client-qml.py"*) anchor_target="qml ($link_dest)" ;;
-    *"island/anchor-client.py"*) anchor_target="tauri ($link_dest)" ;;
-    *) anchor_target="other ($link_dest)" ;;
-  esac
+  if [[ "$link_dest" == "$QML_ANCHOR" ]]; then
+    anchor_target="current ($link_dest)"
+  else
+    anchor_target="link ($link_dest)"
+  fi
 elif [[ -e "$ANCHOR_LINK" ]]; then
   anchor_target="regular-file ($ANCHOR_LINK)"
 fi
@@ -121,10 +121,10 @@ bin_info() {
 
 repo_git="$(git -C "$REPO_ROOT" rev-parse --short HEAD 2>/dev/null || printf 'unknown')"
 repo_branch="$(git -C "$REPO_ROOT" rev-parse --abbrev-ref HEAD 2>/dev/null || printf 'unknown')"
-tauri_ver="$(cargo_pkg_ver "$REPO_ROOT/island-tauri/src-tauri/Cargo.toml")"
+core_ver="$(cargo_pkg_ver "$REPO_ROOT/core/Cargo.toml")"
 qml_ver="$(cargo_pkg_ver "$QML_DIR/Cargo.toml")"
 
-printf '=== Monolith Cutover Status ===\n'
+printf '=== Monolith Status ===\n'
 printf 'active_app:      %s' "$active_runtime"
 if [[ -n "$active_pid" ]]; then
   printf ' (pid=%s mode=%s view=%s status_age=%ss panel_sock=%s)' \
@@ -136,7 +136,7 @@ printf 'systemd_unit:    %s (%s)\n' "$SYSTEMD_UNIT" "$systemd_state"
 printf 'autostart:       %s\n' "$autostart_target"
 printf 'panel_helper:    %s\n' "$anchor_target"
 printf 'repo:            %s (%s @ %s)\n' "$REPO_ROOT" "$repo_branch" "$repo_git"
-printf 'tauri_version:   %s [%s] -> %s\n' "$tauri_ver" "$(bin_info "$TAURI_BIN")" "$TAURI_BIN"
+printf 'core_version:    %s\n' "$core_ver"
 printf 'qml_version:     %s [%s] -> %s\n' "$qml_ver" "$(bin_info "$QML_BIN")" "$QML_BIN"
 printf 'shared_config:   %s\n' "$MONOLITH_CONFIG_DIR"
 printf 'shared_state:    %s\n' "$MONOLITH_STATE_DIR"
@@ -163,5 +163,5 @@ if [[ -d "$BACKUP_ROOT" ]]; then
   done < <(find "$BACKUP_ROOT" -mindepth 1 -maxdepth 1 -type d | sort)
   [[ "$found_any" == "1" ]] || printf '  (none)\n'
 else
-  printf '  (directory does not exist yet)\n'
+  printf '  (none)\n'
 fi

@@ -120,11 +120,10 @@ step qt-tools 'test -x /usr/bin/qdbus-qt6 && test ! -e /usr/bin/qdbus6 && ls -l 
   source <(sed -n "/^qt6_tool() {/,/^}/p" scripts/precheck.sh)
   [[ "$(qt6_tool qdbus)" == /usr/lib64/qt6/bin/qdbus ]]
   echo "Qt 6 qdbus: $(qt6_tool qdbus) (no /usr/bin/qdbus6); qt6_tools ok"'
-step npm-ci 'cd island-tauri && npm ci --no-audit --no-fund'
-step build 'cd island-tauri && ./build.sh && ls -l src-tauri/target/release/hermes-island'
-step cargo-test 'cd island-tauri/src-tauri && cargo test --locked --no-fail-fast --lib --test units --test services'
-step typecheck 'cd island-tauri && npm run -s typecheck && echo typecheck ok'
-step test-ui 'cd island-tauri && node --version && npm run -s test:ui -- --test-reporter=tap'
+step build 'cd island-qml && cargo build --release --locked --bin monolith-qml-island && ls -l target/release/monolith-qml-island'
+step cargo-test-core 'cd core && TMPDIR=/tmp cargo test --locked --no-fail-fast --lib --test units --test services'
+step cargo-test-qml 'cd island-qml && cargo test --locked'
+step node-models 'bash island-qml/probe/p8live/run-model-tests.sh'
 
 printf '\nfedora-check: %s @ %s on %s\n' "$repo" "$head" "$image"
 printf '%s\n' "${results[@]}"

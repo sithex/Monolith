@@ -1,5 +1,5 @@
 .pragma library
-// Generated from island-tauri/ui/views/agent-live-model.ts (ES2016 downlevel, ES exports stripped), then hand-ported.
+// Ported from Tauri UI v5.4.1 (removed) agent-live-model.ts.
 // This file is the QML-side source of truth; keep behavior identical to the TS model.
 var __awaiter = (this && this.__awaiter) || function (thisArg, _arguments, P, generator) {
     function adopt(value) { return value instanceof P ? value : new P(function (resolve) { resolve(value); }); }

@@ -409,45 +409,26 @@ class AppSession:
             'HERMES_HOME': str(home / '.hermes'),
             'HERMES_ISLAND_TEST': '1',
         }
-        if self.app == 'tauri':
-            (appdata / 'settings.json').write_text(json.dumps(settings))
-            (appdata / 'layout.json').write_text(json.dumps(layout))
-            (appdata / 'appearance.json').write_text(json.dumps(self.scheme))
-            env = {
-                **base,
-                'GDK_BACKEND': 'wayland',
-                'GTK_USE_PORTAL': '0',
-                'GIO_USE_PORTAL': '0',
-                'WEBKIT_DISABLE_SANDBOX_THIS_IS_DANGEROUS': '1',
-            }
-            vb = WT / 'island-tauri/native/vblank-fix/libvblank_fix.so'
-            if vb.exists():
-                env['LD_PRELOAD'] = str(vb)
-            argv = [str(self.binary), '--test-instance', '--fixture-pty', '--ui', 'island', '--overlay',
-                    '--data-dir', str(appdata)]
-            self.panel_sock = appdata / 'panel.sock'
-            self.test_sock = appdata / 'test-control.sock'
-        else:
-            cfg = s / 'config' / 'monolith'
-            cfg.mkdir(parents=True, exist_ok=True)
-            for d in (cfg, appdata):
-                (d / 'settings.json').write_text(json.dumps(settings))
-                (d / 'appearance.json').write_text(json.dumps(self.scheme))
-                (d / 'layout.json').write_text(json.dumps(layout))
-            env = {
-                **base,
-                'QT_QPA_PLATFORM': 'wayland',
-                'MONOLITH_DATA_DIR': str(appdata),
-                'MONOLITH_CONFIG_DIR': str(appdata),
-                'MONOLITH_RUNTIME_DIR': str(s / 'runtime'),
-                'MONOLITH_REPO_ROOT': str(WT),
-                'QML2_IMPORT_PATH': '/usr/lib/qt6/qml',
-            }
-            if self.test_mode:
-                env['MONOLITH_TEST_MODE'] = self.test_mode
-            argv = [str(self.binary), '--test-instance', '--data-dir', str(appdata), '--fixture-pty', '--ui', 'island']
-            self.panel_sock = (s / 'runtime') / 'panel.sock'
-            self.test_sock = appdata / 'test-control.sock'
+        cfg = s / 'config' / 'monolith'
+        cfg.mkdir(parents=True, exist_ok=True)
+        for d in (cfg, appdata):
+            (d / 'settings.json').write_text(json.dumps(settings))
+            (d / 'appearance.json').write_text(json.dumps(self.scheme))
+            (d / 'layout.json').write_text(json.dumps(layout))
+        env = {
+            **base,
+            'QT_QPA_PLATFORM': 'wayland',
+            'MONOLITH_DATA_DIR': str(appdata),
+            'MONOLITH_CONFIG_DIR': str(appdata),
+            'MONOLITH_RUNTIME_DIR': str(s / 'runtime'),
+            'MONOLITH_REPO_ROOT': str(WT),
+            'QML2_IMPORT_PATH': '/usr/lib/qt6/qml',
+        }
+        if self.test_mode:
+            env['MONOLITH_TEST_MODE'] = self.test_mode
+        argv = [str(self.binary), '--test-instance', '--data-dir', str(appdata), '--fixture-pty', '--ui', 'island']
+        self.panel_sock = (s / 'runtime') / 'panel.sock'
+        self.test_sock = appdata / 'test-control.sock'
 
         env.update(extra_env or {})
         self.comp._assert_private_env(env)
@@ -504,27 +485,6 @@ class AppSession:
         ping = self.test_ctl({'op': 'ping'})
         if not ping.get('ok'):
             raise RuntimeError(f'test-control ping failed: {ping}')
-        if self.app == 'tauri':
-            js = (
-                "(async () => {"
-                " const s = await window.__TAURI_INTERNALS__.invoke('settings_get');"
-                " const el = document.querySelector('.island');"
-                " const ms = getComputedStyle(document.documentElement).getPropertyValue('--motion-speed').trim();"
-                " return { animationSpeed: s.animationSpeed, motionSpeedCss: ms,"
-                "   domMode: el?.dataset.state, domView: el?.dataset.view };"
-                "})()"
-            )
-            res = self.test_ctl({'op': 'eval', 'js': js})
-            if not res.get('ok'):
-                raise RuntimeError(f'Tauri speed readback eval failed: {res}')
-            val = res['value']
-            actual_speed = int(round(float(val['animationSpeed'])))
-            if actual_speed != self.speed:
-                raise RuntimeError(f'Tauri animationSpeed mismatch: want {self.speed}, got {val}')
-            if abs(float(val['motionSpeedCss']) - self.speed / 100.0) > 1e-3:
-                raise RuntimeError(f'Tauri --motion-speed mismatch: {val}')
-            return {'method': 'test-control.sock eval (settings_get + --motion-speed)', 'value': val}
-
         # QML: check test-control.sock eval status honestly; verify hoverDelay in live status + speed via p11s-probe.
         if st.get('hoverDelay') != 180:
             raise RuntimeError(f'QML hoverDelay mismatch: expected 180, got {st.get("hoverDelay")}')
@@ -536,18 +496,6 @@ class AppSession:
             'status_view': st.get('view'),
             'hoverDelay': st.get('hoverDelay'),
         }
-
-    def read_tauri_dom(self):
-        if self.app != 'tauri':
-            return None
-        res = self.test_ctl({
-            'op': 'eval',
-            'js': "(() => { const el = document.querySelector('.island'); "
-                  "return { mode: el?.dataset.state, view: el?.dataset.view }; })()",
-        })
-        if not res.get('ok'):
-            raise RuntimeError(f'Tauri DOM readback failed: {res}')
-        return res['value']
 
     def after_action(self, fn, quiet_ms=650, first_timeout=6.0, quiet_timeout=10.0):
         t_mark = now_ns()
@@ -611,12 +559,7 @@ def verify_view_and_mode(sess: AppSession, want_mode, want_view):
             f'readback mismatch for {sess.app}: want ({want_mode}, {want_view}), '
             f'got ({st.get("mode")}, {st.get("view")})'
         )
-    dom = sess.read_tauri_dom()
-    if dom is not None:
-        want_dom_mode = {'idle': 'still', 'preview': 'hover', 'pinned': 'large'}[want_mode]
-        if dom.get('mode') != want_dom_mode or dom.get('view') != want_view:
-            raise RuntimeError(f'Tauri DOM mismatch: want ({want_dom_mode}, {want_view}), got {dom}')
-    return {'mode': st['mode'], 'view': st['view'], 'dom': dom}
+    return {'mode': st['mode'], 'view': st['view']}
 
 
 def ensure_closed(sess: AppSession):
@@ -919,9 +862,8 @@ def run_app_matrix(comp: SharedCompositor, app, binary, speed, scheme, runs, che
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument('--tauri-bin', default=str(WT / 'island-tauri/src-tauri/target/release/hermes-island'))
     ap.add_argument('--qml-bin', default=str(WT / 'island-qml/target/release/monolith-qml-island'))
-    ap.add_argument('--apps', default='tauri,qml')
+    ap.add_argument('--apps', default='qml')
     ap.add_argument('--speeds', default='125,100')
     ap.add_argument('--runs', type=int, default=10)
     ap.add_argument('--scheme', default='catppuccin-mocha')
@@ -943,7 +885,7 @@ def main():
         comp.start()
         for speed in speeds:
             for app in apps:
-                binary = a.tauri_bin if app == 'tauri' else a.qml_bin
+                binary = a.qml_bin
                 key = f'{app}_{speed}'
                 print(f'=== Running {key} in shared private KWin ===', file=sys.stderr, flush=True)
                 meta, cold, repeated = run_app_matrix(

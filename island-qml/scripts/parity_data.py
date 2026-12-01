@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Shared synthetic parity data for the Tauri UI (test-only) and the QML port (P9a).
 
-Nothing in island-tauri/ or the QML app changes.  Two Tauri routes are used, both from inside the
+Nothing in core/ or the QML app changes.
 scratch webview via the existing test control `ev(<ONE JS expression>)`:
 
   1. PUSH topics  -> `__TAURI_INTERNALS__.invoke('plugin:event|emit', {event, payload})`.
@@ -63,7 +63,7 @@ def _art():
 
 # ------------------------------------------------------------------------------------------------ push
 def events(now, rev_base=REV_BASE, art=None):
-    """[(event-name, payload)] in application order. Payloads match island-tauri/ui/ipc/bindings.ts types
+    """[(event-name, payload)] in application order. Payloads match core contract types (Tauri UI v5.4.1 (removed))
     (camelCase). Same values as QML P6Test.fixtures()/apps() except where Tauri's real types differ (see NOTES)."""
     r = rev_base
     art = art or _art()

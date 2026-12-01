@@ -1,4 +1,4 @@
-//! Colour scheme presets matching `island-tauri/ui/island/tokens/schemes.ts`.
+//! Colour scheme presets matching Tauri UI v5.4.1 (removed).
 include!(concat!(env!("OUT_DIR"), "/icon_glyphs_generated.rs"));
 
 use crate::core::contract::{frontend::Appearance, palette::Palette, settings::Settings};

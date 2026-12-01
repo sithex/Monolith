@@ -3,7 +3,7 @@ import QtQuick
 import QtQuick.Layouts
 import com.monolith.island 1.0
 
-// NumberStepper matching island-tauri/ui/island/components/NumberStepper.tsx
+// NumberStepper matching Tauri UI v5.4.1 (removed)
 RowLayout {
     id: root
 

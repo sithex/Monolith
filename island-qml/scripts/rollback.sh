@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Instant idempotent rollback from a cutover backup manifest (latest by default).
-# Works even if QML is hung (SIGKILL fallback) or install was interrupted midway.
+# Instant idempotent rollback from a backup manifest created by install.sh (latest by default).
+# Works even if the current island is hung (SIGKILL fallback) or install was interrupted midway.
 set -euo pipefail
 
 SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
@@ -54,7 +54,7 @@ resolve_backup_dir() {
     fi
   fi
   find_latest_backup || {
-    printf 'FAIL: no verified cutover backup found under %s\n' "$BACKUP_ROOT" >&2
+    printf 'FAIL: no verified backup found under %s\n' "$BACKUP_ROOT" >&2
     return 1
   }
 }
@@ -63,20 +63,17 @@ if [[ "$DRY_RUN" == "1" ]]; then
   if backup_dir="$(resolve_backup_dir 2>/dev/null)"; then
     printf '[dry-run] Would restore from manifest: %s/manifest.json\n' "$backup_dir"
     printf '[dry-run] 1. Verify backup integrity with SHA256SUMS\n'
-    printf '[dry-run] 2. Stop QML island cleanly (SIGTERM, then SIGKILL if hung)\n'
+    printf '[dry-run] 2. Stop running island cleanly (SIGTERM, then SIGKILL if hung)\n'
     python3 - "$backup_dir/manifest.json" <<'PY'
 import json, sys
 m = json.load(open(sys.argv[1], "r", encoding="utf-8"))
 for e in m.get("entries", []):
     print(f"[dry-run] 3. Restore {e['name']}: {e['target_path']} (existed={e['existed']}, kind={e['kind']})")
-tb = m.get("tauri_binary", {})
-if tb.get("target_path"):
-    print(f"[dry-run] 4. Verify/restore Tauri binary: {tb['target_path']}")
 PY
-    printf '[dry-run] 5. Reload systemd --user daemon and ensure Tauri island is running & healthy\n'
+    printf '[dry-run] 4. Reload systemd --user daemon and start restored target if autostart entry exists\n'
     printf '[dry-run] Shared data dirs untouched: %s and %s\n' "$MONOLITH_CONFIG_DIR" "$MONOLITH_STATE_DIR"
   else
-    printf '[dry-run] No backup exists yet under %s; rollback would stop QML and restore from manifest once created.\n' "$BACKUP_ROOT"
+    printf '[dry-run] No backup exists yet under %s; rollback would restore from manifest once created.\n' "$BACKUP_ROOT"
   fi
   exit 0
 fi
@@ -93,9 +90,9 @@ printf '[rollback] Verifying backup checksums in %s...\n' "$BACKUP_DIR"
 
 append_journal "$BACKUP_DIR" "BEGIN rollback"
 
-# 1. Stop any running QML (or stale non-Tauri) process cleanly or forcefully if hung
-printf '[rollback] Stopping QML island (if running)...\n'
-stop_island_processes "${MONOLITH_STOP_TIMEOUT:-5}" qml
+# 1. Stop any running island process cleanly or forcefully if hung
+printf '[rollback] Stopping running island (if any)...\n'
+stop_island_processes "${MONOLITH_STOP_TIMEOUT:-5}"
 
 # 2. Restore every entry recorded in manifest.json (idempotent)
 printf '[rollback] Restoring backed-up files and symlinks...\n'
@@ -153,19 +150,6 @@ for entry in manifest.get("entries", []):
             atomic_copy(src, target, entry.get("mode"))
         if want_sha and sha256(target) != want_sha:
             raise RuntimeError(f"SHA256 mismatch after restoring {target}")
-
-tb = manifest.get("tauri_binary") or {}
-t_path = tb.get("target_path")
-t_rel = tb.get("backup_relpath")
-t_sha = tb.get("sha256")
-if t_path and t_rel and t_sha:
-    src = os.path.join(backup_dir, t_rel)
-    if os.path.isfile(src):
-        needs_restore = (not os.path.isfile(t_path)) or (sha256(t_path) != t_sha)
-        if needs_restore:
-            atomic_copy(src, t_path, "0o755")
-            if sha256(t_path) != t_sha:
-                raise RuntimeError(f"SHA256 mismatch after restoring {t_path}")
 PY
 
 # 3. Reload systemd user daemon so autostart unit matches restored desktop file
@@ -173,33 +157,27 @@ if systemd_available; then
   systemctl --user daemon-reload 2>/dev/null || true
 fi
 
-# 4. Ensure Tauri island is running & healthy (idempotent on second rollback)
-already_healthy=0
-if kv="$(read_status_json_fields 2>/dev/null)"; then
-  cur_pid="$(printf '%s\n' "$kv" | awk -F= '$1=="pid"{print $2}')"
-  if [[ -n "$cur_pid" ]] && proc_matches_bin "$cur_pid" "$TAURI_BIN"; then
-    if check_island_health tauri 3 >/dev/null 2>&1; then
-      already_healthy=1
+# 4. Restart the restored island target if an autostart Exec= entry exists
+cleanup_orphaned_runtime_artifacts
+if [[ -f "$AUTOSTART_FILE" ]]; then
+  restored_exec="$(grep -E '^Exec=' "$AUTOSTART_FILE" | head -n1 | cut -d= -f2- || true)"
+  if [[ -n "$restored_exec" ]]; then
+    printf '[rollback] Starting restored island from %s...\n' "$AUTOSTART_FILE"
+    if systemd_unit_exists; then
+      systemctl --user start "$SYSTEMD_UNIT" 2>/dev/null || true
+    else
+      nohup bash -c "exec $restored_exec" </dev/null >/dev/null 2>&1 &
     fi
+    if check_island_health "${MONOLITH_HEALTH_TIMEOUT:-15}" ""; then
+      append_journal "$BACKUP_DIR" "STEP rollback_complete"
+      printf '[rollback] Rollback complete from %s.\n' "$BACKUP_DIR"
+      exit 0
+    fi
+    append_journal "$BACKUP_DIR" "FAILED rollback_health_check"
+    printf '[rollback] FAIL: restored island failed health check.\n' >&2
+    exit 1
   fi
 fi
 
-if [[ "$already_healthy" == "1" ]]; then
-  printf '[rollback] Tauri island already running and healthy; keeping existing instance.\n'
-else
-  # Clear any leftover non-Tauri or hung status/socket artifacts safely
-  stop_island_processes "${MONOLITH_STOP_TIMEOUT:-5}" qml
-  cleanup_orphaned_runtime_artifacts
-  printf '[rollback] Starting Tauri island...\n'
-  start_island_target tauri
-fi
-
-if check_island_health tauri "${MONOLITH_HEALTH_TIMEOUT:-15}"; then
-  append_journal "$BACKUP_DIR" "STEP rollback_complete"
-  printf '[rollback] Rollback complete from %s.\n' "$BACKUP_DIR"
-  exit 0
-fi
-
-append_journal "$BACKUP_DIR" "FAILED rollback_health_check"
-printf '[rollback] FAIL: Tauri island failed health check after rollback.\n' >&2
-exit 1
+append_journal "$BACKUP_DIR" "STEP rollback_complete"
+printf '[rollback] Rollback complete from %s (no prior autostart entry existed).\n' "$BACKUP_DIR"

@@ -7,7 +7,7 @@ import QtQuick.Shapes
 import com.monolith.island 1.0
 import "../ThemeCache.js" as ThemeCache
 
-// Launcher tile grid (island-tauri/ui/island/Launcher.tsx, launcher-motion.ts, motion-launcher.css).
+// Launcher tile grid (originally from Tauri UI v5.4.1 (removed)).
 // Hold a tile 450 ms: edit mode begins, every movable tile jiggles (+-1.5 deg, per-tile 220-280 ms
 // period and phase, ease-in-out) and the held tile lifts straight into a drag. Neighbours slide to
 // the live arrangement on the SPRING.ui spring; the lifted tile follows the pointer and lands on its

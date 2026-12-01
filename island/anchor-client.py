@@ -81,7 +81,7 @@ if __name__ == '__main__':
                 import subprocess
                 # Own systemd scope: the island must not live in plasmashell's cgroup,
                 # or restarting/crashing Plasma takes it down too.
-                argv = [os.path.join(ROOT, 'island-tauri', 'run.sh'), '--overlay']
+                argv = [os.path.join(ROOT, 'island-qml', 'scripts', 'run-qml.sh'), '--overlay', '--ui', 'island']
                 scoped = ['systemd-run', '--user', '--scope', '--collect', '--quiet', '--'] + argv
                 try:
                     subprocess.Popen(scoped, cwd=ROOT, stdin=subprocess.DEVNULL,

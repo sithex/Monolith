@@ -1,4 +1,4 @@
-//! Album scheme colour maths (`island-tauri/ui/island/tokens/album.ts`).
+//! Album scheme colour maths (Tauri UI v5.4.1 (removed)).
 //!
 //! QML samples the artwork (24x24 canvas, hue-binned pick) and hands the vivid seed colour to
 //! `Theme.set_album_seed`; the full island palette is derived here so it stays unit-tested.

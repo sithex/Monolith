@@ -2,7 +2,7 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import com.monolith.island 1.0
 
-// Pill toggle switch matching island-tauri/ui/island/components/switch.css
+// Pill toggle switch matching Tauri UI v5.4.1 (removed)
 Item {
     id: root
 

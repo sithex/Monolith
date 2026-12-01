@@ -1,6 +1,6 @@
 .pragma library
 .import "P8AgentLiveModel.js" as AL
-// Generated from island-tauri/ui/views/claude-code-model.ts (ES2016 downlevel, ES exports stripped), then hand-ported.
+// Ported from Tauri UI v5.4.1 (removed) claude-code-model.ts.
 // Shares the Agent Live pure helpers exactly as the TS model does.
 var buildHistory = AL.buildHistory, costOf = AL.costOf, isObj = AL.isObj, modelFamily = AL.modelFamily, modelLabel = AL.modelLabel, numOr = AL.numOr, priceFor = AL.priceFor, strOr = AL.strOr, toMs = AL.toMs, truncate = AL.truncate;
 var __awaiter = (this && this.__awaiter) || function (thisArg, _arguments, P, generator) {

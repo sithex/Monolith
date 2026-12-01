@@ -2,7 +2,7 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import com.monolith.island 1.0
 
-// Action button family matching island-tauri/ui/island/components/controls.css
+// Action button family matching Tauri UI v5.4.1 (removed)
 Rectangle {
     id: root
 

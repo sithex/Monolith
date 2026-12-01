@@ -14,8 +14,8 @@ fi
 export CARGO_BUILD_JOBS=${CARGO_BUILD_JOBS:-16}
 export CXX_QT_EXPORT_DIR="$root/island-qml/target/cxxqt"
 trap 'findmnt /run/user/1000/doc >/dev/null || exit 1' EXIT
-(cd "$root/island-qml" && cargo fmt --check && cargo test --locked --lib light_glass_keeps)
-"$scripts/parity.sh" --self-test --out "$out"
-python3 "$scripts/parity.py" --out "$out" --check-light "$out/qml-1"
+(cd "$root/island-qml" && cargo fmt --check && cargo test --locked --lib light_glass_keeps \
+    && nice -n 15 ionice -c3 cargo build --release --locked --bin monolith-qml-island)
+python3 "$scripts/p9a-check.py" --self-test --check-light "$out/qml-1" --out "$out"
 git -C "$(dirname "$(git -C "$root" rev-parse --path-format=absolute --git-common-dir)")" diff --quiet
 printf 'GATE P9A: PASS (%s)\n' "$out"

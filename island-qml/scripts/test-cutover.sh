@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # End-to-end tests for install.sh, rollback.sh, and status.sh inside a fully isolated
-# fake HOME/XDG tree (fake binaries, fake autostart, fake systemd --user, fake panel helper).
+# fake HOME/XDG tree (fake checkouts, fake autostart, fake systemd --user, fake panel helper).
 # Never touches real HOME, real Monolith, or /home/* user data.
 set -euo pipefail
 
@@ -20,7 +20,6 @@ REAL_WATCH_LIST=(
   "$REAL_CONFIG/monolith/settings.json"
   "$REAL_CONFIG/monolith/layout.json"
   "$REAL_CONFIG/monolith/appearance.json"
-  "$REAL_HOME/Hermes/Monolith/island-tauri/run.sh"
   "$REAL_HOME/Hermes/Monolith/island/anchor-client.py"
 )
 
@@ -50,7 +49,6 @@ SCRATCH="${MONOLITH_SCRATCH:-${XDG_CACHE_HOME:-$REAL_HOME/.cache}/monolith-qml-p
 FAKE_ROOT="$(mktemp -d "${SCRATCH%/}/p10-fake-XXXXXX")"
 mkdir -p "$FAKE_ROOT"
 cleanup() {
-  # Stop any fake daemons still running inside FAKE_ROOT
   if [[ -f "$FAKE_ROOT/sys/daemon.pid" ]]; then
     local dpid
     dpid="$(cat "$FAKE_ROOT/sys/daemon.pid" 2>/dev/null || true)"
@@ -68,6 +66,7 @@ FAKE_STATE="$FAKE_ROOT/xdg_state"
 FAKE_RUNTIME="$FAKE_ROOT/runtime"
 FAKE_BIN="$FAKE_ROOT/bin"
 FAKE_SYS="$FAKE_ROOT/sys"
+PREV_REPO="$FAKE_ROOT/prev_repo"
 FAKE_REPO="$FAKE_ROOT/repo"
 FAKE_BACKUP="$FAKE_HOME/Hermes/Backups/monolith-cutover"
 
@@ -78,8 +77,9 @@ mkdir -p "$FAKE_HOME/Hermes/Backups" \
   "$FAKE_RUNTIME" \
   "$FAKE_BIN" \
   "$FAKE_SYS" \
-  "$FAKE_REPO/island-tauri/src-tauri/target/release" \
-  "$FAKE_REPO/island" \
+  "$PREV_REPO/island-qml/target/release" \
+  "$PREV_REPO/island-qml/scripts" \
+  "$FAKE_REPO/core" \
   "$FAKE_REPO/island-qml/target/release" \
   "$FAKE_REPO/island-qml/scripts"
 chmod 700 "$FAKE_RUNTIME"
@@ -98,18 +98,18 @@ cat > "$FAKE_STATE/monolith/shelf.json" <<'JSON'
 {"items":["/tmp/demo.txt"]}
 JSON
 
-# Fake island daemon module imported by fake Tauri & fake QML executables
+# Fake island daemon module shared by previous checkout and new checkout
 cat > "$FAKE_ROOT/fake_island.py" <<'PY'
 import json, os, signal, socket, sys, time
 
-def run(kind, state_dir, runtime_dir, sys_dir):
+def run(tag, state_dir, runtime_dir, sys_dir):
     os.makedirs(state_dir, exist_ok=True)
     os.makedirs(runtime_dir, exist_ok=True)
 
     unhealthy_flag = os.path.join(sys_dir, "qml_unhealthy")
     hang_flag = os.path.join(sys_dir, "qml_hang_sigterm")
 
-    if kind == "qml" and os.path.exists(unhealthy_flag):
+    if tag == "next" and os.path.exists(unhealthy_flag):
         mode = open(unhealthy_flag).read().strip()
         if mode == "crash":
             sys.exit(2)
@@ -123,14 +123,14 @@ def run(kind, state_dir, runtime_dir, sys_dir):
         os.unlink(sock_path)
 
     srv = None
-    if not (kind == "qml" and os.path.exists(unhealthy_flag)):
+    if not (tag == "next" and os.path.exists(unhealthy_flag)):
         srv = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
         srv.bind(sock_path)
         srv.listen(8)
         srv.settimeout(0.2)
 
     bounds = {"x": 100, "y": 0, "width": 1180, "height": 800}
-    if kind == "qml" and os.path.exists(unhealthy_flag):
+    if tag == "next" and os.path.exists(unhealthy_flag):
         bounds = None
 
     status_obj = {
@@ -152,7 +152,7 @@ def run(kind, state_dir, runtime_dir, sys_dir):
 
     def handle_sigterm(signum, frame):
         nonlocal running
-        if kind == "qml" and os.path.exists(hang_flag):
+        if tag == "next" and os.path.exists(hang_flag):
             return
         running = False
 
@@ -192,36 +192,38 @@ def run(kind, state_dir, runtime_dir, sys_dir):
             pass
 PY
 
-cat > "$FAKE_REPO/island-tauri/src-tauri/target/release/hermes-island" <<EOF
+cat > "$PREV_REPO/island-qml/target/release/monolith-qml-island" <<EOF
 #!/usr/bin/env python3
 import sys
 sys.path.insert(0, "$FAKE_ROOT")
 import fake_island
-fake_island.run("tauri", "$FAKE_STATE/monolith", "$FAKE_RUNTIME", "$FAKE_SYS")
+fake_island.run("prev", "$FAKE_STATE/monolith", "$FAKE_RUNTIME", "$FAKE_SYS")
 EOF
-chmod +x "$FAKE_REPO/island-tauri/src-tauri/target/release/hermes-island"
+chmod +x "$PREV_REPO/island-qml/target/release/monolith-qml-island"
 
-cat > "$FAKE_REPO/island-tauri/run.sh" <<EOF
+cat > "$PREV_REPO/island-qml/scripts/run-qml.sh" <<EOF
 #!/usr/bin/env bash
-exec "$FAKE_REPO/island-tauri/src-tauri/target/release/hermes-island" "\$@"
+exec "$PREV_REPO/island-qml/target/release/monolith-qml-island" "\$@"
 EOF
-chmod +x "$FAKE_REPO/island-tauri/run.sh"
+chmod +x "$PREV_REPO/island-qml/scripts/run-qml.sh"
 
-cat > "$FAKE_REPO/island/anchor-client.py" <<'PY'
+cat > "$PREV_REPO/island-qml/scripts/anchor-client-qml.py" <<'PY'
 #!/usr/bin/env python3
-print('{"online": true, "runtime": "tauri"}')
+print('{"online": true, "checkout": "prev"}')
 PY
-chmod +x "$FAKE_REPO/island/anchor-client.py"
+chmod +x "$PREV_REPO/island-qml/scripts/anchor-client-qml.py"
 
 cat > "$FAKE_REPO/island-qml/target/release/monolith-qml-island" <<EOF
 #!/usr/bin/env python3
 import sys
 sys.path.insert(0, "$FAKE_ROOT")
 import fake_island
-fake_island.run("qml", "$FAKE_STATE/monolith", "$FAKE_RUNTIME", "$FAKE_SYS")
+fake_island.run("next", "$FAKE_STATE/monolith", "$FAKE_RUNTIME", "$FAKE_SYS")
 EOF
 chmod +x "$FAKE_REPO/island-qml/target/release/monolith-qml-island"
 
+cp -p "$QML_DIR/Cargo.toml" "$FAKE_REPO/island-qml/Cargo.toml"
+cp -p "$WT_DIR/core/Cargo.toml" "$FAKE_REPO/core/Cargo.toml"
 cp -p "$SCRIPT_DIR/run-qml.sh" "$FAKE_REPO/island-qml/scripts/run-qml.sh"
 cp -p "$SCRIPT_DIR/anchor-client-qml.py" "$FAKE_REPO/island-qml/scripts/anchor-client-qml.py"
 chmod +x "$FAKE_REPO/island-qml/scripts/run-qml.sh" "$FAKE_REPO/island-qml/scripts/anchor-client-qml.py"
@@ -229,7 +231,7 @@ chmod +x "$FAKE_REPO/island-qml/scripts/run-qml.sh" "$FAKE_REPO/island-qml/scrip
 # Fake systemctl + systemd-run shims
 cat > "$FAKE_BIN/systemctl" <<EOF
 #!/usr/bin/env python3
-import os, re, shlex, signal, subprocess, sys, time
+import os, shlex, signal, subprocess, sys, time
 
 args = sys.argv[1:]
 if "--user" not in args:
@@ -237,8 +239,6 @@ if "--user" not in args:
 
 sys_dir = "$FAKE_SYS"
 desktop = "$FAKE_CONFIG/autostart/hermes-island.desktop"
-unit = r"app-hermes\\x2disland@autostart.service"
-unit_plain = "app-hermes\\x2disland@autostart.service"
 exec_file = os.path.join(sys_dir, "unit.exec")
 pid_file = os.path.join(sys_dir, "daemon.pid")
 kill_flag = os.path.join(sys_dir, "kill_on_reload")
@@ -340,18 +340,18 @@ exec "$@"
 EOF
 chmod +x "$FAKE_BIN/systemd-run"
 
-# Seed initial autostart & panel helper pointing to Tauri
+# Seed initial autostart & panel helper pointing to previous checkout
 cat > "$FAKE_CONFIG/autostart/hermes-island.desktop" <<EOF
 [Desktop Entry]
 Type=Application
 Name=Monolith
 Comment=Monolith dynamic island overlay
-Exec="$FAKE_REPO/island-tauri/run.sh" --overlay
-Path=$FAKE_REPO
+Exec="$PREV_REPO/island-qml/scripts/run-qml.sh" --overlay --ui island
+Path=$PREV_REPO
 Terminal=false
 X-KDE-autostart-phase=2
 EOF
-ln -s "$FAKE_REPO/island/anchor-client.py" "$FAKE_STATE/monolith/anchor-client.py"
+ln -s "$PREV_REPO/island-qml/scripts/anchor-client-qml.py" "$FAKE_STATE/monolith/anchor-client.py"
 
 FAKE_ENV=(
   env -i
@@ -362,9 +362,6 @@ FAKE_ENV=(
   XDG_RUNTIME_DIR="$FAKE_RUNTIME"
   MONOLITH_REPO_ROOT="$FAKE_REPO"
   MONOLITH_RUNTIME_DIR="$FAKE_RUNTIME"
-  MONOLITH_TAURI_BIN="$FAKE_REPO/island-tauri/src-tauri/target/release/hermes-island"
-  MONOLITH_TAURI_RUN="$FAKE_REPO/island-tauri/run.sh"
-  MONOLITH_TAURI_ANCHOR="$FAKE_REPO/island/anchor-client.py"
   MONOLITH_QML_BIN="$FAKE_REPO/island-qml/target/release/monolith-qml-island"
   MONOLITH_QML_RUN="$FAKE_REPO/island-qml/scripts/run-qml.sh"
   MONOLITH_QML_ANCHOR="$FAKE_REPO/island-qml/scripts/anchor-client-qml.py"
@@ -396,7 +393,6 @@ while True:
     else:
         done, status = os.waitpid(pid, os.WNOHANG)
         if done:
-            # Drain remaining output
             while True:
                 try:
                     chunk = os.read(fd, 4096)
@@ -437,7 +433,7 @@ print("\n".join(sorted(lines)))
 PY
 }
 
-# Start initial fake Tauri island via fake systemctl
+# Start initial previous checkout island via fake systemctl
 "${FAKE_ENV[@]}" "$FAKE_BIN/systemctl" --user daemon-reload
 "${FAKE_ENV[@]}" "$FAKE_BIN/systemctl" --user start 'app-hermes\x2disland@autostart.service'
 for _ in $(seq 1 30); do
@@ -445,24 +441,21 @@ for _ in $(seq 1 30); do
   sleep 0.1
 done
 [[ -S "$FAKE_RUNTIME/panel.sock" && -f "$FAKE_STATE/monolith/status.json" ]] || {
-  echo "FAIL: fake Tauri did not start" >&2
+  echo "FAIL: previous fake island did not start" >&2
   exit 1
 }
 
 echo "[test-cutover] T1: safety guards (--yes + tty + no lowercase backups)"
 for sc in install.sh rollback.sh status.sh; do
-  # Missing --yes even with PTY -> must fail
   if "${FAKE_ENV[@]}" python3 -c 'import pty,sys,os; sys.exit(0)' >/dev/null 2>&1; then
     if run_in_pty "${FAKE_ENV[@]}" "$SCRIPT_DIR/$sc" >/dev/null 2>&1; then
       echo "FAIL: $sc ran without --yes" >&2; exit 1
     fi
   fi
-  # Missing TTY even with --yes -> must fail
   if "${FAKE_ENV[@]}" "$SCRIPT_DIR/$sc" --yes </dev/null >/dev/null 2>&1; then
     echo "FAIL: $sc ran without attached terminal" >&2; exit 1
   fi
 done
-# Lowercase backups path must be refused
 if env HOME="$FAKE_HOME" MONOLITH_BACKUP_ROOT="$FAKE_HOME/Hermes/backups/monolith-cutover" \
   "$SCRIPT_DIR/install.sh" --dry-run >/dev/null 2>&1; then
   echo "FAIL: lowercase backups path was accepted" >&2; exit 1
@@ -480,45 +473,42 @@ AFTER_DRY="$(tree_checksum)"
   exit 1
 }
 
-echo "[test-cutover] T3: status.sh before cutover (--yes and legacy --i-am-nick alias)"
+echo "[test-cutover] T3: status.sh before install (--yes and legacy --i-am-nick alias)"
 st_out="$(run_in_pty "${FAKE_ENV[@]}" "$SCRIPT_DIR/status.sh" --yes)"
-printf '%s\n' "$st_out" | grep -q 'active_app: *tauri'
+printf '%s\n' "$st_out" | grep -q 'autostart: *qml (.*prev_repo'
 st_alias="$(run_in_pty "${FAKE_ENV[@]}" "$SCRIPT_DIR/status.sh" --i-am-nick)"
-printf '%s\n' "$st_alias" | grep -q 'active_app: *tauri'
+printf '%s\n' "$st_alias" | grep -q 'active_app: *qml'
 
 echo "[test-cutover] T4: happy-path install.sh -> status.sh -> shared configs preserved"
 CFG_BEFORE="$(sha256sum "$FAKE_CONFIG/monolith/settings.json" "$FAKE_CONFIG/monolith/layout.json" "$FAKE_CONFIG/monolith/appearance.json" "$FAKE_STATE/monolith/shelf.json")"
 inst_out="$(run_in_pty "${FAKE_ENV[@]}" "$SCRIPT_DIR/install.sh" --yes --skip-build)"
-printf '%s\n' "$inst_out" | grep -q 'Cutover to QML complete'
+printf '%s\n' "$inst_out" | grep -q 'Install complete'
 
 st_qml="$(run_in_pty "${FAKE_ENV[@]}" "$SCRIPT_DIR/status.sh" --yes)"
 printf '%s\n' "$st_qml" | grep -q 'active_app: *qml'
-printf '%s\n' "$st_qml" | grep -q 'autostart: *qml'
-printf '%s\n' "$st_qml" | grep -q 'panel_helper: *qml'
-printf '%s\n' "$st_qml" | grep -q '\[verified | STEP cutover_complete\]'
+printf '%s\n' "$st_qml" | grep -q 'autostart: *current'
+printf '%s\n' "$st_qml" | grep -q 'panel_helper: *current'
+printf '%s\n' "$st_qml" | grep -q '\[verified | STEP install_complete\]'
+[[ "$(readlink "$FAKE_STATE/monolith/anchor-client.py")" == "$FAKE_REPO/island-qml/scripts/anchor-client-qml.py" ]]
 
-# Verify backup directory, manifest, and SHA256SUMS
 LATEST_BKP="$(find "$FAKE_BACKUP" -mindepth 1 -maxdepth 1 -type d | sort | tail -n1)"
-[[ -f "$LATEST_BKP/manifest.json" && -f "$LATEST_BKP/files/hermes-island" ]]
+[[ -f "$LATEST_BKP/manifest.json" && -f "$LATEST_BKP/files/hermes-island.desktop" ]]
 (cd "$LATEST_BKP" && sha256sum -c SHA256SUMS >/dev/null)
 CFG_AFTER="$(sha256sum "$FAKE_CONFIG/monolith/settings.json" "$FAKE_CONFIG/monolith/layout.json" "$FAKE_CONFIG/monolith/appearance.json" "$FAKE_STATE/monolith/shelf.json")"
-[[ "$CFG_BEFORE" == "$CFG_AFTER" ]] || { echo "FAIL: shared config/state modified during cutover" >&2; exit 1; }
+[[ "$CFG_BEFORE" == "$CFG_AFTER" ]] || { echo "FAIL: shared config/state modified during install" >&2; exit 1; }
 
-echo "[test-cutover] T5: hung QML (ignores SIGTERM) -> rollback.sh forces SIGKILL & restores Tauri"
+echo "[test-cutover] T5: hung QML (ignores SIGTERM) -> rollback.sh forces SIGKILL & restores prior checkout"
 touch "$FAKE_SYS/qml_hang_sigterm"
 rb1_out="$(run_in_pty "${FAKE_ENV[@]}" "$SCRIPT_DIR/rollback.sh" --yes)"
 rm -f "$FAKE_SYS/qml_hang_sigterm"
 printf '%s\n' "$rb1_out" | grep -q 'Rollback complete'
-st_rb1="$(run_in_pty "${FAKE_ENV[@]}" "$SCRIPT_DIR/status.sh" --yes)"
-printf '%s\n' "$st_rb1" | grep -q 'active_app: *tauri'
-printf '%s\n' "$st_rb1" | grep -q 'autostart: *tauri'
-printf '%s\n' "$st_rb1" | grep -q 'panel_helper: *tauri'
+grep -q "$PREV_REPO/island-qml/scripts/run-qml.sh" "$FAKE_CONFIG/autostart/hermes-island.desktop"
+[[ "$(readlink "$FAKE_STATE/monolith/anchor-client.py")" == "$PREV_REPO/island-qml/scripts/anchor-client-qml.py" ]]
 
 echo "[test-cutover] T6: rollback twice (idempotent)"
 rb2_out="$(run_in_pty "${FAKE_ENV[@]}" "$SCRIPT_DIR/rollback.sh" --yes)"
 printf '%s\n' "$rb2_out" | grep -q 'Rollback complete'
-st_rb2="$(run_in_pty "${FAKE_ENV[@]}" "$SCRIPT_DIR/status.sh" --yes)"
-printf '%s\n' "$st_rb2" | grep -q 'active_app: *tauri'
+grep -q "$PREV_REPO/island-qml/scripts/run-qml.sh" "$FAKE_CONFIG/autostart/hermes-island.desktop"
 
 echo "[test-cutover] T7: failed QML health check (unmapped window) -> auto-rollback"
 printf 'nomap\n' > "$FAKE_SYS/qml_unhealthy"
@@ -529,10 +519,8 @@ if run_in_pty "${FAKE_ENV[@]}" "$SCRIPT_DIR/install.sh" --yes --skip-build >"$FA
 fi
 rm -f "$FAKE_SYS/qml_unhealthy"
 grep -q 'Auto-rollback succeeded' "$FAKE_ROOT/t7.log"
-st_t7="$(run_in_pty "${FAKE_ENV[@]}" "$SCRIPT_DIR/status.sh" --yes)"
-printf '%s\n' "$st_t7" | grep -q 'active_app: *tauri'
-printf '%s\n' "$st_t7" | grep -q 'autostart: *tauri'
-printf '%s\n' "$st_t7" | grep -q 'panel_helper: *tauri'
+grep -q "$PREV_REPO/island-qml/scripts/run-qml.sh" "$FAKE_CONFIG/autostart/hermes-island.desktop"
+[[ "$(readlink "$FAKE_STATE/monolith/anchor-client.py")" == "$PREV_REPO/island-qml/scripts/anchor-client-qml.py" ]]
 
 echo "[test-cutover] T8: interrupted install midway (SIGKILL during daemon-reload) -> rollback recovers"
 touch "$FAKE_SYS/kill_on_reload"
@@ -540,16 +528,13 @@ rc=0
 run_in_pty "${FAKE_ENV[@]}" "$SCRIPT_DIR/install.sh" --yes --skip-build >"$FAKE_ROOT/t8.log" 2>&1 || rc=$?
 rm -f "$FAKE_SYS/kill_on_reload"
 [[ $rc -ne 0 ]] || { echo "FAIL: interrupted install exited 0" >&2; exit 1; }
-# Confirm half-swapped state before rollback: autostart points to QML, anchor still points to Tauri, active stopped
-grep -q 'run-qml.sh' "$FAKE_CONFIG/autostart/hermes-island.desktop"
-[[ "$(readlink "$FAKE_STATE/monolith/anchor-client.py")" == "$FAKE_REPO/island/anchor-client.py" ]]
+grep -q "$FAKE_REPO/island-qml/scripts/run-qml.sh" "$FAKE_CONFIG/autostart/hermes-island.desktop"
+[[ "$(readlink "$FAKE_STATE/monolith/anchor-client.py")" == "$PREV_REPO/island-qml/scripts/anchor-client-qml.py" ]]
 
 rb_mid_out="$(run_in_pty "${FAKE_ENV[@]}" "$SCRIPT_DIR/rollback.sh" --yes)"
 printf '%s\n' "$rb_mid_out" | grep -q 'Rollback complete'
-st_t8="$(run_in_pty "${FAKE_ENV[@]}" "$SCRIPT_DIR/status.sh" --yes)"
-printf '%s\n' "$st_t8" | grep -q 'active_app: *tauri'
-printf '%s\n' "$st_t8" | grep -q 'autostart: *tauri'
-printf '%s\n' "$st_t8" | grep -q 'panel_helper: *tauri'
+grep -q "$PREV_REPO/island-qml/scripts/run-qml.sh" "$FAKE_CONFIG/autostart/hermes-island.desktop"
+[[ "$(readlink "$FAKE_STATE/monolith/anchor-client.py")" == "$PREV_REPO/island-qml/scripts/anchor-client-qml.py" ]]
 
 echo "[test-cutover] T9: real home files completely untouched"
 REAL_AFTER="$(snapshot_real_home)"

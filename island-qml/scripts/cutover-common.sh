@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Shared path resolution, safety guards, process checks, and health probes
-# for Monolith QML cutover scripts (never sources or mutates live data dirs).
+# for Monolith QML install/rollback/status scripts (never mutates live data dirs).
 
 cutover_init_paths() {
   local script_dir
@@ -20,10 +20,6 @@ cutover_init_paths() {
   AUTOSTART_FILE="$CONFIG_HOME/autostart/hermes-island.desktop"
   ANCHOR_LINK="$MONOLITH_STATE_DIR/anchor-client.py"
   SYSTEMD_UNIT='app-hermes\x2disland@autostart.service'
-
-  TAURI_BIN="${MONOLITH_TAURI_BIN:-$REPO_ROOT/island-tauri/src-tauri/target/release/hermes-island}"
-  TAURI_RUN="${MONOLITH_TAURI_RUN:-$REPO_ROOT/island-tauri/run.sh}"
-  TAURI_ANCHOR="${MONOLITH_TAURI_ANCHOR:-$REPO_ROOT/island/anchor-client.py}"
 
   QML_BIN="${MONOLITH_QML_BIN:-$QML_DIR/target/release/monolith-qml-island}"
   QML_RUN="${MONOLITH_QML_RUN:-$script_dir/run-qml.sh}"
@@ -151,16 +147,17 @@ classify_pid() {
   local pid="$1"
   if proc_matches_bin "$pid" "$QML_BIN"; then
     printf 'qml\n'
-  elif proc_matches_bin "$pid" "$TAURI_BIN"; then
-    printf 'tauri\n'
   elif [[ -r "/proc/$pid/exe" ]]; then
     local exe
     exe="$(readlink -f -- "/proc/$pid/exe" 2>/dev/null || true)"
     case "$(basename -- "${exe% (deleted)}")" in
-      monolith-qml-island) printf 'qml\n' ;;
-      hermes-island) printf 'tauri\n' ;;
-      *) printf 'unknown\n' ;;
+      monolith-qml-island) printf 'qml\n'; return 0 ;;
     esac
+    if [[ -r "/proc/$pid/cmdline" ]] && tr '\0' '\n' < "/proc/$pid/cmdline" 2>/dev/null | head -n 2 | grep -q '/monolith-qml-island$'; then
+      printf 'qml\n'
+    else
+      printf 'unknown\n'
+    fi
   else
     printf 'unknown\n'
   fi
@@ -245,7 +242,6 @@ kill_pid_clean_or_force() {
 
 stop_island_processes() {
   local timeout_secs="${1:-6}"
-  local stop_kind="${2:-all}"
 
   if systemd_available && systemctl --user is-active --quiet "$SYSTEMD_UNIT" 2>/dev/null; then
     systemctl --user stop "$SYSTEMD_UNIT" 2>/dev/null || true
@@ -256,25 +252,14 @@ stop_island_processes() {
   if status_kv="$(read_status_json_fields 2>/dev/null)"; then
     status_pid="$(printf '%s\n' "$status_kv" | awk -F= '$1=="pid"{print $2}')"
     if [[ -n "$status_pid" ]] && kill -0 "$status_pid" 2>/dev/null; then
-      local kind
-      kind="$(classify_pid "$status_pid")"
-      if [[ "$stop_kind" == "all" || "$kind" == "$stop_kind" || "$kind" == "unknown" ]]; then
-        pids+=("$status_pid")
-      fi
+      pids+=("$status_pid")
     fi
   fi
 
   local p
-  if [[ "$stop_kind" == "all" || "$stop_kind" == "tauri" ]]; then
-    while IFS= read -r p; do
-      [[ -n "$p" ]] && pids+=("$p")
-    done < <(find_matching_pids "$TAURI_BIN")
-  fi
-  if [[ "$stop_kind" == "all" || "$stop_kind" == "qml" ]]; then
-    while IFS= read -r p; do
-      [[ -n "$p" ]] && pids+=("$p")
-    done < <(find_matching_pids "$QML_BIN")
-  fi
+  while IFS= read -r p; do
+    [[ -n "$p" ]] && pids+=("$p")
+  done < <(find_matching_pids "$QML_BIN")
 
   local seen=""
   for p in "${pids[@]:-}"; do
@@ -333,8 +318,6 @@ try:
     if sock_live:
         sys.exit(0)
 
-    # Neither lock is held, no live PID, socket is not live. If only one half exists
-    # (from a SIGKILL mid-startup), clear it so singleton::reclaim_stale won't fail closed.
     has_status = os.path.lexists(status_file)
     has_sock = os.path.lexists(sock_file)
     if has_status ^ has_sock:
@@ -349,10 +332,8 @@ PY
 }
 
 check_island_health() {
-  local expected_kind="$1"
-  local timeout_secs="${2:-15}"
-  local expected_bin="$QML_BIN"
-  [[ "$expected_kind" == "tauri" ]] && expected_bin="$TAURI_BIN"
+  local timeout_secs="${1:-15}"
+  local expected_bin="${2-$QML_BIN}"
 
   local deadline=$((SECONDS + timeout_secs))
   local last_reason="waiting for startup"
@@ -374,8 +355,10 @@ check_island_health() {
         last_reason="status.json online != true"
       elif [[ "$age_ok" != "1" ]]; then
         last_reason="status.json stale (age=${age}s)"
-      elif ! proc_matches_bin "$pid" "$expected_bin"; then
+      elif [[ -n "$expected_bin" ]] && ! proc_matches_bin "$pid" "$expected_bin"; then
         last_reason="pid $pid is not alive or does not match $expected_bin"
+      elif ! kill -0 "$pid" 2>/dev/null; then
+        last_reason="pid $pid is not alive"
       elif [[ "$mapped" != "1" ]]; then
         last_reason="window not mapped yet (bounds empty/zero and windowId null)"
       else
@@ -399,7 +382,7 @@ except Exception:
 PY
 )"
           if [[ "$sock_ok" == "1" ]]; then
-            printf 'Health check PASS (%s, pid=%s, status.json+panel.sock+process+mapped)\n' "$expected_kind" "$pid"
+            printf 'Health check PASS (qml, pid=%s, status.json+panel.sock+process+mapped)\n' "$pid"
             return 0
           else
             last_reason="panel.sock reply mismatch (pid=$pid)"
@@ -414,7 +397,7 @@ PY
     sleep 0.25
   done
 
-  printf 'Health check FAIL (%s): %s\n' "$expected_kind" "$last_reason" >&2
+  printf 'Health check FAIL (qml): %s\n' "$last_reason" >&2
   return 1
 }
 
@@ -451,17 +434,7 @@ atomic_symlink() {
   mv -Tf -- "$tmp" "$link_path"
 }
 
-start_island_target() {
-  local kind="$1"
-  local launcher args=()
-  if [[ "$kind" == "qml" ]]; then
-    launcher="$QML_RUN"
-    args=(--overlay --ui island)
-  else
-    launcher="$TAURI_RUN"
-    args=(--overlay)
-  fi
-
+start_island_qml() {
   if systemd_unit_exists; then
     systemctl --user daemon-reload 2>/dev/null || true
     if systemctl --user start "$SYSTEMD_UNIT" 2>/dev/null; then
@@ -470,9 +443,9 @@ start_island_target() {
   fi
 
   if command -v systemd-run >/dev/null 2>&1 && systemd-run --user --scope -q true 2>/dev/null; then
-    nohup systemd-run --user --scope --collect --quiet -- "$launcher" "${args[@]}" </dev/null >/dev/null 2>&1 &
+    nohup systemd-run --user --scope --collect --quiet -- "$QML_RUN" --overlay --ui island </dev/null >/dev/null 2>&1 &
   else
-    nohup "$launcher" "${args[@]}" </dev/null >/dev/null 2>&1 &
+    nohup "$QML_RUN" --overlay --ui island </dev/null >/dev/null 2>&1 &
   fi
 }
 

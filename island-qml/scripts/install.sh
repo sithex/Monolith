@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# Cutover installer: build & verify island-qml, back up Tauri + touched targets,
-# stop Tauri, swap autostart & panel helper to QML, start QML, health-check, and
-# auto-rollback on failure.
+# Installer for Monolith Qt/QML: builds & verifies island-qml, backs up replaced
+# autostart/anchor files, stops any running instance, installs autostart + anchor
+# symlink for this checkout, starts QML, health-checks, and auto-rolls back on failure.
 set -euo pipefail
 
 SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
@@ -22,7 +22,7 @@ Options:
   --dry-run      Print every action without modifying any files or processes.
   --yes          Required (along with an attached terminal) to run for real.
   --skip-build   Skip cargo --release build (uses existing QML binary).
-  --skip-verify  Skip pre-cutover self-test verification.
+  --skip-verify  Skip pre-install self-test verification.
   -h, --help     Show this help message.
 EOF
 }
@@ -49,17 +49,16 @@ fi
 
 if [[ "$DRY_RUN" == "1" ]]; then
   cat <<EOF
-[dry-run] Monolith QML cutover plan (no files or processes will be touched):
-[dry-run] 1. Release build: CARGO_BUILD_JOBS=${CARGO_BUILD_JOBS:-16} cargo build --manifest-path $QML_DIR/Cargo.toml --release --locked --bin monolith-qml-island (skip_build=$SKIP_BUILD)
+[dry-run] Monolith QML install plan (no files or processes will be touched):
+[dry-run] 1. Release build: CARGO_BUILD_JOBS=${CARGO_BUILD_JOBS:-6} cargo build --manifest-path $QML_DIR/Cargo.toml --release --locked --bin monolith-qml-island (skip_build=$SKIP_BUILD)
 [dry-run] 2. Self-test verification: cargo test --locked + run-private.sh p3-bridge offscreen (skip_verify=$SKIP_VERIFY)
 [dry-run] 3. Create backup + manifest.json + SHA256SUMS at: $BACKUP_DIR
-[dry-run]    - Back up Tauri binary: $TAURI_BIN (and /proc/<live_pid>/exe if active)
 [dry-run]    - Back up autostart entry: $AUTOSTART_FILE
 [dry-run]    - Back up panel helper: $ANCHOR_LINK
 [dry-run]    - Snapshot shared config (never moved/deleted): $MONOLITH_CONFIG_DIR/{settings,layout,appearance}.json
-[dry-run] 4. Stop running Tauri island cleanly ($SYSTEMD_UNIT / $MONOLITH_STATE_DIR/status.json)
-[dry-run] 5. Swap autostart Exec -> "$QML_RUN" --overlay --ui island
-[dry-run] 6. Swap panel helper symlink $ANCHOR_LINK -> $QML_ANCHOR
+[dry-run] 4. Stop running island cleanly ($SYSTEMD_UNIT / $MONOLITH_STATE_DIR/status.json)
+[dry-run] 5. Write autostart Exec -> "$QML_RUN" --overlay --ui island
+[dry-run] 6. Update panel helper symlink $ANCHOR_LINK -> $QML_ANCHOR
 [dry-run] 7. Reload systemd --user daemon and start QML island
 [dry-run] 8. Health-check (status.json + panel.sock + process alive + window mapped); auto-rollback on failure
 [dry-run] Shared data dirs untouched: $MONOLITH_CONFIG_DIR and $MONOLITH_STATE_DIR
@@ -69,14 +68,14 @@ fi
 
 # 1. Release build
 if [[ "$SKIP_BUILD" != "1" ]]; then
-  printf '[install] Building monolith-qml-island (release, CARGO_BUILD_JOBS=%s)...\n' "${CARGO_BUILD_JOBS:-16}"
+  printf '[install] Building monolith-qml-island (release, CARGO_BUILD_JOBS=%s)...\n' "${CARGO_BUILD_JOBS:-6}"
   local_scope=()
   if command -v systemd-run >/dev/null 2>&1 && systemd-run --user --scope -q true 2>/dev/null; then
     local_scope=(systemd-run --user --scope -q -p MemoryMax=14G -p MemoryHigh=12G)
   fi
   (
     cd "$QML_DIR"
-    CARGO_BUILD_JOBS="${CARGO_BUILD_JOBS:-16}" \
+    CARGO_BUILD_JOBS="${CARGO_BUILD_JOBS:-6}" \
       "${local_scope[@]}" nice -n 15 ionice -c3 \
       cargo build --release --locked --bin monolith-qml-island
   )
@@ -96,7 +95,7 @@ if [[ "$SKIP_VERIFY" != "1" ]]; then
     printf '[install] Verifying QML release build (cargo test + offscreen bridge self-test)...\n'
     (
       cd "$QML_DIR"
-      CARGO_BUILD_JOBS="${CARGO_BUILD_JOBS:-16}" nice -n 15 ionice -c3 cargo test --locked
+      CARGO_BUILD_JOBS="${CARGO_BUILD_JOBS:-6}" nice -n 15 ionice -c3 cargo test --locked
     )
     verify_out="$(mktemp -d "${TMPDIR:-/tmp}/monolith-install-verify.XXXXXX")"
     trap 'rm -rf -- "$verify_out"' EXIT
@@ -108,17 +107,15 @@ if [[ "$SKIP_VERIFY" != "1" ]]; then
   fi
 fi
 
-# 3. Back up current Tauri binary and every file we will touch
+# 3. Back up every file we will replace (plus config snapshots)
 printf '[install] Creating verified backup in %s...\n' "$BACKUP_DIR"
 mkdir -p "$BACKUP_DIR/files" "$BACKUP_DIR/config-snapshot"
 
 live_pid=""
 live_exe=""
-live_kind=""
 if kv="$(read_status_json_fields 2>/dev/null)"; then
   live_pid="$(printf '%s\n' "$kv" | awk -F= '$1=="pid"{print $2}')"
   if [[ -n "$live_pid" ]] && kill -0 "$live_pid" 2>/dev/null; then
-    live_kind="$(classify_pid "$live_pid")"
     if [[ -r "/proc/$live_pid/exe" ]]; then
       live_exe="$(readlink -f -- "/proc/$live_pid/exe" 2>/dev/null || true)"
       live_exe="${live_exe% (deleted)}"
@@ -126,17 +123,6 @@ if kv="$(read_status_json_fields 2>/dev/null)"; then
   else
     live_pid=""
   fi
-fi
-
-tauri_backup_src=""
-if [[ -f "$TAURI_BIN" ]]; then
-  tauri_backup_src="$TAURI_BIN"
-elif [[ "$live_kind" == "tauri" && -n "$live_exe" && -f "$live_exe" ]]; then
-  tauri_backup_src="$live_exe"
-fi
-
-if [[ -n "$tauri_backup_src" ]]; then
-  cp -p -- "$tauri_backup_src" "$BACKUP_DIR/files/hermes-island"
 fi
 
 if [[ -e "$AUTOSTART_FILE" || -L "$AUTOSTART_FILE" ]]; then
@@ -165,16 +151,16 @@ if systemd_available && systemctl --user is-active --quiet "$SYSTEMD_UNIT" 2>/de
   systemd_was_active="true"
 fi
 
-python3 - "$BACKUP_DIR" "$TS" "$REPO_ROOT" "$TAURI_BIN" "$QML_BIN" \
+python3 - "$BACKUP_DIR" "$TS" "$REPO_ROOT" "$QML_BIN" \
   "$AUTOSTART_FILE" "$ANCHOR_LINK" "$SYSTEMD_UNIT" "$systemd_was_active" \
-  "$live_pid" "$live_kind" "$tauri_backup_src" <<'PY'
+  "$live_pid" "$live_exe" <<'PY'
 import hashlib, json, os, stat, sys
 
 (
-    backup_dir, ts, repo_root, tauri_bin, qml_bin,
+    backup_dir, ts, repo_root, qml_bin,
     autostart_file, anchor_link, systemd_unit, systemd_was_active,
-    live_pid, live_kind, tauri_backup_src
-) = sys.argv[1:13]
+    live_pid, live_exe
+) = sys.argv[1:11]
 
 def sha256(path):
     h = hashlib.sha256()
@@ -214,21 +200,14 @@ def describe_entry(name, target_path, backup_rel, target_backup_rel=None):
                 entry["sha256"] = sha256(bf)
     return entry
 
-tauri_backed = os.path.join(backup_dir, "files/hermes-island")
 manifest = {
-    "version": 1,
+    "version": 2,
     "created_utc": ts,
     "repo_root": repo_root,
     "systemd_unit": systemd_unit,
     "systemd_was_active": systemd_was_active == "true",
     "previous_pid": int(live_pid) if live_pid.isdigit() else None,
-    "previous_runtime": live_kind or "unknown",
-    "tauri_binary": {
-        "target_path": tauri_bin,
-        "source_path": tauri_backup_src or None,
-        "backup_relpath": "files/hermes-island" if os.path.isfile(tauri_backed) else None,
-        "sha256": sha256(tauri_backed) if os.path.isfile(tauri_backed) else None,
-    },
+    "previous_exe": live_exe or None,
     "qml_binary": {
         "target_path": qml_bin,
         "sha256": sha256(qml_bin) if os.path.isfile(qml_bin) else None,
@@ -267,17 +246,17 @@ PY
 printf '%s\n' "$TS" > "$BACKUP_ROOT/.latest"
 append_journal "$BACKUP_DIR" "STEP backup_verified"
 
-# 4. Stop Tauri cleanly
-append_journal "$BACKUP_DIR" "BEGIN stop_tauri"
-printf '[install] Stopping running Tauri island...\n'
-stop_island_processes "${MONOLITH_STOP_TIMEOUT:-8}" tauri
-append_journal "$BACKUP_DIR" "STEP tauri_stopped"
+# 4. Stop running island cleanly
+append_journal "$BACKUP_DIR" "BEGIN stop_existing"
+printf '[install] Stopping running island (if any)...\n'
+stop_island_processes "${MONOLITH_STOP_TIMEOUT:-8}"
+append_journal "$BACKUP_DIR" "STEP existing_stopped"
 
-# 5. Swap autostart & panel helper
-append_journal "$BACKUP_DIR" "BEGIN swap_autostart"
+# 5. Write autostart & panel helper
+append_journal "$BACKUP_DIR" "BEGIN write_autostart"
 printf '[install] Updating autostart entry: %s\n' "$AUTOSTART_FILE"
 write_autostart_desktop "\"$QML_RUN\" --overlay --ui island"
-append_journal "$BACKUP_DIR" "STEP autostart_swapped"
+append_journal "$BACKUP_DIR" "STEP autostart_updated"
 
 if systemd_available; then
   append_journal "$BACKUP_DIR" "BEGIN systemd_reload"
@@ -294,15 +273,15 @@ append_journal "$BACKUP_DIR" "STEP panel_helper_swapped"
 append_journal "$BACKUP_DIR" "BEGIN start_qml"
 printf '[install] Starting Monolith QML island...\n'
 cleanup_orphaned_runtime_artifacts
-start_island_target qml
+start_island_qml
 append_journal "$BACKUP_DIR" "STEP qml_started"
 
 # 7. Health check + auto-rollback on failure
 append_journal "$BACKUP_DIR" "BEGIN health_check"
-if check_island_health qml "${MONOLITH_HEALTH_TIMEOUT:-15}"; then
+if check_island_health "${MONOLITH_HEALTH_TIMEOUT:-15}" "$QML_BIN"; then
   append_journal "$BACKUP_DIR" "STEP health_passed"
-  append_journal "$BACKUP_DIR" "STEP cutover_complete"
-  printf '[install] Cutover to QML complete! Backup: %s\n' "$BACKUP_DIR"
+  append_journal "$BACKUP_DIR" "STEP install_complete"
+  printf '[install] Install complete! Backup: %s\n' "$BACKUP_DIR"
   printf '[install] Rollback anytime with: %s/rollback.sh --yes\n' "$SCRIPT_DIR"
   exit 0
 fi
@@ -311,7 +290,7 @@ append_journal "$BACKUP_DIR" "FAILED health_check"
 printf '[install] ERROR: QML health check failed; running automatic rollback...\n' >&2
 if "$SCRIPT_DIR/rollback.sh" --yes --backup "$BACKUP_DIR"; then
   append_journal "$BACKUP_DIR" "STEP auto_rollback_complete"
-  printf '[install] Auto-rollback succeeded; Tauri island restored.\n' >&2
+  printf '[install] Auto-rollback succeeded; previous setup restored.\n' >&2
 else
   append_journal "$BACKUP_DIR" "FAILED auto_rollback"
   printf '[install] CRITICAL: Auto-rollback failed! Inspect %s\n' "$BACKUP_DIR" >&2

@@ -4,7 +4,7 @@ import QtQuick.Controls
 import QtQuick.Layouts
 import com.monolith.island 1.0
 
-// Pill dropdown matching island-tauri/ui/island/components/Dropdown.tsx & dropdown.css
+// Pill dropdown matching Tauri UI v5.4.1 (removed)
 Item {
     id: root
 

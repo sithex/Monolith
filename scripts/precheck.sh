@@ -9,12 +9,13 @@
 #   scripts/precheck.sh --full-speed   do not lower priority
 #   scripts/precheck.sh --keep-logs    keep the log directory even when everything passes
 #
-# Steps: rust-test (lib+units+services), clippy (-D warnings, lib+tests), bindings, tsc,
-# test-ui, qml (offscreen Qt 6 qmltestrunner; QT6_BIN=<dir> overrides), launcher (run.sh rollback + launch tests),
-# py-tests (island/tests), secrets (staged content; --all is informational). Not covered: the nested-compositor GUI suites.
+# Steps: core-test (lib+units+services), core-clippy, qml-test, qml-clippy, qmllint,
+# node-models (P8 JS models), qml (offscreen Qt 6 qmltestrunner; QT6_BIN=<dir> overrides),
+# cutover (fake-HOME install/rollback/status tests), py-tests (island/tests), secrets (staged content; --all is informational).
 set -uo pipefail
 ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
-APP="$ROOT/island-tauri"
+CORE="$ROOT/core"
+QML="$ROOT/island-qml"
 fast=0 nice=1 keep=0 skip=","
 while [[ $# -gt 0 ]]; do
   case "$1" in
@@ -28,7 +29,7 @@ while [[ $# -gt 0 ]]; do
   esac
   shift
 done
-if [[ "$fast" == 1 ]]; then skip="${skip}rust-test,clippy,bindings,"; fi
+if [[ "$fast" == 1 ]]; then skip="${skip}core-test,core-clippy,qml-test,qml-clippy,"; fi
 
 prefix=() scope=()
 if [[ "$nice" == 1 ]]; then
@@ -68,15 +69,16 @@ in_dir() { local d="$1"; shift; (cd -- "$d" && "$@"); }
 
 # TMPDIR=/tmp: test scratch dirs hold Unix sockets, and a long caller TMPDIR pushes their
 # paths past the 108-byte sun_path limit (notification-pump tests then fail to bind).
-step rust-test "cargo test --lib --test units --test services" \
-  in_dir "$APP/src-tauri" run env TMPDIR=/tmp cargo test --locked --no-fail-fast --lib --test units --test services
-# Clippy is warning-free on main, so any warning is new and fails the gate.
-step clippy "cargo clippy --lib --tests -D warnings" \
-  in_dir "$APP/src-tauri" run cargo clippy --locked --lib --tests -- -D warnings
-step bindings "check-bindings (bindings.ts current, no split types)" \
-  in_dir "$APP" run node scripts/check-bindings.mjs
-step tsc "tsc --noEmit" in_dir "$APP" run npx tsc --noEmit -p .
-step test-ui "npm run test:ui" in_dir "$APP" run npm run -s test:ui -- --test-reporter=dot
+step core-test "core: cargo test --lib --test units --test services" \
+  in_dir "$CORE" run env TMPDIR=/tmp cargo test --locked --no-fail-fast --lib --test units --test services
+step core-clippy "core: cargo clippy --all-targets -D warnings" \
+  in_dir "$CORE" run cargo clippy --locked --all-targets -- -D warnings
+step qml-test "island-qml: cargo test --locked" \
+  in_dir "$QML" run cargo test --locked
+step qml-clippy "island-qml: cargo clippy --all-targets -D warnings" \
+  in_dir "$QML" run cargo clippy --locked --all-targets -- -D warnings
+step node-models "P8 JS model tests (node)" \
+  in_dir "$ROOT" run bash "$QML/probe/p8live/run-model-tests.sh"
 # A Qt 6 tool by name: QT6_BIN/<name>, Arch's /usr/lib/qt6/bin, Fedora's /usr/lib64/qt6/bin, then
 # <name>-qt6 or <name>6 on PATH. Never the bare name: /usr/bin/qmltestrunner is a thin wrapper that
 # exits 1 silently on Arch, and Qt 5's runner on Fedora.
@@ -93,8 +95,7 @@ qml_run() {
   QT_QPA_PLATFORM=offscreen run "$runner" -platform offscreen -input "$ROOT/island/qmltests"
 }
 step qml "qmltestrunner (offscreen) island/qmltests" in_dir "$ROOT" qml_run
-step launcher "run.sh rollback + launcher plumbing tests" \
-  in_dir "$APP" bash -c 'tests/run_rollback_test.sh && python3 -m unittest tests/live_launch_test.py'
+step cutover "fake-HOME install/rollback/status tests" in_dir "$ROOT" bash "$QML/scripts/test-cutover.sh"
 step py-tests "island/tests (python)" in_dir "$ROOT" run python3 -m unittest discover -s island/tests -p 'test_*.py'
 step secrets "scripts/check-secrets.sh (staged, as the pre-commit hook)" in_dir "$ROOT" bash scripts/check-secrets.sh
 # Informational: the tree already holds reviewed-by-eye hits (docs, test fixtures); it never fails

@@ -433,8 +433,10 @@ Item {
                     if (shouldLoad) {
                         lingering = true;
                         pagerReleaseTimer.stop();
+                        closedCacheTrimTimer.stop();
                     } else if (active) {
                         pagerReleaseTimer.restart();
+                        closedCacheTrimTimer.restart();
                     }
                 }
                 Timer {
@@ -446,8 +448,14 @@ Item {
                         if (Backend.test_mode === "p12t-repro")
                             console.log("P12T_PAGER_RELEASED");
                         viewPagerLoader.lingering = false;
-                        Shell.release_caches();
                     }
+                }
+                Timer {
+                    id: closedCacheTrimTimer
+                    // Retain caches, not hidden view instances, between quick reopens.
+                    interval: 45000
+                    repeat: false
+                    onTriggered: if (!viewPagerLoader.shouldLoad) Shell.release_caches()
                 }
                 sourceComponent: Component {
                     ViewPager {

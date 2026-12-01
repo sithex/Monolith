@@ -150,6 +150,14 @@ Window {
             enabled: morphDriver.running
             function onAfterAnimating() { Shell.step(0.0); }
         }
+        Connections {
+            target: Shell
+            enabled: Backend.test_mode === "p15f-probe"
+            function onAnimatingChanged() {
+                if (!Shell.animating)
+                    console.log("P15F_PERF mode=" + Shell.mode + " " + Shell.perf_counters_json());
+            }
+        }
 
         SideControls {
             id: sideControls

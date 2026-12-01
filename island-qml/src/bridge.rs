@@ -17,11 +17,10 @@ use crate::host::{AppHost, QmlCommandHost};
 use crate::schemes::{glyph_paths_json, resolve_theme, schemes_catalog_json};
 use crate::shell::{
     companion_notch_slot, next_view, parse_view, swipe_axis, swipe_direction, swipe_offset,
-    view_icon, view_label, view_wire_name, visible_views, ShellAnimator,
+    update_drag_velocity, view_icon, view_label, view_wire_name, visible_views, ShellAnimator,
+    PERF_COUNTERS,
 };
 use crate::tray::{current_autostart_enabled, handle_tray_click, tooltip_text};
-use crate::window_region::flatten_rect_list;
-#[cfg(debug_assertions)]
 use cxx_qt::CxxQtType;
 use cxx_qt::Threading;
 use cxx_qt_lib::QString;
@@ -63,6 +62,7 @@ struct DragState {
     start_y: f64,
     last_x: f64,
     last_t_ms: f64,
+    last_instant: Option<Instant>,
     velocity_px_per_ms: f64,
     axis: &'static str,
     wheel_accum: f64,
@@ -136,6 +136,15 @@ pub fn set_clipboard_via_qt(text: &str) -> Result<(), IslandError> {
         .map_err(|_| IslandError::timeout("clipboard write timed out"))?
 }
 
+struct RegionUpdate {
+    input_flat: Vec<i32>,
+    blur_flat: Vec<i32>,
+}
+
+// Some means one Qt delivery is queued. Producers replace its payload rather
+// than queueing frames the GUI has fallen behind on.
+static PENDING_QT_REGION: Mutex<Option<RegionUpdate>> = Mutex::new(None);
+
 pub fn apply_region_via_qt(
     input_logical: &[[i32; 4]],
     blur_logical: &[[i32; 4]],
@@ -148,16 +157,36 @@ pub fn apply_region_via_qt(
         .map_err(|_| IslandError::internal("qt thread slot poisoned"))?
         .clone()
         .ok_or_else(|| IslandError::unavailable("Qt GUI thread not initialized"))?;
-    let input_flat = flatten_rect_list(input_logical);
-    let blur_flat = flatten_rect_list(blur_logical);
-    let (tx, rx) = std::sync::mpsc::channel();
-    qt.queue(move |_| {
-        qobject::apply_mask_and_blur(&input_flat, &blur_flat);
-        let _ = tx.send(());
-    })
-    .map_err(|_| IslandError::unavailable("Qt GUI thread stopped"))?;
-    rx.recv_timeout(Duration::from_secs(2))
-        .map_err(|_| IslandError::timeout("region apply timed out"))
+    let mut pending = PENDING_QT_REGION
+        .lock()
+        .map_err(|_| IslandError::internal("Qt region mailbox poisoned"))?;
+    let already_queued = pending.is_some();
+    let update = pending.get_or_insert_with(|| RegionUpdate {
+        input_flat: Vec::new(),
+        blur_flat: Vec::new(),
+    });
+    update.input_flat.clear();
+    update.input_flat.extend(input_logical.iter().flatten());
+    update.blur_flat.clear();
+    update.blur_flat.extend(blur_logical.iter().flatten());
+    if already_queued {
+        return Ok(());
+    }
+    // The geometry worker holds the RegionController mutex here. Never wait
+    // for Qt: NativeHost::start reads that mutex before QApplication::exec.
+    if qt
+        .queue(|_| {
+            let newest = PENDING_QT_REGION.lock().ok().and_then(|mut p| p.take());
+            if let Some(update) = newest {
+                qobject::apply_mask_and_blur(&update.input_flat, &update.blur_flat);
+            }
+        })
+        .is_err()
+    {
+        pending.take();
+        return Err(IslandError::unavailable("Qt GUI thread stopped"));
+    }
+    Ok(())
 }
 
 pub fn set_focus_mode_via_qt(mode: i32) {
@@ -476,6 +505,7 @@ pub mod qobject {
         #[qproperty(bool, game_mode)]
         #[qproperty(QString, hover_cause)]
         #[qproperty(bool, palette_open)]
+        #[qproperty(bool, swipe_navigation)]
         #[qproperty(f64, stage_offset_x)]
         type Shell = super::ShellRust;
 
@@ -561,6 +591,12 @@ pub mod qobject {
 
         #[qinvokable]
         fn release_caches(self: Pin<&mut Shell>);
+
+        #[qinvokable]
+        fn perf_counters_json(self: Pin<&mut Shell>) -> QString;
+
+        #[qinvokable]
+        fn reset_perf_counters(self: Pin<&mut Shell>);
     }
 
     impl cxx_qt::Threading for Backend {}
@@ -716,7 +752,15 @@ pub struct ShellRust {
     game_mode: bool,
     hover_cause: QString,
     palette_open: bool,
+    swipe_navigation: bool,
     stage_offset_x: f64,
+    last_mode_tag: u8,
+    last_view: Option<IslandView>,
+    last_back_view: Option<IslandView>,
+    last_cause_tag: u8,
+    last_notch_path: String,
+    last_views_rev: u64,
+    last_side_buttons_rev: u64,
 }
 
 impl Default for ShellRust {
@@ -758,7 +802,15 @@ impl Default for ShellRust {
             game_mode: false,
             hover_cause: QString::from(""),
             palette_open: false,
+            swipe_navigation: true,
             stage_offset_x: 0.0,
+            last_mode_tag: 255,
+            last_view: None,
+            last_back_view: None,
+            last_cause_tag: 255,
+            last_notch_path: String::new(),
+            last_views_rev: 0,
+            last_side_buttons_rev: 0,
         }
     }
 }
@@ -922,60 +974,101 @@ fn sync_shell_properties(
     anim: &ShellAnimator,
     frame: &crate::shell::ShellFrame,
 ) {
-    let mode_str = match anim.state.mode {
-        IslandMode::Still => "still",
-        IslandMode::Hover => "hover",
-        IslandMode::Large => "large",
+    PERF_COUNTERS.sync_calls.fetch_add(1, Ordering::Relaxed);
+    let (mode_tag, mode_str) = match anim.state.mode {
+        IslandMode::Still => (0_u8, "still"),
+        IslandMode::Hover => (1_u8, "hover"),
+        IslandMode::Large => (2_u8, "large"),
     };
-    let view_str = view_wire_name(anim.state.view);
     let back_target = anim.previous_back_view();
-    let views: Vec<&str> = visible_views(&anim.settings)
-        .into_iter()
-        .map(view_wire_name)
-        .collect();
-    let cause_str = match &anim.state.hover_cause {
-        Some(HoverCause::Pointer) => "pointer",
-        Some(HoverCause::PanelPill) => "panelPill",
-        Some(HoverCause::Notification { .. }) => "notification",
-        Some(HoverCause::Alert { .. }) => "alert",
-        None => "",
+    let (cause_tag, cause_str) = match &anim.state.hover_cause {
+        Some(HoverCause::Pointer) => (1_u8, "pointer"),
+        Some(HoverCause::PanelPill) => (2_u8, "panelPill"),
+        Some(HoverCause::Notification { .. }) => (3_u8, "notification"),
+        Some(HoverCause::Alert { .. }) => (4_u8, "alert"),
+        None => (0_u8, ""),
     };
 
     qobject::note_shell_still(anim.state.mode == IslandMode::Still);
-    shell.as_mut().set_mode(QString::from(mode_str));
-    shell.as_mut().set_view(QString::from(view_str));
-    shell
-        .as_mut()
-        .set_view_label(QString::from(view_label(anim.state.view)));
-    shell
-        .as_mut()
-        .set_view_icon(QString::from(view_icon(anim.state.view)));
-    shell
-        .as_mut()
-        .set_back_view(QString::from(view_wire_name(back_target)));
-    shell
-        .as_mut()
-        .set_back_label(QString::from(view_label(back_target)));
-    shell
-        .as_mut()
-        .set_is_home(anim.state.view == IslandView::Terminal);
-    shell.as_mut().set_panel_x(frame.panel_x);
-    shell.as_mut().set_panel_y(frame.panel_y);
-    shell.as_mut().set_panel_w(frame.panel_w);
-    shell.as_mut().set_panel_h(frame.panel_h);
-    shell.as_mut().set_radius(frame.radius);
-    shell.as_mut().set_target_w(frame.target_w);
-    shell.as_mut().set_target_h(frame.target_h);
-    shell.as_mut().set_viewport_w(anim.viewport_w);
-    shell.as_mut().set_viewport_h(anim.viewport_h);
-    shell.as_mut().set_glass_open(frame.glass_open);
-    shell.as_mut().set_hand_off_fade(frame.hand_off_fade);
-    shell.as_mut().set_notch_progress(frame.notch_progress);
-    shell
-        .as_mut()
-        .set_notch_path(QString::from(&frame.notch_path));
-    shell.as_mut().set_is_notching(frame.is_notching);
-    shell.as_mut().set_arrived(frame.arrived);
+    if shell.rust().last_mode_tag != mode_tag {
+        shell.as_mut().rust_mut().last_mode_tag = mode_tag;
+        shell.as_mut().set_mode(QString::from(mode_str));
+    }
+    if shell.rust().last_view != Some(anim.state.view) {
+        shell.as_mut().rust_mut().last_view = Some(anim.state.view);
+        let view_str = view_wire_name(anim.state.view);
+        shell.as_mut().set_view(QString::from(view_str));
+        shell
+            .as_mut()
+            .set_view_label(QString::from(view_label(anim.state.view)));
+        shell
+            .as_mut()
+            .set_view_icon(QString::from(view_icon(anim.state.view)));
+        shell
+            .as_mut()
+            .set_is_home(anim.state.view == IslandView::Terminal);
+    }
+    if shell.rust().last_back_view != Some(back_target) {
+        shell.as_mut().rust_mut().last_back_view = Some(back_target);
+        shell
+            .as_mut()
+            .set_back_view(QString::from(view_wire_name(back_target)));
+        shell
+            .as_mut()
+            .set_back_label(QString::from(view_label(back_target)));
+    }
+    if shell.panel_x().to_bits() != frame.panel_x.to_bits() {
+        shell.as_mut().set_panel_x(frame.panel_x);
+    }
+    if shell.panel_y().to_bits() != frame.panel_y.to_bits() {
+        shell.as_mut().set_panel_y(frame.panel_y);
+    }
+    if shell.panel_w().to_bits() != frame.panel_w.to_bits() {
+        shell.as_mut().set_panel_w(frame.panel_w);
+    }
+    if shell.panel_h().to_bits() != frame.panel_h.to_bits() {
+        shell.as_mut().set_panel_h(frame.panel_h);
+    }
+    if shell.radius().to_bits() != frame.radius.to_bits() {
+        shell.as_mut().set_radius(frame.radius);
+    }
+    if shell.target_w().to_bits() != frame.target_w.to_bits() {
+        shell.as_mut().set_target_w(frame.target_w);
+    }
+    if shell.target_h().to_bits() != frame.target_h.to_bits() {
+        shell.as_mut().set_target_h(frame.target_h);
+    }
+    if shell.viewport_w().to_bits() != anim.viewport_w.to_bits() {
+        shell.as_mut().set_viewport_w(anim.viewport_w);
+    }
+    if shell.viewport_h().to_bits() != anim.viewport_h.to_bits() {
+        shell.as_mut().set_viewport_h(anim.viewport_h);
+    }
+    if shell.glass_open().to_bits() != frame.glass_open.to_bits() {
+        shell.as_mut().set_glass_open(frame.glass_open);
+    }
+    if shell.hand_off_fade().to_bits() != frame.hand_off_fade.to_bits() {
+        shell.as_mut().set_hand_off_fade(frame.hand_off_fade);
+    }
+    if shell.notch_progress().to_bits() != frame.notch_progress.to_bits() {
+        shell.as_mut().set_notch_progress(frame.notch_progress);
+    }
+    if shell.rust().last_notch_path != frame.notch_path {
+        shell
+            .as_mut()
+            .rust_mut()
+            .last_notch_path
+            .clone_from(&frame.notch_path);
+        shell
+            .as_mut()
+            .set_notch_path(QString::from(&frame.notch_path));
+    }
+    if *shell.is_notching() != frame.is_notching {
+        shell.as_mut().set_is_notching(frame.is_notching);
+    }
+    if *shell.arrived() != frame.arrived {
+        shell.as_mut().set_arrived(frame.arrived);
+    }
     // A fresh run must never integrate the preceding idle interval. Other
     // callers (layout/content changes) can start the driver without a mode change.
     if frame.animating && !*shell.animating() {
@@ -983,27 +1076,79 @@ fn sync_shell_properties(
             *previous = Some(Instant::now());
         }
     }
-    shell.as_mut().set_animating(frame.animating);
-    shell.as_mut().set_panel_anchor(anim.native_pill.is_some());
-    shell
-        .as_mut()
-        .set_has_native_pill(anim.native_pill.is_some());
-    if let Some(p) = anim.native_pill {
-        shell.as_mut().set_native_pill_w(p.width);
-        shell.as_mut().set_native_pill_h(p.height);
+    if *shell.animating() != frame.animating {
+        shell.as_mut().set_animating(frame.animating);
     }
-    shell
-        .as_mut()
-        .set_side_buttons_json(QString::from(&frame.side_buttons_json));
-    shell.as_mut().set_side_interactive(frame.side_interactive);
-    shell.as_mut().set_views_json(QString::from(
-        &serde_json::to_string(&views).unwrap_or_else(|_| "[]".into()),
-    ));
-    shell.as_mut().set_unread(anim.state.unread as i32);
-    shell.as_mut().set_dnd(anim.state.dnd);
-    shell.as_mut().set_game_mode(anim.state.game_mode);
-    shell.as_mut().set_hover_cause(QString::from(cause_str));
-    shell.as_mut().set_palette_open(anim.palette_open);
+    let has_pill = anim.native_pill.is_some();
+    if *shell.panel_anchor() != has_pill {
+        shell.as_mut().set_panel_anchor(has_pill);
+    }
+    if *shell.has_native_pill() != has_pill {
+        shell.as_mut().set_has_native_pill(has_pill);
+    }
+    if let Some(p) = anim.native_pill {
+        if shell.native_pill_w().to_bits() != p.width.to_bits() {
+            shell.as_mut().set_native_pill_w(p.width);
+        }
+        if shell.native_pill_h().to_bits() != p.height.to_bits() {
+            shell.as_mut().set_native_pill_h(p.height);
+        }
+    }
+    if shell.rust().last_side_buttons_rev != frame.side_buttons_rev {
+        shell.as_mut().rust_mut().last_side_buttons_rev = frame.side_buttons_rev;
+        PERF_COUNTERS
+            .side_buttons_json_pushes
+            .fetch_add(1, Ordering::Relaxed);
+        shell
+            .as_mut()
+            .set_side_buttons_json(QString::from(anim.side_buttons_json()));
+    }
+    if *shell.side_interactive() != frame.side_interactive {
+        shell.as_mut().set_side_interactive(frame.side_interactive);
+    }
+    let views_rev = anim.views_rev();
+    if shell.rust().last_views_rev != views_rev {
+        shell.as_mut().rust_mut().last_views_rev = views_rev;
+        PERF_COUNTERS
+            .views_json_pushes
+            .fetch_add(1, Ordering::Relaxed);
+        shell
+            .as_mut()
+            .set_views_json(QString::from(anim.views_json()));
+    }
+    let unread = anim.state.unread as i32;
+    if *shell.unread() != unread {
+        shell.as_mut().set_unread(unread);
+    }
+    if *shell.dnd() != anim.state.dnd {
+        shell.as_mut().set_dnd(anim.state.dnd);
+    }
+    if *shell.game_mode() != anim.state.game_mode {
+        shell.as_mut().set_game_mode(anim.state.game_mode);
+    }
+    if shell.rust().last_cause_tag != cause_tag {
+        shell.as_mut().rust_mut().last_cause_tag = cause_tag;
+        shell.as_mut().set_hover_cause(QString::from(cause_str));
+    }
+    if *shell.palette_open() != anim.palette_open {
+        shell.as_mut().set_palette_open(anim.palette_open);
+    }
+    if *shell.swipe_navigation() != anim.settings.swipe_navigation {
+        shell
+            .as_mut()
+            .set_swipe_navigation(anim.settings.swipe_navigation);
+    }
+    if anim.state.mode != IslandMode::Large || !anim.settings.swipe_navigation {
+        if let Ok(mut slot) = DRAG_STATE.lock() {
+            if let Some(ds) = slot.as_mut() {
+                ds.active = false;
+                ds.axis = "pending";
+            }
+        }
+        if *shell.stage_offset_x() != 0.0 {
+            shell.as_mut().set_stage_offset_x(0.0);
+        }
+    }
 }
 
 fn dispatch_actor_intent(intent: UiIntent) {
@@ -1560,24 +1705,48 @@ impl qobject::Shell {
         }
     }
 
-    pub fn begin_drag(self: Pin<&mut Self>, x: f64, y: f64, now_ms: f64) {
+    pub fn begin_drag(mut self: Pin<&mut Self>, x: f64, y: f64, now_ms: f64) {
+        let can_drag = SHELL_ANIMATOR
+            .lock()
+            .ok()
+            .and_then(|s| {
+                s.as_ref()
+                    .map(|a| a.state.mode == IslandMode::Large && a.settings.swipe_navigation)
+            })
+            .unwrap_or(false);
+        if !can_drag {
+            if let Ok(mut slot) = DRAG_STATE.lock() {
+                if let Some(ds) = slot.as_mut() {
+                    ds.active = false;
+                }
+            }
+            if *self.stage_offset_x() != 0.0 {
+                self.as_mut().set_stage_offset_x(0.0);
+            }
+            return;
+        }
         if let Ok(mut slot) = DRAG_STATE.lock() {
+            let (wheel_accum, wheel_until_ms) = slot
+                .as_ref()
+                .map(|d| (d.wheel_accum, d.wheel_until_ms))
+                .unwrap_or((0.0, 0.0));
             *slot = Some(DragState {
                 active: true,
                 start_x: x,
                 start_y: y,
                 last_x: x,
                 last_t_ms: now_ms,
+                last_instant: Some(Instant::now()),
                 velocity_px_per_ms: 0.0,
                 axis: "pending",
-                wheel_accum: 0.0,
-                wheel_until_ms: 0.0,
+                wheel_accum,
+                wheel_until_ms,
             });
         }
     }
 
     pub fn update_drag(mut self: Pin<&mut Self>, x: f64, y: f64, now_ms: f64) {
-        let mut offset = 0.0;
+        let mut offset = None;
         if let Ok(mut slot) = DRAG_STATE.lock() {
             let Some(ds) = slot.as_mut().filter(|d| d.active) else {
                 return;
@@ -1586,14 +1755,21 @@ impl qobject::Shell {
             let dy = y - ds.start_y;
             if ds.axis == "pending" {
                 ds.axis = swipe_axis(dx, dy);
+                if ds.axis == "y" {
+                    ds.active = false;
+                    offset = Some(0.0);
+                }
             }
-            let dt = (now_ms - ds.last_t_ms).max(1.0);
-            if dt < 120.0 {
-                ds.velocity_px_per_ms = (x - ds.last_x) / dt;
-            }
-            ds.last_x = x;
-            ds.last_t_ms = now_ms;
             if ds.axis == "x" {
+                ds.velocity_px_per_ms = update_drag_velocity(
+                    ds.velocity_px_per_ms,
+                    ds.last_x,
+                    x,
+                    now_ms - ds.last_t_ms,
+                );
+                ds.last_x = x;
+                ds.last_t_ms = now_ms;
+                ds.last_instant = Some(Instant::now());
                 let (page, count, width) = SHELL_ANIMATOR
                     .lock()
                     .ok()
@@ -1601,47 +1777,69 @@ impl qobject::Shell {
                         s.as_ref().map(|a| {
                             let ids = visible_views(&a.settings);
                             let idx = ids.iter().position(|v| *v == a.state.view).unwrap_or(0);
-                            (idx, ids.len(), a.panel_w_cached())
+                            (idx, ids.len(), (a.panel_w_cached() - 22.0).max(1.0))
                         })
                     })
-                    .unwrap_or((0, 1, 560.0));
-                offset = swipe_offset(dx, page, count, width);
+                    .unwrap_or((0, 1, 538.0));
+                offset = Some(swipe_offset(dx, page, count, width));
             }
         }
-        self.as_mut().set_stage_offset_x(offset);
+        if let Some(next_offset) = offset {
+            if (*self.stage_offset_x() - next_offset).abs() > f64::EPSILON {
+                self.as_mut().set_stage_offset_x(next_offset);
+            }
+        }
     }
 
-    pub fn end_drag(mut self: Pin<&mut Self>, x: f64, y: f64, cancelled: bool) {
+    pub fn end_drag(mut self: Pin<&mut Self>, x: f64, _y: f64, cancelled: bool) {
         let mut dir = 0;
         if let Ok(mut slot) = DRAG_STATE.lock() {
-            if let Some(ds) = slot.take() {
-                if ds.active && !cancelled && ds.axis == "x" {
-                    let dx = x - ds.start_x;
-                    let dy = y - ds.start_y;
+            if let Some(ds) = slot.as_mut() {
+                let was_active = ds.active;
+                let axis = ds.axis;
+                let start_x = ds.start_x;
+                let mut velocity = ds.velocity_px_per_ms;
+                let paused = ds
+                    .last_instant
+                    .is_some_and(|t| t.elapsed() > Duration::from_millis(80));
+                ds.active = false;
+                ds.axis = "pending";
+                if paused {
+                    velocity = 0.0;
+                }
+                if was_active && !cancelled && axis == "x" {
+                    let dx = x - start_x;
                     if let Ok(s) = SHELL_ANIMATOR.lock() {
                         if let Some(anim) = s.as_ref() {
                             let ids = visible_views(&anim.settings);
                             let idx = ids.iter().position(|v| *v == anim.state.view).unwrap_or(0);
-                            dir = swipe_direction(
-                                dx,
-                                dy,
-                                anim.panel_w_cached(),
-                                ds.velocity_px_per_ms,
-                                idx,
-                                ids.len(),
-                            );
+                            let stage_w = (anim.panel_w_cached() - 22.0).max(1.0);
+                            dir = swipe_direction(dx, 0.0, stage_w, velocity, idx, ids.len());
                         }
                     }
                 }
             }
         }
-        self.as_mut().set_stage_offset_x(0.0);
+        if *self.stage_offset_x() != 0.0 {
+            self.as_mut().set_stage_offset_x(0.0);
+        }
         if dir != 0 {
             self.next_view(dir);
         }
     }
 
     pub fn handle_wheel_delta(self: Pin<&mut Self>, dx: f64, dy: f64, now_ms: f64) {
+        let can_wheel = SHELL_ANIMATOR
+            .lock()
+            .ok()
+            .and_then(|s| {
+                s.as_ref()
+                    .map(|a| a.state.mode == IslandMode::Large && a.settings.swipe_navigation)
+            })
+            .unwrap_or(false);
+        if !can_wheel {
+            return;
+        }
         let mut trigger_dir = 0;
         if let Ok(mut slot) = DRAG_STATE.lock() {
             let ds = slot.get_or_insert_with(DragState::default);
@@ -1714,6 +1912,14 @@ impl qobject::Shell {
 
     pub fn release_caches(self: Pin<&mut Self>) {
         qobject::release_memory_caches();
+    }
+
+    pub fn perf_counters_json(self: Pin<&mut Self>) -> QString {
+        QString::from(&PERF_COUNTERS.snapshot_json())
+    }
+
+    pub fn reset_perf_counters(self: Pin<&mut Self>) {
+        PERF_COUNTERS.reset();
     }
 }
 

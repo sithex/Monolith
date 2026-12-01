@@ -9,8 +9,8 @@ import QtQuick.Window
 //
 // Adding a character: draw it in characters/<Name>.qml (a `property Item face`, plus
 // optional `preferredSize` and `gazeScale`), list it in `characters` below, add the
-// variant to `CompanionCharacter` in the island's settings contract and a tile to
-// ui/island/companionCharacters.tsx.
+// variant to `CompanionCharacter` in the island's settings contract and a tile in
+// `island-qml/src/views/` (matching the removed Tauri UI v5.4.1 companionCharacters.tsx).
 //
 // The global pointer arrives as a D-Bus signal (see main.qml), already throttled at the
 // source and sent only while the pointer moves; everything here is event-driven except

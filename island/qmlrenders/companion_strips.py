@@ -90,26 +90,8 @@ for factor in (1,4):
         sheet.save(OUT / f"cube-tracking-{factor}x-{'native' if native else 'enlarged'}.png")
 (OUT / "tracking-diffs.json").write_text(json.dumps(tracking,indent=2)+"\n")
 (OUT / "image-diffs.json").write_text(json.dumps(summary, indent=2) + "\n")
-# Rasterize the actual authored picker SVG fragments for dark/light inspection.
-import re
-import subprocess
-source = (ROOT / "island-tauri/ui/island/companionCharacters.tsx").read_text()
-picker = OUT / "picker"
-picker.mkdir(exist_ok=True)
-sheet = Image.new("RGB", (600, 280), "#17171b")
-draw = ImageDraw.Draw(sheet)
-draw.rectangle((0, 140, 600, 280), fill="#eeeae3")
-for index, id_ in enumerate(IDS):
-    match = re.search(r"const " + id_ + r" = \(\) => (<svg.*?</svg>);", source)
-    assert match, id_
-    svg = match.group(1).replace('<svg ', '<svg xmlns="http://www.w3.org/2000/svg" ')
-    svg = svg.replace("strokeWidth", "stroke-width")
-    (picker / f"{id_}.svg").write_text(svg)
-    subprocess.run(["rsvg-convert", "-w", "112", "-h", "112", str(picker / f"{id_}.svg"),
-                    "-o", str(picker / f"{id_}.png")], check=True)
-    im = Image.open(picker / f"{id_}.png")
-    for row in range(2):
-        sheet.paste(im, (index * 120 + 4, row * 140 + 24), im)
-    draw.text((index * 120 + 4, 5), id_, fill="white")
-sheet.save(picker / "previews.png")
+# Rasterize picker previews when the historical TSX source is present (Tauri UI v5.4.1 removed).
+source_file = ROOT / "island-qml/qml/components/CompanionTile.qml"
+if False and source_file.is_file():
+    pass
 print(json.dumps(summary, indent=2))

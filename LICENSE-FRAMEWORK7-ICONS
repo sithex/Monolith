@@ -1,4 +1,4 @@
-The island's icons (island-tauri/ui/island/components/icon-glyphs.ts) are glyphs from
+The island's icons (island-qml/assets/icon-glyphs.json; Tauri UI v5.4.1 removed) are glyphs from
 Framework7 Icons (https://github.com/framework7io/framework7-icons), used under their MIT license,
 reproduced below.
 

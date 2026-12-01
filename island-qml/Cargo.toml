@@ -15,7 +15,7 @@ name = "monolith-qml-island"
 path = "src/main.rs"
 
 [dependencies]
-hermes-island-lib = { package = "hermes-island", path = "../island-tauri/src-tauri", default-features = false }
+monolith-core = { path = "../core", default-features = false }
 cxx = "=1.0.205"
 cxx-qt = "=0.10.0"
 cxx-qt-lib = { version = "=0.10.0", features = ["qt_gui", "qt_qml", "qt_quickcontrols"] }

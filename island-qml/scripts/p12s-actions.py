@@ -21,7 +21,7 @@ from parity_fixture import SETTINGS
 
 HERE = Path(__file__).resolve().parent
 REPO = HERE.parent.parent
-FAKES = REPO / 'island-tauri/src-tauri/tests/helpers/control_fakes.py'
+FAKES = REPO / 'core/tests/helpers/control_fakes.py'
 BUTTONS = ['keepAwake', 'screenshot', 'pickColour', 'toggleDnd', 'micMute', 'cyclePowerProfile',
            'toggleGameMode', 'toggleAutoclicker', 'playPause', 'nextTrack', 'previousTrack']
 

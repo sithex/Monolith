@@ -12,7 +12,7 @@ pub mod tray;
 pub mod views;
 pub mod window_region;
 
-pub use hermes_island_lib as core;
+pub use monolith_core as core;
 
 #[cfg(test)]
 #[allow(clippy::unwrap_used, clippy::expect_used)]

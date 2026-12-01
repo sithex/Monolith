@@ -10,14 +10,14 @@ that already happened once.
 
 | Piece | File | Job |
 |---|---|---|
-| KWin script | `island-tauri/src-tauri/src/integrations/plasma/companion-gaze.qml` | Reads the global pointer (widgets can't on Wayland), sends it at most 20×/s, only while it moves, never while a fullscreen window is focused |
-| Relay | `island-tauri/src-tauri/src/integrations/plasma/companion.rs` | D-Bus `local.hermes.Monolith /Companion`: takes `Pointer(x,y)`, re-broadcasts the `Gaze` signal to every notch; loads/unloads the KWin script |
+| KWin script | `core/src/integrations/plasma/companion-gaze.qml` | Reads the global pointer (widgets can't on Wayland), sends it at most 20×/s, only while it moves, never while a fullscreen window is focused |
+| Relay | `core/src/integrations/plasma/companion.rs` | D-Bus `local.hermes.Monolith /Companion`: takes `Pointer(x,y)`, re-broadcasts the `Gaze` signal to every notch; loads/unloads the KWin script |
 | Brain | `island/plasma-anchor/contents/ui/Companion.qml` | Shared behaviour: gaze, blinks, glances, dozing, thinking look, hover, "is the pointer on my monitor" |
 | Characters | `island/plasma-anchor/contents/ui/characters/<Name>.qml` | What it looks like, plus any habit of its own |
 | Host | `island/plasma-anchor/contents/ui/PanelPill.qml` | Places the face (x 9, vertically centred, `preferredSize` square), moves the mic mark past it |
-| Setting | `island-tauri/src-tauri/src/contract/settings.rs` (`CompanionCharacter`) | `companionCharacter`, default `blob`; rides the appearance payload to the widget |
-| Picker | `island-tauri/ui/island/companionCharacters.tsx` | Settings → Notch → Character tiles with SVG previews |
-| Tests | `island/qmltests/tst_panel_notch.qml`, `island-tauri/src-tauri/src/services/settings.rs`, `island-tauri/tests/phase7b-notch-controls.test.mjs` | |
+| Setting | `core/src/contract/settings.rs` (`CompanionCharacter`) | `companionCharacter`, default `blob`; rides the appearance payload to the widget |
+| Picker | `island-qml/src/views/` & `island-qml/qml/views/settings/` | Settings → Notch → Character tiles (originally Tauri UI v5.4.1 removed) |
+| Tests | `island/qmltests/tst_panel_notch.qml`, `core/src/services/settings.rs`, `island-qml/src/views/` | |
 
 ### Adding a character: the four places
 
@@ -27,9 +27,9 @@ that already happened once.
    for Isaac's wide-set eyes).
 2. Add the name to the `characters` map in `Companion.qml`.
 3. Add a variant to `CompanionCharacter` in `contract/settings.rs` (lowercase serde),
-   then regenerate the TS bindings: `cd island-tauri/src-tauri && cargo test --locked
-   --lib export_bindings -- --ignored`.
-4. Add a tile with an SVG preview to `COMPANION_CHARACTERS` in `companionCharacters.tsx`.
+   then regenerate `island-qml/assets/contract.json`: `cd core && cargo test --locked
+   --lib export_contract_json_file -- --ignored`.
+4. Add the character tile to the QML Settings → Notch companion picker (`island-qml/src/views/`).
 
 Unknown names fall back to the Blob on both sides, so old or hand-edited settings never
 break. Keep it that way.
@@ -200,14 +200,14 @@ while the mouse moved. The same look now costs about 1%.
 
 ## Gates and deployment
 
-From `island-tauri/` (run heavy builds with `nice -n 15 ionice -c3`):
+From the repository root (run heavy builds with `nice -n 15 ionice -c3`):
 
 ```sh
-npm run -s typecheck && npm run -s test:ui
-cd src-tauri && cargo test --locked --lib -j4 \
-  && cargo clippy --locked --lib --tests -j4 -- -D warnings
+cd core && cargo test --locked --lib -j4 \
+  && cargo clippy --locked --all-targets -j4 -- -D warnings
+cd ../island-qml && cargo test --locked --all-targets -j4
 rustfmt --edition 2021 --check <touched .rs files>   # plain `cargo fmt` rewrites unrelated files
-cd ../../island && QT_QPA_PLATFORM=offscreen /usr/lib/qt6/bin/qmltestrunner -input qmltests
+cd ../island && QT_QPA_PLATFORM=offscreen /usr/lib/qt6/bin/qmltestrunner -input qmltests
 # Fedora: /usr/lib64/qt6/bin/qmltestrunner (plain `qmltestrunner` there is Qt 5)
 ```
 
@@ -216,9 +216,9 @@ cd ../../island && QT_QPA_PLATFORM=offscreen /usr/lib/qt6/bin/qmltestrunner -inp
   then `systemctl --user restart plasma-plasmashell.service`. No build needed. Then
   check that `qdbus6 org.kde.KWin /Scripting org.kde.kwin.Scripting.isScriptLoaded
   monolith-companion-gaze` is still `true` (`qdbus-qt6` instead of `qdbus6` on Fedora).
-- **Setting, contract or Rust change:** also `./build.sh`, then restart the island (stop
+- **Setting, contract or Rust change:** rebuild (`cd island-qml && cargo build --release --locked`), then restart the island (stop
   the pid in `~/.local/state/monolith/status.json` (or the absolute `XDG_STATE_HOME` equivalent), relaunch with `systemd-run --user
-  --unit=monolith-companion-$(date +%s) --collect island-tauri/run.sh --overlay --ui
+  --unit=monolith-companion-$(date +%s) --collect island-qml/scripts/run-qml.sh --overlay --ui
   island`).
 - Commit the source too. The installed widget is overwritten from the repo on the next
   install.

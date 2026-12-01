@@ -721,36 +721,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "hermes-island"
-version = "5.4.1"
-dependencies = [
- "anyhow",
- "base64",
- "image",
- "jiff",
- "libc",
- "notify",
- "portable-pty",
- "regex",
- "reqwest",
- "rusqlite",
- "serde",
- "serde_json",
- "sha2",
- "shell-words",
- "specta",
- "thiserror 2.0.21",
- "tokio",
- "tracing",
- "tracing-subscriber",
- "wayland-client",
- "wayland-protocols",
- "wayland-protocols-wlr",
- "xxhash-rust",
- "zbus",
-]
-
-[[package]]
 name = "hex"
 version = "0.4.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1284,6 +1254,36 @@ dependencies = [
 ]
 
 [[package]]
+name = "monolith-core"
+version = "5.4.1"
+dependencies = [
+ "anyhow",
+ "base64",
+ "image",
+ "jiff",
+ "libc",
+ "notify",
+ "portable-pty",
+ "regex",
+ "reqwest",
+ "rusqlite",
+ "serde",
+ "serde_json",
+ "sha2",
+ "shell-words",
+ "specta",
+ "thiserror 2.0.21",
+ "tokio",
+ "tracing",
+ "tracing-subscriber",
+ "wayland-client",
+ "wayland-protocols",
+ "wayland-protocols-wlr",
+ "xxhash-rust",
+ "zbus",
+]
+
+[[package]]
 name = "monolith-qml-island"
 version = "0.1.0"
 dependencies = [
@@ -1291,8 +1291,8 @@ dependencies = [
  "cxx-qt",
  "cxx-qt-build",
  "cxx-qt-lib",
- "hermes-island",
  "libc",
+ "monolith-core",
  "serde",
  "serde_json",
  "tokio",

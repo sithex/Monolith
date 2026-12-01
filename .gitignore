@@ -34,7 +34,6 @@ island/backups/
 island/__pycache__/
 island/evidence/
 /evidence/
-island-tauri/evidence/
 test-results/
 __pycache__/
 

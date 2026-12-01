@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Launcher for the Monolith Qt/QML island binary (mirrors island-tauri/run.sh logging/overlay rules).
+# Launcher for the Monolith Qt/QML island binary.
 set -euo pipefail
 
 SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"

@@ -1,5 +1,5 @@
 //! Plasma panel socket & `status.json` lifecycle for the Qt/QML port
-//! (mirrored from `island-tauri/src-tauri/src/integrations/plasma/runtime.rs`).
+//! (mirrored from Tauri 5.4.1 `integrations::plasma::runtime`, removed).
 
 use crate::{
     core::{

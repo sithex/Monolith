@@ -128,18 +128,16 @@ ColumnLayout {
             }
         }
     }
-    ScrollView {
-        id: scroll
+    AppScroll.Pane {
+        id: viewport
         Layout.fillWidth: true; Layout.fillHeight: true
-        clip: true
-        contentWidth: availableWidth
-        ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
-        Flickable {
-            id: viewport
-            contentHeight: statsContent.height
-            ColumnLayout {
+        Layout.leftMargin: -6; Layout.rightMargin: -6
+        contentWidth: width
+        contentHeight: statsContent.height
+        ColumnLayout {
             id: statsContent
-            width: scroll.availableWidth
+            x: 6
+            width: viewport.width - 12
             spacing: 10
             P8AgentLive {
                 objectName: 'agentLiveCards'
@@ -186,7 +184,6 @@ ColumnLayout {
             }
             P8Text { visible: root.usage && text !== ''; Layout.fillWidth: true; wrapMode: Text.Wrap; text: root.notice }
         }
-    }
     }
     onUsageChanged: viewport.contentY = 0
     onSessionsChanged: viewport.contentY = 0

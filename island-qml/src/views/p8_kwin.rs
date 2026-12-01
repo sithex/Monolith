@@ -57,11 +57,7 @@ impl KWinServices {
 }
 
 fn game_desired(settings: &Settings) -> Desired {
-    let mut desired = Desired::from_settings(settings);
-    // The palette's open action belongs to the launcher lane. Don't register
-    // a desktop-wide shortcut for an action the merged frontend hasn't wired yet.
-    desired.palette_shortcut.clear();
-    desired
+    Desired::from_settings(settings)
 }
 
 async fn run_game(host: Arc<AppHost>, initial: Settings, mut stopped: watch::Receiver<bool>) {
@@ -70,6 +66,17 @@ async fn run_game(host: Arc<AppHost>, initial: Settings, mut stopped: watch::Rec
     let (tx, rx) = watch::channel(game_desired(&initial));
     let actor = host.actor.handle.clone();
     let sink = Arc::new(move |event| {
+        if event == Event::Palette {
+            let actor = actor.clone();
+            runtime::spawn(async move {
+                if let Err(error) = actor.dispatch(Intent::Pin).await {
+                    tracing::warn!(%error, "Palette open refused");
+                    return;
+                }
+                monolith_qml_island::bridge::queue_open_palette();
+            });
+            return;
+        }
         let intent = match event {
             Event::Fullscreen(on) => Intent::Fullscreen(on),
             Event::Toggle => Intent::PanelPin,
@@ -166,5 +173,24 @@ async fn reconcile_companion(enabled: bool) {
             tracing::warn!(%error, enabled, "Notch companion pointer script unavailable")
         }
         Err(error) => tracing::warn!(%error, enabled, "Notch companion script worker failed"),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn game_desired_keeps_the_configured_palette_shortcut() {
+        let settings = Settings {
+            palette_shortcut: "Ctrl+Alt+P".into(),
+            ..Settings::default()
+        };
+        assert_eq!(game_desired(&settings).palette_shortcut, "Ctrl+Alt+P");
+    }
+
+    #[test]
+    fn game_desired_leaves_an_unset_palette_shortcut_empty() {
+        assert_eq!(game_desired(&Settings::default()).palette_shortcut, "");
     }
 }

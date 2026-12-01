@@ -101,6 +101,20 @@ pub fn qt_running() -> bool {
     QT_RUNNING.load(Ordering::Acquire)
 }
 
+/// Open the command palette from a worker thread (global KWin shortcut). No-op before the Shell is up.
+pub fn queue_open_palette() {
+    if !qt_running() {
+        return;
+    }
+    if let Ok(guard) = SHELL_THREAD.lock() {
+        if let Some(st) = guard.as_ref() {
+            let _ = st.queue(move |mut obj| {
+                obj.as_mut().report_palette_open(true);
+            });
+        }
+    }
+}
+
 pub fn set_clipboard_via_qt(text: &str) -> Result<(), IslandError> {
     let qt = QT_THREAD
         .lock()

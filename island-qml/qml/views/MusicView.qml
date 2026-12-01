@@ -1132,15 +1132,14 @@ Item {
             }
         }
 
-        Flickable {
+        AppScroll.Pane {
             id: scroller
             x: 0
             y: 0
             width: parent.width
             height: parent.height - (root.lyricsEnabled ? credit.height : 0)
-            clip: true
-            boundsBehavior: Flickable.StopAtBounds
-            flickableDirection: Flickable.VerticalFlick
+            showThumb: false
+            onWheelScrolled: lyricsStage.holdFollow()
             // .np-lyrics-scroll padding: 26% 6px 55% 0 (percentages of the box width)
             readonly property real topPad: 0.26 * width
             readonly property real botPad: 0.55 * width
@@ -1152,10 +1151,6 @@ Item {
             onContentHeightChanged: lyricsStage.queueFollow()
             PointHandler {
                 onActiveChanged: if (active) lyricsStage.holdFollow()
-            }
-            WheelHandler {
-                blocking: false
-                onWheel: lyricsStage.holdFollow()
             }
             NumberAnimation {
                 id: scrollAnim

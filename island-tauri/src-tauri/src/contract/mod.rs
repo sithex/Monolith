@@ -15,6 +15,7 @@ pub mod island;
 pub mod modules;
 pub mod notify;
 pub mod palette;
+pub mod registry;
 pub mod settings;
 pub mod system;
 pub mod terminal;

@@ -232,94 +232,48 @@ fn core_services_settings_and_actor_work_without_tauri() {
 }
 
 #[test]
-fn contract_commands_and_events_match_tauri_sources() {
-    let manifest_dir = Path::new(env!("CARGO_MANIFEST_DIR"));
-    let tauri_build_rs =
-        fs::read_to_string(manifest_dir.join("../island-tauri/src-tauri/build.rs")).unwrap();
-    let tauri_lib_rs =
-        fs::read_to_string(manifest_dir.join("../island-tauri/src-tauri/src/lib.rs")).unwrap();
-    let bindings_ts =
-        fs::read_to_string(manifest_dir.join("../island-tauri/ui/ipc/bindings.ts")).unwrap();
+fn contract_json_matches_core_types() {
+    let committed = include_str!("../assets/contract.json");
+    let live = crate::core::contract::registry::export_contract_json();
+    assert_eq!(
+        committed, live,
+        "island-qml/assets/contract.json is stale relative to core::contract::registry"
+    );
+    crate::core::contract::registry::check_contract_types_clean().unwrap();
 
-    // Compare against island-tauri build.rs::COMMANDS
-    let build_list = tauri_build_rs
-        .split("COMMANDS: &[&str] = &[")
-        .nth(1)
-        .and_then(|s| s.split("];").next())
-        .unwrap();
-    let expected_cmds: BTreeSet<String> = build_list
-        .split('"')
-        .skip(1)
-        .step_by(2)
-        .map(str::to_owned)
-        .collect();
-    let generated_cmds: BTreeSet<String> = CONTRACT_COMMANDS
+    let reg_cmds: Vec<&str> = crate::core::contract::registry::COMMANDS
         .iter()
-        .map(|c| c.name.to_owned())
+        .map(|c| c.name)
         .collect();
-    assert_eq!(generated_cmds, expected_cmds);
-    assert_eq!(CONTRACT_COMMANDS.len(), expected_cmds.len());
+    let gen_cmds: Vec<&str> = CONTRACT_COMMANDS.iter().map(|c| c.name).collect();
+    assert_eq!(gen_cmds, reg_cmds);
+    assert_eq!(CONTRACT_COMMANDS.len(), 86);
 
-    // Compare against island-tauri lib.rs::collect_commands!
-    let lib_cmds_block = tauri_lib_rs
-        .split("tauri_specta::collect_commands![")
-        .nth(1)
-        .and_then(|s| s.split(']').next())
-        .unwrap();
-    let lib_cmds: BTreeSet<String> = lib_cmds_block
-        .split(',')
-        .filter_map(|line| {
-            let trimmed = line.trim();
-            if trimmed.is_empty() {
-                None
-            } else {
-                Some(trimmed.rsplit("::").next().unwrap().to_owned())
-            }
-        })
+    let reg_events: BTreeSet<(&str, &str)> = crate::core::contract::registry::EVENTS
+        .iter()
+        .map(|e| (e.type_name, e.wire_name))
         .collect();
-    assert_eq!(generated_cmds, lib_cmds);
+    let gen_events: BTreeSet<(&str, &str)> = CONTRACT_EVENTS
+        .iter()
+        .map(|e| (e.type_name, e.wire_name))
+        .collect();
+    assert_eq!(gen_events, reg_events);
+    assert_eq!(CONTRACT_EVENTS.len(), 35);
 
-    // Compare events against bindings.ts and lib.rs::collect_events!
-    let ev_block = bindings_ts
-        .split("export const events = {")
-        .nth(1)
-        .and_then(|s| s.split("\n};").next())
-        .unwrap();
-    let expected_wire_events: BTreeSet<String> = ev_block
+    // Every generated command must have a matching adapter in commands.rs (and vice versa).
+    let commands_rs = include_str!("commands.rs");
+    let adapters: BTreeSet<&str> = commands_rs
         .lines()
         .filter_map(|line| {
-            let rest = line.split("makeEvent<").nth(1)?;
-            let wire = rest.split('"').nth(1)?;
-            Some(wire.to_owned())
+            let rest = line.trim().strip_prefix("adapter!(")?;
+            Some(rest.split('(').next()?.trim())
         })
         .collect();
-    let generated_wire_events: BTreeSet<String> = CONTRACT_EVENTS
-        .iter()
-        .map(|e| e.wire_name.to_owned())
-        .collect();
-    assert_eq!(generated_wire_events, expected_wire_events);
-
-    let lib_ev_block = tauri_lib_rs
-        .split("tauri_specta::collect_events![")
-        .nth(1)
-        .and_then(|s| s.split(']').next())
-        .unwrap();
-    let lib_ev_types: BTreeSet<String> = lib_ev_block
-        .split(',')
-        .filter_map(|line| {
-            let trimmed = line.trim();
-            if trimmed.is_empty() {
-                None
-            } else {
-                Some(trimmed.rsplit("::").next().unwrap().to_owned())
-            }
-        })
-        .collect();
-    let generated_ev_types: BTreeSet<String> = CONTRACT_EVENTS
-        .iter()
-        .map(|e| e.type_name.to_owned())
-        .collect();
-    assert_eq!(generated_ev_types, lib_ev_types);
+    let gen_cmd_set: BTreeSet<&str> = CONTRACT_COMMANDS.iter().map(|c| c.name).collect();
+    assert_eq!(
+        adapters, gen_cmd_set,
+        "commands.rs adapter set drifted from CONTRACT_COMMANDS"
+    );
 }
 
 #[test]
@@ -452,10 +406,23 @@ fn every_contract_command_is_routed_through_app_host() {
 
     crate::core::runtime::block_on(async {
         for spec in CONTRACT_COMMANDS {
+            let sample = sample_args(spec.name);
+            let obj = sample.as_object().unwrap();
+            if spec.name == "terminal_attach" {
+                assert_eq!(spec.args, &["onEvent"]);
+            } else {
+                let expected_keys: BTreeSet<&str> = spec.args.iter().copied().collect();
+                let actual_keys: BTreeSet<&str> = obj.keys().map(String::as_str).collect();
+                assert_eq!(
+                    actual_keys, expected_keys,
+                    "sample arg shape mismatch for `{}`",
+                    spec.name
+                );
+            }
             if matches!(spec.name, "terminal_attach" | "terminal_restart") {
                 continue;
             }
-            let arg_str = sample_args(spec.name).to_string();
+            let arg_str = sample.to_string();
             let res = host.invoke_json(spec.name, &arg_str).await;
             if let Err(err) = res {
                 assert!(

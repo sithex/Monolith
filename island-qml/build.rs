@@ -1,6 +1,5 @@
 use cxx_qt_build::{CxxQtBuilder, QmlModule};
 use std::{
-    collections::BTreeMap,
     env, fs,
     path::{Path, PathBuf},
     process::Command,
@@ -17,141 +16,78 @@ struct ParsedEvent {
     rust_path: String,
 }
 
-fn parse_commands(bindings: &str) -> Result<Vec<ParsedCommand>, String> {
-    let start = bindings
-        .find("export const commands = {")
-        .ok_or("bindings.ts missing export const commands")?;
-    let block = &bindings[start..];
-    let end = block
-        .find("\n};")
-        .ok_or("bindings.ts commands block unterminated")?;
-    let block = &block[..end];
-
-    let mut out = Vec::new();
-    let mut rest = block;
-    let marker = "__TAURI_INVOKE(\"";
-    while let Some(pos) = rest.find(marker) {
-        let after_name_start = &rest[pos + marker.len()..];
-        let name_end = after_name_start
-            .find('"')
-            .ok_or("unterminated command name")?;
-        let name = after_name_start[..name_end].to_owned();
-        let after_name = &after_name_start[name_end + 1..];
-        let close_paren = after_name.find(')').ok_or("unterminated __TAURI_INVOKE")?;
-        let call_tail = &after_name[..close_paren];
-        let mut args = Vec::new();
-        if let Some(brace_start) = call_tail.find('{') {
-            if let Some(brace_end) = call_tail[brace_start + 1..].find('}') {
-                let raw_args = &call_tail[brace_start + 1..brace_start + 1 + brace_end];
-                for arg in raw_args.split(',') {
-                    let trimmed = arg.trim();
-                    if !trimmed.is_empty() {
-                        args.push(trimmed.to_owned());
-                    }
-                }
-            }
-        }
-        out.push(ParsedCommand { name, args });
-        rest = &after_name[close_paren + 1..];
-    }
-    if out.is_empty() {
-        return Err("parsed zero commands from bindings.ts".into());
-    }
-    Ok(out)
-}
-
-fn parse_event_paths(lib_rs: &str) -> Result<BTreeMap<String, String>, String> {
-    let start = lib_rs
-        .find("tauri_specta::collect_events![")
-        .ok_or("lib.rs missing collect_events!")?;
-    let block = &lib_rs[start..];
-    let inner_start = block.find('[').ok_or("collect_events![")? + 1;
-    let inner_end = block[inner_start..]
-        .find(']')
-        .ok_or("collect_events! unterminated")?;
-    let body = &block[inner_start..inner_start + inner_end];
-
-    let mut map = BTreeMap::new();
-    for raw in body.split(',') {
-        let path = raw.trim();
-        if path.is_empty() {
-            continue;
-        }
-        let short = path.rsplit("::").next().ok_or("event type name")?.trim();
-        if map.insert(short.to_owned(), path.to_owned()).is_some() {
-            return Err(format!("duplicate event short name: {short}"));
-        }
-    }
-    Ok(map)
-}
-
-fn parse_events(bindings: &str, lib_rs: &str) -> Result<Vec<ParsedEvent>, String> {
-    let paths = parse_event_paths(lib_rs)?;
-    let start = bindings
-        .find("export const events = {")
-        .ok_or("bindings.ts missing export const events")?;
-    let block = &bindings[start..];
-    let end = block
-        .find("\n};")
-        .ok_or("bindings.ts events block unterminated")?;
-    let block = &block[..end];
-
-    let mut out = Vec::new();
-    let mut rest = block;
-    let marker = "makeEvent<";
-    while let Some(pos) = rest.find(marker) {
-        let after_gen = &rest[pos + marker.len()..];
-        let gt = after_gen.find('>').ok_or("unterminated makeEvent<...>")?;
-        let generics = &after_gen[..gt];
-        let type_name = generics
-            .split(',')
-            .next()
-            .ok_or("makeEvent type arg")?
-            .trim()
+fn parse_contract_json(raw: &str) -> Result<(Vec<ParsedCommand>, Vec<ParsedEvent>), String> {
+    let val: serde_json::Value =
+        serde_json::from_str(raw).map_err(|e| format!("parse contract.json: {e}"))?;
+    let cmd_arr = val
+        .get("commands")
+        .and_then(|v| v.as_array())
+        .ok_or("contract.json missing commands array")?;
+    let mut commands = Vec::with_capacity(cmd_arr.len());
+    for item in cmd_arr {
+        let name = item
+            .get("name")
+            .and_then(|v| v.as_str())
+            .ok_or("contract.json command missing name")?
             .to_owned();
-        let after_gt = &after_gen[gt + 1..];
-        let q1 = after_gt.find('"').ok_or("makeEvent opening quote")? + 1;
-        let q2 = after_gt[q1..].find('"').ok_or("makeEvent closing quote")?;
-        let wire_name = after_gt[q1..q1 + q2].to_owned();
-        let rust_path = paths
-            .get(&type_name)
-            .ok_or_else(|| {
-                format!("event `{type_name}` in bindings.ts missing from lib.rs::collect_events!")
-            })?
-            .clone();
-        out.push(ParsedEvent {
+        let args = item
+            .get("args")
+            .and_then(|v| v.as_array())
+            .ok_or("contract.json command missing args")?
+            .iter()
+            .map(|a| {
+                a.as_str()
+                    .map(str::to_owned)
+                    .ok_or_else(|| "contract.json arg must be string".to_owned())
+            })
+            .collect::<Result<Vec<_>, _>>()?;
+        commands.push(ParsedCommand { name, args });
+    }
+    if commands.is_empty() {
+        return Err("parsed zero commands from contract.json".into());
+    }
+
+    let ev_arr = val
+        .get("events")
+        .and_then(|v| v.as_array())
+        .ok_or("contract.json missing events array")?;
+    let mut events = Vec::with_capacity(ev_arr.len());
+    for item in ev_arr {
+        let type_name = item
+            .get("typeName")
+            .and_then(|v| v.as_str())
+            .ok_or("contract.json event missing typeName")?
+            .to_owned();
+        let wire_name = item
+            .get("wireName")
+            .and_then(|v| v.as_str())
+            .ok_or("contract.json event missing wireName")?
+            .to_owned();
+        let rust_path = item
+            .get("rustPath")
+            .and_then(|v| v.as_str())
+            .ok_or("contract.json event missing rustPath")?
+            .to_owned();
+        events.push(ParsedEvent {
             type_name,
             wire_name,
             rust_path,
         });
-        rest = &after_gt[q1 + q2 + 1..];
     }
-    if out.len() != paths.len() {
-        return Err(format!(
-            "bindings.ts event count ({}) != lib.rs::collect_events! count ({})",
-            out.len(),
-            paths.len()
-        ));
+    if events.is_empty() {
+        return Err("parsed zero events from contract.json".into());
     }
-    Ok(out)
+    Ok((commands, events))
 }
 
-fn generate_contract_rs(
-    out_dir: &Path,
-    bindings_path: &Path,
-    lib_rs_path: &Path,
-) -> Result<(), String> {
-    let bindings = fs::read_to_string(bindings_path)
-        .map_err(|e| format!("read {}: {e}", bindings_path.display()))?;
-    let lib_rs = fs::read_to_string(lib_rs_path)
-        .map_err(|e| format!("read {}: {e}", lib_rs_path.display()))?;
-
-    let commands = parse_commands(&bindings)?;
-    let events = parse_events(&bindings, &lib_rs)?;
+fn generate_contract_rs(out_dir: &Path, contract_path: &Path) -> Result<(), String> {
+    let raw = fs::read_to_string(contract_path)
+        .map_err(|e| format!("read {}: {e}", contract_path.display()))?;
+    let (commands, events) = parse_contract_json(&raw)?;
 
     let mut code = String::new();
     code.push_str(
-        "// @generated by island-qml/build.rs from island-tauri contract. Do not edit.\n\n",
+        "// @generated by island-qml/build.rs from assets/contract.json. Do not edit.\n\n",
     );
     code.push_str("#[derive(Debug, Clone, Copy, PartialEq, Eq)]\n");
     code.push_str("pub struct ContractCommandSpec {\n");
@@ -223,7 +159,7 @@ fn generate_contract_rs(
 }
 
 fn prepare_openrunde_fonts(manifest_dir: &Path, out_dir: &Path) -> Result<(), String> {
-    let fonts_dir = manifest_dir.join("../island-tauri/ui/src/assets/fonts");
+    let fonts_dir = manifest_dir.join("assets/fonts");
     for weight in ["Regular", "Medium", "Semibold", "Bold"] {
         let src = fonts_dir.join(format!("OpenRunde-{weight}.woff2"));
         println!("cargo:rerun-if-changed={}", src.display());
@@ -246,15 +182,21 @@ fn prepare_openrunde_fonts(manifest_dir: &Path, out_dir: &Path) -> Result<(), St
     Ok(())
 }
 
-fn split_top_level_array_items(inner: &str) -> Result<Vec<String>, String> {
-    let mut items = Vec::new();
-    let mut cur = String::new();
+fn extract_json_object_after<'a>(src: &'a str, key: &str) -> Result<&'a str, String> {
+    let marker = format!("\"{key}\":");
+    let start = src
+        .find(&marker)
+        .ok_or_else(|| format!("missing `{marker}` in icon-glyphs.json"))?;
+    let rest = &src[start + marker.len()..];
+    let brace_rel = rest
+        .find('{')
+        .ok_or_else(|| format!("missing object after `{marker}`"))?;
+    let slice = &rest[brace_rel..];
     let mut depth = 0usize;
     let mut in_str = false;
     let mut esc = false;
-    for ch in inner.chars() {
+    for (idx, ch) in slice.char_indices() {
         if in_str {
-            cur.push(ch);
             if esc {
                 esc = false;
             } else if ch == '\\' {
@@ -265,95 +207,39 @@ fn split_top_level_array_items(inner: &str) -> Result<Vec<String>, String> {
             continue;
         }
         match ch {
-            '"' => {
-                in_str = true;
-                cur.push(ch);
-            }
-            '{' | '[' => {
-                depth += 1;
-                cur.push(ch);
-            }
-            '}' | ']' => {
-                depth = depth.saturating_sub(1);
-                cur.push(ch);
-            }
-            ',' if depth == 0 => {
-                let t = cur.trim();
-                if !t.is_empty() {
-                    items.push(t.to_owned());
+            '"' => in_str = true,
+            '{' => depth += 1,
+            '}' => {
+                depth -= 1;
+                if depth == 0 {
+                    return Ok(&slice[..=idx]);
                 }
-                cur.clear();
             }
-            _ => cur.push(ch),
+            _ => {}
         }
     }
-    let tail = cur.trim();
-    if !tail.is_empty() {
-        items.push(tail.to_owned());
-    }
-    Ok(items)
-}
-
-fn parse_ts_glyph_map_json(block: &str) -> Result<String, String> {
-    let mut entries = Vec::new();
-    for raw_line in block.lines() {
-        let line = raw_line.trim();
-        if line.is_empty() || line.starts_with("//") {
-            continue;
-        }
-        let Some((key, rest)) = line.split_once(':') else {
-            continue;
-        };
-        let key = key.trim().trim_matches('"');
-        let arr_raw = rest.trim().trim_end_matches(',');
-        if !arr_raw.starts_with('[') || !arr_raw.ends_with(']') {
-            continue;
-        }
-        let inner = &arr_raw[1..arr_raw.len() - 1];
-        let mut normalized = Vec::new();
-        for item in split_top_level_array_items(inner)? {
-            if item.starts_with('"') {
-                normalized.push(format!("{{\"d\":{item}}}"));
-            } else if item.starts_with('{') {
-                normalized.push(item);
-            } else {
-                return Err(format!("unexpected glyph item in `{key}`: {item}"));
-            }
-        }
-        entries.push(format!("\"{key}\":[{}]", normalized.join(",")));
-    }
-    if entries.is_empty() {
-        return Err("parsed zero glyphs from icon-glyphs.ts".into());
-    }
-    Ok(format!("{{{}}}", entries.join(",")))
+    Err(format!("unterminated JSON object for `{key}`"))
 }
 
 fn generate_icon_glyphs_rs(manifest_dir: &Path, out_dir: &Path) -> Result<(), String> {
-    let path = manifest_dir.join("../island-tauri/ui/island/components/icon-glyphs.ts");
+    let path = manifest_dir.join("assets/icon-glyphs.json");
     println!("cargo:rerun-if-changed={}", path.display());
     let src = fs::read_to_string(&path).map_err(|e| format!("read {}: {e}", path.display()))?;
+    let parsed: serde_json::Value =
+        serde_json::from_str(&src).map_err(|e| format!("parse {}: {e}", path.display()))?;
+    if !parsed.get("glyphs").is_some_and(|v| v.is_object())
+        || !parsed.get("activeGlyphs").is_some_and(|v| v.is_object())
+    {
+        return Err("icon-glyphs.json must contain glyphs and activeGlyphs objects".into());
+    }
 
-    let extract_block = |marker: &str| -> Result<&str, String> {
-        let start = src
-            .find(marker)
-            .ok_or_else(|| format!("missing `{marker}` in icon-glyphs.ts"))?;
-        let brace = src[start..]
-            .find('{')
-            .ok_or_else(|| format!("missing opening brace after `{marker}`"))?
-            + start
-            + 1;
-        let end = src[brace..]
-            .find("\n};")
-            .ok_or_else(|| format!("unterminated block for `{marker}`"))?
-            + brace;
-        Ok(&src[brace..end])
-    };
-
-    let glyphs_json = parse_ts_glyph_map_json(extract_block("export const GLYPHS:")?)?;
-    let active_json = parse_ts_glyph_map_json(extract_block("export const ACTIVE_GLYPHS:")?)?;
+    let glyphs_json = extract_json_object_after(&src, "glyphs")?;
+    let active_json = extract_json_object_after(&src, "activeGlyphs")?;
 
     let mut code = String::new();
-    code.push_str("// @generated by island-qml/build.rs from icon-glyphs.ts. Do not edit.\n");
+    code.push_str(
+        "// @generated by island-qml/build.rs from assets/icon-glyphs.json. Do not edit.\n",
+    );
     code.push_str(&format!(
         "pub const ICON_GLYPHS_JSON: &str = {glyphs_json:?};\n"
     ));
@@ -370,8 +256,7 @@ mod terminal_build;
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let manifest_dir = PathBuf::from(env::var("CARGO_MANIFEST_DIR")?);
-    let bindings_path = manifest_dir.join("../island-tauri/ui/ipc/bindings.ts");
-    let lib_rs_path = manifest_dir.join("../island-tauri/src-tauri/src/lib.rs");
+    let contract_path = manifest_dir.join("assets/contract.json");
 
     let qml_files = [
         "qml/Main.qml",
@@ -485,8 +370,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         "qml/notices/ErrorNotice.qml",
     ];
 
-    println!("cargo:rerun-if-changed={}", bindings_path.display());
-    println!("cargo:rerun-if-changed={}", lib_rs_path.display());
+    println!("cargo:rerun-if-changed={}", contract_path.display());
     println!("cargo:rerun-if-changed=src/qt_app.h");
     println!("cargo:rerun-if-changed=src/qt_app.cpp");
     for f in qml_files {
@@ -494,7 +378,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
 
     let out_dir = PathBuf::from(env::var("OUT_DIR")?);
-    generate_contract_rs(&out_dir, &bindings_path, &lib_rs_path)?;
+    generate_contract_rs(&out_dir, &contract_path)?;
     prepare_openrunde_fonts(&manifest_dir, &out_dir)?;
     generate_icon_glyphs_rs(&manifest_dir, &out_dir)?;
 

@@ -1,11 +1,11 @@
-//! Tray action mapping and autostart helpers (mirrored from `island-tauri/src-tauri/src/tray.rs`).
+//! Tray action mapping and autostart helpers (mirrored from Tauri UI v5.4.1, removed).
 use crate::core::contract::island::{IslandMode, IslandState, UiIntent};
 use std::{
     path::{Path, PathBuf},
     process::{Command, Stdio},
 };
 
-pub const TRAY_ICON_PNG: &[u8] = include_bytes!("../../island-tauri/src-tauri/icons/tray.png");
+pub const TRAY_ICON_PNG: &[u8] = include_bytes!("../assets/tray.png");
 
 pub fn action(id: &str, state: &IslandState) -> Option<UiIntent> {
     Some(match id {

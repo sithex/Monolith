@@ -17,7 +17,63 @@ use crate::spring::{
     WITHDRAW_LEAD, WITHDRAW_SECONDS,
 };
 use serde::Serialize;
+use std::collections::HashMap;
 use std::f64::consts::PI;
+use std::sync::atomic::{AtomicU64, Ordering};
+
+pub struct PerfCounters {
+    pub step_calls: AtomicU64,
+    pub sync_calls: AtomicU64,
+    pub views_json_serializations: AtomicU64,
+    pub views_json_pushes: AtomicU64,
+    pub side_buttons_json_serializations: AtomicU64,
+    pub side_buttons_json_pushes: AtomicU64,
+    pub action_json_serializations: AtomicU64,
+    pub geometry_key_string_formats: AtomicU64,
+}
+
+impl PerfCounters {
+    const fn new() -> Self {
+        Self {
+            step_calls: AtomicU64::new(0),
+            sync_calls: AtomicU64::new(0),
+            views_json_serializations: AtomicU64::new(0),
+            views_json_pushes: AtomicU64::new(0),
+            side_buttons_json_serializations: AtomicU64::new(0),
+            side_buttons_json_pushes: AtomicU64::new(0),
+            action_json_serializations: AtomicU64::new(0),
+            geometry_key_string_formats: AtomicU64::new(0),
+        }
+    }
+
+    pub fn reset(&self) {
+        self.step_calls.store(0, Ordering::Relaxed);
+        self.sync_calls.store(0, Ordering::Relaxed);
+        self.views_json_serializations.store(0, Ordering::Relaxed);
+        self.views_json_pushes.store(0, Ordering::Relaxed);
+        self.side_buttons_json_serializations
+            .store(0, Ordering::Relaxed);
+        self.side_buttons_json_pushes.store(0, Ordering::Relaxed);
+        self.action_json_serializations.store(0, Ordering::Relaxed);
+        self.geometry_key_string_formats.store(0, Ordering::Relaxed);
+    }
+
+    pub fn snapshot_json(&self) -> String {
+        serde_json::json!({
+            "stepCalls": self.step_calls.load(Ordering::Relaxed),
+            "syncCalls": self.sync_calls.load(Ordering::Relaxed),
+            "viewsJsonSerializations": self.views_json_serializations.load(Ordering::Relaxed),
+            "viewsJsonPushes": self.views_json_pushes.load(Ordering::Relaxed),
+            "sideButtonsJsonSerializations": self.side_buttons_json_serializations.load(Ordering::Relaxed),
+            "sideButtonsJsonPushes": self.side_buttons_json_pushes.load(Ordering::Relaxed),
+            "actionJsonSerializations": self.action_json_serializations.load(Ordering::Relaxed),
+            "geometryKeyStringFormats": self.geometry_key_string_formats.load(Ordering::Relaxed),
+        })
+        .to_string()
+    }
+}
+
+pub static PERF_COUNTERS: PerfCounters = PerfCounters::new();
 
 pub const LAUNCHER_WIDTH: f64 = 560.0;
 pub const MIN_FIT_HEIGHT: f64 = 80.0;
@@ -57,7 +113,7 @@ pub struct FitResult {
     pub button_scale: f64,
 }
 
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct LiveQuickFlags {
     pub mic_muted: Option<bool>,
     pub awake: Option<bool>,
@@ -684,8 +740,71 @@ pub struct ShellFrame {
     pub is_withdrawing: bool,
     pub animating: bool,
     pub side_interactive: bool,
-    pub side_buttons_json: String,
+    pub side_buttons_rev: u64,
     pub geometry_report: Option<GeometryReport>,
+}
+
+#[derive(Clone, PartialEq, Eq)]
+enum SideButtonsKey {
+    Empty,
+    HiddenLarge {
+        layout_rev: u64,
+        launcher_rev: u64,
+        view: IslandView,
+        back_target: IslandView,
+        dnd: bool,
+        game_mode: bool,
+        live_flags: LiveQuickFlags,
+    },
+    Populated {
+        panel_bits: [u64; 4],
+        layout_rev: u64,
+        launcher_rev: u64,
+        d_bits: u64,
+        g_bits: u64,
+        progress_bits: u64,
+        interactive: bool,
+        view: IslandView,
+        back_target: IslandView,
+        dnd: bool,
+        game_mode: bool,
+        live_flags: LiveQuickFlags,
+    },
+}
+
+#[derive(Clone, PartialEq, Eq, Default)]
+struct ReportDedupKey {
+    initialized: bool,
+    still_native: bool,
+    state_rev: u32,
+    mode_tag: u8,
+    scale_c: i64,
+    settled: bool,
+    rects: Vec<[i64; 5]>,
+}
+
+fn mode_tag(mode: IslandMode) -> u8 {
+    match mode {
+        IslandMode::Still => 0,
+        IslandMode::Hover => 1,
+        IslandMode::Large => 2,
+    }
+}
+
+fn quantize_tenth(v: f64) -> i64 {
+    (v * 10.0).round() as i64
+}
+
+fn rebuild_action_cache(layout: &LayoutModel) -> HashMap<String, String> {
+    let mut map = HashMap::with_capacity(layout.buttons.len());
+    for b in &layout.buttons {
+        PERF_COUNTERS
+            .action_json_serializations
+            .fetch_add(1, Ordering::Relaxed);
+        let json = serde_json::to_string(&b.action).unwrap_or_else(|_| "{}".into());
+        map.insert(b.id.clone(), json);
+    }
+    map
 }
 
 pub struct ShellAnimator {
@@ -730,7 +849,16 @@ pub struct ShellAnimator {
     back_history: Vec<IslandView>,
     shown_view: IslandView,
     going_back: bool,
-    last_report_key: String,
+    last_report_key: ReportDedupKey,
+    cached_views: Vec<&'static str>,
+    cached_views_json: String,
+    views_rev: u64,
+    layout_rev: u64,
+    launcher_rev: u64,
+    cached_action_jsons: HashMap<String, String>,
+    last_side_key: Option<SideButtonsKey>,
+    cached_side_buttons_json: String,
+    side_buttons_rev: u64,
     dirty: bool,
 }
 
@@ -747,6 +875,16 @@ impl ShellAnimator {
         viewport_h: f64,
         scale: f64,
     ) -> Self {
+        let initial_views: Vec<&'static str> = visible_views(&settings)
+            .into_iter()
+            .map(view_wire_name)
+            .collect();
+        PERF_COUNTERS
+            .views_json_serializations
+            .fetch_add(1, Ordering::Relaxed);
+        let initial_views_json =
+            serde_json::to_string(&initial_views).unwrap_or_else(|_| "[]".into());
+        let initial_actions = rebuild_action_cache(&layout.layout);
         let mut anim = Self {
             shown_view: state.view,
             previous_mode: state.mode,
@@ -788,7 +926,16 @@ impl ShellAnimator {
             offset_y_cur: 0.0,
             back_history: Vec::new(),
             going_back: false,
-            last_report_key: String::new(),
+            last_report_key: ReportDedupKey::default(),
+            cached_views: initial_views,
+            cached_views_json: initial_views_json,
+            views_rev: 1,
+            layout_rev: 1,
+            launcher_rev: 1,
+            cached_action_jsons: initial_actions,
+            last_side_key: None,
+            cached_side_buttons_json: "[]".to_owned(),
+            side_buttons_rev: 0,
             dirty: true,
         };
         let (tw, th, _, _) = anim.compute_targets();
@@ -828,7 +975,7 @@ impl ShellAnimator {
     pub fn set_native_pill(&mut self, pill: Option<RoundedRect>, output: String) {
         self.native_pill = pill;
         self.native_output = output;
-        self.last_report_key.clear();
+        self.last_report_key.initialized = false;
         self.retarget(true);
     }
 
@@ -885,6 +1032,19 @@ impl ShellAnimator {
 
     pub fn set_settings(&mut self, next: Settings) {
         self.settings = next;
+        let next_views: Vec<&'static str> = visible_views(&self.settings)
+            .into_iter()
+            .map(view_wire_name)
+            .collect();
+        if next_views != self.cached_views {
+            PERF_COUNTERS
+                .views_json_serializations
+                .fetch_add(1, Ordering::Relaxed);
+            self.cached_views_json =
+                serde_json::to_string(&next_views).unwrap_or_else(|_| "[]".into());
+            self.cached_views = next_views;
+            self.views_rev += 1;
+        }
         self.offset_x_cur = self.settings.offset_x;
         self.offset_y_cur = self.settings.offset_y;
         self.retarget(false);
@@ -893,12 +1053,27 @@ impl ShellAnimator {
     pub fn set_layout(&mut self, next: LayoutChanged) {
         self.layout = next.layout;
         self.unchanged_sizing = next.unchanged_sizing;
+        self.layout_rev += 1;
+        self.cached_action_jsons = rebuild_action_cache(&self.layout);
         self.retarget(false);
     }
 
     pub fn set_launcher(&mut self, next: LauncherChanged) {
         self.launcher = next;
+        self.launcher_rev += 1;
         self.retarget(false);
+    }
+
+    pub fn views_json(&self) -> &str {
+        &self.cached_views_json
+    }
+
+    pub fn views_rev(&self) -> u64 {
+        self.views_rev
+    }
+
+    pub fn side_buttons_json(&self) -> &str {
+        &self.cached_side_buttons_json
     }
 
     pub fn previous_back_view(&self) -> IslandView {
@@ -1141,6 +1316,7 @@ impl ShellAnimator {
     }
 
     pub fn step(&mut self, dt_secs: f64) -> ShellFrame {
+        PERF_COUNTERS.step_calls.fetch_add(1, Ordering::Relaxed);
         let dt = dt_secs.max(0.0);
         self.dirty = false;
         let (target_w, target_h, _, eff_layout) = self.compute_targets();
@@ -1288,7 +1464,8 @@ impl ShellAnimator {
             (1.0, 0.0, String::new())
         };
 
-        let final_sides = if active || self.side_progress > 0.001 {
+        let sides_visible = active || self.side_progress > 0.001;
+        let final_sides = if sides_visible {
             side_rects(&eff_layout, moved_rect)
         } else {
             Vec::new()
@@ -1297,38 +1474,14 @@ impl ShellAnimator {
         let g = eff_layout.gap;
         let back_target = self.previous_back_view();
 
-        let mut side_views = Vec::with_capacity(final_sides.len());
         let mut side_report_rects = Vec::with_capacity(final_sides.len());
-
-        for sb in &final_sides {
-            let side_str = match sb.button.side {
-                LayoutSide::Left => "left",
-                LayoutSide::Right => "right",
-                LayoutSide::Bottom => "bottom",
-            };
-            let pose = side_pose(side_str, d, g, self.side_progress);
-            let neck = side_drop_path(side_str, d, g, self.side_progress);
-            let back = side_back_for(&sb.button.action, self.state.view, Some(back_target));
-            let is_back = back.is_some();
-            let quick = is_quick_action(&sb.button.action);
-            let icon = if is_back {
-                "back"
-            } else {
-                action_icon(&sb.button.action)
-            };
-            let base_label = sb
-                .button
-                .label
-                .as_deref()
-                .unwrap_or_else(|| action_label(&sb.button.action));
-            let tooltip = if let Some(bv) = back {
-                format!("Back to {}", view_label(bv))
-            } else {
-                base_label.to_owned()
-            };
-            let lit = quick_active(&sb.button.action, &self.state, &self.live_flags);
-
-            if self.state.mode == IslandMode::Large && self.side_progress > 0.001 {
+        if self.state.mode == IslandMode::Large && self.side_progress > 0.001 {
+            for sb in &final_sides {
+                let side_str = match sb.button.side {
+                    LayoutSide::Left => "left",
+                    LayoutSide::Right => "right",
+                    LayoutSide::Bottom => "bottom",
+                };
                 if self.side_interactive {
                     side_report_rects.push(RoundedRect {
                         x: sb.rect.x,
@@ -1338,6 +1491,7 @@ impl ShellAnimator {
                         radius: sb.rect.width / 2.0,
                     });
                 } else {
+                    let pose = side_pose(side_str, d, g, self.side_progress);
                     let face_w = sb.rect.width * pose.scale;
                     if face_w >= 2.0 {
                         let face_x = sb.rect.x + sb.rect.width / 2.0 + pose.x - face_w / 2.0;
@@ -1352,33 +1506,124 @@ impl ShellAnimator {
                     }
                 }
             }
+        }
 
-            side_views.push(SideButtonView {
-                id: sb.button.id.clone(),
-                side: side_str.to_owned(),
-                x: sb.rect.x,
-                y: sb.rect.y,
-                width: sb.rect.width,
-                height: sb.rect.height,
-                radius: sb.rect.width / 2.0,
-                pose_x: pose.x,
-                pose_y: pose.y,
-                scale: pose.scale,
-                opacity: self.side_progress.clamp(0.0, 1.0),
+        let side_key = if !sides_visible {
+            SideButtonsKey::Empty
+        } else if self.side_progress <= 0.001 {
+            SideButtonsKey::HiddenLarge {
+                layout_rev: self.layout_rev,
+                launcher_rev: self.launcher_rev,
+                view: self.state.view,
+                back_target,
+                dnd: self.state.dnd,
+                game_mode: self.state.game_mode,
+                live_flags: self.live_flags.clone(),
+            }
+        } else {
+            SideButtonsKey::Populated {
+                panel_bits: [
+                    panel_x.to_bits(),
+                    panel_y.to_bits(),
+                    cur_w.to_bits(),
+                    cur_h.to_bits(),
+                ],
+                layout_rev: self.layout_rev,
+                launcher_rev: self.launcher_rev,
+                d_bits: d.to_bits(),
+                g_bits: g.to_bits(),
+                progress_bits: self.side_progress.to_bits(),
                 interactive: active && self.side_interactive,
-                neck_path: neck,
-                icon: icon.to_owned(),
-                label: base_label.to_owned(),
-                tooltip,
-                quick,
-                lit,
-                is_back,
-                action_json: serde_json::to_string(&sb.button.action)
-                    .unwrap_or_else(|_| "{}".into()),
-                back_view: back
-                    .map(|v| view_wire_name(v).to_owned())
-                    .unwrap_or_default(),
-            });
+                view: self.state.view,
+                back_target,
+                dnd: self.state.dnd,
+                game_mode: self.state.game_mode,
+                live_flags: self.live_flags.clone(),
+            }
+        };
+
+        if self.last_side_key.as_ref() != Some(&side_key) {
+            match &side_key {
+                SideButtonsKey::Empty => {
+                    self.cached_side_buttons_json = "[]".to_owned();
+                }
+                SideButtonsKey::HiddenLarge { .. } | SideButtonsKey::Populated { .. } => {
+                    let mut side_views = Vec::with_capacity(final_sides.len());
+                    for sb in &final_sides {
+                        let side_str = match sb.button.side {
+                            LayoutSide::Left => "left",
+                            LayoutSide::Right => "right",
+                            LayoutSide::Bottom => "bottom",
+                        };
+                        let pose = side_pose(side_str, d, g, self.side_progress);
+                        let neck = side_drop_path(side_str, d, g, self.side_progress);
+                        let back =
+                            side_back_for(&sb.button.action, self.state.view, Some(back_target));
+                        let is_back = back.is_some();
+                        let quick = is_quick_action(&sb.button.action);
+                        let icon = if is_back {
+                            "back"
+                        } else {
+                            action_icon(&sb.button.action)
+                        };
+                        let base_label = sb
+                            .button
+                            .label
+                            .as_deref()
+                            .unwrap_or_else(|| action_label(&sb.button.action));
+                        let tooltip = if let Some(bv) = back {
+                            format!("Back to {}", view_label(bv))
+                        } else {
+                            base_label.to_owned()
+                        };
+                        let lit = quick_active(&sb.button.action, &self.state, &self.live_flags);
+                        let action_json = self
+                            .cached_action_jsons
+                            .get(&sb.button.id)
+                            .cloned()
+                            .unwrap_or_else(|| {
+                                PERF_COUNTERS
+                                    .action_json_serializations
+                                    .fetch_add(1, Ordering::Relaxed);
+                                serde_json::to_string(&sb.button.action)
+                                    .unwrap_or_else(|_| "{}".into())
+                            });
+
+                        side_views.push(SideButtonView {
+                            id: sb.button.id.clone(),
+                            side: side_str.to_owned(),
+                            x: sb.rect.x,
+                            y: sb.rect.y,
+                            width: sb.rect.width,
+                            height: sb.rect.height,
+                            radius: sb.rect.width / 2.0,
+                            pose_x: pose.x,
+                            pose_y: pose.y,
+                            scale: pose.scale,
+                            opacity: self.side_progress.clamp(0.0, 1.0),
+                            interactive: active && self.side_interactive,
+                            neck_path: neck,
+                            icon: icon.to_owned(),
+                            label: base_label.to_owned(),
+                            tooltip,
+                            quick,
+                            lit,
+                            is_back,
+                            action_json,
+                            back_view: back
+                                .map(|v| view_wire_name(v).to_owned())
+                                .unwrap_or_default(),
+                        });
+                    }
+                    PERF_COUNTERS
+                        .side_buttons_json_serializations
+                        .fetch_add(1, Ordering::Relaxed);
+                    self.cached_side_buttons_json =
+                        serde_json::to_string(&side_views).unwrap_or_else(|_| "[]".into());
+                }
+            }
+            self.last_side_key = Some(side_key);
+            self.side_buttons_rev += 1;
         }
 
         let blur_held =
@@ -1414,32 +1659,52 @@ impl ShellAnimator {
             settled: report_settled,
             rects: all_rects,
         };
-        let key =
-            if self.state.mode == IslandMode::Still && report_settled && self.native_pill.is_some()
-            {
-                format!("still:{}:{:.2}", self.state.rev, self.scale)
-            } else {
-                let rects_key: Vec<String> = report
+        let still_native =
+            self.state.mode == IslandMode::Still && report_settled && self.native_pill.is_some();
+        let scale_c = (report.scale * 100.0).round() as i64;
+        let m_tag = mode_tag(report.mode);
+        let unchanged = self.last_report_key.initialized
+            && self.last_report_key.still_native == still_native
+            && self.last_report_key.state_rev == report.state_rev
+            && self.last_report_key.scale_c == scale_c
+            && (still_native
+                || (self.last_report_key.mode_tag == m_tag
+                    && self.last_report_key.settled == report.settled
+                    && self.last_report_key.rects.len() == report.rects.len()
+                    && report
+                        .rects
+                        .iter()
+                        .zip(self.last_report_key.rects.iter())
+                        .all(|(r, prev)| {
+                            [
+                                quantize_tenth(r.x),
+                                quantize_tenth(r.y),
+                                quantize_tenth(r.width),
+                                quantize_tenth(r.height),
+                                quantize_tenth(r.radius),
+                            ] == *prev
+                        })));
+        let emit_report = if !unchanged {
+            self.last_report_key.initialized = true;
+            self.last_report_key.still_native = still_native;
+            self.last_report_key.state_rev = report.state_rev;
+            self.last_report_key.mode_tag = m_tag;
+            self.last_report_key.scale_c = scale_c;
+            self.last_report_key.settled = report.settled;
+            self.last_report_key.rects.clear();
+            if !still_native {
+                self.last_report_key
                     .rects
-                    .iter()
-                    .map(|r| {
-                        format!(
-                            "{:.1},{:.1},{:.1},{:.1},{:.1}",
-                            r.x, r.y, r.width, r.height, r.radius
-                        )
-                    })
-                    .collect();
-                format!(
-                    "{}:{:?}:{:.2}:{}:{}",
-                    report.state_rev,
-                    report.mode,
-                    report.scale,
-                    report.settled,
-                    rects_key.join(";")
-                )
-            };
-        let emit_report = if key != self.last_report_key {
-            self.last_report_key = key;
+                    .extend(report.rects.iter().map(|r| {
+                        [
+                            quantize_tenth(r.x),
+                            quantize_tenth(r.y),
+                            quantize_tenth(r.width),
+                            quantize_tenth(r.height),
+                            quantize_tenth(r.radius),
+                        ]
+                    }));
+            }
             Some(report)
         } else {
             None
@@ -1462,7 +1727,7 @@ impl ShellAnimator {
             is_withdrawing: self.withdrawing && springs_moving,
             animating: self.is_animating(),
             side_interactive: active && self.side_interactive,
-            side_buttons_json: serde_json::to_string(&side_views).unwrap_or_else(|_| "[]".into()),
+            side_buttons_rev: self.side_buttons_rev,
             geometry_report: emit_report,
         }
     }
@@ -1751,5 +2016,111 @@ mod tests {
         assert!((v1 - 0.7).abs() < 1e-9);
         let v2 = update_drag_velocity(v1, 110.0, 110.0, 0.0);
         assert_eq!(v2, v1);
+    }
+
+    #[test]
+    fn side_buttons_and_views_json_dedup_across_open_close() {
+        let state = IslandState {
+            rev: 1,
+            mode: IslandMode::Still,
+            view: IslandView::Terminal,
+            hover_cause: None,
+            dnd: false,
+            unread: 0,
+            terminal_started: false,
+            game_mode: false,
+        };
+        let settings = Settings::default();
+        let layout = test_layout();
+        let launcher = LauncherChanged {
+            rev: 1,
+            editing: false,
+            items: vec![],
+        };
+        let mut anim = ShellAnimator::new(
+            state,
+            settings.clone(),
+            layout,
+            launcher,
+            None,
+            String::new(),
+            1280.0,
+            800.0,
+            1.0,
+        );
+
+        let init_views_rev = anim.views_rev();
+        let mut prev_side_rev = 0;
+        let mut side_rev_changes = 0_u32;
+        let mut total_steps = 0_u32;
+
+        // 1. Open Large
+        let mut open = anim.state.clone();
+        open.rev = 2;
+        open.mode = IslandMode::Large;
+        open.view = IslandView::Terminal;
+        anim.set_state(open);
+
+        for _ in 0..100 {
+            let f = anim.step(1.0 / 60.0);
+            total_steps += 1;
+            assert_eq!(anim.views_rev(), init_views_rev);
+            if f.side_buttons_rev != prev_side_rev {
+                prev_side_rev = f.side_buttons_rev;
+                side_rev_changes += 1;
+            }
+            // Verify side_buttons_json parses cleanly and matches sides_visible
+            let parsed: Vec<serde_json::Value> =
+                serde_json::from_str(anim.side_buttons_json()).unwrap();
+            if anim.state.mode != IslandMode::Large && anim.side_progress <= 0.001 {
+                assert!(parsed.is_empty());
+            } else {
+                assert_eq!(parsed.len(), 2);
+                assert_eq!(parsed[0]["id"], "apps");
+                assert_eq!(parsed[1]["id"], "dnd");
+            }
+            if !f.animating {
+                break;
+            }
+        }
+        let open_settled_rev = prev_side_rev;
+        // Repeated settled steps must not bump side_buttons_rev or views_rev
+        for _ in 0..10 {
+            let f = anim.step(1.0 / 60.0);
+            total_steps += 1;
+            assert_eq!(f.side_buttons_rev, open_settled_rev);
+            assert_eq!(anim.views_rev(), init_views_rev);
+        }
+
+        // 2. Close back to Still
+        let mut close = anim.state.clone();
+        close.rev = 3;
+        close.mode = IslandMode::Still;
+        anim.set_state(close);
+        for _ in 0..100 {
+            let f = anim.step(1.0 / 60.0);
+            total_steps += 1;
+            assert_eq!(anim.views_rev(), init_views_rev);
+            if f.side_buttons_rev != prev_side_rev {
+                prev_side_rev = f.side_buttons_rev;
+                side_rev_changes += 1;
+            }
+            if !f.animating {
+                break;
+            }
+        }
+        assert_eq!(anim.side_buttons_json(), "[]");
+        // Views rev never changed during open+close; side_buttons_rev skipped all
+        // static/empty/frost/settled frames (way fewer updates than total_steps).
+        assert_eq!(anim.views_rev(), init_views_rev);
+        assert!(
+            side_rev_changes < total_steps,
+            "expected fewer side_buttons_json updates ({side_rev_changes}) than steps ({total_steps})"
+        );
+        // Unrelated settings change must also NOT bump views_rev
+        let mut same_views_settings = settings;
+        same_views_settings.hover_delay = 250.0;
+        anim.set_settings(same_views_settings);
+        assert_eq!(anim.views_rev(), init_views_rev);
     }
 }

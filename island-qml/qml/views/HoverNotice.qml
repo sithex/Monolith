@@ -309,13 +309,33 @@ Item {
                 }
             }
 
+            // ApprovalNotice.tsx:55–58: waiting has two separate rows, unlike a read-only prompt.
+            Text {
+                visible: root.waiting
+                Layout.fillWidth: true
+                text: "This prompt can only be answered in the terminal."
+                color: Theme.text_hint
+                font.family: Theme.font_family
+                font.pixelSize: 11
+                lineHeightMode: Text.FixedHeight
+                lineHeight: 16.5
+                wrapMode: Text.Wrap
+            }
+            AppButton {
+                visible: root.waiting
+                Layout.alignment: Qt.AlignLeft
+                Layout.preferredHeight: 32
+                variant: "quiet" // controls.css:14 (.approval-open)
+                text: "Open terminal ↗"
+                onClicked: Shell.select_view("terminal")
+            }
             RowLayout {
-                visible: root.waiting || (root.prompt !== null && !root.prompt.answerable)
+                visible: root.prompt !== null && !root.prompt.answerable
                 Layout.fillWidth: true
                 spacing: 8
                 Text {
                     Layout.fillWidth: true
-                    text: root.waiting ? "This prompt can only be answered in the terminal." : (root.prompt && root.prompt.note ? root.prompt.note : "Open the terminal to answer this")
+                    text: root.prompt && root.prompt.note ? root.prompt.note : "Open the terminal to answer this"
                     color: Theme.text_hint
                     font.family: Theme.font_family
                     font.pixelSize: 11
@@ -323,7 +343,7 @@ Item {
                 }
                 AppButton {
                     Layout.preferredHeight: 32
-                    visible: root.waiting || !!(root.prompt && !root.prompt.answered)
+                    visible: !!(root.prompt && !root.prompt.answered)
                     text: "Open terminal ↗"
                     onClicked: Shell.select_view("terminal")
                 }

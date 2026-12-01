@@ -25,7 +25,6 @@ pub struct LauncherItem {
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, specta::Type)]
-#[cfg_attr(feature = "tauri-app", derive(tauri_specta::Event))]
 #[serde(rename_all = "camelCase")]
 pub struct LauncherChanged {
     pub rev: u32,
@@ -143,7 +142,6 @@ pub struct LayoutModel {
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, specta::Type)]
-#[cfg_attr(feature = "tauri-app", derive(tauri_specta::Event))]
 #[serde(rename_all = "camelCase")]
 pub struct LayoutChanged {
     pub rev: u32,

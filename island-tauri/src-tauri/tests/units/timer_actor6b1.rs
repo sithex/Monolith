@@ -60,7 +60,7 @@ impl Drop for Shutdown {
 fn timer_completion_reaches_own_hub_and_activity_after_view_switch() {
     let dir = Scratch::new("hub");
     let clock = Arc::new(Fake(AtomicU64::new(0)));
-    let (handle, state_task) = tauri::async_runtime::block_on(async {
+    let (handle, state_task) = hermes_island_lib::runtime::block_on(async {
         actor::spawn(Settings::default(), clock.clone(), Sink)
     });
     let settings = Arc::new(SettingsService::new(
@@ -78,7 +78,7 @@ fn timer_completion_reaches_own_hub_and_activity_after_view_switch() {
     )
     .unwrap();
     let _stop = Shutdown(service.clone());
-    tauri::async_runtime::block_on(async {
+    hermes_island_lib::runtime::block_on(async {
         service
             .request(Some(TimerOp::SetCountdown { duration_ms: 1000 }))
             .await
@@ -158,7 +158,7 @@ fn timer_actor_pomodoro_phases_stopwatch_and_cancel_use_only_injected_clock() {
     let log = Arc::new(Log::default());
     let service = TimerService::start(clock.clone(), log.clone()).unwrap();
     let _stop = Shutdown(service.clone());
-    tauri::async_runtime::block_on(async {
+    hermes_island_lib::runtime::block_on(async {
         service
             .request(Some(TimerOp::ConfigurePomodoro {
                 focus_ms: 60000,

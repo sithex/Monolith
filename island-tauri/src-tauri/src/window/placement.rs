@@ -76,34 +76,6 @@ pub fn over_panel(
     })
 }
 
-/// Origin for the island window on the primary monitor.
-#[cfg(feature = "tauri-app")]
-pub fn resolve(app: &tauri::AppHandle) -> LogicalOrigin {
-    let monitor = app.primary_monitor().ok().flatten().or_else(|| {
-        app.available_monitors()
-            .ok()
-            .and_then(|m| m.into_iter().next())
-    });
-    match monitor {
-        Some(monitor) => {
-            let area = monitor.work_area();
-            generic_origin(
-                PhysRect {
-                    x: area.position.x,
-                    y: area.position.y,
-                    width: area.size.width,
-                    height: area.size.height,
-                },
-                monitor.scale_factor(),
-            )
-        }
-        None => {
-            tracing::warn!("no monitor reported; placing the island at (0, 0)");
-            LogicalOrigin { x: 0., y: 0. }
-        }
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;

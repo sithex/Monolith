@@ -30,7 +30,7 @@ fn agents_started_finished_reach_the_private_hub_and_activity_and_clear_on_shutd
     let root = std::env::temp_dir().join(format!("hi-6b2-agent-hub-{}", std::process::id()));
     fs::create_dir(&root).unwrap();
     let clock = Arc::new(Fake);
-    let (handle, task) = tauri::async_runtime::block_on(async {
+    let (handle, task) = hermes_island_lib::runtime::block_on(async {
         actor::spawn(Settings::default(), clock.clone(), Sink)
     });
     let settings = Arc::new(SettingsService::new(
@@ -43,7 +43,7 @@ fn agents_started_finished_reach_the_private_hub_and_activity_and_clear_on_shutd
         id: "fixture".into(),
     })
     .unwrap();
-    tauri::async_runtime::block_on(async {
+    hermes_island_lib::runtime::block_on(async {
         assert_eq!(
             handle.snapshot().await.unwrap().presentation.compact,
             vec!["agent:fixture"]
@@ -60,7 +60,7 @@ fn agents_started_finished_reach_the_private_hub_and_activity_and_clear_on_shutd
         elapsed_secs: 90.,
     })
     .unwrap();
-    tauri::async_runtime::block_on(async {
+    hermes_island_lib::runtime::block_on(async {
         assert_eq!(
             handle.snapshot().await.unwrap().presentation.compact,
             vec!["agent-finished:fixture"]
@@ -69,7 +69,7 @@ fn agents_started_finished_reach_the_private_hub_and_activity_and_clear_on_shutd
     assert_eq!(hub.list().unwrap().len(), 2);
     assert_eq!(hub.list().unwrap()[0].title, "Agent run finished");
     sink.clear().unwrap();
-    tauri::async_runtime::block_on(async {
+    hermes_island_lib::runtime::block_on(async {
         assert!(handle
             .snapshot()
             .await

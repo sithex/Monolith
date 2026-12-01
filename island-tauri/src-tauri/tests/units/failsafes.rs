@@ -2,7 +2,7 @@
 //! a startup that degrades instead of aborting, and a quit with one deadline.
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 use hermes_island_lib::{
-    commands::{island::optional_parts, managed},
+    commands::island::optional_parts,
     contract::settings::Settings,
     error::{ErrorCode, IslandError},
     integrations::{
@@ -72,7 +72,7 @@ fn busy_answers_are_retried_a_few_times_then_handed_back_without_spinning() {
     let (_stop, mut stopped) = watch::channel(false);
     let calls = AtomicU32::new(0);
     let started = Instant::now();
-    let outcome = tauri::async_runtime::block_on(pump::deliver(
+    let outcome = hermes_island_lib::runtime::block_on(pump::deliver(
         || {
             calls.fetch_add(1, Ordering::SeqCst);
             async { Err::<(), _>(IslandError::new(ErrorCode::Busy, "full")) }
@@ -93,7 +93,7 @@ fn busy_answers_are_retried_a_few_times_then_handed_back_without_spinning() {
     assert!(took < Duration::from_secs(2), "bounded: {took:?}");
 
     let calls = AtomicU32::new(0);
-    let outcome = tauri::async_runtime::block_on(pump::deliver(
+    let outcome = hermes_island_lib::runtime::block_on(pump::deliver(
         || {
             let n = calls.fetch_add(1, Ordering::SeqCst);
             async move {
@@ -109,7 +109,7 @@ fn busy_answers_are_retried_a_few_times_then_handed_back_without_spinning() {
     assert!(matches!(outcome, Delivery::Done(2)));
 
     let calls = AtomicU32::new(0);
-    let outcome = tauri::async_runtime::block_on(pump::deliver(
+    let outcome = hermes_island_lib::runtime::block_on(pump::deliver(
         || {
             calls.fetch_add(1, Ordering::SeqCst);
             async { Err::<(), _>(IslandError::internal("effect failed")) }
@@ -132,7 +132,7 @@ fn supervisor_restarts_a_failing_pump_with_backoff_and_leaves_it_stopped_at_the_
         healthy_after: Duration::from_secs(60),
     };
     let started = Instant::now();
-    tauri::async_runtime::block_on(pump::supervise(
+    hermes_island_lib::runtime::block_on(pump::supervise(
         "test",
         policy,
         stopped,
@@ -170,7 +170,7 @@ fn supervisor_restarts_after_a_panic_and_ends_on_a_stop_request() {
         healthy_after: Duration::from_secs(60),
     };
     let task = std::thread::spawn(move || {
-        tauri::async_runtime::block_on(pump::supervise(
+        hermes_island_lib::runtime::block_on(pump::supervise(
             "test",
             policy,
             stopped,
@@ -200,7 +200,7 @@ fn supervisor_does_not_restart_a_pump_that_finished_cleanly() {
     let (_stop, stopped) = watch::channel(false);
     let runs = Arc::new(AtomicU32::new(0));
     let r = runs.clone();
-    tauri::async_runtime::block_on(pump::supervise(
+    hermes_island_lib::runtime::block_on(pump::supervise(
         "test",
         RestartPolicy::standard(),
         stopped,
@@ -328,7 +328,7 @@ fn hub_fixture(
     sink: impl actor::Sink,
 ) -> (actor::Handle, Arc<Recorder>, Notifications, PathBuf) {
     let root = scratch(name);
-    let (handle, _task) = tauri::async_runtime::block_on(async {
+    let (handle, _task) = hermes_island_lib::runtime::block_on(async {
         actor::spawn(Settings::default(), Arc::new(Fixed), sink)
     });
     let settings = Arc::new(SettingsService::new(
@@ -447,7 +447,7 @@ fn notifications_start_without_the_hermes_socket_and_say_so() {
     let root = scratch("ingest");
     // A directory where the socket should be: the bind fails, the island must not.
     std::fs::create_dir(root.join("ingest.sock")).unwrap();
-    let (handle, _task) = tauri::async_runtime::block_on(async {
+    let (handle, _task) = hermes_island_lib::runtime::block_on(async {
         actor::spawn(Settings::default(), Arc::new(Fixed), Open)
     });
     let settings = Arc::new(SettingsService::new(
@@ -525,13 +525,6 @@ fn missing_subsystems_boot_as_unavailable_and_their_commands_say_so() {
     assert!(parts.power.is_none() && parts.weather.is_none() && parts.media.is_none());
     // Phase-2 capabilities stay on: the terminal and settings never depend on them.
     assert!(caps.terminal && caps.settings);
-
-    let error = managed::missing::<Notifications>();
-    assert_eq!(error.code, ErrorCode::Unavailable);
-    assert!(error.message.starts_with("Notifications are unavailable"));
-    let error =
-        managed::missing::<Arc<hermes_island_lib::integrations::system_services::SystemServices>>();
-    assert_eq!(error.code, ErrorCode::Unavailable);
 }
 
 // ---------------------------------------------------------------------------------------

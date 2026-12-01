@@ -5,6 +5,7 @@
 #![cfg(target_os = "linux")]
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 use crate::private_bus::PrivateBus;
+use hermes_island_lib::runtime::block_on;
 use hermes_island_lib::{
     contract::apps::ShelfOp,
     error::IslandError,
@@ -17,7 +18,6 @@ use std::{
     path::Path,
     sync::{Arc, Mutex},
 };
-use tauri::async_runtime::block_on;
 
 #[derive(Default)]
 struct Recorder(Mutex<Vec<Vec<OsString>>>);

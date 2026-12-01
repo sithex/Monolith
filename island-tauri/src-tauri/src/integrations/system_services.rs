@@ -3,10 +3,6 @@
 //! availability report; this type starts them, forwards their topics to the webview and stops
 //! them. Battery alerts become `NotificationStore` system alerts (SPEC §3.5).
 
-#[cfg(feature = "tauri-app")]
-use crate::contract::events::{PowerChanged, WeatherChanged};
-#[cfg(feature = "tauri-app")]
-use crate::window::ISLAND_LABEL;
 use crate::{
     bus::COALESCE,
     contract::{
@@ -36,8 +32,6 @@ use crate::{
     state::actor::Handle,
 };
 use std::{path::Path, sync::Arc};
-#[cfg(feature = "tauri-app")]
-use tauri_specta::Event;
 
 /// Outbound system/app event emitted by [`SystemServices`] and [`super::apps::AppServices`].
 #[derive(Debug, Clone)]
@@ -67,37 +61,6 @@ pub enum SystemEvent {
 /// Host sink for [`SystemServices`] and [`super::apps::AppServices`] events.
 pub trait SystemOutlet: Send + Sync + 'static {
     fn send(&self, event: SystemEvent);
-}
-
-#[cfg(feature = "tauri-app")]
-impl SystemOutlet for tauri::AppHandle {
-    fn send(&self, event: SystemEvent) {
-        let res = match event {
-            SystemEvent::Power(s) => PowerChanged(s).emit_to(self, ISLAND_LABEL),
-            SystemEvent::Weather(s) => WeatherChanged(s).emit_to(self, ISLAND_LABEL),
-            SystemEvent::Bluetooth(s) => s.emit_to(self, ISLAND_LABEL),
-            SystemEvent::Media(s) => s.emit_to(self, ISLAND_LABEL),
-            SystemEvent::Lyrics(s) => s.emit_to(self, ISLAND_LABEL),
-            SystemEvent::Equalizer(s) => s.emit_to(self, ISLAND_LABEL),
-            SystemEvent::ServiceStatus(s) => s.emit_to(self, ISLAND_LABEL),
-            SystemEvent::Timer(s) => s.emit_to(self, ISLAND_LABEL),
-            SystemEvent::Scratchpad(s) => s.emit_to(self, ISLAND_LABEL),
-            SystemEvent::Downloads(s) => s.emit_to(self, ISLAND_LABEL),
-            SystemEvent::Transfers(s) => s.emit_to(self, ISLAND_LABEL),
-            SystemEvent::Shelf(s) => s.emit_to(self, ISLAND_LABEL),
-            SystemEvent::Autoclicker(s) => s.emit_to(self, ISLAND_LABEL),
-            SystemEvent::Calendar(s) => s.emit_to(self, ISLAND_LABEL),
-            SystemEvent::Brightness(s) => s.emit_to(self, ISLAND_LABEL),
-            SystemEvent::Agents(s) => s.emit_to(self, ISLAND_LABEL),
-            SystemEvent::Mixer(s) => s.emit_to(self, ISLAND_LABEL),
-            SystemEvent::Toggles(s) => s.emit_to(self, ISLAND_LABEL),
-            SystemEvent::Updates(s) => s.emit_to(self, ISLAND_LABEL),
-            SystemEvent::Tiles(s) => (*s).emit_to(self, ISLAND_LABEL),
-        };
-        if let Err(error) = res {
-            tracing::warn!(%error, "System event emit failed");
-        }
-    }
 }
 
 pub const DEFAULT_SYSTEM_BUS: &str = "unix:path=/run/dbus/system_bus_socket";
@@ -189,35 +152,6 @@ pub struct SystemServices {
 }
 
 impl SystemServices {
-    #[cfg(feature = "tauri-app")]
-    pub fn start(
-        app: &tauri::AppHandle,
-        settings: &Settings,
-        test_instance: bool,
-        hub: Arc<Hub>,
-        data_dir: &Path,
-    ) -> Result<Self, IslandError> {
-        use tauri::Manager;
-        let game_actor = app
-            .state::<crate::state::host::IslandActor>()
-            .handle
-            .clone();
-        let settings_svc = Arc::clone(&app.state::<crate::services::Services>().settings);
-        let clipboard = app
-            .try_state::<Arc<Clipboard>>()
-            .map(|c| c.inner().clone());
-        Self::start_with(
-            Arc::new(app.clone()),
-            game_actor,
-            settings_svc,
-            clipboard,
-            settings,
-            test_instance,
-            hub,
-            data_dir,
-        )
-    }
-
     #[allow(clippy::too_many_arguments)]
     pub fn start_with(
         out: Arc<dyn SystemOutlet>,
@@ -328,12 +262,13 @@ impl SystemServices {
             sink.send(SystemEvent::Media(state));
         }));
         let sink = Arc::clone(out);
-        crate::runtime::spawn(lyrics.topic.forwarder(
-            COALESCE,
-            move |state: LyricsChanged| {
-                sink.send(SystemEvent::Lyrics(state));
-            },
-        ));
+        crate::runtime::spawn(
+            lyrics
+                .topic
+                .forwarder(COALESCE, move |state: LyricsChanged| {
+                    sink.send(SystemEvent::Lyrics(state));
+                }),
+        );
         // ≤ 30 Hz: the forwarder sleeps one gap after every emit.
         let sink = Arc::clone(out);
         crate::runtime::spawn(equalizer.topic.forwarder(

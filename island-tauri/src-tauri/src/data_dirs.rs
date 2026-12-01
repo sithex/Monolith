@@ -833,11 +833,10 @@ mod tests {
     }
 
     #[test]
-    fn rust_python_and_shell_resolvers_agree_for_same_environment() {
+    fn rust_and_python_resolvers_agree_for_same_environment() {
         let f = Fixture::new();
         let repo = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..");
         let bridge = repo.join("island/anchor-client.py");
-        let launcher = repo.join("island-tauri/run.sh");
         for (config, state) in [
             (None, None),
             (Some("relative"), Some("also-relative")),
@@ -881,40 +880,29 @@ mod tests {
                     expected.state.display(),
                     f.old().display()
                 );
-                for language in ["python", "shell"] {
-                    let mut command = if language == "python" {
-                        let mut cmd = Command::new("/usr/bin/python3");
-                        cmd.args(["-I", "-S", "-c", "import runpy,sys; m=runpy.run_path(sys.argv[1]); print(*m['resolve_data_dirs'](root=sys.argv[2]), sep='\\n')"])
-                            .arg(&bridge).arg(f.0.join("repo"));
-                        cmd
-                    } else {
-                        let mut cmd = Command::new("/bin/bash");
-                        cmd.args(["-c", "source \"$1\"; monolith_data_dirs \"$2\" 1; printf '%s\\n' \"$MONOLITH_CONFIG\" \"$MONOLITH_STATE\" \"$MONOLITH_RUNTIME\"", "resolver"])
-                            .arg(&launcher).arg(f.0.join("repo"));
-                        cmd
-                    };
-                    command
-                        .env_clear()
-                        .env("PATH", "/usr/bin:/bin")
-                        .env("HOME", &f.0);
-                    if let Some(c) = &c {
-                        command.env("XDG_CONFIG_HOME", c);
-                    }
-                    if let Some(s) = &s {
-                        command.env("XDG_STATE_HOME", s);
-                    }
-                    let output = command.output().unwrap();
-                    assert!(
-                        output.status.success(),
-                        "{language}: {}",
-                        String::from_utf8_lossy(&output.stderr)
-                    );
-                    assert_eq!(
-                        String::from_utf8(output.stdout).unwrap(),
-                        expected,
-                        "{language} phase {phase}"
-                    );
+                let mut command = Command::new("/usr/bin/python3");
+                command.args(["-I", "-S", "-c", "import runpy,sys; m=runpy.run_path(sys.argv[1]); print(*m['resolve_data_dirs'](root=sys.argv[2]), sep='\\n')"])
+                    .arg(&bridge).arg(f.0.join("repo"))
+                    .env_clear()
+                    .env("PATH", "/usr/bin:/bin")
+                    .env("HOME", &f.0);
+                if let Some(c) = &c {
+                    command.env("XDG_CONFIG_HOME", c);
                 }
+                if let Some(s) = &s {
+                    command.env("XDG_STATE_HOME", s);
+                }
+                let output = command.output().unwrap();
+                assert!(
+                    output.status.success(),
+                    "python: {}",
+                    String::from_utf8_lossy(&output.stderr)
+                );
+                assert_eq!(
+                    String::from_utf8(output.stdout).unwrap(),
+                    expected,
+                    "python phase {phase}"
+                );
                 if phase == 4 {
                     fs::remove_file(dirs.config.join(PENDING)).unwrap();
                 }

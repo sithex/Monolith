@@ -258,7 +258,7 @@ fn real_lrclib_smoke() {
     .unwrap();
     // Exactly one real request, by hand: a well-known track must classify as an answer, never
     // as a transport / parse failure.
-    let lookup = tauri::async_runtime::block_on(service.fetch(&TrackQuery {
+    let lookup = hermes_island_lib::runtime::block_on(service.fetch(&TrackQuery {
         title: "Never Gonna Give You Up".into(),
         artist: "Rick Astley".into(),
         album: Some("Whenever You Need Somebody".into()),

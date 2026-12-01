@@ -282,7 +282,9 @@ fn handle(line: &[u8], inner: &Inner, host: &dyn ProbeHost, stop: &AtomicBool) -
         Some("resize") => {
             let size = |key: &str| request[key].as_u64().and_then(|v| u32::try_from(v).ok());
             match (size("width"), size("height")) {
-                (Some(width), Some(height)) if width > 0 && height > 0 => host.resize(width, height),
+                (Some(width), Some(height)) if width > 0 && height > 0 => {
+                    host.resize(width, height)
+                }
                 _ => fail("resize needs positive integer `width` and `height`"),
             }
         }
@@ -352,46 +354,6 @@ fn eval(
                 forget();
                 return fail("probe channel closed");
             }
-        }
-    }
-}
-
-/// Production host: the island webview of a running app.
-#[cfg(feature = "tauri-app")]
-pub struct AppProbeHost {
-    pub app: tauri::AppHandle,
-    pub terminal: Arc<crate::services::terminal::Terminal>,
-}
-
-#[cfg(feature = "tauri-app")]
-impl ProbeHost for AppProbeHost {
-    fn eval(&self, script: &str) -> Result<(), IslandError> {
-        use tauri::Manager;
-        self.app
-            .get_webview_window(crate::window::ISLAND_LABEL)
-            .ok_or_else(|| IslandError::unavailable("island window is not open"))?
-            .eval(script)
-            .map_err(|e| IslandError::internal(format!("eval failed: {e}")))
-    }
-
-    fn terminal(&self) -> Value {
-        let s = self.terminal.snapshot();
-        let flow = self.terminal.flow_metrics();
-        json!({"pid": s.pid, "running": s.running, "seq": s.seq,
-            "peakUnackedBytes": flow.peak_unacked_bytes,
-            "pausedReads": flow.paused_reads, "resumedReads": flow.resumed_reads,
-            "readBytes": flow.read_bytes})
-    }
-
-    fn resize(&self, width: u32, height: u32) -> Value {
-        #[cfg(target_os = "linux")]
-        let result =
-            crate::integrations::plasma::runtime::resize_overlay_for_test(&self.app, width, height);
-        #[cfg(not(target_os = "linux"))]
-        let result: anyhow::Result<Value> = Err(anyhow::anyhow!("resize is Linux-only"));
-        match result {
-            Ok(bounds) => json!({"ok": true, "bounds": bounds}),
-            Err(error) => json!({"ok": false, "error": format!("{error:#}")}),
         }
     }
 }

@@ -1,6 +1,7 @@
 //! Private, bounded NDJSON transport. No panel protocol changes, no unbounded read_line.
 use super::ingest::{IngestSession, MAX_CONNECTIONS, MAX_LINE_BYTES};
 use crate::error::IslandError;
+use crate::runtime::JoinHandle;
 use std::{
     fs,
     os::unix::fs::{MetadataExt, PermissionsExt},
@@ -8,7 +9,6 @@ use std::{
     sync::Arc,
     time::{Duration, Instant},
 };
-use crate::runtime::JoinHandle;
 use tokio::{
     io::{AsyncReadExt, AsyncWriteExt},
     net::{UnixListener, UnixStream},

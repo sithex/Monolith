@@ -368,44 +368,6 @@ impl AppServices {
                 .and_then(|c| c.topic.subscribe().borrow().clone()),
         })
     }
-    #[cfg(feature = "tauri-app")]
-    pub fn new(
-        app: &tauri::AppHandle,
-        data: &Path,
-        test_instance: bool,
-        hub: Arc<Hub>,
-        power: Arc<PowerService>,
-    ) -> Self {
-        Self::new_gated(app, data, test_instance, hub, power, Default::default())
-    }
-    #[cfg(feature = "tauri-app")]
-    pub fn new_gated(
-        app: &tauri::AppHandle,
-        data: &Path,
-        test_instance: bool,
-        hub: Arc<Hub>,
-        power: Arc<PowerService>,
-        game_pause: super::plasma::game_effects::PollPause,
-    ) -> Self {
-        use tauri::Manager;
-        let actor = app
-            .state::<crate::state::host::IslandActor>()
-            .handle
-            .clone();
-        let clipboard = app
-            .try_state::<Arc<Clipboard>>()
-            .map(|c| c.inner().clone());
-        Self::new_with(
-            Arc::new(app.clone()),
-            data,
-            test_instance,
-            hub,
-            actor,
-            clipboard,
-            power,
-            game_pause,
-        )
-    }
     #[allow(clippy::too_many_arguments)]
     pub fn new_with(
         out: Arc<dyn SystemOutlet>,

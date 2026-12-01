@@ -1,77 +1,13 @@
-//! Typed event emission + latest-value topics (SPEC §3.1).
+//! Latest-value topics (SPEC §3.1).
 //!
-//! Latest-value topics (settings, palette, later stats/power/…) live in a `tokio::sync::watch`
-//! channel; a forwarder coalesces and emits at most once per interval (≤ 100 ms), always
-//! delivering the newest value last.
+//! Latest-value topics (settings, palette, ...) live in a `tokio::sync::watch` channel; a forwarder
+//! coalesces and emits at most once per interval (<= 100 ms), always delivering the newest value last.
 
-#[cfg(feature = "tauri-app")]
-use crate::contract::{
-    events::{
-        AnchorKind, AnchorSignal, CueKind, IslandCue, IslandStateChanged, PaletteChanged,
-        SettingsChanged,
-    },
-    island::IslandState,
-    palette::Palette,
-    settings::Settings,
-};
-#[cfg(feature = "tauri-app")]
-use crate::error::IslandError;
-#[cfg(feature = "tauri-app")]
-use crate::window::ISLAND_LABEL;
 use std::{future::Future, time::Duration};
-#[cfg(feature = "tauri-app")]
-use tauri::{Emitter, Manager, Runtime};
-#[cfg(feature = "tauri-app")]
-use tauri_specta::Event;
 use tokio::sync::watch;
 
 /// Upper bound of the emit rate of a latest-value topic.
 pub const COALESCE: Duration = Duration::from_millis(100);
-
-#[cfg(feature = "tauri-app")]
-pub fn emit_settings<R: Runtime, H: Emitter<R> + Manager<R>>(handle: &H, settings: Settings) {
-    if let Err(error) = SettingsChanged(settings).emit_to(handle, ISLAND_LABEL) {
-        tracing::warn!(%error, "SettingsChanged emit failed");
-    }
-}
-
-#[cfg(feature = "tauri-app")]
-pub fn emit_palette<R: Runtime, H: Emitter<R> + Manager<R>>(handle: &H, palette: Palette) {
-    if let Err(error) = PaletteChanged(palette).emit_to(handle, ISLAND_LABEL) {
-        tracing::warn!(%error, "PaletteChanged emit failed");
-    }
-}
-
-/// Phase 3 (`panel.sock`) is the only emitter; typed helper provided now.
-#[cfg(feature = "tauri-app")]
-pub fn emit_anchor<R: Runtime, H: Emitter<R> + Manager<R>>(handle: &H, kind: AnchorKind) {
-    if let Err(error) = AnchorSignal(kind).emit_to(handle, ISLAND_LABEL) {
-        tracing::warn!(%error, "AnchorSignal emit failed");
-    }
-}
-
-/// The state actor's sink is the ONLY caller (SPEC §4.5). A failed emit is returned, never
-/// swallowed: the actor treats it as fatal rather than letting the UI silently fall behind.
-#[cfg(feature = "tauri-app")]
-pub fn emit_state<R: Runtime, H: Emitter<R> + Manager<R>>(
-    handle: &H,
-    state: IslandState,
-) -> Result<(), IslandError> {
-    IslandStateChanged(state)
-        .emit_to(handle, ISLAND_LABEL)
-        .map_err(|e| IslandError::internal(format!("IslandStateChanged emit failed: {e}")))
-}
-
-/// The actor's `PlayClick` effect (additive event, SPEC §4.5).
-#[cfg(feature = "tauri-app")]
-pub fn emit_cue<R: Runtime, H: Emitter<R> + Manager<R>>(
-    handle: &H,
-    kind: CueKind,
-) -> Result<(), IslandError> {
-    IslandCue { kind }
-        .emit_to(handle, ISLAND_LABEL)
-        .map_err(|e| IslandError::internal(format!("IslandCue emit failed: {e}")))
-}
 
 /// Publisher half of a latest-value topic.
 pub struct Latest<T> {

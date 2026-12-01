@@ -11,7 +11,5 @@ pub mod notch_live;
 pub mod panel_socket;
 #[cfg(target_os = "linux")]
 mod qdbus;
-#[cfg(all(target_os = "linux", feature = "tauri-app"))]
-pub mod runtime;
 #[cfg(target_os = "linux")]
 pub mod status_file;

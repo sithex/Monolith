@@ -12,8 +12,6 @@
 //! the terminal title alone then reports `waiting_unknown`.
 
 pub mod frame;
-#[cfg(feature = "tauri-app")]
-pub mod host;
 pub mod ws;
 
 use crate::contract::approvals::{

@@ -6,7 +6,7 @@
 // readSessionAndPlugin / readBgProcs run over AgentLiveRaw-shaped data instead of files.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { load } from './phase7b-loader.mjs';
+import { load } from './qml-js-loader.mjs';
 const M = load('ui/views/agent-live-model.ts');
 const check = (label, got, want) => test(label, () => assert.equal(JSON.stringify(got), JSON.stringify(want)));
 const ok = (label, cond, detail) => check(label + (detail !== undefined ? ` (${detail})` : ''), !!cond, true);

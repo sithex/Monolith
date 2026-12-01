@@ -1,6 +1,4 @@
 use super::{hub::Hub, popups::NotificationPopups};
-#[cfg(feature = "tauri-app")]
-use super::hub::Notifications;
 use crate::error::IslandError;
 use std::sync::Arc;
 
@@ -18,7 +16,10 @@ pub enum PopupOp {
     Reply { id: String, text: String },
 }
 
-pub async fn execute_popup_op(op: PopupOp, hub: Arc<Hub>) -> Result<NotificationPopups, IslandError> {
+pub async fn execute_popup_op(
+    op: PopupOp,
+    hub: Arc<Hub>,
+) -> Result<NotificationPopups, IslandError> {
     match op {
         PopupOp::List => {}
         PopupOp::Dismiss { id } => hub.popup_change(&id, None)?,
@@ -57,15 +58,4 @@ pub async fn execute_popup_op(op: PopupOp, hub: Arc<Hub>) -> Result<Notification
         }
     }
     hub.popup_snapshot()
-}
-
-/// Popup dismissal is presentation-only. History dismissal remains a separate command.
-#[cfg(feature = "tauri-app")]
-#[tauri::command]
-#[specta::specta]
-pub async fn notification_popup(
-    op: PopupOp,
-    notifications: crate::commands::managed::Managed<'_, Notifications>,
-) -> Result<NotificationPopups, IslandError> {
-    execute_popup_op(op, notifications.hub.clone()).await
 }

@@ -59,7 +59,7 @@ fn service(fixture: &Fixture, period: u64, s: WeatherSettings) -> Arc<WeatherSer
 }
 
 fn refresh(svc: &WeatherService) -> WeatherState {
-    tauri::async_runtime::block_on(svc.refresh()).unwrap()
+    hermes_island_lib::runtime::block_on(svc.refresh()).unwrap()
 }
 
 fn now_ms() -> f64 {
@@ -233,7 +233,7 @@ fn weather_failures_keep_the_last_good_value_stale_and_never_fabricate() {
 fn weather_geocode_is_user_initiated_bounded_and_independent_of_enablement() {
     let fixture = Fixture::start(Mode::Ok { temp: 1.0, code: 0 });
     let svc = service(&fixture, 900, settings(false, None, TempUnit::Celsius));
-    let places = tauri::async_runtime::block_on(svc.geocode("Berlin")).unwrap();
+    let places = hermes_island_lib::runtime::block_on(svc.geocode("Berlin")).unwrap();
     assert_eq!(places.len(), 2);
     assert_eq!(places[0].name, "Berlin");
     assert_eq!(places[0].country, "Deutschland");
@@ -247,7 +247,7 @@ fn weather_geocode_is_user_initiated_bounded_and_independent_of_enablement() {
     );
     assert_eq!(fixture.count("/v1/forecast"), 0);
     for bad in ["", " x ", &"y".repeat(101)] {
-        let error = tauri::async_runtime::block_on(svc.geocode(bad)).unwrap_err();
+        let error = hermes_island_lib::runtime::block_on(svc.geocode(bad)).unwrap_err();
         assert_eq!(error.code, ErrorCode::Invalid, "{bad:?}");
     }
     assert_eq!(
@@ -256,11 +256,11 @@ fn weather_geocode_is_user_initiated_bounded_and_independent_of_enablement() {
         "rejected queries made no request"
     );
     fixture.set_mode(Mode::Status(503));
-    let error = tauri::async_runtime::block_on(svc.geocode("Berlin")).unwrap_err();
+    let error = hermes_island_lib::runtime::block_on(svc.geocode("Berlin")).unwrap_err();
     assert_eq!(error.code, ErrorCode::Unavailable);
     // A place whose name needs escaping is encoded, never passed through raw.
     fixture.set_mode(Mode::Ok { temp: 1.0, code: 0 });
-    tauri::async_runtime::block_on(svc.geocode("São Paulo&x=1")).unwrap();
+    hermes_island_lib::runtime::block_on(svc.geocode("São Paulo&x=1")).unwrap();
     assert!(
         fixture
             .requests()

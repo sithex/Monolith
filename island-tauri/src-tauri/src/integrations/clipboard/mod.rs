@@ -15,8 +15,6 @@ mod unsupported;
 #[cfg(test)]
 mod writer_tests;
 
-#[cfg(feature = "tauri-app")]
-use crate::window::ISLAND_LABEL;
 use crate::{
     contract::{clipboard as wire, settings::Settings},
     error::{ErrorCode, IslandError},
@@ -34,8 +32,6 @@ use std::{
     },
     time::{SystemTime, UNIX_EPOCH},
 };
-#[cfg(feature = "tauri-app")]
-use tauri_specta::Event;
 use tokio::sync::{watch, Notify};
 #[cfg(not(target_os = "linux"))]
 use unsupported as platform;
@@ -335,10 +331,6 @@ impl Clipboard {
         }
         Ok(())
     }
-    #[cfg(feature = "tauri-app")]
-    pub fn start_events(self: &Arc<Self>, app: tauri::AppHandle) -> Result<(), IslandError> {
-        self.start_events_with(Arc::new(app), RestartPolicy::standard())
-    }
     /// Starts the supervised delivery pump. A failed pump is restarted with backoff; while it
     /// is down the status says `delivery-restarting`, and `delivery-stopped` once it gave up.
     pub fn start_events_with(
@@ -433,24 +425,10 @@ enum Emitted {
     Idle,
     Retry,
 }
-/// Where clipboard events go: the island window in the app, a recorder in tests.
+/// Where clipboard events go: a host outlet (in production) or a recorder (in tests).
 pub trait ClipOutlet: Send + Sync + 'static {
     fn added(&self, item: &wire::ClipSummary) -> Result<(), IslandError>;
     fn status(&self, status: &wire::ClipboardStatusChanged) -> Result<(), IslandError>;
-}
-#[cfg(feature = "tauri-app")]
-impl ClipOutlet for tauri::AppHandle {
-    fn added(&self, item: &wire::ClipSummary) -> Result<(), IslandError> {
-        wire::ClipboardAdded(item.clone())
-            .emit_to(self, ISLAND_LABEL)
-            .map_err(|e| IslandError::internal(format!("ClipboardAdded emit failed: {e}")))
-    }
-    fn status(&self, status: &wire::ClipboardStatusChanged) -> Result<(), IslandError> {
-        status
-            .clone()
-            .emit_to(self, ISLAND_LABEL)
-            .map_err(|e| IslandError::internal(format!("ClipboardStatusChanged emit failed: {e}")))
-    }
 }
 /// One delivery pump run: queued entries one at a time (no hidden unbounded batch) and the
 /// coalesced latest status. Ends `Ok` on stop; `Err` only when the history lock is broken.

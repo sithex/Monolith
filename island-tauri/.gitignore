@@ -1,9 +1,0 @@
-node_modules/
-dist/
-src-tauri/target/
-src-tauri/gen/
-evidence/
-dev-bin/
-__pycache__/
-.dist-staging/
-dist.old/

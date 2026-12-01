@@ -37,18 +37,17 @@ pub fn limit_malloc_arenas() {
     }
 }
 
-/// Hand the small runtime to Tauri and `crate::runtime`; must run before anything touches them.
-/// If it cannot be built, Tauri falls back to its own default one.
+/// Hand the small runtime to `crate::runtime`; must run before anything touches it.
 pub fn install_async_runtime() {
     match async_runtime() {
         Ok(runtime) => {
             // Keep the runtime alive for the whole process.
             let runtime: &'static tokio::runtime::Runtime = Box::leak(Box::new(runtime));
             crate::runtime::set(runtime.handle().clone());
-            #[cfg(feature = "tauri-app")]
-            tauri::async_runtime::set(runtime.handle().clone());
         }
-        Err(error) => tracing::warn!(%error, "Could not build the small async runtime; using default"),
+        Err(error) => {
+            tracing::warn!(%error, "Could not build the small async runtime; using default")
+        }
     }
 }
 

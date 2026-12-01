@@ -62,7 +62,6 @@ pub struct VoiceTile {
     pub choices: Vec<String>,
 }
 #[derive(Clone, Debug, PartialEq, Serialize, specta::Type)]
-#[cfg_attr(feature = "tauri-app", derive(tauri_specta::Event))]
 #[serde(rename_all = "camelCase")]
 pub struct TilesChanged {
     pub rev: u32,

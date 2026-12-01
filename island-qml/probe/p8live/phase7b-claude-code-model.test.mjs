@@ -1,7 +1,7 @@
 // Claude-only model tests; loader transpiles in memory, no build output or real HOME access.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { load } from './claude-code-loader.mjs';
+import { load } from './qml-js-loader.mjs';
 const M = load('ui/views/claude-code-model.ts');
 const A = load('ui/views/agent-live-model.ts');
 const NOW = Date.parse('2026-11-04T12:00:00Z');

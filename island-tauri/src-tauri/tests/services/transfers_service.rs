@@ -4,6 +4,7 @@
 #![cfg(target_os = "linux")]
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 use crate::private_bus::{wait_until, PrivateBus};
+use hermes_island_lib::runtime::block_on;
 use hermes_island_lib::{
     error::IslandError,
     integrations::{downloads::Opener, jobs::TransfersService, plasma::companion::CompanionBus},
@@ -18,7 +19,6 @@ use std::{
     },
     time::{Duration, Instant},
 };
-use tauri::async_runtime::block_on;
 use zbus::{MessageStream, OwnedObjectPath, OwnedVariant, Variant};
 
 const T: Duration = Duration::from_secs(10);

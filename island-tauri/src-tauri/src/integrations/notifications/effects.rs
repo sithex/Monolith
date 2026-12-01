@@ -219,25 +219,8 @@ pub fn launch(desktop: &str) -> Result<(), IslandError> {
     if !identifier(desktop) {
         return Err(IslandError::invalid("Invalid application desktop entry"));
     }
-    #[cfg(feature = "tauri-app")]
-    {
-        // Resolve an installed desktop entry; never accept a path, command, or URI from a hint.
-        use gtk::gio::prelude::AppInfoExt;
-        let id = if desktop.ends_with(".desktop") {
-            desktop.to_owned()
-        } else {
-            format!("{desktop}.desktop")
-        };
-        let app = gtk::gio::DesktopAppInfo::new(&id)
-            .ok_or_else(|| IslandError::unavailable("Sending application is not installed"))?;
-        app.launch(&[], None::<&gtk::gio::AppLaunchContext>)
-            .map_err(|_| IslandError::unavailable("Could not open sending application"))
-    }
-    #[cfg(not(feature = "tauri-app"))]
-    {
-        let id = desktop.strip_suffix(".desktop").unwrap_or(desktop);
-        crate::services::desktop_apps::launch(id)
-    }
+    let id = desktop.strip_suffix(".desktop").unwrap_or(desktop);
+    crate::services::desktop_apps::launch(id)
 }
 #[cfg(test)]
 mod tests {

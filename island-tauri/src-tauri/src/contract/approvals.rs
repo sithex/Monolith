@@ -59,7 +59,6 @@ pub struct ApprovalPrompt {
 
 /// Latest-value topic: `rev` wraps, consumers keep the newest.
 #[derive(Serialize, Clone, Debug, PartialEq, Eq, specta::Type)]
-#[cfg_attr(feature = "tauri-app", derive(tauri_specta::Event))]
 #[serde(rename_all = "camelCase")]
 pub struct ApprovalChanged {
     pub rev: u32,

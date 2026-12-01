@@ -5,13 +5,7 @@ use crate::{
     error::IslandError,
     services::{autostart::atomic_write, Services},
 };
-#[cfg(feature = "tauri-app")]
-use crate::window::ISLAND_LABEL;
 use std::{fs, path::PathBuf, sync::Mutex};
-#[cfg(feature = "tauri-app")]
-use tauri::Manager;
-#[cfg(feature = "tauri-app")]
-use tauri_specta::Event;
 
 struct State {
     appearance: Appearance,
@@ -87,28 +81,6 @@ impl VisualService {
         }
         Ok(next)
     }
-}
-
-/// Called only from existing appearance/settings wakeups. No timer or renderer polling.
-#[cfg(feature = "tauri-app")]
-pub fn publish(app: &tauri::AppHandle) {
-    if app.state::<Services>().runtime.ui != crate::contract::island::UiKind::Island {
-        return;
-    }
-    let app = app.clone();
-    tauri::async_runtime::spawn_blocking(move || {
-        let Some(visual) = app.try_state::<VisualService>() else {
-            return;
-        };
-        match visual.snapshot(&app.state::<Services>(), None) {
-            Ok(snapshot) => {
-                if let Err(error) = snapshot.emit_to(&app, ISLAND_LABEL) {
-                    tracing::warn!(%error, "VisualChanged emit failed");
-                }
-            }
-            Err(error) => tracing::warn!(%error, "Visual snapshot unavailable"),
-        }
-    });
 }
 
 #[cfg(test)]

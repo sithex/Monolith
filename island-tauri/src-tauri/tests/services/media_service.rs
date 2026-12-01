@@ -136,7 +136,8 @@ fn media_without_players_is_empty_and_available_and_without_a_bus_it_says_why() 
     let r = rig("media-empty");
     r.start();
     assert_eq!(r.now(), None);
-    let error = tauri::async_runtime::block_on(r.svc.control(MediaCommand::Play)).unwrap_err();
+    let error =
+        hermes_island_lib::runtime::block_on(r.svc.control(MediaCommand::Play)).unwrap_err();
     assert_eq!(error.code, ErrorCode::Unavailable);
     let none = MediaService::new();
     none.start(None);
@@ -181,7 +182,7 @@ fn media_control_reaches_only_the_preferred_mock_and_only_advertised_capabilitie
     std::thread::sleep(Duration::from_millis(30));
     play(&mut beta, "Beta song", "/b/1", "Playing");
     r.wait_title("Beta song");
-    let run = |command| tauri::async_runtime::block_on(r.svc.control(command));
+    let run = |command| hermes_island_lib::runtime::block_on(r.svc.control(command));
     run(MediaCommand::Pause).unwrap();
     run(MediaCommand::PlayPause).unwrap();
     run(MediaCommand::Next).unwrap();
@@ -356,6 +357,7 @@ fn media_bus_loss_clears_the_state_and_says_why() {
         (!s.available && s.detail == "bus-unavailable").then_some(())
     });
     assert_eq!(r.now(), None, "no stale track after the bus is gone");
-    let error = tauri::async_runtime::block_on(r.svc.control(MediaCommand::Pause)).unwrap_err();
+    let error =
+        hermes_island_lib::runtime::block_on(r.svc.control(MediaCommand::Pause)).unwrap_err();
     assert_eq!(error.code, ErrorCode::Unavailable);
 }

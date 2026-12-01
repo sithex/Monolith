@@ -1,32 +1,5 @@
-#[cfg(feature = "tauri-app")]
-use super::{
-    shared,
-    tauri_host::{TauriGeometry, TauriHost},
-};
-#[cfg(feature = "tauri-app")]
-use crate::{
-    contract::island::{BootstrapSnapshot, GeometryAck, GeometryReport, IslandState, UiIntent},
-    services::Services,
-    state::host::IslandActor,
-    window::IslandRuntime,
-};
 use crate::{contract::system::ServiceCapabilities, error::IslandError};
 use std::sync::Arc;
-
-/// Full snapshot on connect (SPEC §5.3). `state` is the state actor's current value (the
-/// single authority); a palette failure is an explicit error, not a silently incomplete
-/// successful bootstrap.
-#[cfg(feature = "tauri-app")]
-#[tauri::command]
-#[specta::specta]
-pub async fn island_bootstrap(
-    app: tauri::AppHandle,
-    services: tauri::State<'_, Services>,
-    actor: tauri::State<'_, IslandActor>,
-) -> Result<BootstrapSnapshot, IslandError> {
-    let _ = (services, actor);
-    shared::island_bootstrap(TauriHost(app)).await
-}
 
 /// The boot snapshot fields that come from the optional subsystems.
 pub struct OptionalParts {
@@ -133,36 +106,4 @@ pub fn optional_parts(
         snapshot.bluetooth_rev = bluetooth.rev;
     }
     Ok(snapshot)
-}
-
-/// Frontend intent → state actor (SPEC §4.3). The reply is the state after the intent; the
-/// store still only advances from `IslandStateChanged`, so the reply is informational.
-#[cfg(feature = "tauri-app")]
-#[tauri::command]
-#[specta::specta]
-pub async fn island_dispatch(
-    intent: UiIntent,
-    actor: tauri::State<'_, IslandActor>,
-) -> Result<IslandState, IslandError> {
-    shared::island_dispatch(&actor.handle, intent).await
-}
-
-/// Frontend → Rust geometry report (SPEC §4.4). Never blocks the async runtime: the controller
-/// waits on the GTK main thread, so it runs on a blocking worker.
-///
-/// A report is accepted only when its `stateRev` equals the actor's CURRENT revision and its
-/// mode agrees with the actor's mode; anything else is `applied: false` (stale, not an error).
-/// That strict rule applies to the product page (`--ui legacy`); the earlier-phase harness and
-/// spike fixture pages simulate their own state and keep the controller-only checks.
-/// Several reports per revision are legal (the controller re-animates layout-only changes).
-#[cfg(feature = "tauri-app")]
-#[tauri::command]
-#[specta::specta]
-pub async fn island_report_geometry(
-    app: tauri::AppHandle,
-    report: GeometryReport,
-    runtime: tauri::State<'_, IslandRuntime>,
-    actor: tauri::State<'_, IslandActor>,
-) -> Result<GeometryAck, IslandError> {
-    shared::island_report_geometry(TauriGeometry::new(app, &runtime, &actor), report).await
 }

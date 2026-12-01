@@ -144,7 +144,7 @@ impl Services {
         let autostart = autostart::Autostart::new(
             cfg.home.clone(),
             cfg.repo_root.clone(),
-            cfg.repo_root.join("island-tauri/run.sh"),
+            cfg.repo_root.join("island-qml/scripts/run-qml.sh"),
             // Test instances never touch a real home (SPEC rule 2).
             cfg.test_instance,
         );
@@ -232,25 +232,6 @@ impl Services {
     {
         crate::runtime::spawn(self.settings_topic.forwarder(bus::COALESCE, on_settings));
         crate::runtime::spawn(self.palette_topic.forwarder(bus::COALESCE, on_palette));
-    }
-
-    /// Spawn the coalescing forwarders that turn topic values into typed island events.
-    #[cfg(feature = "tauri-app")]
-    pub fn start_event_forwarders(&self, app: &tauri::AppHandle) {
-        let handle = app.clone();
-        let on_settings = move |s| {
-            bus::emit_settings(&handle, s);
-            crate::integrations::plasma::runtime::nudge_status(&handle);
-            frontend::publish(&handle);
-            crate::commands::workspace::publish(&handle);
-        };
-        let handle = app.clone();
-        let on_palette = move |p| {
-            bus::emit_palette(&handle, p);
-            crate::integrations::plasma::runtime::nudge_status(&handle);
-            frontend::publish(&handle);
-        };
-        self.start_event_forwarders_with(on_settings, on_palette);
     }
 
     /// Watch the Hermes profile directory for skin changes (see [`profile_dir`]).

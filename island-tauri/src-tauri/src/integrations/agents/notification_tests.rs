@@ -119,9 +119,8 @@ fn named_event_reaches_notification_body_and_legacy_delivery_falls_back() {
     let root = std::env::temp_dir().join(format!("agent-names-{}", std::process::id()));
     std::fs::create_dir(&root).unwrap();
     let clock = Arc::new(Fake);
-    let (handle, task) = crate::runtime::block_on(async {
-        actor::spawn(Settings::default(), clock.clone(), Sink)
-    });
+    let (handle, task) =
+        crate::runtime::block_on(async { actor::spawn(Settings::default(), clock.clone(), Sink) });
     let settings = Arc::new(SettingsService::new(
         root.clone(),
         Autostart::with_default_launcher(root.clone(), root.join("app"), true),

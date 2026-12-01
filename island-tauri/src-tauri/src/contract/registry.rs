@@ -553,7 +553,10 @@ pub fn contract_types() -> Types {
         commands::fonts::FontFamily,
         contract::{
             agent_live::{AgentLiveBlocks, AgentLiveBlocksOp, AgentLiveRaw, AgentLiveRequest},
-            ai::{AiConnectResult, AiProvider, AiUsage, VoiceOp, VoicePanel, VoicePanelOp, VoiceStatus},
+            ai::{
+                AiConnectResult, AiProvider, AiUsage, VoiceOp, VoicePanel, VoicePanelOp,
+                VoiceStatus,
+            },
             approvals::{ApprovalAnswer, ApprovalChanged},
             apps::{
                 AutoclickerChanged, AutoclickerOp, CalendarChanged, CalendarOp, CalendarQuery,
@@ -572,9 +575,7 @@ pub fn contract_types() -> Types {
                 SettingsChanged, WeatherChanged,
             },
             frontend::{Appearance, VisualChanged},
-            island::{
-                BootstrapSnapshot, GeometryAck, GeometryReport, IslandState, UiIntent,
-            },
+            island::{BootstrapSnapshot, GeometryAck, GeometryReport, IslandState, UiIntent},
             notify::{
                 IslandNotification, NotificationClosed, NotificationReceived, NotificationSnapshot,
             },
@@ -857,7 +858,12 @@ pub fn export_contract_json() -> String {
 fn is_64bit_int(p: &Primitive) -> bool {
     matches!(
         p,
-        Primitive::i64 | Primitive::u64 | Primitive::i128 | Primitive::u128 | Primitive::isize | Primitive::usize
+        Primitive::i64
+            | Primitive::u64
+            | Primitive::i128
+            | Primitive::u128
+            | Primitive::isize
+            | Primitive::usize
     )
 }
 
@@ -885,9 +891,10 @@ fn is_numeric_primitive(p: &Primitive) -> bool {
 
 fn visit_datatype_for_64bit(type_name: &str, dt: &DataType) -> Result<(), String> {
     match dt {
-        DataType::Primitive(p) if is_64bit_int(p) => {
-            Err(format!("64-bit integer `{}` in IPC type `{type_name}`", primitive_name(p)))
-        }
+        DataType::Primitive(p) if is_64bit_int(p) => Err(format!(
+            "64-bit integer `{}` in IPC type `{type_name}`",
+            primitive_name(p)
+        )),
         DataType::List(l) => visit_datatype_for_64bit(type_name, &l.ty),
         DataType::Map(m) => {
             visit_datatype_for_64bit(type_name, m.key_ty())?;
@@ -1169,42 +1176,5 @@ mod tests {
         let out_path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("../../island-qml/assets/contract.json");
         std::fs::write(out_path, export_contract_json()).unwrap();
-    }
-
-    #[cfg(feature = "tauri-app")]
-    #[test]
-    fn registry_matches_tauri_specta_surface() {
-        use std::collections::BTreeSet;
-        let tauri_build_rs = include_str!("../../build.rs");
-        let list = tauri_build_rs
-            .split("COMMANDS: &[&str] = &[")
-            .nth(1)
-            .and_then(|s| s.split("];").next())
-            .unwrap();
-        let build_cmds: Vec<String> = list
-            .split('"')
-            .skip(1)
-            .step_by(2)
-            .map(str::to_owned)
-            .collect();
-        let reg_cmds: Vec<String> = COMMANDS.iter().map(|c| c.name.to_owned()).collect();
-        assert_eq!(reg_cmds, build_cmds);
-
-        let bindings_ts = include_str!("../../../ui/ipc/bindings.ts");
-        let ev_block = bindings_ts
-            .split("export const events = {")
-            .nth(1)
-            .and_then(|s| s.split("\n};").next())
-            .unwrap();
-        let expected_events: BTreeSet<String> = ev_block
-            .lines()
-            .filter_map(|line| {
-                let rest = line.split("makeEvent<").nth(1)?;
-                let wire = rest.split('"').nth(1)?;
-                Some(wire.to_owned())
-            })
-            .collect();
-        let reg_events: BTreeSet<String> = EVENTS.iter().map(|e| e.wire_name.to_owned()).collect();
-        assert_eq!(reg_events, expected_events);
     }
 }

@@ -2,10 +2,7 @@
 //! `hermes-island` compiles without Tauri while keeping `island-tauri`'s single capped tokio
 //! runtime (`memory::install_async_runtime`).
 
-use std::{
-    future::Future,
-    sync::OnceLock,
-};
+use std::{future::Future, sync::OnceLock};
 
 pub type JoinHandle<T> = tokio::task::JoinHandle<T>;
 

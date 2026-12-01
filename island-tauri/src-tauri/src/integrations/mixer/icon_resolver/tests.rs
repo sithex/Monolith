@@ -80,7 +80,7 @@ fn theme_inheritance_current_wins_and_hicolor_is_last_even_with_cycles() {
     );
 }
 #[test]
-fn size_preference_32_to_48_png_then_svg_then_nearest_size() {
+fn size_preference_32_to_48_png_then_nearest_png() {
     let t = Tree::new();
     t.theme("current", "");
     t.png("current", "256", "player", 1);
@@ -89,11 +89,7 @@ fn size_preference_32_to_48_png_then_svg_then_nearest_size() {
     t.put("icons/current/scalable/apps/player.svg", b"<svg xmlns='http://www.w3.org/2000/svg' width='48' height='48'><rect width='48' height='48' fill='red'/></svg>");
     assert_eq!(pixel(&t.resolver("current").resolve("player").unwrap()), 3);
     fs::remove_file(t.0.join("icons/current/48/apps/player.png")).unwrap();
-    assert_eq!(
-        pixel(&t.resolver("current").resolve("player").unwrap()),
-        255
-    );
-    fs::remove_file(t.0.join("icons/current/scalable/apps/player.svg")).unwrap();
+    // Without GTK PixbufLoader, SVG entries are skipped and nearest PNG size wins cleanly.
     assert_eq!(pixel(&t.resolver("current").resolve("player").unwrap()), 2);
     assert_eq!(
         distance(&HashMap::from([

@@ -1,79 +1,5 @@
 use super::blocking;
 use crate::error::IslandError;
-#[cfg(feature = "tauri-app")]
-use crate::{
-    contract::terminal::{TerminalEvent, TerminalSnapshot},
-    services::{terminal::TerminalSink, Services},
-};
-#[cfg(feature = "tauri-app")]
-use std::sync::Arc;
-#[cfg(feature = "tauri-app")]
-use tauri::ipc::Channel;
-
-/// Spawn the PTY on first call; later calls only replace the output channel (idempotent).
-/// Returns the snapshot (replay + `seq`); the channel then carries only newer chunks.
-#[cfg(feature = "tauri-app")]
-#[tauri::command]
-#[specta::specta]
-pub async fn terminal_attach(
-    on_event: Channel<TerminalEvent>,
-    services: tauri::State<'_, Services>,
-) -> Result<TerminalSnapshot, IslandError> {
-    let sink: Arc<dyn TerminalSink> =
-        Arc::new(move |event: TerminalEvent| on_event.send(event).is_ok());
-    super::shared::terminal_attach(&services, sink).await
-}
-
-#[cfg(feature = "tauri-app")]
-#[tauri::command]
-#[specta::specta]
-pub async fn terminal_input(
-    data: String,
-    services: tauri::State<'_, Services>,
-) -> Result<(), IslandError> {
-    super::shared::terminal_input(&services, data).await
-}
-
-#[cfg(feature = "tauri-app")]
-#[tauri::command]
-#[specta::specta]
-pub async fn terminal_resize(
-    cols: u16,
-    rows: u16,
-    services: tauri::State<'_, Services>,
-) -> Result<(), IslandError> {
-    super::shared::terminal_resize(&services, cols, rows).await
-}
-
-/// Explicit user-initiated copy, independent of clipboard-history capture and
-/// WebKit's native Copy accelerator. GTK owns the clipboard on the main thread.
-#[cfg(feature = "tauri-app")]
-#[tauri::command]
-#[specta::specta]
-pub async fn terminal_copy(text: String, window: tauri::WebviewWindow) -> Result<(), IslandError> {
-    super::shared::terminal_copy(window, text).await
-}
-
-#[cfg(feature = "tauri-app")]
-#[tauri::command]
-#[specta::specta]
-pub async fn terminal_restart(
-    services: tauri::State<'_, Services>,
-) -> Result<TerminalSnapshot, IslandError> {
-    super::shared::terminal_restart(&services).await
-}
-
-/// The renderer has parsed everything up to `seq`: grant flow-control credit. Unknown or stale
-/// sequence numbers are ignored, not errors.
-#[cfg(feature = "tauri-app")]
-#[tauri::command]
-#[specta::specta]
-pub async fn terminal_ack(
-    seq: u32,
-    services: tauri::State<'_, Services>,
-) -> Result<(), IslandError> {
-    super::shared::terminal_ack(&services, seq).await
-}
 
 /// Longest link the terminal will hand to the browser (in UTF-8 bytes).
 const MAX_LINK_LEN: usize = 8192;
@@ -152,15 +78,6 @@ pub async fn open_link(uri: String) -> Result<(), IslandError> {
         Ok(())
     })
     .await
-}
-
-/// Override xterm's blocking confirm/window.open for OSC 8 links. Launch in a separate user
-/// scope (or a detached child if systemd-run is absent), without waiting for the browser.
-#[cfg(feature = "tauri-app")]
-#[tauri::command]
-#[specta::specta]
-pub async fn terminal_open_link(uri: String) -> Result<(), IslandError> {
-    open_link(uri).await
 }
 
 #[cfg(test)]

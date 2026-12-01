@@ -32,7 +32,7 @@ fn authoritative_completion_kind_survives_phase_transition_and_dismisses_both_ac
     let clock = Arc::new(Fake(AtomicU64::new(0)));
     let sink = Arc::new(Sink::default());
     let timer = TimerService::start(clock.clone(), sink.clone()).unwrap();
-    tauri::async_runtime::block_on(async {
+    hermes_island_lib::runtime::block_on(async {
         timer
             .request(Some(TimerOp::SetCountdown { duration_ms: 1000 }))
             .await

@@ -401,8 +401,7 @@ impl EqualizerService {
             if !keep && running.is_some() {
                 let service = Arc::clone(&self);
                 // Killing joins a thread: do it off the async worker.
-                let _joined =
-                    crate::runtime::spawn_blocking(move || service.stop_capture()).await;
+                let _joined = crate::runtime::spawn_blocking(move || service.stop_capture()).await;
             }
             if !wanted.capturing() {
                 self.status.unavailable(wanted.reason());

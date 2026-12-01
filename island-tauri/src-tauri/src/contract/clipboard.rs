@@ -60,11 +60,9 @@ pub struct ClipboardStatus {
 }
 
 #[derive(Serialize, Clone, Debug, specta::Type)]
-#[cfg_attr(feature = "tauri-app", derive(tauri_specta::Event))]
 pub struct ClipboardAdded(pub ClipSummary);
 
 #[derive(Serialize, Clone, Debug, specta::Type)]
-#[cfg_attr(feature = "tauri-app", derive(tauri_specta::Event))]
 #[serde(rename_all = "camelCase")]
 pub struct ClipboardStatusChanged {
     pub rev: u32,

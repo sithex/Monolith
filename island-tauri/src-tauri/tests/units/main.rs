@@ -37,7 +37,6 @@ mod notification_core_dbus;
 mod notification_core_edges;
 mod notification_core_ingest;
 mod notification_core_store;
-mod phase3_wakeup;
 mod phase7a_agents;
 mod phase7a_visual;
 mod phase7b_geometry;

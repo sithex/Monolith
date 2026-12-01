@@ -15,7 +15,6 @@ pub struct Popup {
     pub paused: bool,
 }
 #[derive(Clone, Debug, PartialEq, Serialize, specta::Type)]
-#[cfg_attr(feature = "tauri-app", derive(tauri_specta::Event))]
 #[serde(rename_all = "camelCase")]
 pub struct NotificationPopups {
     pub rev: u32,

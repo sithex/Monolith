@@ -37,7 +37,7 @@ fn root_containing(start: &Path) -> Option<PathBuf> {
     start
         .ancestors()
         .skip(1)
-        .find(|dir| dir.join("island-tauri/run.sh").is_file())
+        .find(|dir| dir.join("island-qml/scripts/run-qml.sh").is_file())
         .map(Path::to_path_buf)
 }
 
@@ -282,16 +282,17 @@ mod tests {
 
     #[test]
     fn repo_root_points_at_the_checkout() {
-        assert!(repo_root().join("island-tauri/run.sh").exists());
+        assert!(repo_root().join("island-qml/scripts/run-qml.sh").exists());
         assert_eq!(repo_root(), compile_time_root());
     }
 
     #[test]
     fn repo_root_follows_a_moved_checkout() {
         let root = scratch("moved");
-        let exe = root.join("island-tauri/src-tauri/target/release/hermes-island");
+        let exe = root.join("island-qml/target/release/monolith-qml-island");
         fs::create_dir_all(exe.parent().unwrap()).unwrap();
-        fs::write(root.join("island-tauri/run.sh"), "").unwrap();
+        fs::create_dir_all(root.join("island-qml/scripts")).unwrap();
+        fs::write(root.join("island-qml/scripts/run-qml.sh"), "").unwrap();
         assert_eq!(root_containing(&exe), Some(root.clone()));
         let elsewhere = scratch("unrelated");
         assert_eq!(root_containing(&elsewhere.join("bin/app")), None);

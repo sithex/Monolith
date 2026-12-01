@@ -51,13 +51,6 @@ pub async fn load_font_families() -> Result<Vec<FontFamily>, IslandError> {
     Ok(list.as_ref().clone())
 }
 
-#[cfg(feature = "tauri-app")]
-#[tauri::command]
-#[specta::specta]
-pub async fn font_families() -> Result<Vec<FontFamily>, IslandError> {
-    load_font_families().await
-}
-
 /// `family\tspacing` lines → deduped families sorted case-insensitively. A family is
 /// monospace when any of its faces is (Nerd Fonts mix spacings across styles).
 pub fn parse_fc_list(text: &str) -> Vec<FontFamily> {

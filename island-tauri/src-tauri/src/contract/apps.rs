@@ -82,7 +82,6 @@ pub enum TimerCompletion {
     Pomodoro,
 }
 #[derive(Serialize, Clone, Debug, PartialEq, specta::Type)]
-#[cfg_attr(feature = "tauri-app", derive(tauri_specta::Event))]
 #[serde(rename_all = "camelCase")]
 pub struct TimerChanged {
     pub rev: u32,
@@ -125,7 +124,6 @@ pub struct AppNote {
     pub pinned: bool,
 }
 #[derive(Serialize, Clone, Debug, PartialEq, specta::Type)]
-#[cfg_attr(feature = "tauri-app", derive(tauri_specta::Event))]
 #[serde(rename_all = "camelCase")]
 pub struct ScratchpadChanged {
     pub rev: u32,
@@ -145,7 +143,6 @@ pub struct DownloadRow {
     pub state: String,
 }
 #[derive(Serialize, Clone, Debug, PartialEq, specta::Type)]
-#[cfg_attr(feature = "tauri-app", derive(tauri_specta::Event))]
 #[serde(rename_all = "camelCase")]
 pub struct DownloadsChanged {
     pub rev: u32,
@@ -175,7 +172,6 @@ pub struct TransferRow {
     pub destination: String,
 }
 #[derive(Serialize, Clone, Debug, PartialEq, specta::Type)]
-#[cfg_attr(feature = "tauri-app", derive(tauri_specta::Event))]
 #[serde(rename_all = "camelCase")]
 pub struct TransfersChanged {
     pub rev: u32,
@@ -201,7 +197,6 @@ pub struct ShelfRow {
     pub added_ms: f64,
 }
 #[derive(Serialize, Clone, Debug, PartialEq, specta::Type)]
-#[cfg_attr(feature = "tauri-app", derive(tauri_specta::Event))]
 #[serde(rename_all = "camelCase")]
 pub struct ShelfChanged {
     pub rev: u32,
@@ -266,7 +261,6 @@ pub struct AgendaRow {
     pub read_only: bool,
 }
 #[derive(Serialize, Clone, Debug, PartialEq, specta::Type)]
-#[cfg_attr(feature = "tauri-app", derive(tauri_specta::Event))]
 #[serde(rename_all = "camelCase")]
 pub struct CalendarChanged {
     pub rev: u32,
@@ -343,7 +337,6 @@ pub struct AutoclickerConfig {
     pub stop_hotkey: String,
 }
 #[derive(Serialize, Clone, Debug, PartialEq, specta::Type)]
-#[cfg_attr(feature = "tauri-app", derive(tauri_specta::Event))]
 #[serde(rename_all = "camelCase")]
 pub struct AutoclickerChanged {
     pub rev: u32,

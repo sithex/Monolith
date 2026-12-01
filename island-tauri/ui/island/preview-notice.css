@@ -1,7 +1,0 @@
-.island .preview { padding: 0 14px 10px; }
-.island .preview-notice { display: flex; align-items: center; gap: 10px; height: 64px; }
-.island .notice-open { flex: 1; min-width: 0; text-align: left; background: transparent; padding: 6px 8px; }
-.island .notice-open strong, .island .notice-open span { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.island .notice-open strong { font-size: var(--fs-base); }
-.island .notice-open span { font-size: var(--fs-sm); margin-top: 4px; }
-.island .notice-dismiss { flex: none; width: 32px; height: 32px; padding: 0; }

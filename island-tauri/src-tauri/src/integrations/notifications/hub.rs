@@ -4,8 +4,6 @@ use super::{
     ingest::IngestSession,
     *,
 };
-#[cfg(feature = "tauri-app")]
-use crate::window::ISLAND_LABEL;
 use crate::{
     bus::COALESCE,
     contract::{notify as wire, system::ServiceStatus},
@@ -26,8 +24,6 @@ use std::{
     },
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
-#[cfg(feature = "tauri-app")]
-use tauri_specta::Event;
 use tokio::sync::{watch, Notify};
 
 struct Inner {
@@ -585,19 +581,6 @@ pub enum Outbound {
 pub trait HubOutlet: Send + Sync + 'static {
     fn send(&self, event: Outbound) -> Result<(), IslandError>;
 }
-#[cfg(feature = "tauri-app")]
-impl HubOutlet for tauri::AppHandle {
-    fn send(&self, event: Outbound) -> Result<(), IslandError> {
-        let sent = match event {
-            Outbound::Popups(e) => e.emit_to(self, ISLAND_LABEL),
-            Outbound::Snapshot(e) => e.emit_to(self, ISLAND_LABEL),
-            Outbound::Received(e) => e.emit_to(self, ISLAND_LABEL),
-            Outbound::Closed(e) => e.emit_to(self, ISLAND_LABEL),
-            Outbound::Status(e) => e.emit_to(self, ISLAND_LABEL),
-        };
-        sent.map_err(|e| IslandError::internal(format!("Notification event emit failed: {e}")))
-    }
-}
 impl Handler for Hub {
     fn handle(
         &self,
@@ -634,23 +617,6 @@ pub struct Notifications {
     takeover_task: Mutex<Option<crate::runtime::JoinHandle<Result<(), IslandError>>>>,
 }
 impl Notifications {
-    #[cfg(feature = "tauri-app")]
-    pub fn start(
-        app: tauri::AppHandle,
-        actor: Handle,
-        settings: Arc<SettingsService>,
-        data: &Path,
-    ) -> Result<Self, IslandError> {
-        let bus = std::env::var("DBUS_SESSION_BUS_ADDRESS").unwrap_or_default();
-        Self::start_with(
-            Arc::new(app),
-            actor,
-            settings,
-            data,
-            bus,
-            RestartPolicy::standard(),
-        )
-    }
     /// `start` with the outlet, session bus address and restart policy supplied (tests use a
     /// recorder, a bus that does not exist and short pauses).
     pub fn start_with(
@@ -679,14 +645,15 @@ impl Notifications {
             tracing::warn!(%error, "Notification policy not applied at start");
         }
         let forward = out.clone();
-        crate::runtime::spawn(status.topic.forwarder(
-            COALESCE,
-            move |value: ServiceStatus| {
-                if let Err(error) = forward.send(Outbound::Status(value)) {
-                    tracing::debug!(%error, "Notification status delivery failed");
-                }
-            },
-        ));
+        crate::runtime::spawn(
+            status
+                .topic
+                .forwarder(COALESCE, move |value: ServiceStatus| {
+                    if let Err(error) = forward.send(Outbound::Status(value)) {
+                        tracing::debug!(%error, "Notification status delivery failed");
+                    }
+                }),
+        );
         let monitor_task = crate::runtime::spawn(hub.monitor.clone().run(
             hub.clone(),
             bus.clone(),

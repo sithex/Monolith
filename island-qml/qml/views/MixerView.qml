@@ -73,12 +73,11 @@ Item {
                     }
                 }
                 // .mixer-strip: gap 10, 4px bottom padding; columns share the leftover width (min 96)
-                Flickable {
+                AppScroll.Pane {
                     width: parent.width
                     height: 272
                     contentWidth: Math.max(width, strip.implicitWidth)
-                    clip: true
-                    boundsBehavior: Flickable.StopAtBounds
+                    contentHeight: height
                     flickableDirection: Flickable.HorizontalFlick
                     Row {
                         id: strip

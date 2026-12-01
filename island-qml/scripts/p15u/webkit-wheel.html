@@ -4,12 +4,14 @@
 <link rel="stylesheet" href="../../../island-tauri/ui/island/polish.css">
 <style>
 html, body { margin: 0; }
-#pane { box-sizing: border-box; width: 400px; height: 320px; }
+#pane { box-sizing: border-box; margin: 0; width: 400px; height: 320px; background: #394759; }
+html[data-tone=light] #pane { background: #eff1f5; }
 #body { height: 1600px; }
 </style>
 <div class="island" data-state="large" style="position:absolute;inset:0;width:600px;height:400px;align-items:start;justify-content:start"><div class="app-pane" id="pane" style="flex:none"><div id="body"></div></div></div>
 <script>
 const probe = window.webkit.messageHandlers.probe;
+if (location.search === '?latte') document.documentElement.dataset.tone = 'light';
 const pane = document.getElementById('pane');
 let epoch, samples = [];
 pane.addEventListener('wheel', e => {

@@ -6,7 +6,7 @@ qml=$(cd -- "$here/../../qml" && pwd)
 mkdir -p "$MONOLITH_SCRATCH"
 dir=$(mktemp -d "$MONOLITH_SCRATCH/p15u-wheel-XXXXXX")
 mkdir -m 700 "$dir"/{r,h,c,d,s,t}
-cp "$here/tst_wheel.qml" "$dir/t/"
+cp "$here"/tst_*.qml "$dir/t/"
 ln -s "${1:-$qml/views}" "$dir/views"
 sock=p15u-wl
 priv=(env -i PATH=/usr/bin:/bin LANG=C.UTF-8 HOME="$dir/h" TMPDIR="$dir/r"
@@ -25,5 +25,5 @@ hermes-wait file "$dir/r/b" 15
 "${priv[@]}" QT_QPA_PLATFORM=offscreen kwin_wayland --virtual --socket "$sock" --width 1280 --height 800 \
     --no-lockscreen --no-global-shortcuts --no-kactivities > "$dir/kwin.log" 2>&1 & kwin=$!
 hermes-wait file "$dir/r/$sock" 20
-"${priv[@]}" WAYLAND_DISPLAY="$sock" QT_QPA_PLATFORM=wayland timeout -k 2s 25s /usr/lib/qt6/bin/qmltestrunner \
-    -import "$qml/tests/p11m/imports" -input "$dir/t" 2>&1 | tee "$dir/results.log"
+(cd "$dir"; "${priv[@]}" WAYLAND_DISPLAY="$sock" QT_QPA_PLATFORM=wayland timeout -k 2s 25s /usr/lib/qt6/bin/qmltestrunner \
+    -import "$qml/tests/p11m/imports" -input "$dir/t" "${@:2}") 2>&1 | tee "$dir/results.log"

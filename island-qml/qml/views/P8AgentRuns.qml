@@ -4,18 +4,17 @@ import QtQuick.Controls.Basic
 import QtQuick.Layouts
 import com.monolith.island 1.0
 
-ScrollView {
+AppScroll.Pane {
     id: root
     objectName: 'agentRunsView'
     required property bool active
     property var snapshot: null
     property string notice: ''
-    clip: true
-    contentWidth: availableWidth
+    readonly property real availableWidth: width - 12
+    contentWidth: width
     readonly property real naturalHeight: (chips.visible ? chips.implicitHeight : 0)
         + (message.visible ? message.implicitHeight + (chips.visible ? body.spacing : 0) : 0)
     contentHeight: naturalHeight
-    ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
     function apply(data) {
         if (!data || typeof data.rev !== 'number') return;
         if (snapshot && ((data.rev-snapshot.rev)|0) <= 0) return;

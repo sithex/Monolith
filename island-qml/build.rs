@@ -402,6 +402,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         "qml/views/ScratchpadView.qml",
         "qml/views/ClipboardView.qml",
         "qml/views/AppScroll.qml",
+        "qml/views/AppScrollPane.qml",
         "qml/views/AppCard.qml",
         "qml/views/AppButton.qml",
         "qml/views/Segmented.qml",

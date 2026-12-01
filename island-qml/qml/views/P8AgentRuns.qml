@@ -4,7 +4,7 @@ import QtQuick.Controls.Basic
 import QtQuick.Layouts
 import com.monolith.island 1.0
 
-AppScroll.Pane {
+AppScrollPane {
     id: root
     objectName: 'agentRunsView'
     required property bool active

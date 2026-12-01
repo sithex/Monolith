@@ -1132,7 +1132,7 @@ Item {
             }
         }
 
-        AppScroll.Pane {
+        AppScrollPane {
             id: scroller
             x: 0
             y: 0

@@ -578,6 +578,15 @@ pub fn swipe_axis(dx: f64, dy: f64) -> &'static str {
     }
 }
 
+pub fn update_drag_velocity(prev_v: f64, prev_x: f64, x: f64, dt_ms: f64) -> f64 {
+    if dt_ms > 0.0 {
+        let inst = (x - prev_x) / dt_ms;
+        0.7 * inst + 0.3 * prev_v
+    } else {
+        prev_v
+    }
+}
+
 pub fn project_distance(velocity_px_per_ms: f64) -> f64 {
     let d = 0.99;
     velocity_px_per_ms * d / (1.0 - d)
@@ -1736,6 +1745,11 @@ mod tests {
         assert_eq!(next_view(IslandView::Terminal, -1, &views), None);
         assert_eq!(swipe_direction(-180.0, 2.0, 300.0, 0.0, 0, 4), 1);
         assert_eq!(swipe_direction(-20.0, 2.0, 300.0, -0.5, 0, 4), 1);
+        assert_eq!(swipe_direction(-180.0, 0.0, 300.0, 0.0, 0, 4), 1);
         assert!(swipe_offset(100.0, 0, 4, 300.0) < 100.0);
+        let v1 = update_drag_velocity(0.0, 100.0, 110.0, 10.0);
+        assert!((v1 - 0.7).abs() < 1e-9);
+        let v2 = update_drag_velocity(v1, 110.0, 110.0, 0.0);
+        assert_eq!(v2, v1);
     }
 }

@@ -17,7 +17,7 @@ use crate::host::{AppHost, QmlCommandHost};
 use crate::schemes::{glyph_paths_json, resolve_theme, schemes_catalog_json};
 use crate::shell::{
     companion_notch_slot, next_view, parse_view, swipe_axis, swipe_direction, swipe_offset,
-    view_icon, view_label, view_wire_name, visible_views, ShellAnimator,
+    update_drag_velocity, view_icon, view_label, view_wire_name, visible_views, ShellAnimator,
 };
 use crate::tray::{current_autostart_enabled, handle_tray_click, tooltip_text};
 #[cfg(debug_assertions)]
@@ -62,6 +62,7 @@ struct DragState {
     start_y: f64,
     last_x: f64,
     last_t_ms: f64,
+    last_instant: Option<Instant>,
     velocity_px_per_ms: f64,
     axis: &'static str,
     wheel_accum: f64,
@@ -490,6 +491,7 @@ pub mod qobject {
         #[qproperty(bool, game_mode)]
         #[qproperty(QString, hover_cause)]
         #[qproperty(bool, palette_open)]
+        #[qproperty(bool, swipe_navigation)]
         #[qproperty(f64, stage_offset_x)]
         type Shell = super::ShellRust;
 
@@ -730,6 +732,7 @@ pub struct ShellRust {
     game_mode: bool,
     hover_cause: QString,
     palette_open: bool,
+    swipe_navigation: bool,
     stage_offset_x: f64,
 }
 
@@ -772,6 +775,7 @@ impl Default for ShellRust {
             game_mode: false,
             hover_cause: QString::from(""),
             palette_open: false,
+            swipe_navigation: true,
             stage_offset_x: 0.0,
         }
     }
@@ -1018,6 +1022,20 @@ fn sync_shell_properties(
     shell.as_mut().set_game_mode(anim.state.game_mode);
     shell.as_mut().set_hover_cause(QString::from(cause_str));
     shell.as_mut().set_palette_open(anim.palette_open);
+    shell
+        .as_mut()
+        .set_swipe_navigation(anim.settings.swipe_navigation);
+    if anim.state.mode != IslandMode::Large || !anim.settings.swipe_navigation {
+        if let Ok(mut slot) = DRAG_STATE.lock() {
+            if let Some(ds) = slot.as_mut() {
+                ds.active = false;
+                ds.axis = "pending";
+            }
+        }
+        if *shell.stage_offset_x() != 0.0 {
+            shell.as_mut().set_stage_offset_x(0.0);
+        }
+    }
 }
 
 fn dispatch_actor_intent(intent: UiIntent) {
@@ -1574,24 +1592,48 @@ impl qobject::Shell {
         }
     }
 
-    pub fn begin_drag(self: Pin<&mut Self>, x: f64, y: f64, now_ms: f64) {
+    pub fn begin_drag(mut self: Pin<&mut Self>, x: f64, y: f64, now_ms: f64) {
+        let can_drag = SHELL_ANIMATOR
+            .lock()
+            .ok()
+            .and_then(|s| {
+                s.as_ref()
+                    .map(|a| a.state.mode == IslandMode::Large && a.settings.swipe_navigation)
+            })
+            .unwrap_or(false);
+        if !can_drag {
+            if let Ok(mut slot) = DRAG_STATE.lock() {
+                if let Some(ds) = slot.as_mut() {
+                    ds.active = false;
+                }
+            }
+            if *self.stage_offset_x() != 0.0 {
+                self.as_mut().set_stage_offset_x(0.0);
+            }
+            return;
+        }
         if let Ok(mut slot) = DRAG_STATE.lock() {
+            let (wheel_accum, wheel_until_ms) = slot
+                .as_ref()
+                .map(|d| (d.wheel_accum, d.wheel_until_ms))
+                .unwrap_or((0.0, 0.0));
             *slot = Some(DragState {
                 active: true,
                 start_x: x,
                 start_y: y,
                 last_x: x,
                 last_t_ms: now_ms,
+                last_instant: Some(Instant::now()),
                 velocity_px_per_ms: 0.0,
                 axis: "pending",
-                wheel_accum: 0.0,
-                wheel_until_ms: 0.0,
+                wheel_accum,
+                wheel_until_ms,
             });
         }
     }
 
     pub fn update_drag(mut self: Pin<&mut Self>, x: f64, y: f64, now_ms: f64) {
-        let mut offset = 0.0;
+        let mut offset = None;
         if let Ok(mut slot) = DRAG_STATE.lock() {
             let Some(ds) = slot.as_mut().filter(|d| d.active) else {
                 return;
@@ -1600,14 +1642,21 @@ impl qobject::Shell {
             let dy = y - ds.start_y;
             if ds.axis == "pending" {
                 ds.axis = swipe_axis(dx, dy);
+                if ds.axis == "y" {
+                    ds.active = false;
+                    offset = Some(0.0);
+                }
             }
-            let dt = (now_ms - ds.last_t_ms).max(1.0);
-            if dt < 120.0 {
-                ds.velocity_px_per_ms = (x - ds.last_x) / dt;
-            }
-            ds.last_x = x;
-            ds.last_t_ms = now_ms;
             if ds.axis == "x" {
+                ds.velocity_px_per_ms = update_drag_velocity(
+                    ds.velocity_px_per_ms,
+                    ds.last_x,
+                    x,
+                    now_ms - ds.last_t_ms,
+                );
+                ds.last_x = x;
+                ds.last_t_ms = now_ms;
+                ds.last_instant = Some(Instant::now());
                 let (page, count, width) = SHELL_ANIMATOR
                     .lock()
                     .ok()
@@ -1615,47 +1664,69 @@ impl qobject::Shell {
                         s.as_ref().map(|a| {
                             let ids = visible_views(&a.settings);
                             let idx = ids.iter().position(|v| *v == a.state.view).unwrap_or(0);
-                            (idx, ids.len(), a.panel_w_cached())
+                            (idx, ids.len(), (a.panel_w_cached() - 22.0).max(1.0))
                         })
                     })
-                    .unwrap_or((0, 1, 560.0));
-                offset = swipe_offset(dx, page, count, width);
+                    .unwrap_or((0, 1, 538.0));
+                offset = Some(swipe_offset(dx, page, count, width));
             }
         }
-        self.as_mut().set_stage_offset_x(offset);
+        if let Some(next_offset) = offset {
+            if (*self.stage_offset_x() - next_offset).abs() > f64::EPSILON {
+                self.as_mut().set_stage_offset_x(next_offset);
+            }
+        }
     }
 
-    pub fn end_drag(mut self: Pin<&mut Self>, x: f64, y: f64, cancelled: bool) {
+    pub fn end_drag(mut self: Pin<&mut Self>, x: f64, _y: f64, cancelled: bool) {
         let mut dir = 0;
         if let Ok(mut slot) = DRAG_STATE.lock() {
-            if let Some(ds) = slot.take() {
-                if ds.active && !cancelled && ds.axis == "x" {
-                    let dx = x - ds.start_x;
-                    let dy = y - ds.start_y;
+            if let Some(ds) = slot.as_mut() {
+                let was_active = ds.active;
+                let axis = ds.axis;
+                let start_x = ds.start_x;
+                let mut velocity = ds.velocity_px_per_ms;
+                let paused = ds
+                    .last_instant
+                    .is_some_and(|t| t.elapsed() > Duration::from_millis(80));
+                ds.active = false;
+                ds.axis = "pending";
+                if paused {
+                    velocity = 0.0;
+                }
+                if was_active && !cancelled && axis == "x" {
+                    let dx = x - start_x;
                     if let Ok(s) = SHELL_ANIMATOR.lock() {
                         if let Some(anim) = s.as_ref() {
                             let ids = visible_views(&anim.settings);
                             let idx = ids.iter().position(|v| *v == anim.state.view).unwrap_or(0);
-                            dir = swipe_direction(
-                                dx,
-                                dy,
-                                anim.panel_w_cached(),
-                                ds.velocity_px_per_ms,
-                                idx,
-                                ids.len(),
-                            );
+                            let stage_w = (anim.panel_w_cached() - 22.0).max(1.0);
+                            dir = swipe_direction(dx, 0.0, stage_w, velocity, idx, ids.len());
                         }
                     }
                 }
             }
         }
-        self.as_mut().set_stage_offset_x(0.0);
+        if *self.stage_offset_x() != 0.0 {
+            self.as_mut().set_stage_offset_x(0.0);
+        }
         if dir != 0 {
             self.next_view(dir);
         }
     }
 
     pub fn handle_wheel_delta(self: Pin<&mut Self>, dx: f64, dy: f64, now_ms: f64) {
+        let can_wheel = SHELL_ANIMATOR
+            .lock()
+            .ok()
+            .and_then(|s| {
+                s.as_ref()
+                    .map(|a| a.state.mode == IslandMode::Large && a.settings.swipe_navigation)
+            })
+            .unwrap_or(false);
+        if !can_wheel {
+            return;
+        }
         let mut trigger_dir = 0;
         if let Ok(mut slot) = DRAG_STATE.lock() {
             let ds = slot.get_or_insert_with(DragState::default);

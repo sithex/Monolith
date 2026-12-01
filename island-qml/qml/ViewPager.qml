@@ -1,5 +1,6 @@
 pragma ComponentBehavior: Bound
 import QtQuick
+import QtQuick.Controls.Basic as Controls
 import QtQuick.Layouts
 import com.monolith.island 1.0
 import "./views"
@@ -36,7 +37,7 @@ Item {
             : Shell.view === "quickInfo" ? quickInfoSlot.pageMeasure : 0;
         return page > 0 ? page + paneBlockPadding : viewHost.fitHeight;
     }
-    readonly property real fitHeight: pageHeight > 0 ? Math.ceil(outerChrome + stage.y + pageHeight) : 0
+    readonly property real fitHeight: pageHeight > 0 ? Math.ceil(outerChrome + stageWrap.y + pageHeight) : 0
     readonly property real fitWidth: viewHost.fitWidth > 0 ? Math.ceil(viewHost.fitWidth + outerInlineChrome) : 0
     function reportFit() {
         if (Shell.mode === "large")
@@ -234,17 +235,117 @@ Item {
 
         // Swipe / pager stage
         Item {
-            id: stage
+            id: stageWrap
             Layout.fillWidth: true
             Layout.fillHeight: true
             clip: true
 
-            transform: Translate {
-                x: Shell.stage_offset_x
+            QtObject {
+                id: swipeState
+                property bool canTakeOver: true
+                property bool dragging: false
+
+                function containsInteractiveAt(node: Item, sceneX: real, sceneY: real): bool {
+                    if (!node || !node.visible || !node.enabled || node.opacity <= 0)
+                        return false;
+                    const pt = node.mapFromItem(null, sceneX, sceneY);
+                    const inside = pt.x >= 0 && pt.y >= 0 && pt.x < node.width && pt.y < node.height;
+                    if (node.clip && !inside)
+                        return false;
+                    if (inside) {
+                        const ma = node as MouseArea;
+                        const ti = node as TextInput;
+                        const te = node as TextEdit;
+                        const ab = node as Controls.AbstractButton;
+                        const sb = node as Controls.ScrollBar;
+                        const fl = node as Flickable;
+                        const hfl = fl && fl.interactive && fl.contentWidth > fl.width + 1
+                            && fl.flickableDirection !== Flickable.VerticalFlick;
+                        if (node.objectName === "terminalView"
+                            || (ma && (ma.acceptedButtons & Qt.LeftButton))
+                            || ti || te || ab || sb || hfl) {
+                            return true;
+                        }
+                    }
+                    const kids = node.children;
+                    for (let i = kids.length - 1; i >= 0; --i) {
+                        if (containsInteractiveAt(kids[i], sceneX, sceneY))
+                            return true;
+                    }
+                    return false;
+                }
+
+                function canSwipeAt(sceneX: real, sceneY: real): bool {
+                    if (!Shell.swipe_navigation || Shell.mode !== "large")
+                        return false;
+                    return !containsInteractiveAt(stage, sceneX, sceneY);
+                }
+
+                function cancel() {
+                    if (dragging) {
+                        dragging = false;
+                        Shell.end_drag(0, 0, true);
+                    }
+                    canTakeOver = true;
+                }
+            }
+
+            Connections {
+                target: Shell
+                function onModeChanged() {
+                    if (Shell.mode !== "large")
+                        swipeState.cancel();
+                }
+            }
+            Connections {
+                target: Shell
+                enabled: Backend.test_mode === "p15f-probe"
+                function onStage_offset_xChanged() {
+                    console.log("P15F_OFFSET " + Number(Shell.stage_offset_x).toFixed(2));
+                }
+                function onViewChanged() {
+                    console.log("P15F_VIEW " + Shell.view);
+                }
+            }
+
+            DragHandler {
+                id: swipeDrag
+                target: null
+                acceptedButtons: Qt.LeftButton
+                xAxis.enabled: true
+                yAxis.enabled: false
+                dragThreshold: 10
+                enabled: Shell.swipe_navigation && Shell.mode === "large"
+                grabPermissions: swipeState.canTakeOver
+                    ? (PointerHandler.CanTakeOverFromItems | PointerHandler.ApprovesTakeOverByHandlersOfSameType)
+                    : PointerHandler.TakeOverForbidden
+                onGrabChanged: function(transition, point) {
+                    if (transition === PointerDevice.GrabPassive)
+                        swipeState.canTakeOver = swipeState.canSwipeAt(point.scenePosition.x, point.scenePosition.y);
+                }
+                onActiveChanged: {
+                    if (active) {
+                        if (!swipeState.canTakeOver)
+                            return;
+                        swipeState.dragging = true;
+                        Shell.begin_drag(centroid.scenePressPosition.x, centroid.scenePressPosition.y, Date.now());
+                        Shell.update_drag(centroid.scenePosition.x, centroid.scenePosition.y, Date.now());
+                    } else if (swipeState.dragging) {
+                        swipeState.dragging = false;
+                        Shell.end_drag(centroid.scenePosition.x, centroid.scenePosition.y, false);
+                        swipeState.canTakeOver = true;
+                    }
+                }
+                onCentroidChanged: {
+                    if (active && swipeState.dragging)
+                        Shell.update_drag(centroid.scenePosition.x, centroid.scenePosition.y, Date.now());
+                }
+                onCanceled: swipeState.cancel()
             }
 
             WheelHandler {
                 acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
+                enabled: Shell.swipe_navigation && Shell.mode === "large"
                 onWheel: function(event) {
                     Shell.handle_wheel_delta(event.pixelDelta.x !== 0 ? event.pixelDelta.x : event.angleDelta.x,
                                              event.pixelDelta.y !== 0 ? event.pixelDelta.y : event.angleDelta.y,
@@ -252,26 +353,13 @@ Item {
                 }
             }
 
-            MouseArea {
+            Item {
+                id: stage
                 anchors.fill: parent
-                acceptedButtons: Qt.LeftButton
-                propagateComposedEvents: true
-                onPressed: function(mouse) {
-                    Shell.begin_drag(mouse.x, mouse.y, Date.now());
-                    mouse.accepted = false;
+
+                transform: Translate {
+                    x: Shell.stage_offset_x
                 }
-                onPositionChanged: function(mouse) {
-                    if (pressed) {
-                        Shell.update_drag(mouse.x, mouse.y, Date.now());
-                    }
-                }
-                onReleased: function(mouse) {
-                    Shell.end_drag(mouse.x, mouse.y, false);
-                }
-                onCanceled: function() {
-                    Shell.end_drag(0, 0, true);
-                }
-            }
 
             // The TerminalView itself is retained by IslandSurface (terminalKeeper) and adopted here.
             Item {
@@ -507,6 +595,7 @@ Item {
                         }
                     }
                 }
+            }
             }
         }
     }

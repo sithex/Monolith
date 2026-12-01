@@ -60,6 +60,11 @@ fn shapes() -> Vec<(&'static str, Value)> {
         ("clipboard_list", json!({ "query": null, "limit": 100 })),
         ("clipboard_list", json!({ "query": "abc", "limit": 100 })),
         ("clipboard_copy", json!({ "id": "x" })),
+        // Command palette: upcoming 30 days (CalendarView sends the same query shape).
+        (
+            "calendar_get",
+            json!({ "query": { "startS": 1775000000, "endS": 1777592000, "localOffsetS": -18000 } }),
+        ),
         ("clipboard_pin", json!({ "id": "x", "pinned": true })),
         ("clipboard_delete", json!({ "id": "x" })),
         ("clipboard_set_paused", json!({ "paused": true })),

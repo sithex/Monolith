@@ -613,9 +613,17 @@ Item {
                             border.color: root.effectiveHex === root.normalizeHex(modelData) ? "#ffffff" : Theme.border
 
                             MouseArea {
+                                id: swatchMouse
                                 anchors.fill: parent
+                                hoverEnabled: true
                                 cursorShape: Qt.PointingHandCursor
                                 onClicked: pickerPopup.commitHex(recentSwatch.modelData)
+                            }
+
+                            InstantTooltip {
+                                target: recentSwatch
+                                text: recentSwatch.modelData
+                                shown: swatchMouse.containsMouse && !swatchMouse.pressed
                             }
                         }
                     }

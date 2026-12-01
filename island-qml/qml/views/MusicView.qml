@@ -687,6 +687,11 @@ Item {
                                     cursorShape: Qt.PointingHandCursor
                                     onClicked: gear.trigger()
                                 }
+                                InstantTooltip {
+                                    target: gear
+                                    text: gear.modelData.label
+                                    shown: (gearMouse.containsMouse || gear.activeFocus) && !gearMouse.pressed
+                                }
                             }
                         }
                     }
@@ -971,6 +976,11 @@ Item {
                     hoverEnabled: true
                     cursorShape: Qt.PointingHandCursor
                     onClicked: root.showLyrics = !root.showLyrics
+                }
+                InstantTooltip {
+                    target: lyrBtn
+                    text: "Lyrics"
+                    shown: (lyrMouse.containsMouse || lyrBtn.activeFocus) && !lyrMouse.pressed
                 }
             }
         }

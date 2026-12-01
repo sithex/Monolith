@@ -176,6 +176,7 @@ Item {
                 }
                 // .approval-dismiss: quiet 24x24 button, --fs-title (15px) glyph at line-height 1, 6px radius.
                 Rectangle {
+                    id: dismissBtn
                     Layout.preferredWidth: 24
                     Layout.preferredHeight: 24
                     radius: 6
@@ -195,6 +196,11 @@ Item {
                         hoverEnabled: true
                         cursorShape: Qt.PointingHandCursor
                         onClicked: root.dismiss()
+                    }
+                    InstantTooltip {
+                        target: dismissBtn
+                        text: "Dismiss (Esc)"
+                        shown: dmouse.containsMouse && !dmouse.pressed
                     }
                 }
             }

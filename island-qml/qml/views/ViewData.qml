@@ -56,6 +56,7 @@ Item {
     property var notifications: []
     property var notificationService: null
     signal openNotificationSettings
+    signal openSetting(string rowId)
 
     function acceptNotificationService(status) {
         if (!status || status.service !== "notifications" || typeof status.rev !== "number")

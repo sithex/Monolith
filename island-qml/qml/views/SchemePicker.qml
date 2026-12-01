@@ -194,6 +194,18 @@ ColumnLayout {
             cursorShape: Qt.PointingHandCursor
             onClicked: root.syncAfterPick(tile.schemeObj.id)
         }
+
+        InstantTooltip {
+            target: tile
+            text: {
+                const name = root.schemeLabel(tile.schemeObj);
+                const note = tile.schemeObj.id === "custom"
+                    ? ("accent " + root.customPal.accent)
+                    : String(tile.schemeObj.note || "");
+                return note ? (name + " · " + note) : name;
+            }
+            shown: tileArea.containsMouse && !tileArea.pressed
+        }
     }
 
     GridLayout {

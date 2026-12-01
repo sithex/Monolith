@@ -10,7 +10,8 @@ ColumnLayout {
 
     signal savePlace(var place)
 
-    spacing: 8
+    // surface.css:226–235 — 4px block-start pad, 6px gap, 30px search.
+    spacing: 6
     Layout.fillWidth: true
 
     property string query: ""
@@ -42,7 +43,8 @@ ColumnLayout {
 
     RowLayout {
         Layout.fillWidth: true
-        spacing: 8
+        Layout.topMargin: 4
+        spacing: 6
 
         ColumnLayout {
             Layout.fillWidth: true
@@ -70,7 +72,8 @@ ColumnLayout {
         SettingsButton {
             text: "Clear location"
             variant: "quiet"
-            controlEnabled: root.value
+            implicitHeight: 25.6
+            controlEnabled: Boolean(root.value)
             onClicked: {
                 root.places = [];
                 root.errorText = "";
@@ -85,8 +88,8 @@ ColumnLayout {
 
         Rectangle {
             Layout.fillWidth: true
-            Layout.preferredHeight: 28
-            radius: 8
+            Layout.preferredHeight: 30
+            radius: 10
             color: Qt.rgba(Qt.color(Theme.background).r, Qt.color(Theme.background).g, Qt.color(Theme.background).b, 0.55)
             border.width: 1
             border.color: searchBox.activeFocus ? Theme.accent : Theme.v_stroke_hi
@@ -117,6 +120,7 @@ ColumnLayout {
         SettingsButton {
             text: root.busy ? "Searching…" : "Find"
             variant: "secondary"
+            implicitHeight: 30
             controlEnabled: !(root.busy || root.query.trim() === "")
             onClicked: root.runSearch()
         }

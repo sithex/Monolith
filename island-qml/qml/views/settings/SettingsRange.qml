@@ -220,6 +220,8 @@ Item {
         color: Theme.text_secondary
         font.family: Theme.font_family
         font.pixelSize: 13
+        lineHeightMode: Text.FixedHeight
+        lineHeight: 19.5
         font.features: ({ "tnum": 1 })
     }
 }

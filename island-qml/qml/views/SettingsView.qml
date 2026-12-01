@@ -395,7 +395,7 @@ Item {
     onActiveChanged: if (active && ipc.bootstrapAllowed) refreshAll()
 
     // Helper component to render a single Settings row
-    component SettingsRowItem: ColumnLayout {
+    component SettingsRowItem: Item {
         id: rowItem
         required property var rowSpec
         property bool rowDisabled: false
@@ -409,41 +409,47 @@ Item {
         readonly property bool isStepper: root.stepperKeys.indexOf(primaryKey) >= 0
 
         Layout.fillWidth: true
-        spacing: 0
         opacity: rowDisabled ? 0.45 : 1.0
         enabled: !rowDisabled
+        // surface.css:254–255: the divider is included in the 44px minimum.
+        // Preserve fractional line boxes instead of summing rounded layout hints.
+        implicitHeight: Math.max(44, naturalHeight + (showDivider ? 1 : 0))
+        readonly property real naturalHeight: bodyEditorLoader.visible || !mainLine.visible
+            ? innerCol.implicitHeight : Math.max(rowLabel.implicitHeight, inlineControlLoader.item?.implicitHeight ?? 0)
 
         Rectangle {
-            visible: rowItem.showDivider
-            Layout.fillWidth: true
-            Layout.preferredHeight: 1
-            color: Theme.v_stroke
-        }
-
-        Rectangle {
-            Layout.fillWidth: true
-            implicitHeight: Math.max(44, innerCol.implicitHeight + (rowItem.isHighlighted ? 8 : 10))
+            anchors.fill: parent
             radius: 8
             color: rowItem.isHighlighted ? Theme.v_fill_hi : "transparent"
             border.width: rowItem.isHighlighted ? 1 : 0
             border.color: rowItem.isHighlighted ? Theme.accent : "transparent"
+
+            Rectangle {
+                visible: rowItem.showDivider
+                width: parent.width
+                height: 1
+                color: Theme.v_stroke
+            }
 
             ColumnLayout {
                 id: innerCol
                 anchors.left: parent.left
                 anchors.right: parent.right
                 anchors.verticalCenter: parent.verticalCenter
+                anchors.verticalCenterOffset: rowItem.showDivider ? 0.5 : 0
                 anchors.leftMargin: rowItem.isHighlighted ? 4 : 0
                 anchors.rightMargin: rowItem.isHighlighted ? 4 : 0
                 spacing: 6
 
                 // Main row line
                 RowLayout {
+                    id: mainLine
                     visible: rowItem.rId !== "scheme" && rowItem.rId !== "terminalCommand"
                     Layout.fillWidth: true
                     spacing: 12
 
-                    ColumnLayout {
+                    Column {
+                        id: rowLabel
                         Layout.fillWidth: true
                         spacing: 0 // surface.css:256–257
 
@@ -453,9 +459,13 @@ Item {
                             font.family: Theme.font_family
                             font.pixelSize: 13
                             font.weight: Font.Normal
+                            // Keep WebKit-like small-font rasterization at fractional
+                            // row offsets without rounding the layout or changing ink.
+                            renderType: Text.NativeRendering
+                            font.hintingPreference: Font.PreferFullHinting
                             lineHeightMode: Text.FixedHeight
                             lineHeight: 19.5
-                            Layout.fillWidth: true
+                            width: rowLabel.width
                             wrapMode: Text.WordWrap
                         }
 
@@ -469,7 +479,7 @@ Item {
                             font.pixelSize: 11
                             lineHeightMode: Text.FixedHeight
                             lineHeight: 14.3
-                            Layout.fillWidth: true
+                            width: rowLabel.width
                             wrapMode: Text.WordWrap
                         }
                     }
@@ -479,14 +489,19 @@ Item {
                         id: inlineControlLoader
                         active: rowItem.rId !== "scheme" && rowItem.rId !== "terminalCommand" && sourceComponent !== null
                         visible: status === Loader.Ready
+                        Layout.minimumWidth: 0
+                        Layout.maximumWidth: Math.max(0, innerCol.width - mainLine.spacing)
                         Layout.preferredWidth: {
                             if (rowItem.rangeTuple && !rowItem.isStepper) {
-                                let trackMax = innerCol.width > 0 ? Math.min(200, Math.round(innerCol.width * 0.44)) : 180;
-                                return Math.max(100, trackMax) + 12 + 63;
+                                const trackWidth = Math.min(220, Math.max(50, innerCol.width * 0.46));
+                                return trackWidth + 12 + 63;
                             }
                             if (rowItem.rId === "displayId") return 220;
                             if (rowItem.rId === "openShortcut" || rowItem.rId === "paletteShortcut") return 220;
                             if (rowItem.rId === "terminalFontFamily") return 220;
+                            if (rowItem.rId === "notificationSoundId") return 256; // settings-controls.css:63
+                            if (rowItem.rId === "clipboardDenyPatterns") return 280;
+                            if (rowItem.rId === "weatherLocation") return 320;
                             return -1;
                         }
                         sourceComponent: {
@@ -503,6 +518,8 @@ Item {
                             if (rowItem.rId === "deniedApps") return deniedAppsBtnComp;
                             if (rowItem.rId === "appRules") return appRulesBtnComp;
                             if (rowItem.rId === "mutedApps" && root.mutedRulesList().length === 0) return mutedEmptyComp;
+                            if (rowItem.rId === "clipboardDenyPatterns") return clipPatternsBodyComp;
+                            if (rowItem.rId === "weatherLocation") return weatherLocationBodyComp;
                             return null;
                         }
                     }
@@ -584,6 +601,7 @@ Item {
                         id: segmentedEditorComp
                         // 4. Segmented controls
                         SettingsSegmented {
+                            cssButtonMetrics: true
                             value: String((rowItem.primaryKey && root.settings[rowItem.primaryKey]) || "")
                             options: {
                                 if (rowItem.rId === "hourFormat") return [{ value: "h12", label: "12 hour" }, { value: "h24", label: "24 hour" }];
@@ -663,6 +681,8 @@ Item {
                         // 9. Action links
                         SettingsButton {
                             text: "Clear overrides"
+                            horizontalPadding: 10.5
+                            inlineLink: true
                             variant: "quiet"
                             onClicked: root.patchSetting({ accent: "", background: "", borderColor: "", panelClockColor: "" })
                         }
@@ -672,6 +692,8 @@ Item {
                         id: arrangeAppsComp
                         SettingsButton {
                             text: "Open Apps"
+                            horizontalPadding: 11
+                            inlineLink: true
                             variant: "quiet"
                             onClicked: Shell.select_view("launcher")
                         }
@@ -681,6 +703,7 @@ Item {
                         id: deniedAppsBtnComp
                         SettingsButton {
                             text: root.deniedOpen ? "Close" : "Edit"
+                            inlineLink: true
                             variant: "quiet"
                             onClicked: {
                                 if (!root.deniedOpen) {
@@ -697,6 +720,7 @@ Item {
                         id: appRulesBtnComp
                         SettingsButton {
                             text: root.rulesOpen ? "Close" : "Edit"
+                            inlineLink: true
                             variant: "quiet"
                             onClicked: root.rulesOpen = !root.rulesOpen
                         }
@@ -710,6 +734,8 @@ Item {
                             color: Theme.text_hint
                             font.family: Theme.font_family
                             font.pixelSize: 11
+                            lineHeightMode: Text.FixedHeight
+                            lineHeight: 16.5
                         }
                     }
                 }
@@ -726,8 +752,6 @@ Item {
                         if (rowItem.rId === "deniedApps" && root.deniedOpen) return deniedAppsBodyComp;
                         if (rowItem.rId === "mutedApps" && root.mutedRulesList().length > 0) return mutedAppsBodyComp;
                         if (rowItem.rId === "appRules" && root.rulesOpen) return appRulesBodyComp;
-                        if (rowItem.rId === "clipboardDenyPatterns") return clipPatternsBodyComp;
-                        if (rowItem.rId === "weatherLocation") return weatherLocationBodyComp;
                         return null;
                     }
                 }
@@ -748,9 +772,10 @@ Item {
 
                 Component {
                     id: terminalCommandBodyComp
-                    // 11. Terminal command settings
-                    ColumnLayout {
-                        spacing: 6
+                    // TerminalCommandSettings.tsx:28–50, polish.css:100–107.
+                    Column {
+                        id: commandForm
+                        spacing: 10
 
                         Text {
                             text: "Hermes launch command"
@@ -758,12 +783,13 @@ Item {
                             font.family: Theme.font_family
                             font.pixelSize: 13
                             font.weight: Font.Normal
+                            height: 19.5
                         }
 
                         Rectangle {
-                            Layout.fillWidth: true
-                            Layout.preferredHeight: 28
-                            radius: 8
+                            width: commandForm.width
+                            height: 40.1875
+                            radius: 10
                             color: root.inputFill
                             border.width: 1
                             border.color: termCmdInput.activeFocus ? Theme.accent : Theme.v_stroke_hi
@@ -771,9 +797,10 @@ Item {
                             TextInput {
                                 id: termCmdInput
                                 anchors.fill: parent
-                                anchors.leftMargin: 8
-                                anchors.rightMargin: 8
+                                anchors.leftMargin: 12
+                                anchors.rightMargin: 12
                                 verticalAlignment: TextInput.AlignVCenter
+                                maximumLength: 4096
                                 text: root.termCmdDraft
                                 color: Theme.text
                                 font.family: Theme.mono_family
@@ -795,13 +822,15 @@ Item {
                         }
 
                         Flow {
-                            Layout.fillWidth: true
-                            spacing: 6
+                            width: commandForm.width
+                            spacing: 8
                             Repeater {
                                 model: ["hermes", "hermes --tui", "hermes --cli", "hermes-local"]
                                 SettingsButton {
                                     required property string modelData
                                     text: modelData
+                                    fontFamily: Theme.mono_family // polish.css:107
+                                    height: 25.6 // controls.css:6–8 (13px × 1.2 + 2 × 5px)
                                     variant: "secondary"
                                     onClicked: {
                                         root.termCmdDraft = modelData;
@@ -812,20 +841,31 @@ Item {
                             }
                         }
 
-                        Text {
-                            text: "Leave blank for the built-in launcher. Applies to the next terminal session."
-                            color: Theme.text_secondary
-                            font.family: Theme.font_family
-                            font.pixelSize: 11
-                            wrapMode: Text.WordWrap
-                            Layout.fillWidth: true
+                        Repeater {
+                            model: [
+                                "Leave blank for the built-in launcher. Plain hermes follows your Hermes interface setting; --tui and --cli override it. Flags are lowercase.",
+                                "Runs an executable and quoted arguments, not a shell. Shell aliases, pipes and variable expansion are not supported. Use a full executable path if it is not found.",
+                                "Saving does not end the current chat. The command is used after Hermes exits and you restart the terminal, or after the island restarts. A custom wrapper may omit your usual voice or startup customizations."
+                            ]
+                            Text {
+                                required property string modelData
+                                text: modelData
+                                width: commandForm.width
+                                color: Theme.text_secondary
+                                font.family: Theme.font_family
+                                font.pixelSize: 11
+                                lineHeightMode: Text.FixedHeight
+                                lineHeight: 16.5
+                                wrapMode: Text.Wrap
+                            }
                         }
 
-                        RowLayout {
-                            Layout.fillWidth: true
+                        Flow {
+                            width: commandForm.width
                             spacing: 8
                             SettingsButton {
                                 text: "Save command"
+                                height: 25.6 // controls.css:6–8
                                 variant: "primary"
                                 controlEnabled: !(root.termCmdDraft === (root.settings.terminalCommand || ""))
                                 onClicked: {
@@ -839,6 +879,7 @@ Item {
                             }
                             SettingsButton {
                                 text: "Reset to built-in"
+                                height: 25.6
                                 variant: "quiet"
                                 controlEnabled: !((root.settings.terminalCommand || "") === "" && root.termCmdDraft === "")
                                 onClicked: {
@@ -971,15 +1012,15 @@ Item {
 
                 Component {
                     id: clipPatternsBodyComp
-                    // 15. Clipboard deny patterns
+                    // WidgetControls.tsx:14–20; surface.css:226–229.
                     ColumnLayout {
                         spacing: 6
 
                         Rectangle {
                             Layout.fillWidth: true
-                            Layout.preferredHeight: 68
-                            radius: 8
-                            color: root.inputFill
+                            Layout.preferredHeight: 57 // three textarea rows plus the snapped border
+                            radius: 10
+                            color: Theme.v_fill
                             border.width: 1
                             border.color: clipEdit.activeFocus ? Theme.accent : Theme.v_stroke_hi
 
@@ -1019,7 +1060,9 @@ Item {
                             Item { visible: root.clipPatternsError === ""; Layout.fillWidth: true }
                             SettingsButton {
                                 text: "Save patterns"
-                                variant: "secondary"
+                                variant: "quiet"
+                                implicitHeight: 25.6 // controls.css:5–10
+                                controlEnabled: root.clipPatternsDraft !== (root.settings.clipboardDenyPatterns || []).join("\n")
                                 onClicked: {
                                     let list = root.clipPatternsDraft === "" ? [] : root.clipPatternsDraft.split("\n");
                                     root.patchSetting({ clipboardDenyPatterns: list }, function(ok, msg) {
@@ -1055,7 +1098,7 @@ Item {
         // Search input bar
         Rectangle {
             Layout.fillWidth: true
-            Layout.preferredHeight: 35
+            Layout.preferredHeight: 36 // polish.css:142: 13px × 1.4 + 16px padding + snapped border
             radius: 10
             color: Theme.v_fill
             border.width: searchInput.activeFocus ? 1.5 : 0.5
@@ -1386,7 +1429,7 @@ Item {
                     }
 
                     // ── ACTIVE SECTION VIEW ──────────────────────────────
-                    ColumnLayout {
+                    Column {
                         id: activeCardsHost
                         visible: !contentCol.searching
                         Layout.fillWidth: true
@@ -1394,7 +1437,8 @@ Item {
 
                         // Section header + two-tap SectionReset
                         RowLayout {
-                            Layout.fillWidth: true
+                            width: activeCardsHost.width
+                            height: 19.5
                             spacing: 12
 
                             Text {
@@ -1454,7 +1498,7 @@ Item {
                             Loader {
                                 id: cardHolder
                                 required property var modelData
-                                Layout.fillWidth: true
+                                width: activeCardsHost.width
                                 sourceComponent: {
                                     if (cardHolder.modelData.id === "notch" || cardHolder.modelData.id === "companion") return notchCardComp;
                                     if (cardHolder.modelData.id === "layoutEditor") return layoutCardComp;
@@ -1488,51 +1532,61 @@ Item {
                                     id: stdCardComp
                                     Rectangle {
                                         id: stdCard
-                                        implicitHeight: stdCol.implicitHeight + 8
+                                        implicitHeight: stdCol.implicitHeight + 10 // 4px padding + 1px snapped border per side (surface.css:252)
                                         radius: 16
                                         color: root.cardFill
                                         border.width: 0.5
                                         border.color: Theme.v_stroke
 
-                                        ColumnLayout {
+                                        Column {
                                             id: stdCol
                                             anchors.left: parent.left
                                             anchors.right: parent.right
                                             anchors.top: parent.top
-                                            anchors.topMargin: 4
-                                            anchors.bottomMargin: 4
-                                            anchors.leftMargin: 14
-                                            anchors.rightMargin: 14
+                                            anchors.topMargin: 5
+                                            anchors.leftMargin: 15
+                                            anchors.rightMargin: 15
                                             spacing: 0
 
-                                            Text {
+                                            Item {
                                                 visible: !modelHelper.titleRepeats(cardHolder.modelData)
-                                                text: cardHolder.modelData.title
-                                                color: Theme.text_secondary
-                                                font.family: Theme.font_family
-                                                font.pixelSize: 11
-                                                font.weight: Font.DemiBold
-                                                font.capitalization: Font.AllUppercase
-                                                font.letterSpacing: 0.4
-                                                Layout.topMargin: 10
-                                                Layout.bottomMargin: 2
-                                                Layout.fillWidth: true
+                                                width: stdCol.width
+                                                height: 10 + heading.height + 2
+
+                                                Text {
+                                                    id: heading
+                                                    y: 10
+                                                    height: 16.5
+                                                    text: cardHolder.modelData.title
+                                                    color: Theme.text_secondary
+                                                    font.family: Theme.font_family
+                                                    font.pixelSize: 11
+                                                    font.weight: Font.DemiBold
+                                                    font.capitalization: Font.AllUppercase
+                                                    font.letterSpacing: 0.4
+                                                }
                                             }
 
                                             // Backup card specialized content
-                                            ColumnLayout {
+                                            Column {
+                                                id: backupColumn
                                                 visible: cardHolder.modelData.id === "backup"
-                                                Layout.fillWidth: true
-                                                spacing: 8
+                                                width: stdCol.width
+                                                spacing: 0
 
                                             RowLayout {
-                                                Layout.fillWidth: true
+                                                width: backupColumn.width
+                                                height: 44
                                                 spacing: 12
-                                                ColumnLayout {
+                                                Column {
                                                     Layout.fillWidth: true
-                                                    spacing: 2
-                                                    Text { text: "Export settings"; color: Theme.text; font.family: Theme.font_family; font.pixelSize: 13; font.weight: Font.Normal }
+                                                    spacing: 0
+                                                    Text { width: parent.width; text: "Export settings"; color: Theme.text; font.family: Theme.font_family; font.pixelSize: 13; lineHeightMode: Text.FixedHeight; lineHeight: 19.5 }
                                                     Text {
+                                                        width: parent.width
+                                                        wrapMode: Text.WordWrap
+                                                        lineHeightMode: Text.FixedHeight
+                                                        lineHeight: 14.3
                                                         text: root.backupStatus || "Copies your settings as JSON to the clipboard"
                                                         color: root.backupStatus ? Theme.primary : Theme.text_secondary
                                                         font.family: Theme.font_family
@@ -1541,6 +1595,7 @@ Item {
                                                 }
                                                 SettingsButton {
                                                     text: "Copy JSON"
+                                                    inlineLink: true
                                                     variant: "quiet"
                                                     onClicked: {
                                                         root.backupError = "";
@@ -1555,16 +1610,18 @@ Item {
                                             }
 
                                             RowLayout {
-                                                Layout.fillWidth: true
+                                                width: backupColumn.width
+                                                height: 44
                                                 spacing: 12
-                                                ColumnLayout {
+                                                Column {
                                                     Layout.fillWidth: true
-                                                    spacing: 2
-                                                    Text { text: "Import settings"; color: Theme.text; font.family: Theme.font_family; font.pixelSize: 13; font.weight: Font.Normal }
-                                                    Text { text: "Paste exported JSON; applied all at once or not at all"; color: Theme.text_secondary; font.family: Theme.font_family; font.pixelSize: 11 }
+                                                    spacing: 0
+                                                    Text { width: parent.width; text: "Import settings"; color: Theme.text; font.family: Theme.font_family; font.pixelSize: 13; lineHeightMode: Text.FixedHeight; lineHeight: 19.5 }
+                                                    Text { width: parent.width; wrapMode: Text.WordWrap; text: "Paste exported JSON; applied all at once or not at all"; color: Theme.text_secondary; font.family: Theme.font_family; font.pixelSize: 11; lineHeightMode: Text.FixedHeight; lineHeight: 14.3 }
                                                 }
                                                 SettingsButton {
                                                     text: root.importOpen ? "Close" : "Paste…"
+                                                    inlineLink: true
                                                     variant: "quiet"
                                                     onClicked: {
                                                         root.importOpen = !root.importOpen;
@@ -1575,7 +1632,7 @@ Item {
 
                                             ColumnLayout {
                                                 visible: root.importOpen
-                                                Layout.fillWidth: true
+                                                width: backupColumn.width
                                                 spacing: 6
 
                                                 Rectangle {
@@ -1666,13 +1723,14 @@ Item {
                                         Loader {
                                             active: cardHolder.modelData.id !== "backup"
                                             visible: status === Loader.Ready
-                                            Layout.fillWidth: true
+                                            width: stdCol.width
                                             sourceComponent: regularSegmentsComp
                                         }
 
                                         Component {
                                             id: regularSegmentsComp
-                                            ColumnLayout {
+                                            Column {
+                                                id: segments
                                                 spacing: 0
 
                                                 Repeater {
@@ -1682,7 +1740,7 @@ Item {
                                                         id: segHolder
                                                         required property var modelData
                                                         required property int index
-                                                        Layout.fillWidth: true
+                                                        width: segments.width
                                                         sourceComponent: modelData.isGroup ? groupSegmentComp : singleRowSegmentComp
 
                                                         Component {
@@ -1698,13 +1756,20 @@ Item {
                                                             ColumnLayout {
                                                                 spacing: 0
 
+                                                                Rectangle {
+                                                                    visible: segHolder.index > 0
+                                                                    Layout.fillWidth: true
+                                                                    Layout.preferredHeight: 1
+                                                                    color: Theme.v_stroke
+                                                                }
+
                                                                 // Group parents
                                                                 Repeater {
                                                                     model: segHolder.modelData.parents
                                                                     SettingsRowItem {
                                                                         required property var modelData
                                                                         required property int index
-                                                                        showDivider: segHolder.index > 0 || index > 0
+                                                                        showDivider: index > 0
                                                                         rowSpec: modelData
                                                                     }
                                                                 }
@@ -1730,7 +1795,7 @@ Item {
                                                                         anchors.left: parent.left
                                                                         anchors.right: parent.right
                                                                         anchors.top: parent.top
-                                                                        anchors.leftMargin: 12
+                                                                        anchors.leftMargin: 13 // 12px fieldset padding plus its 1px border
                                                                         spacing: 0
 
                                                                         Repeater {

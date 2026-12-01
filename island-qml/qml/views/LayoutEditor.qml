@@ -9,8 +9,51 @@ ColumnLayout {
 
     property Item anchorRoot: null
 
-    spacing: 12
+    // Two sibling settings-card sections, not rows inside one card.
+    spacing: 14
     Layout.fillWidth: true
+    readonly property real trackWidth: Math.min(220, sideCol.width * 0.46)
+
+    component CardHeading: Text {
+        color: Theme.text_secondary
+        font.family: Theme.font_family
+        font.pixelSize: 11
+        font.weight: Font.DemiBold
+        font.capitalization: Font.AllUppercase
+        font.letterSpacing: 0.4
+        verticalAlignment: Text.AlignVCenter
+        Layout.fillWidth: true
+        Layout.topMargin: 10
+        Layout.preferredHeight: 16.5
+    }
+
+    component RangeRow: Item {
+        id: rangeRow
+        default property alias controls: controlsLayout.data
+        property bool divided: false
+        Layout.fillWidth: true
+        Layout.preferredHeight: 44
+        Rectangle {
+            visible: rangeRow.divided
+            color: Theme.v_stroke
+            width: parent.width
+            height: 1
+        }
+        RowLayout {
+            id: controlsLayout
+            anchors.fill: parent
+            anchors.topMargin: rangeRow.divided ? 1 : 0
+            spacing: 12
+        }
+    }
+
+    component RangeLabel: Text {
+        Layout.fillWidth: true
+        font.family: Theme.font_family
+        font.pixelSize: 13
+        color: Theme.text
+        wrapMode: Text.WordWrap
+    }
 
     SettingsIpc { id: ipc }
 
@@ -194,7 +237,8 @@ ColumnLayout {
     Rectangle {
         objectName: "sideButtonsCard"
         Layout.fillWidth: true
-        implicitHeight: sideCol.implicitHeight + 24
+        readonly property alias geometryParts: sideCol.children
+        implicitHeight: sideCol.implicitHeight + 10
         radius: 16
         color: Theme.is_light && Theme.translucent
             ? Qt.rgba(Qt.color(Theme.text).r, Qt.color(Theme.text).g, Qt.color(Theme.text).b, 0.06)
@@ -207,25 +251,20 @@ ColumnLayout {
             anchors.left: parent.left
             anchors.right: parent.right
             anchors.top: parent.top
-            anchors.margins: 12
-            spacing: 10
+            anchors.leftMargin: 15
+            anchors.rightMargin: 15
+            anchors.topMargin: 5
+            spacing: 0
 
-            Text {
-                text: "Side buttons"
-                color: Theme.text_secondary
-                font.family: Theme.font_family
-                font.pixelSize: 11
-                font.weight: Font.DemiBold
-                font.capitalization: Font.AllUppercase
-                font.letterSpacing: 0.4
-                Layout.fillWidth: true
-            }
+            CardHeading { text: "Side buttons" }
 
-            // Miniature stage host
+            // LayoutEditor.tsx:104–105; polish.css:16–17.
             Rectangle {
                 id: stageHost
+                objectName: "le-host"
                 Layout.fillWidth: true
-                Layout.preferredHeight: root.frozenStageH > 0 ? root.frozenStageH : Math.max(150, Math.round(stageBox.stageH * stageBox.stageScale))
+                Layout.topMargin: 6
+                Layout.preferredHeight: root.frozenStageH > 0 ? root.frozenStageH : Math.ceil(stageBox.stageH * stageBox.stageScale)
                 radius: 16
                 color: Qt.rgba(0, 0, 0, 0.25)
                 border.width: 0.5
@@ -550,74 +589,78 @@ ColumnLayout {
                 }
             }
 
-            // Placed button chips grouped by side
-            ColumnLayout {
+            // polish.css:43–50: the side name and buttons share one wrapping flow.
+            Column {
+                id: chipGroups
+                objectName: "le-chips"
                 visible: root.layout && Array.isArray(root.layout.buttons) && root.layout.buttons.length > 0
                 Layout.fillWidth: true
+                Layout.leftMargin: 2
+                Layout.rightMargin: 2
+                Layout.topMargin: 10
                 spacing: 6
 
                 Repeater {
                     model: ["left", "right", "bottom"]
-                    RowLayout {
+                    Flow {
                         id: sideChipGroup
                         required property string modelData
                         readonly property var sideBtns: root.buttonsOnSide(modelData)
                         visible: sideBtns.length > 0
-                        Layout.fillWidth: true
-                        spacing: 8
+                        width: chipGroups.width
+                        spacing: 6
 
                         Text {
-                            Layout.preferredWidth: 52
+                            width: 52
+                            height: 25.59375
+                            verticalAlignment: Text.AlignVCenter
                             text: sideChipGroup.modelData.toUpperCase()
-                            color: Theme.text_hint
+                            color: Theme.text_secondary
                             font.family: Theme.font_family
                             font.pixelSize: 11
-                            font.letterSpacing: 0.4
+                            font.letterSpacing: 0.66
                         }
 
-                        Flow {
-                            Layout.fillWidth: true
-                            spacing: 6
+                        Repeater {
+                            model: sideChipGroup.sideBtns
+                            Rectangle {
+                                id: chipRect
+                                required property var modelData
+                                readonly property bool picked: root.selectedId === modelData.id
+                                height: 25.59375 // 13px/1.2, 4px padding and 1px snapped border per edge
+                                width: chipRow.implicitWidth + 20
+                                radius: height / 2
+                                color: chipMouse.containsMouse ? Theme.v_hover : Qt.rgba(1, 1, 1, 0.05)
+                                border.width: picked ? 2 : 1
+                                border.color: picked ? Theme.accent : Theme.v_stroke_hi
 
-                            Repeater {
-                                model: sideChipGroup.sideBtns
-                                Rectangle {
-                                    id: chipRect
-                                    required property var modelData
-                                    readonly property bool picked: root.selectedId === modelData.id
-                                    height: 26
-                                    width: chipRow.implicitWidth + 18
-                                    radius: 13
-                                    color: picked ? Qt.alpha(Theme.accent, 0.14) : Theme.v_fill
-                                    border.width: picked ? 1 : 0.5
-                                    border.color: picked ? Theme.accent : Theme.v_stroke
-
-                                    Row {
-                                        id: chipRow
-                                        anchors.left: parent.left
-                                        anchors.leftMargin: 8
+                                Row {
+                                    id: chipRow
+                                    anchors.left: parent.left
+                                    anchors.leftMargin: 9
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    spacing: 6
+                                    IslandIcon {
+                                        name: root.actionIconFor(chipRect.modelData.action)
+                                        size: 14
+                                        tintColor: Theme.accent
                                         anchors.verticalCenter: parent.verticalCenter
-                                        spacing: 6
-                                        IslandIcon {
-                                            name: root.actionIconFor(chipRect.modelData.action)
-                                            size: 14
-                                            tintColor: Theme.accent
-                                            anchors.verticalCenter: parent.verticalCenter
-                                        }
-                                        Text {
-                                            text: chipRect.modelData.label || root.actionLabelFor(chipRect.modelData.action)
-                                            color: Theme.text
-                                            font.family: Theme.font_family
-                                            font.pixelSize: 13
-                                            anchors.verticalCenter: parent.verticalCenter
-                                        }
                                     }
+                                    Text {
+                                        text: chipRect.modelData.label || root.actionLabelFor(chipRect.modelData.action)
+                                        color: Theme.text
+                                        font.family: Theme.font_family
+                                        font.pixelSize: 13
+                                        anchors.verticalCenter: parent.verticalCenter
+                                    }
+                                }
 
-                                    MouseArea {
-                                        anchors.fill: parent
-                                        cursorShape: Qt.PointingHandCursor
-                                        onClicked: root.selectedId = (root.selectedId === chipRect.modelData.id) ? "" : chipRect.modelData.id
-                                    }
+                                MouseArea {
+                                    id: chipMouse
+                                    anchors.fill: parent
+                                    hoverEnabled: true
+                                    cursorShape: Qt.PointingHandCursor
+                                    onClicked: root.selectedId = (root.selectedId === chipRect.modelData.id) ? "" : chipRect.modelData.id
                                 }
                             }
                         }
@@ -626,12 +669,19 @@ ColumnLayout {
             }
 
             Text {
-                text: "Click + to add a button. Click a button to change it. Drag the corner handle to resize."
-                color: Theme.text_secondary
+                objectName: "muted le-hint"
+                text: "Click + to add a button. Drag buttons around the island. Click a button to change it. Drag the corner handle to resize."
+                color: Theme.text_hint
                 font.family: Theme.font_family
                 font.pixelSize: 11
+                lineHeightMode: Text.FixedHeight
+                lineHeight: 16.5
                 wrapMode: Text.WordWrap
                 Layout.fillWidth: true
+                // Paragraph margins as computed in the Settings pane; adjacent
+                // chip bottom margin collapses into the paragraph's top margin.
+                Layout.topMargin: 12
+                Layout.bottomMargin: 18
             }
 
             // Selected button inspector
@@ -712,12 +762,11 @@ ColumnLayout {
             }
 
             // Button diameter & spacing sliders
-            RowLayout {
-                Layout.fillWidth: true
-                spacing: 12
-                Text { text: "Button size"; color: Theme.text; font.family: Theme.font_family; font.pixelSize: 12; font.weight: Font.Medium; Layout.fillWidth: true }
+            RangeRow {
+                objectName: "settings-row"
+                RangeLabel { text: "Button size" }
                 SettingsRange {
-                    Layout.preferredWidth: 160
+                    Layout.preferredWidth: root.trackWidth + 75
                     minimumValue: 28
                     maximumValue: 56
                     stepSize: 1
@@ -729,12 +778,12 @@ ColumnLayout {
                 }
             }
 
-            RowLayout {
-                Layout.fillWidth: true
-                spacing: 12
-                Text { text: "Spacing"; color: Theme.text; font.family: Theme.font_family; font.pixelSize: 12; font.weight: Font.Medium; Layout.fillWidth: true }
+            RangeRow {
+                objectName: "settings-row"
+                divided: true
+                RangeLabel { text: "Spacing" }
                 SettingsRange {
-                    Layout.preferredWidth: 160
+                    Layout.preferredWidth: root.trackWidth + 75
                     minimumValue: 4
                     maximumValue: 24
                     stepSize: 1
@@ -762,7 +811,8 @@ ColumnLayout {
     Rectangle {
         objectName: "islandSizeCard"
         Layout.fillWidth: true
-        implicitHeight: sizeCol.implicitHeight + 24
+        readonly property alias geometryParts: sizeCol.children
+        implicitHeight: sizeCol.implicitHeight + 10
         radius: 16
         color: Theme.is_light && Theme.translucent
             ? Qt.rgba(Qt.color(Theme.text).r, Qt.color(Theme.text).g, Qt.color(Theme.text).b, 0.06)
@@ -775,23 +825,35 @@ ColumnLayout {
             anchors.left: parent.left
             anchors.right: parent.right
             anchors.top: parent.top
-            anchors.margins: 12
-            spacing: 10
+            anchors.leftMargin: 15
+            anchors.rightMargin: 15
+            anchors.topMargin: 5
+            spacing: 0
+
+            CardHeading { text: "Size" }
 
             Text {
-                text: "Size"
-                color: Theme.text_secondary
+                visible: root.unchangedSizing
+                text: "Default sizes per app · pick a size to choose your own."
                 font.family: Theme.font_family
                 font.pixelSize: 11
-                font.weight: Font.DemiBold
-                font.capitalization: Font.AllUppercase
-                font.letterSpacing: 0.4
+                color: Theme.text_hint
+                lineHeightMode: Text.FixedHeight
+                lineHeight: 16.5
+                wrapMode: Text.WordWrap
                 Layout.fillWidth: true
+                Layout.topMargin: 12
+                Layout.bottomMargin: 12
             }
 
             GridLayout {
+                objectName: "le-tiles"
                 Layout.fillWidth: true
+                // Qt's column layout rounds the preceding 16.5px line to 17.
+                Layout.topMargin: 5.5
+                Layout.bottomMargin: 7.5 // Compensate for Qt rounding in the next row placement.
                 columns: 4
+                uniformCellWidths: true
                 columnSpacing: 8
                 rowSpacing: 8
 
@@ -866,12 +928,11 @@ ColumnLayout {
                 }
             }
 
-            RowLayout {
-                Layout.fillWidth: true
-                spacing: 12
-                Text { text: "Width"; color: Theme.text; font.family: Theme.font_family; font.pixelSize: 13; font.weight: Font.Normal; wrapMode: Text.WordWrap; Layout.fillWidth: true; Layout.minimumWidth: 50 }
+            RangeRow {
+                objectName: "settings-row"
+                RangeLabel { text: "Width" }
                 SettingsRange {
-                    Layout.preferredWidth: sizeCol.width > 0 ? Math.min(220, Math.max(150, Math.round(sizeCol.width * 0.62))) : 170
+                    Layout.preferredWidth: root.trackWidth + 75
                     minimumValue: 300
                     maximumValue: 1800
                     stepSize: 10
@@ -899,12 +960,12 @@ ColumnLayout {
                 }
             }
 
-            RowLayout {
-                Layout.fillWidth: true
-                spacing: 12
-                Text { text: "Maximum height"; color: Theme.text; font.family: Theme.font_family; font.pixelSize: 13; font.weight: Font.Normal; wrapMode: Text.WordWrap; Layout.fillWidth: true; Layout.minimumWidth: 50 }
+            RangeRow {
+                objectName: "settings-row"
+                divided: true
+                RangeLabel { text: "Maximum height" }
                 SettingsRange {
-                    Layout.preferredWidth: sizeCol.width > 0 ? Math.min(220, Math.max(150, Math.round(sizeCol.width * 0.62))) : 170
+                    Layout.preferredWidth: root.trackWidth + 75
                     minimumValue: 240
                     maximumValue: 1280
                     stepSize: 10

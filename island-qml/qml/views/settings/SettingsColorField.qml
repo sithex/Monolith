@@ -12,6 +12,8 @@ Item {
     property string value: ""
     property string fallback: "#769bff"
     property bool allowClear: true
+    property real swatchWidth: 34
+    property real swatchHeight: 22
     property bool disabled: false
     property var presets: []
     property var recentColors: []
@@ -178,8 +180,8 @@ Item {
 
         Rectangle {
             id: swatchBtn
-            width: 34
-            height: 22
+            width: root.swatchWidth
+            height: root.swatchHeight
             radius: 7
             color: root.effectiveHex
             opacity: root.disabled ? 0.45 : (root.isInherited ? 0.76 : 1.0)

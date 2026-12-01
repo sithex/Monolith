@@ -34,10 +34,18 @@ if [[ ${2:-} == seat ]]; then
     "${priv[@]}" WAYLAND_DISPLAY="$sock" QT_QPA_PLATFORM=wayland python3 "$here/settings-seat.py" "$dir" "$qml/tests/p11m/imports"
     exit
 fi
+if [[ ${2:-} == rects ]]; then
+    cp "$here/settings-rects.qml" "$dir/tests/"
+    "${priv[@]}" WAYLAND_DISPLAY="$sock" QT_QPA_PLATFORM=wayland timeout -k 5s 30s /usr/lib/qt6/bin/qml \
+        -I "$qml/tests/p11m/imports" "$dir/tests/settings-rects.qml" 2>&1 | tee "$dir/results.log"
+    exit
+fi
 if [[ ${2:-} == cpu ]]; then
     cp "$here/lyrics-cpu.qml" "$dir/tests/"
     "${priv[@]}" WAYLAND_DISPLAY="$sock" QT_QPA_PLATFORM=wayland timeout -k 5s 60s python3 "$here/lyrics-cpu.py" "$dir" "$qml/tests/p11m/imports"
     exit
 fi
+test_input="$dir/tests"
+if [[ ${2:-} == monitors ]]; then test_input="$dir/tests/tst_notch_monitors.qml"; fi
 "${priv[@]}" WAYLAND_DISPLAY="$sock" QT_QPA_PLATFORM=wayland /usr/lib/qt6/bin/qmltestrunner \
-    -import "$qml/tests/p11m/imports" -input "$dir/tests" | tee "$dir/results.log"
+    -import "$qml/tests/p11m/imports" -input "$test_input" | tee "$dir/results.log"

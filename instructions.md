@@ -1,88 +1,83 @@
 # Setting up Monolith
 
-This covers a fresh install on KDE Plasma 6 (Wayland), day-to-day use, updating, and the problems you're likely
-to hit.
+This covers a fresh install on KDE Plasma 6 (Wayland), day-to-day use, updating, and common troubleshooting.
 
-Supported: Arch/CachyOS and Fedora KDE (Plasma 6, Wayland). Other distros have the same libraries under
-different names; `scripts/install-deps.sh` lists what to look for when it doesn't know yours.
+Supported: Arch/CachyOS and Fedora KDE (Plasma 6, Wayland). Other distros provide the same Qt 6 and KDE
+Frameworks 6 libraries under different package names; `scripts/install-deps.sh` prints the required pieces if
+it does not recognize your distro.
 
 ## 1. Dependencies
 
-From a clone of the repo (step 2 if you don't have one yet):
+From a clone of the repo:
 
 ```sh
 scripts/install-deps.sh --print           # shows the command for your distro, runs nothing
 scripts/install-deps.sh                   # runs it (through sudo)
-scripts/install-deps.sh --with-optional   # also the per-feature tools in the table below
+scripts/install-deps.sh --with-optional   # also installs the per-feature tools in the table below
 ```
 
-It reads `/etc/os-release` and uses pacman on Arch and Arch-based distros, dnf on Fedora. It shows the
-command before running it. The same lines by hand:
+It reads `/etc/os-release` and runs `pacman` on Arch/CachyOS or `dnf` on Fedora. The commands are:
 
 ```sh
 # Arch / CachyOS
-sudo pacman -S --needed rust nodejs npm webkit2gtk-4.1 gtk3 gtk-layer-shell base-devel python \
-  libayatana-appindicator kpackage qt6-tools
+sudo pacman -S --needed rust base-devel cmake qt6-base qt6-declarative qt6-wayland layer-shell-qt \
+  kwindowsystem woff2 python kpackage qt6-tools
 
 # Fedora KDE
-sudo dnf install gcc pkgconf rust cargo nodejs npm webkit2gtk4.1-devel gtk-layer-shell-devel python3 \
-  libayatana-appindicator-gtk3 kf6-kpackage qt6-qttools
+sudo dnf install gcc gcc-c++ make cmake pkgconf rust cargo qt6-qtbase-devel qt6-qtdeclarative-devel \
+  qt6-qtwayland layer-shell-qt-devel kf6-kwindowsystem-devel woff2 python3 kf6-kpackage qt6-qttools
 ```
 
-The tray icon needs libayatana-appindicator (or the older libappindicator). Without either the island
-quits at start with "Failed to load ayatana-appindicator3 or appindicator3 dynamic library". Fedora KDE
-ships `libappindicator-gtk3` by default, and that works too. `kpackage` gives `kpackagetool6` (step 4) and
-`qt6-tools` gives the Qt 6 `qdbus` the island uses to find the notch: `qdbus6` on Arch, `qdbus-qt6` on
-Fedora.
+Why each piece is needed:
+
+- **Runtime libraries** (linked by `monolith-qml-island`): Qt 6 (`Core`, `Gui`, `Quick`, `QuickControls2`,
+  `Widgets`, `DBus`, `Network`, `OpenGL`, `WaylandClient`), `LayerShellQt`, `KF6WindowSystem`, Wayland client,
+  and D-Bus. On prebuilt release binaries without building from source, you do not need `rust`, `cmake`,
+  `woff2`, or `-devel` headers — just the runtime Qt 6 / LayerShellQt / KF6WindowSystem libraries plus
+  `python`/`kpackage`/`qt6-tools`.
+- **Build-only tools**: `rust`/`cargo`, C/C++ compiler + `make` + `cmake` + `pkgconf` (CXX-Qt, `qmake6` for the
+  native QML terminal module, and native crates), Qt 6 / KF6 / LayerShellQt headers, and `woff2_decompress`
+  (converts the bundled Open Runde `.woff2` fonts into `.ttf` at build time).
+- **Notch & helpers**: `kpackagetool6` (`kpackage` / `kf6-kpackage`) installs the Plasma widget, and Qt 6
+  `qdbus` (`qt6-tools` / `qt6-qttools`: `qdbus6` on Arch, `qdbus-qt6` on Fedora) talks to Plasma/KWin.
 
 You also need [Hermes Agent](https://hermes-agent.nousresearch.com) installed and working in a normal
-terminal, since that's what the island runs.
+terminal, since that is what the island's terminal runs.
 
-Optional extras, each needed by one feature (`--with-optional` installs all of them):
+Optional extras (`--with-optional` installs all of them):
 
 | Arch package | Fedora package | Feature |
 |---|---|---|
 | `pipewire`, `pipewire-pulse`, `pipewire-audio`, `libpulse` | `pipewire-utils`, `pulseaudio-utils` | Volume mixer, mic mute, equalizer, timer sound (`pactl`, `pw-record`, `pw-play`, `paplay`) |
 | `libcanberra`, `sound-theme-freedesktop` | `libcanberra-gtk3`, `sound-theme-freedesktop` | Notification and timer sounds |
 | `power-profiles-daemon` | `tuned-ppd` (installed by default) | Power profile button |
-| `pacman-contrib` (`checkupdates`), `paru` | nothing (dnf is built in) | Updates app |
+| `pacman-contrib` (`checkupdates`), `paru` | built-in (`dnf`) | Updates app |
 | `bluez`, `bluez-utils` | `bluez` | Bluetooth status |
-| `libkscreen`, `spectacle`, `fontconfig`, `xdg-utils` | the same names | Screen list for the notch and Settings (`kscreen-doctor`), screenshot tile, font picker (`fc-list`), opening downloads and folders (`xdg-open`). A Plasma desktop usually has these already. |
+| `libkscreen`, `spectacle`, `fontconfig`, `xdg-utils` | `libkscreen`, `spectacle`, `fontconfig`, `xdg-utils` | Screen list (`kscreen-doctor`), screenshot tile, font picker (`fc-list`), opening downloads (`xdg-open`) |
 
-Updates app: pacman + AUR (paru) on Arch, dnf on Fedora. paru comes from the AUR, so install it yourself.
+On Fedora, do not install `power-profiles-daemon` — Fedora KDE ships `tuned-ppd`, which conflicts with it.
 
-On Fedora, don't install `power-profiles-daemon`. Fedora KDE uses `tuned-ppd`, which offers the same D-Bus
-API, and the two packages conflict: installing one removes the other.
+## 2. Clone the repository
 
-## 2. Where to put it
-
-Clone it anywhere. The commands below use `~/Hermes/Monolith`:
+Clone it anywhere (examples below use `~/Hermes/Monolith`):
 
 ```sh
 git clone https://github.com/sithex/Monolith.git ~/Hermes/Monolith
 ```
 
-Nothing has a path written in: the app finds its folder at runtime, and the notch finds the app through
-the link you create in step 4.
-
 ## 3. Build
 
 ```sh
-cd ~/Hermes/Monolith/island-tauri
-npm ci
-./build.sh
+cd ~/Hermes/Monolith/island-qml
+nice -n 15 ionice -c3 cargo build --release --locked --bin monolith-qml-island
 ```
 
-`build.sh` builds the UI first, then the Rust release binary. The first build takes a while (several minutes, a
-few GB of disk). After that, rebuilds only touch what changed.
+The first build compiles `core` (`monolith-core`), Qt/C++ bindings via CXX-Qt, and the native QML terminal
+module, producing `island-qml/target/release/monolith-qml-island`. Rebuilds only recompile changed crates.
 
-The vblank shim ships prebuilt as `native/vblank-fix/libvblank_fix.so`. If it doesn't load on your system,
-rebuild it with `native/vblank-fix/build.sh`. Without it the island still works, but WebKitGTK caps its
-animations at 60 fps.
+## 4. Install the Plasma notch widget
 
-## 4. Install the notch
-
-The notch is a Plasma widget. Install it, then add it to the panel where you want the island to grow from:
+Install the Plasma widget and add it to a horizontal panel:
 
 ```sh
 kpackagetool6 -t Plasma/Applet -i ~/Hermes/Monolith/island/plasma-anchor
@@ -91,201 +86,100 @@ case "$XDG_STATE_HOME" in
   *) monolith_state="$HOME/.local/state/monolith" ;;
 esac
 (umask 077; mkdir -p "$monolith_state")
-ln -sf ~/Hermes/Monolith/island/anchor-client.py "$monolith_state/anchor-client.py"
+ln -sf ~/Hermes/Monolith/island-qml/scripts/anchor-client-qml.py "$monolith_state/anchor-client.py"
 ```
 
-The link tells the notch where this copy of Monolith lives, so clicking it can start the island the first
-time. The island keeps the link up to date on every start, so moving the folder only needs one manual launch.
-
-Right-click the panel, choose **Add or Manage Widgets**, find **Hermes Island Notch** and drag it into place.
-Most people put it in the middle of a top panel, in place of the clock. It only works on a horizontal panel.
-
-If you change the QML later, upgrade the installed copy with `-u` instead of `-i`. Plasma sometimes keeps
-using the old compiled version until you remove the widget from the panel and add it back.
+Right-click the panel, choose **Add or Manage Widgets**, find **Hermes Island Notch**, and place it (typically
+in the center of a top horizontal panel). On future QML updates to `island/plasma-anchor/`, upgrade with
+`kpackagetool6 -t Plasma/Applet -u ~/Hermes/Monolith/island/plasma-anchor` (and restart Plasma or re-add the
+widget if Plasma caches the old QML).
 
 ## 5. First run
 
 ```sh
-~/Hermes/Monolith/island-tauri/run.sh --overlay
+~/Hermes/Monolith/island-qml/scripts/run-qml.sh --overlay --ui island
 ```
 
-Click the notch. The island opens on the Hermes terminal.
+Click the notch in your panel to expand the island onto the Hermes terminal.
 
 With **Settings → General → Terminal** left empty, the island runs `hermes chat --tui` from your `PATH`.
-To run something else, enter it there and restart the terminal. A few values that work:
+Custom launch commands take an executable and arguments directly (**not a shell**: `~`, `$HOME`, pipes, and
+aliases are passed literally — use absolute paths). Changes apply the next time a terminal starts.
 
-- `hermes --tui` forces the newer interface; `hermes --cli` forces the classic one.
-- Any executable path with arguments works too. The field isn't a shell, so `~`, `$HOME`, pipes and aliases
-  are passed through literally. Use absolute paths.
+## 6. Autostart on login
 
-Saving the setting doesn't touch a terminal that's already running. It applies the next time one starts.
+The recommended way to configure autostart, update the panel helper symlink, start the island, and verify
+health (with automatic backup + rollback on failure) is:
 
-## 6. Start it on login
+```sh
+~/Hermes/Monolith/island-qml/scripts/install.sh --dry-run
+~/Hermes/Monolith/island-qml/scripts/install.sh --yes
+```
 
-Once it's running, right-click the tray icon and tick **Start at login**. That writes the entry below for you
-(pointing at wherever this copy lives). To do it by hand, create `~/.config/autostart/hermes-island.desktop`:
+Or enable **Start at login** in the tray menu, or write `~/.config/autostart/hermes-island.desktop` by hand:
 
 ```ini
 [Desktop Entry]
 Type=Application
-Name=Hermes Island
-Exec="/home/YOU/Hermes/Monolith/island-tauri/run.sh" --overlay
+Name=Monolith
+Comment=Monolith dynamic island overlay
+Exec="/home/YOU/Hermes/Monolith/island-qml/scripts/run-qml.sh" --overlay --ui island
 Path=/home/YOU/Hermes/Monolith
 Terminal=false
 X-KDE-autostart-phase=2
 ```
 
-Replace `YOU` with your username. Desktop files don't expand `~`.
+Replace `YOU` with your username (`.desktop` files do not expand `~`). See
+[island-qml/INSTALL.md](island-qml/INSTALL.md) for status and rollback details.
 
-## Using it
+## Using it & data directories
 
-- **Click the notch** to open or collapse the island. Collapsing keeps the terminal and whatever Hermes was
-  doing. Quitting the island ends that terminal session.
-- **Hover the notch** to tint it; the island doesn't open on hover.
-- **The app grid** sits behind the terminal. Hold a tile (or use the `⋯` menu) to enter edit mode, then drag
-  tiles to reorder or hide them. The Hermes home tile stays first; Settings can move anywhere after it but
-  can't be hidden.
-- **Voice picker and mute button** sit on the right of the Hermes page's title row when your Hermes has the
-  two small voice helpers. See [docs/voice-controls.md](docs/voice-controls.md) for what they are and a
-  prompt that has your own Hermes set them up.
-- **Timer** rings when a countdown ends (a short chime for each Pomodoro phase) through PipeWire's
-  `pw-play` (or `paplay`) and the freedesktop sound theme. On Fedora those come from `pipewire-utils`
-  and `pulseaudio-utils`. Dismissing or resetting the timer stops the ring.
-- **Lyrics**: on Now Playing, the quote button opens the lyrics beside the artwork. Click a line to jump
-  there; scroll by hand and it stops following the song for a few seconds.
-- **Side buttons** are set up in Settings → Layout. A slot only shows up if it fits on the island at its
-  current size, so you get more slots on a bigger island.
-- **Size** (Compact, Spacious, Bigger or Custom) is in Settings → Layout too. Colours, glass strength and the
-  notch look are in Settings → Appearance.
+- **Click the notch** to open or collapse the island. Collapsing keeps the terminal PTY alive.
+- **Hover the notch** for hover feedback / preview.
+- **App grid** sits behind the terminal; hold a tile or open `⋯` to reorder/hide tiles.
+- **Tray icon** provides Show/Hide, Do Not Disturb, Game mode, Restart Monolith, Restart terminal, Restart
+  Plasma panel, Open folder/data, View log (`~/.local/state/monolith/monolith.log`), Start at login, and Quit.
 
-- **The tray icon** (right-click) has the things the island itself can't do: Restart Monolith, Restart
-  terminal, Restart Plasma panel (when the notch misbehaves), Open Monolith folder, Open data folder, View log
-  (`~/.local/state/monolith/monolith.log`, previous run in `monolith.log.1`) and Start at login. Show/Hide,
-  Do Not Disturb and Quit are there too.
+User data lives in:
 
-Your settings, layout and appearance live in `~/.config/monolith/`. Clipboard history, shelf items,
-scratchpad, calendar link and cache, status and logs live in `~/.local/state/monolith/`. Absolute
-`XDG_CONFIG_HOME` and `XDG_STATE_HOME` values override those base directories; relative values are ignored.
-Both Monolith directories are private (0700); private files stay 0600.
+- `~/.config/monolith/` (`settings.json`, `layout.json`, `appearance.json`)
+- `~/.local/state/monolith/` (`status.json`, `shelf.json`, `scratchpad.json`, clipboard history, lyrics/calendar cache, `anchor-client.py`, `monolith.log`)
 
-On the first start after updating, Monolith copies data from the checkout's `.island-data-overlay/`
-when both new locations have no data. It verifies file sizes and SHA-256 hashes before publishing the
-copy, leaves the originals in place and adds `MOVED-TO-XDG.txt` with the new paths. Symlinks and runtime
-files are skipped and reported. An interrupted copy is redone on the next start. If copying fails,
-Monolith logs the error and continues using the original folder; `status.json` includes
-`dataMigrationError`. Fix the reported problem and restart to try again. Existing XDG data is never merged
-with the old folder: if `~/.config/monolith/` or `~/.local/state/monolith/` already holds files that no
-migration put there, Monolith keeps using the old folder and reports that, rather than starting with default
-settings. The launcher's first migration run may continue writing its already-open log in the old folder
-until the next restart. Two small lock files, `.monolith-instance.lock` and `.monolith-migration.lock`, sit
-next to the state folder (in `~/.local/state/`). If you go back to a build from before this change (or
-`run.sh` falls back to `hermes-island.last-good` from before it), that build uses the old folder again, which
-still holds your data as it was at migration time.
-
-Back up both XDG Monolith directories while the island is stopped. The calendar link and clipboard files
-are private, so keep the backup private too. Re-cloning or deleting the checkout leaves this data intact.
-Sockets and singleton locks still use the checkout's `.island-data-overlay/`; keep that folder while the
-island is running. After uninstalling the notch and autostart entry and stopping Monolith, you can remove
-the checkout. To erase saved preferences and history too, remove both XDG Monolith directories (including
-the `anchor-client.py` link).
+Absolute `XDG_CONFIG_HOME` / `XDG_STATE_HOME` override those base directories. Runtime sockets/locks live in
+`.island-data-overlay/`.
 
 ## Updating
 
 ```sh
 cd ~/Hermes/Monolith
 git pull
-cd island-tauri && npm ci && ./build.sh
+~/Hermes/Monolith/island-qml/scripts/install.sh --yes
 ```
 
-The build replaces the binary while the old one is still running, so restart the island afterwards: right-click
-the tray icon → **Restart Monolith**. Or quit it from the tray icon (or `kill` the PID in `~/.local/state/monolith/status.json`), wait for it to exit, then run
-`run.sh --overlay` again. Starting a second copy while the first is still running does nothing, because only
-one instance is allowed.
+`install.sh` builds in `--release --locked`, runs self-tests, backs up your previous autostart/anchor setup,
+restarts the island cleanly, and rolls back automatically if the health check fails. If you build manually with
+`cargo build --release --locked --bin monolith-qml-island`, restart Monolith from the tray icon afterwards.
 
 ## Troubleshooting
 
-**Clicking the notch does nothing.** Check that the island is running (`pgrep -a hermes-island`) and that
-`~/.local/state/monolith/anchor-client.py` (or the absolute `XDG_STATE_HOME` equivalent) links to your copy (step 4). You can test the bridge on its own:
-`python3 island/anchor-client.py pin` should open the island.
-
-**"Cannot bind ingest socket" after a crash or power cut.** A dead socket file was left behind. Make sure no
-island is running first, then delete `.island-data-overlay/ingest.sock` and start it again. Don't delete it
-while an island is running.
-
-**The terminal shows an error instead of Hermes.** The launch command is wrong or not on `PATH`. Fix it in
-Settings → General → Terminal; Settings stays reachable even when the terminal fails. `which hermes` gives
-you the absolute path.
-
-**Animations stutter or feel capped at 60 fps.** Check that `run.sh` found the shim: the process should
-have `LD_PRELOAD` pointing at `libvblank_fix.so`. Rebuild the shim if it's missing.
-
-**The island ignores blur or sits in the wrong place.** It needs KWin. Check Settings → General → Display
-server: Wayland is the default and gets exact placement; X11 runs through XWayland and is the fallback.
+- **Clicking the notch does nothing.** Check `pgrep -a monolith-qml-island`, verify
+  `~/.local/state/monolith/anchor-client.py` links to `island-qml/scripts/anchor-client-qml.py`, and test the
+  socket helper directly with `python3 ~/Hermes/Monolith/island-qml/scripts/anchor-client-qml.py pin`.
+- **"Cannot bind ingest socket" after an unclean crash.** Confirm no `monolith-qml-island` process is running,
+  then delete `.island-data-overlay/ingest.sock` and relaunch.
+- **Terminal shows an error instead of Hermes.** Check `which hermes` and set an absolute path in
+  Settings → General → Terminal if `hermes` is outside the login `PATH`.
+- **No blur or wrong window placement.** Monolith requires KDE Plasma / KWin on Wayland (`kwin_wayland` +
+  `LayerShellQt` + `KF6WindowSystem`).
 
 ## Development
 
-Front-end checks, run from `island-tauri`:
+See [island-qml/INSTALL.md#testing](island-qml/INSTALL.md#testing) for all unit, service, QML, and gated
+compositor test commands (`core/`, `island-qml/`, `island/qmltests/`, `island-qml/scripts/gate-p*.sh`,
+`scripts/precheck.sh`, and `scripts/fedora-container-check.sh`).
+
+If you change commands or contract types under `core/src/contract/`, regenerate `island-qml/assets/contract.json`:
 
 ```sh
-npm run typecheck
-npm run test:ui
+cd core && cargo test --locked --lib export_contract_json_file -- --ignored
 ```
-
-Notch widget and helper checks, run from the repo root:
-
-```sh
-QT_QPA_PLATFORM=offscreen /usr/lib/qt6/bin/qmltestrunner -input island/qmltests     # Arch
-QT_QPA_PLATFORM=offscreen /usr/lib64/qt6/bin/qmltestrunner -input island/qmltests   # Fedora
-python3 -m unittest discover -s island/tests
-```
-
-Use the full path (or `qmltestrunner-qt6` on Fedora), not plain `qmltestrunner`: on Fedora that's the Qt 5
-build, and on Arch it's a wrapper that exits without running anything. `scripts/precheck.sh` finds the right
-one by itself. On Fedora the runner is in `qt6-qtdeclarative-devel`, and the widget tests also need
-`kf6-kirigami libplasma plasma-workspace plasma5support` (a Plasma desktop has them). On Arch it's in
-`qt6-declarative`.
-
-For live UI editing, build a debug binary with `--no-default-features`. That drops Tauri's
-`custom-protocol` feature, so the binary loads the page from Vite at `http://localhost:5173` instead of the
-copy embedded at build time. Then run `npm run dev:ui` and start that binary with `--overlay --ui island`.
-CSS and TSX edits then show up as soon as you save. Vite's hot reload is blocked by the release
-content-security policy, so pass this override at build time (dev builds only):
-
-```sh
-TAURI_CONFIG='{"app":{"security":{"csp":null,"freezePrototype":false}}}' \
-  cargo build --manifest-path src-tauri/Cargo.toml --locked --no-default-features
-```
-
-Rust checks, run from `island-tauri/src-tauri`:
-
-```sh
-cargo fmt --check
-cargo clippy --all-targets --locked -- -D warnings
-TMPDIR=/tmp cargo test --locked --lib --test units --test services
-```
-
-Some tests need `TMPDIR` set (the units tests panic without it). The service tests start a private D-Bus
-and PipeWire: `scripts/install-deps.sh --with-test-deps` installs what they need (`dbus python-gobject
-pipewire pipewire-audio wireplumber` on Arch, `dbus-daemon python3-gobject-base pipewire wireplumber
-pipewire-utils` on Fedora).
-
-The `kwin_*`, `xvfb_shape` and `notification_monitor` tests drive a real nested KWin or Xvfb session.
-They're slower and need those installed; `cargo test --locked` runs everything. Packages: `kwin xorg-xwayland
-xorg-server-xvfb xfwm4 dbus python-gobject libei` on Arch, `kwin xorg-x11-server-Xwayland
-xorg-x11-server-Xvfb xfwm4 dbus-daemon python3-gobject libei` on Fedora.
-
-`scripts/fedora-container-check.sh` builds the committed tree (`git archive HEAD`) in a fresh Fedora
-container and runs the Rust, TypeScript and UI tests there. It needs Docker.
-
-If you change anything under `src-tauri/src/contract/` or the commands, regenerate the TypeScript bindings:
-
-```sh
-cargo test export_bindings -- --ignored
-```
-
-Tauri embeds the built UI into the binary at compile time. After a UI change, a release build needs
-`npm run build:ui` before cargo. `build.sh` does that for you.
-
-`cargo test` builds a large debug tree in `src-tauri/target/debug`. It's safe to delete; it all rebuilds.
-Pure tests live in `tests/units/`, service tests in `tests/services/` (one binary each); run one file's
-tests with, for example, `cargo test --test units timer_core_pomodoro::`.

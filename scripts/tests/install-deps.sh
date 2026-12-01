@@ -52,8 +52,8 @@ release tricky 'VERSION_ID=arch
 VARIANT_ID=fedora
 ID=gentoo'
 
-arch_base='pacman -S --needed rust nodejs npm webkit2gtk-4.1 gtk3 gtk-layer-shell base-devel python libayatana-appindicator kpackage qt6-tools'
-fedora_base='dnf install gcc pkgconf rust cargo nodejs npm webkit2gtk4.1-devel gtk-layer-shell-devel python3 libayatana-appindicator-gtk3 kf6-kpackage qt6-qttools'
+arch_base='pacman -S --needed rust base-devel cmake qt6-base qt6-declarative qt6-wayland layer-shell-qt kwindowsystem woff2 python kpackage qt6-tools'
+fedora_base='dnf install gcc gcc-c++ make cmake pkgconf rust cargo qt6-qtbase-devel qt6-qtdeclarative-devel qt6-qtwayland layer-shell-qt-devel kf6-kwindowsystem-devel woff2 python3 kf6-kpackage qt6-qttools'
 
 for distro in arch cachyos endeavour; do
   run "$distro" --print
@@ -97,7 +97,7 @@ lacks 'dnf install' 'kinoite no command'
 run ubuntu --print
 code 1 'ubuntu refused'
 has 'Ubuntu 26.04 LTS (ID=ubuntu ID_LIKE=debian) is not supported' 'ubuntu message'
-has 'WebKitGTK 4.1 and gtk-layer-shell' 'ubuntu package hints'
+has 'Qt 6 Base/Declarative/Wayland, LayerShellQt, KF6 KWindowSystem' 'ubuntu package hints'
 run tricky --print
 code 1 'tricky keys refused'
 run missing --print

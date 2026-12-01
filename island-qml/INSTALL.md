@@ -1,95 +1,138 @@
-# Monolith Qt/QML Cutover & Rollback Guide
+# Monolith Qt/QML Install, Rollback & Testing
 
-This guide explains how to check status, preview changes, switch the live desktop island from **Tauri** (`hermes-island`) to **Qt/QML** (`monolith-qml-island`), and roll back immediately if anything feels off.
-
-All commands below use **fish** shell syntax.
+This guide explains how to check status, preview changes, install this checkout as your active desktop island,
+roll back to a prior backup, and run the test suites. All commands use standard POSIX `sh`.
 
 ---
 
-## What the cutover touches (and what it never touches)
+## What install / rollback touch (and what they never touch)
 
-- **Shared data directories (never moved, deleted, or overwritten):**
+- **User data directories (never moved, deleted, or overwritten):**
   - `~/.config/monolith/` (`settings.json`, `layout.json`, `appearance.json`)
   - `~/.local/state/monolith/` (`status.json`, `shelf.json`, `scratchpad.json`, `lyrics-cache`, `monolith.log`)
-  Both Tauri and QML share the exact same schemas and preserve unknown keys, so your settings stay intact across cutover and rollback.
-- **Swapped targets:**
+  Settings preserve unknown keys across upgrades and rollbacks.
+- **Updated targets:**
   - `~/.config/autostart/hermes-island.desktop` (and `systemctl --user daemon-reload` for `app-hermes\x2disland@autostart.service`)
-  - `~/.local/state/monolith/anchor-client.py` (symlink to `island-qml/scripts/anchor-client-qml.py` so Plasma notch clicks launch QML)
+  - `~/.local/state/monolith/anchor-client.py` (symlink to `island-qml/scripts/anchor-client-qml.py`)
 - **Safety locks on every script:**
   - `--dry-run` prints every planned step and touches nothing.
   - Running for real **requires** `--yes` **and** an attached interactive terminal.
 
 ---
 
-## 1. Check current status or preview (dry-run)
+## 1. Check status or preview (dry-run)
 
-```fish
+```sh
 # Preview without touching or probing anything
 ./island-qml/scripts/status.sh --dry-run
 ./island-qml/scripts/install.sh --dry-run
 ./island-qml/scripts/rollback.sh --dry-run
 
-# Read real status (active app, versions, backup list)
+# Read live status (process, autostart target, panel helper link, versions, backups)
 ./island-qml/scripts/status.sh --yes
 ```
 
 ---
 
-## 2. Cut over to Qt/QML
+## 2. Install from this checkout
 
-Run from your Monolith checkout in an interactive terminal (note: restarting the island restarts the embedded Hermes session inside the notch terminal, so run this from an external terminal like Konsole):
+Run from an external interactive terminal (not inside Monolith's own embedded terminal, since restarting the
+island restarts its PTY):
 
-```fish
+```sh
 ./island-qml/scripts/install.sh --yes
 ```
 
 What `install.sh` does:
-1. Builds `monolith-qml-island` in `--release` mode (`CARGO_BUILD_JOBS=16`).
-2. Runs unit tests + an isolated offscreen bridge self-test before touching anything live.
+1. Builds `monolith-qml-island` with `cargo build --release --locked --bin monolith-qml-island`.
+2. Runs `cargo test --locked` and an isolated offscreen bridge self-test (`run-private.sh p3-bridge offscreen`).
 3. Creates a verified backup in `~/Hermes/Backups/monolith-cutover/<UTC-timestamp>/` containing:
-   - `files/hermes-island` (the running/built Tauri binary)
-   - `files/hermes-island.desktop` (original autostart entry)
-   - `files/anchor-client.py` / `anchor-client.py.target` (original panel helper link/target)
+   - `files/hermes-island.desktop` (previous autostart entry, if present)
+   - `files/anchor-client.py` / `anchor-client.py.target` (previous panel helper link/target, if present)
    - `config-snapshot/` (read-only snapshot of `settings.json`, `layout.json`, `appearance.json`)
    - `manifest.json`, `SHA256SUMS`, and `journal.log`
-4. Stops the Tauri island cleanly.
-5. Swaps the autostart entry and `anchor-client.py` symlink to QML and reloads `systemd --user`.
-6. Starts QML and health-checks **all four**: `status.json`, `panel.sock`, live process PID/binary, and mapped window bounds.
+4. Stops any running island cleanly.
+5. Writes `~/.config/autostart/hermes-island.desktop`, swaps `anchor-client.py` to this checkout's
+   `island-qml/scripts/anchor-client-qml.py`, and reloads `systemd --user`.
+6. Starts Monolith and health-checks `status.json`, `panel.sock`, live process PID, and mapped window bounds.
 7. **Auto-rolls back** immediately if any health check fails.
 
 ---
 
-## 3. Instant rollback to Tauri
+## 3. Roll back to a previous backup
 
-If you want to return to Tauri at any time — even if the QML app is hung or an install was interrupted mid-way:
+If an upgrade misbehaves or an install was interrupted mid-way:
 
-```fish
+```sh
 ./island-qml/scripts/rollback.sh --yes
 ```
 
-To restore a specific backup timestamp (listed by `status.sh --yes`):
+Or restore a specific backup timestamp listed by `status.sh --yes`:
 
-```fish
-./island-qml/scripts/rollback.sh --yes --backup 20261125T153000Z
+```sh
+./island-qml/scripts/rollback.sh --yes --backup 20261201T120000Z
 ```
 
-What `rollback.sh` does:
-1. Verifies `SHA256SUMS` on the selected backup before touching anything.
-2. Stops QML (`SIGTERM`, escalating to `SIGKILL` if hung).
-3. Restores the exact autostart desktop entry, `anchor-client.py` symlink, and Tauri binary (if missing/changed) from `manifest.json`, without touching your shared settings or state data.
-4. Reloads `systemd --user`, restarts Tauri, and verifies Tauri health.
-5. It is idempotent and safe to run more than once.
+`rollback.sh` verifies `SHA256SUMS`, stops the running island (`SIGTERM`, escalating to `SIGKILL` if hung),
+restores the backed-up autostart entry and `anchor-client.py` symlink from `manifest.json`, reloads `systemd --user`,
+restarts the restored target, and checks health. It is idempotent.
+
+---
+
+## Testing
+
+From the repository root, using low CPU/IO priority (`nice -n 15 ionice -c3`):
+
+```sh
+# 1. Core crate (pure unit + private D-Bus/PTY service tests; no display)
+cd core && TMPDIR=/tmp nice -n 15 ionice -c3 cargo test --locked --lib --test units --test services
+cd ..
+
+# 2. QML desktop app tests, contract verification, and clippy
+cd island-qml && nice -n 15 ionice -c3 cargo clippy --locked --all-targets -- -D warnings
+cd island-qml && nice -n 15 ionice -c3 cargo test --locked --all-targets
+cd ..
+
+# 3. Node V8 semantic tests for the P8 QML JS models + Python helper tests
+bash island-qml/probe/p8live/run-model-tests.sh
+python3 -m unittest discover -s island/tests -p 'test_*.py'
+
+# 4. Offscreen Plasma notch widget QML tests (use explicit Qt 6 qmltestrunner path)
+QT_QPA_PLATFORM=offscreen /usr/lib/qt6/bin/qmltestrunner -input island/qmltests     # Arch
+# QT_QPA_PLATFORM=offscreen /usr/lib64/qt6/bin/qmltestrunner -input island/qmltests # Fedora
+```
+
+- `core/` tests use real private Unix/TCP sockets, `dbus-daemon`, and PTYs in `TMPDIR=/tmp` (kept short so UNIX
+  socket paths stay under 108 bytes). Packages needed for `--test services`:
+  `dbus python-gobject pipewire pipewire-audio wireplumber` on Arch, or
+  `dbus-daemon python3-gobject-base pipewire wireplumber pipewire-utils` on Fedora.
+- `export_contract_json_file` in `core/src/contract/registry.rs` is `#[ignore]`d and regenerates
+  `island-qml/assets/contract.json` when contracts change; `contract_json_matches_core_types` in `island-qml`
+  fails if the checked-in JSON drifts from `core`.
+- **Sequential phase gates** (`island-qml/scripts/gate-p2.sh` through `gate-p10.sh`) verify core + QML builds,
+  `qmllint`, cutover/rollback in a fake `HOME` (`gate-p10.sh`), repeat-capture stability + WCAG Latte contrast
+  (`gate-p9a.sh`), and private nested `kwin_wayland --virtual` compositor checks (`gate-p3`..`gate-p8`, which
+  require `kwin`, `dbus-daemon`, and `hermes-wait` cleanly wrapped in isolated scopes).
+- `scripts/precheck.sh` runs the core, QML, JS model, notch QML, cutover, Python, and secret-scan checks in
+  one pass (`--fast` skips Rust compilation steps). `scripts/fedora-container-check.sh` tests a clean
+  `git archive HEAD` build inside a Fedora Docker container.
 
 ---
 
 ## UNVERIFIED — Items requiring your real desktop
 
-Automated P2–P10 gates verified the build, contract, settings round-trip, private headless `kwin_wayland --virtual` rendering/input masks, and isolated fake-HOME cutover/rollback. The following require your real KDE Plasma desktop:
+Automated P2–P10 gates verified the builds, contracts, core services, settings round-trip compatibility,
+private headless `kwin_wayland --virtual` rendering/input masks, and isolated fake-HOME install/rollback. The
+following require your real KDE Plasma desktop:
 
-1. **Real blur pixels (`KWindowEffects::enableBlurBehind`)**: private headless `kwin_wayland --virtual` lacks real physical shader compositing inspection; confirm frosted blur behind the notch, island, and side buttons looks right on your real monitors.
-2. **GPU frame pacing & refresh rate**: physical 144 Hz / VRR display pacing and tear-free motion during open/close morphs and view swipes (private KWin used `--virtual` software/offscreen frames).
-3. **Fractional scaling (`dpr != 1.0`)**: input-region mask and rounded blur alignment at your real fractional display scale.
-4. **Multi-monitor geometry & notch relocation**: moving across monitors, maximized-window floating/docking (`anchor-client.py moved`), and per-monitor notch rendering on your real multi-monitor layout.
-5. **Real `hermes` CLI inside the embedded terminal**: interactive TUI rendering, keybindings, copy/paste, and session survival across close/reopen (automated tests used safe shell fixtures, never real `hermes`).
-6. **System tray under real Plasma (`StatusNotifierWatcher`)**: tray icon rendering, tooltip updates, and menu actions (`Show/Hide`, `DND`, `Game mode`, `Start at login`, `Restart`, `Quit`).
-7. **Plasma panel widget hand-off (`local.hermes.island.notch3`)**: real click/hover hand-off via `anchor-client.py` -> `panel.sock` and `local.hermes.Monolith` D-Bus companion/copy-progress/shelf signals on `plasmashell`.
+1. **Real blur pixels (`KWindowEffects::enableBlurBehind`)**: private headless `kwin_wayland --virtual` lacks
+   physical shader compositing; confirm frosted blur behind the notch, island, and side buttons looks right.
+2. **Physical display pacing & refresh rate**: VRR / high-refresh pacing during morphs and view swipes.
+3. **Fractional scaling (`dpr != 1.0`)**: input-region mask and rounded blur alignment on fractional-scaled outputs.
+4. **Multi-monitor geometry & notch relocation**: moving across monitors, maximized-window panel relocation
+   (`anchor-client-qml.py moved`), and per-monitor notch rendering.
+5. **Real `hermes` CLI inside the embedded terminal**: interactive TUI rendering, keybindings, copy/paste, and
+   session survival across close/reopen.
+6. **System tray under real Plasma (`StatusNotifierWatcher`)**: icon rendering and menu actions.
+7. **Plasma panel widget hand-off (`local.hermes.island.notch3`)**: click/hover hand-off via `anchor-client.py`
+   -> `panel.sock` and `local.hermes.Monolith` D-Bus companion/copy/shelf signals on `plasmashell`.

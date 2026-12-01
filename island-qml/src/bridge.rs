@@ -35,6 +35,8 @@ static INSTALLED_HOST: OnceLock<Arc<AppHost>> = OnceLock::new();
 static INSTALLED_TEST_MODE: OnceLock<String> = OnceLock::new();
 static INITIAL_SHELL_CONFIG: Mutex<Option<InitialShellConfig>> = Mutex::new(None);
 static SHELL_ANIMATOR: Mutex<Option<ShellAnimator>> = Mutex::new(None);
+/// Island extension changes queued by `Shell::report_extension`, applied on the next event-loop pass.
+static PENDING_EXTENSIONS: Mutex<Vec<(String, Option<RoundedRect>)>> = Mutex::new(Vec::new());
 static LAST_STEP_TIME: Mutex<Option<Instant>> = Mutex::new(None);
 static PENDING_GEOMETRY: Mutex<Option<GeometryReport>> = Mutex::new(None);
 static GEOMETRY_IN_FLIGHT: AtomicBool = AtomicBool::new(false);
@@ -1567,8 +1569,12 @@ impl qobject::Shell {
         }
     }
 
+    /// Queues the change and applies it on the next event-loop pass. QML calls this from
+    /// `visible`/geometry handlers, which also fire inside `sync_shell_properties` while
+    /// `SHELL_ANIMATOR` is locked (closing the island hides an open picker); applying it
+    /// synchronously re-locked the mutex on the GUI thread and deadlocked the island.
     pub fn report_extension(
-        mut self: Pin<&mut Self>,
+        self: Pin<&mut Self>,
         id: QString,
         visible: bool,
         x: f64,
@@ -1583,15 +1589,44 @@ impl qobject::Shell {
             height: h,
             radius: EXTENSION_RADIUS,
         });
+        if let Ok(mut pending) = PENDING_EXTENSIONS.lock() {
+            pending.push((id.to_string(), rect));
+        }
+        let _ = self
+            .qt_thread()
+            .queue(|shell: Pin<&mut qobject::Shell>| shell.apply_pending_extensions());
+    }
+
+    fn apply_pending_extensions(mut self: Pin<&mut Self>) {
+        let pending = match PENDING_EXTENSIONS.lock() {
+            Ok(mut p) => std::mem::take(&mut *p),
+            Err(_) => return,
+        };
+        if pending.is_empty() {
+            return;
+        }
         let mut rep_to_send = None;
-        if let Ok(mut slot) = SHELL_ANIMATOR.lock() {
+        // try_lock: never block the GUI thread on the animator.
+        if let Ok(mut slot) = SHELL_ANIMATOR.try_lock() {
             if let Some(anim) = slot.as_mut() {
-                if anim.set_extension(&id.to_string(), rect) {
+                let mut changed = false;
+                for (id, rect) in &pending {
+                    changed |= anim.set_extension(id, *rect);
+                }
+                if changed {
                     let frame = anim.step(0.0);
                     rep_to_send = frame.geometry_report.clone();
                     sync_shell_properties(self.as_mut(), anim, &frame);
                 }
             }
+        } else if let Ok(mut p) = PENDING_EXTENSIONS.lock() {
+            // Busy (should not happen outside a sync): keep the changes and retry next pass.
+            let newer = std::mem::replace(&mut *p, pending);
+            p.extend(newer);
+            drop(p);
+            let _ = self
+                .qt_thread()
+                .queue(|shell: Pin<&mut qobject::Shell>| shell.apply_pending_extensions());
         }
         if let (Some(rep), Some(host)) = (rep_to_send, INSTALLED_HOST.get().cloned()) {
             schedule_geometry_drain(host, rep);

@@ -73,7 +73,7 @@ Item {
                     }
                 }
                 // .mixer-strip: gap 10, 4px bottom padding; columns share the leftover width (min 96)
-                AppScroll.Pane {
+                AppScrollPane {
                     width: parent.width
                     height: 272
                     contentWidth: Math.max(width, strip.implicitWidth)

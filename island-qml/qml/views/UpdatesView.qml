@@ -249,7 +249,7 @@ ColumnLayout {
                 : root.failure ? "Your packages are unchanged. Refresh to request the latest status." : "The update count will appear after a successful check."
         }
     }
-    AppScroll.Pane {
+    AppScrollPane {
         id: packagesScroll
         Layout.fillWidth: true
         Layout.fillHeight: true

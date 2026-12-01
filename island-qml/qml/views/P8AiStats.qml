@@ -128,7 +128,7 @@ ColumnLayout {
             }
         }
     }
-    AppScroll.Pane {
+    AppScrollPane {
         id: viewport
         Layout.fillWidth: true; Layout.fillHeight: true
         Layout.leftMargin: -6; Layout.rightMargin: -6

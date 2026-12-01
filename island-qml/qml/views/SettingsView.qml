@@ -1298,7 +1298,7 @@ Item {
             }
 
             // Right scrollable content pane (.settings-content: margin-right -12px; padding: 2px 12px 12px 4px)
-            AppScroll.Pane {
+            AppScrollPane {
                 id: contentScroll
                 Layout.fillWidth: true
                 Layout.minimumWidth: 120

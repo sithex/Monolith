@@ -204,7 +204,7 @@ Item {
         if (ipc.bootstrapAllowed) queryCalendar();
     }
 
-    AppScroll.Pane {
+    AppScrollPane {
         id: calScroll
         anchors.fill: parent
         anchors.rightMargin: -6

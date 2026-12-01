@@ -58,7 +58,7 @@ ColumnLayout {
     P8Poll { id: system; command: "system_stats"; active: root.active && !root.processes }
     P8Poll { id: cost; command: "monolith_cost"; active: system.active }
 
-    AppScroll.Pane {
+    AppScrollPane {
         id: overview
         Layout.fillWidth: true
         Layout.fillHeight: true

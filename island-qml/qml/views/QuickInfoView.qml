@@ -133,7 +133,7 @@ Item {
     }
     onActiveChanged: if (active && ipc.bootstrapAllowed) loadBootstrap()
 
-    AppScroll.Pane {
+    AppScrollPane {
         id: qiScroll
         anchors.fill: parent
         anchors.topMargin: 4

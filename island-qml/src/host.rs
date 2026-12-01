@@ -49,7 +49,7 @@ pub type QuitCallback = Arc<dyn Fn() + Send + Sync>;
 struct QmlActorSink {
     events: Arc<EventBus>,
     terminal: Arc<Terminal>,
-    clipboard: Mutex<Option<Arc<Clipboard>>>,
+    clipboard: Arc<Mutex<Option<Arc<Clipboard>>>>,
     quit_cb: QuitCallback,
     focus_active: bool,
 }
@@ -324,15 +324,14 @@ impl AppHost {
         }
 
         // Start StateActor before optional subsystems.
+        let clipboard_slot: Arc<Mutex<Option<Arc<Clipboard>>>> = Arc::new(Mutex::new(None));
         let sink = QmlActorSink {
             events: Arc::clone(&events),
             terminal: Arc::clone(&services.terminal),
-            clipboard: Mutex::new(None),
+            clipboard: Arc::clone(&clipboard_slot),
             quit_cb,
             focus_active: false,
         };
-        let clipboard_slot_init = Arc::clone(&services);
-        let _ = clipboard_slot_init;
         let (handle, task) = crate::core::runtime::block_on({
             let settings = initial_settings.clone();
             async move { actor::spawn(settings, Arc::new(MonotonicClock::default()), sink) }
@@ -348,7 +347,7 @@ impl AppHost {
         }));
 
         let degraded = degraded::Degraded::default();
-        let clipboard = degraded::optional(
+        let clipboard_real = degraded::optional(
             "clipboard",
             Clipboard::new(paths.data_dir.clone(), initial_settings.clone()).and_then(|c| {
                 c.start_events_with(
@@ -358,8 +357,14 @@ impl AppHost {
                 Ok(c)
             }),
             &degraded,
-        )
-        .or_else(|| {
+        );
+        if let Some(clip) = &clipboard_real {
+            *clipboard_slot
+                .lock()
+                .map_err(|_| IslandError::internal("clipboard slot poisoned"))? =
+                Some(Arc::clone(clip));
+        }
+        let clipboard = clipboard_real.or_else(|| {
             degraded::optional(
                 "clipboard-stand-in",
                 Clipboard::unavailable(paths.data_dir.clone()),

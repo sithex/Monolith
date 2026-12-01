@@ -17,7 +17,7 @@ All commands below use **fish** shell syntax.
   - `~/.local/state/monolith/anchor-client.py` (symlink to `island-qml/scripts/anchor-client-qml.py` so Plasma notch clicks launch QML)
 - **Safety locks on every script:**
   - `--dry-run` prints every planned step and touches nothing.
-  - Running for real **requires** `--i-am-nick` **and** an attached interactive terminal.
+  - Running for real **requires** `--yes` **and** an attached interactive terminal.
 
 ---
 
@@ -30,7 +30,7 @@ All commands below use **fish** shell syntax.
 ./island-qml/scripts/rollback.sh --dry-run
 
 # Read real status (active app, versions, backup list)
-./island-qml/scripts/status.sh --i-am-nick
+./island-qml/scripts/status.sh --yes
 ```
 
 ---
@@ -40,7 +40,7 @@ All commands below use **fish** shell syntax.
 Run from your Monolith checkout in an interactive terminal (note: restarting the island restarts the embedded Hermes session inside the notch terminal, so run this from an external terminal like Konsole):
 
 ```fish
-./island-qml/scripts/install.sh --i-am-nick
+./island-qml/scripts/install.sh --yes
 ```
 
 What `install.sh` does:
@@ -64,13 +64,13 @@ What `install.sh` does:
 If you want to return to Tauri at any time — even if the QML app is hung or an install was interrupted mid-way:
 
 ```fish
-./island-qml/scripts/rollback.sh --i-am-nick
+./island-qml/scripts/rollback.sh --yes
 ```
 
-To restore a specific backup timestamp (listed by `status.sh --i-am-nick`):
+To restore a specific backup timestamp (listed by `status.sh --yes`):
 
 ```fish
-./island-qml/scripts/rollback.sh --i-am-nick --backup 20261125T153000Z
+./island-qml/scripts/rollback.sh --yes --backup 20261125T153000Z
 ```
 
 What `rollback.sh` does:

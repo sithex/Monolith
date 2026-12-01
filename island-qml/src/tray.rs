@@ -63,7 +63,7 @@ pub fn autostart_enabled(text: Option<&str>) -> bool {
 pub fn autostart_entry(root: &Path) -> String {
     format!(
         "[Desktop Entry]\nType=Application\nName=Monolith\nComment=Monolith dynamic island overlay\n\
-         Exec=\"{}/island-qml/target/release/monolith-qml-island\" --overlay --ui island\nPath={}\nTerminal=false\n\
+         Exec=\"{}/island-qml/scripts/run-qml.sh\" --overlay --ui island\nPath={}\nTerminal=false\n\
          X-KDE-autostart-phase=2\n",
         root.display(),
         root.display()
@@ -133,6 +133,66 @@ fn cgroup_of(pid: u32) -> Option<String> {
     std::fs::read_to_string(format!("/proc/{pid}/cgroup")).ok()
 }
 
+fn command_on_path(name: &str) -> bool {
+    #[cfg(unix)]
+    use std::os::unix::fs::PermissionsExt;
+
+    let Some(path_var) = std::env::var_os("PATH") else {
+        return false;
+    };
+    std::env::split_paths(&path_var).any(|dir| {
+        let candidate = dir.join(name);
+        let Ok(meta) = std::fs::metadata(&candidate) else {
+            return false;
+        };
+        if !meta.is_file() {
+            return false;
+        }
+        #[cfg(unix)]
+        {
+            meta.permissions().mode() & 0o111 != 0
+        }
+        #[cfg(not(unix))]
+        {
+            true
+        }
+    })
+}
+
+fn view_log_argv(log: &Path) -> Vec<String> {
+    let log_str = log.display().to_string();
+    if command_on_path("konsole") {
+        vec![
+            "konsole".into(),
+            "--separate".into(),
+            "-p".into(),
+            "tabtitle=Monolith log".into(),
+            "-e".into(),
+            "tail".into(),
+            "-n".into(),
+            "300".into(),
+            "-F".into(),
+            log_str,
+        ]
+    } else if let Some(term) = std::env::var("TERMINAL")
+        .ok()
+        .map(|t| t.trim().to_owned())
+        .filter(|t| !t.is_empty())
+    {
+        vec![
+            term,
+            "-e".into(),
+            "tail".into(),
+            "-n".into(),
+            "300".into(),
+            "-F".into(),
+            log_str,
+        ]
+    } else {
+        vec!["xdg-open".into(), log_str]
+    }
+}
+
 pub fn run_system_action(
     act: SystemAction,
     repo_root: &Path,
@@ -197,23 +257,11 @@ pub fn run_system_action(
         SystemAction::OpenData => launch_detached(&["xdg-open".into(), s(data_dir)], None)
             .map(drop)
             .map_err(|e| e.to_string()),
-        SystemAction::ViewLog => launch_detached(
-            &[
-                "konsole".into(),
-                "--separate".into(),
-                "-p".into(),
-                "tabtitle=Monolith log".into(),
-                "-e".into(),
-                "tail".into(),
-                "-n".into(),
-                "300".into(),
-                "-F".into(),
-                s(&data_dir.join("monolith.log")),
-            ],
-            None,
-        )
-        .map(drop)
-        .map_err(|e| e.to_string()),
+        SystemAction::ViewLog => {
+            launch_detached(&view_log_argv(&data_dir.join("monolith.log")), None)
+                .map(drop)
+                .map_err(|e| e.to_string())
+        }
         SystemAction::Autostart => {
             let now = current_autostart_enabled();
             set_autostart(!now, repo_root).map_err(|e| e.to_string())
@@ -312,6 +360,9 @@ mod tests {
     fn autostart_entry_toggles_cleanly() {
         assert!(!autostart_enabled(None));
         let entry = autostart_entry(Path::new("/opt/Monolith"));
+        assert!(entry.contains(
+            "Exec=\"/opt/Monolith/island-qml/scripts/run-qml.sh\" --overlay --ui island"
+        ));
         assert!(autostart_enabled(Some(&entry)));
         assert!(!autostart_enabled(Some("Hidden=true\n")));
     }

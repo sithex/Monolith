@@ -13,6 +13,13 @@ Item {
     property var themeSamples: ["green", "catppuccin-latte", "dracula", "rose-pine-dawn", "tokyo-night"]
     property int themeIdx: 0
 
+    // Frame/press recording is off in production; resetting arms it for this harness.
+    // Deferred: the C++ WindowObserver is attached only after the root QML finishes loading.
+    Component.onCompleted: Qt.callLater(function() {
+        Shell.reset_press_positions();
+        Shell.reset_frame_stats();
+    })
+
     function logState(tag) {
         var cx = Math.round(Shell.panel_x + Shell.panel_w / 2);
         var cy = Math.round(Shell.panel_y + Shell.panel_h / 2);

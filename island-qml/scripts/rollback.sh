@@ -14,11 +14,11 @@ BACKUP_ARG=""
 
 usage() {
   cat <<'EOF'
-Usage: rollback.sh [--dry-run] [--i-am-nick] [--backup <dir|timestamp>]
+Usage: rollback.sh [--dry-run] [--yes] [--backup <dir|timestamp>]
 
 Options:
   --dry-run             Print restore actions without modifying anything.
-  --i-am-nick           Required (along with an attached terminal) to run for real.
+  --yes                 Required (along with an attached terminal) to run for real.
   --backup <dir|ts>     Restore from a specific backup directory or timestamp (default: latest).
   -h, --help            Show this help message.
 EOF
@@ -27,7 +27,7 @@ EOF
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --dry-run) DRY_RUN=1; shift ;;
-    --i-am-nick) I_AM_NICK=1; shift ;;
+    --yes|--i-am-nick) I_AM_NICK=1; shift ;;
     --backup)
       [[ $# -ge 2 ]] || { printf '--backup requires a value\n' >&2; exit 2; }
       BACKUP_ARG="$2"; shift 2 ;;

@@ -30,6 +30,7 @@
 #include <QThread>
 #include <QTimer>
 
+#include <atomic>
 #include <chrono>
 #include <malloc.h>
 #include <memory>
@@ -142,11 +143,13 @@ public:
     bool eventFilter(QObject *watched, QEvent *event) override {
         if (watched == m_win) {
             if (event->type() == QEvent::MouseButtonPress) {
-                auto *me = static_cast<QMouseEvent *>(event);
-                const QPointF pt = me->position();
-                std::lock_guard<std::mutex> lock(m_mutex);
-                m_presses.push_back(
-                    {static_cast<int32_t>(pt.x()), static_cast<int32_t>(pt.y())});
+                if (m_record_presses.load(std::memory_order_acquire)) {
+                    auto *me = static_cast<QMouseEvent *>(event);
+                    const QPointF pt = me->position();
+                    std::lock_guard<std::mutex> lock(m_mutex);
+                    m_presses.push_back(
+                        {static_cast<int32_t>(pt.x()), static_cast<int32_t>(pt.y())});
+                }
             } else if (event->type() == QEvent::Expose) {
                 if (m_win && m_win->isExposed() && g_mask_initialized) {
                     apply_regions_to_window(m_win);
@@ -160,6 +163,9 @@ public:
 
     void recordFrame() {
         m_lastPaint = Clock::now();
+        if (!m_record_frames.load(std::memory_order_acquire)) {
+            return;
+        }
         const auto now = m_lastPaint.time_since_epoch();
         const int64_t ns = std::chrono::duration_cast<std::chrono::nanoseconds>(now).count();
         std::lock_guard<std::mutex> lock(m_mutex);
@@ -174,6 +180,7 @@ public:
     void clearFrames() {
         std::lock_guard<std::mutex> lock(m_mutex);
         m_frames_ns.clear();
+        m_record_frames.store(true, std::memory_order_release);
     }
 
     std::vector<std::pair<int32_t, int32_t>> presses() const {
@@ -184,6 +191,7 @@ public:
     void clearPresses() {
         std::lock_guard<std::mutex> lock(m_mutex);
         m_presses.clear();
+        m_record_presses.store(true, std::memory_order_release);
     }
 
 private:
@@ -193,6 +201,8 @@ private:
     bool m_still = true, m_pending = false;
     QPointer<QQuickWindow> m_win;
     mutable std::mutex m_mutex;
+    std::atomic<bool> m_record_frames{false};
+    std::atomic<bool> m_record_presses{false};
     std::vector<int64_t> m_frames_ns;
     std::vector<std::pair<int32_t, int32_t>> m_presses;
 };

@@ -85,7 +85,18 @@ mod tests {
                 .expect("read SettingsModel.qml");
         let mapped = extract_model_keys(&model_src);
 
-        let contract: BTreeSet<String> = SETTINGS_KEYS.iter().map(|s| (*s).to_owned()).collect();
+        // Deliberately hidden in the QML build (Wayland layer-shell only): the key still loads and
+        // saves, but has no row.
+        const QML_HIDDEN_KEYS: [&str; 1] = ["displayBackend"];
+        assert!(
+            !mapped.contains(QML_HIDDEN_KEYS[0]),
+            "displayBackend row must stay hidden in the QML build"
+        );
+        let contract: BTreeSet<String> = SETTINGS_KEYS
+            .iter()
+            .filter(|k| !QML_HIDDEN_KEYS.contains(k))
+            .map(|s| (*s).to_owned())
+            .collect();
         let missing: Vec<&String> = contract.difference(&mapped).collect();
         let extra: Vec<&String> = mapped.difference(&contract).collect();
 

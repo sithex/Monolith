@@ -508,7 +508,7 @@ Item {
                             if (rowItem.isFlag) return flagEditorComp;
                             if (rowItem.rangeTuple && rowItem.isStepper) return stepperEditorComp;
                             if (rowItem.rangeTuple) return rangeEditorComp;
-                            if (rowItem.rId === "hourFormat" || rowItem.rId === "weatherUnit" || rowItem.rId === "uiFont" || rowItem.rId === "terminalCursorStyle" || rowItem.rId === "displayBackend") return segmentedEditorComp;
+                            if (rowItem.rId === "hourFormat" || rowItem.rId === "weatherUnit" || rowItem.rId === "uiFont" || rowItem.rId === "terminalCursorStyle") return segmentedEditorComp;
                             if (rowItem.rId === "displayId") return displayDropdownComp;
                             if (rowItem.rId === "openShortcut" || rowItem.rId === "paletteShortcut") return shortcutEditorComp;
                             if (rowItem.rId === "terminalFontFamily") return fontEditorComp;
@@ -608,7 +608,6 @@ Item {
                                 if (rowItem.rId === "weatherUnit") return [{ value: "fahrenheit", label: "Fahrenheit" }, { value: "celsius", label: "Celsius" }];
                                 if (rowItem.rId === "uiFont") return [{ value: "system", label: "System" }, { value: "openrunde", label: "OpenRunde" }];
                                 if (rowItem.rId === "terminalCursorStyle") return [{ value: "block", label: "Block" }, { value: "bar", label: "Bar" }, { value: "underline", label: "Underline" }];
-                                if (rowItem.rId === "displayBackend") return [{ value: "wayland", label: "Wayland" }, { value: "x11", label: "X11" }];
                                 return [];
                             }
                             onSelected: function(v) {

@@ -48,7 +48,7 @@ require_human_or_dry_run() {
     return 0
   fi
   if [[ "$i_am_nick" != "1" ]]; then
-    printf 'Refusing to run without --i-am-nick (use --dry-run to preview).\n' >&2
+    printf 'Refusing to run without --yes (use --dry-run to preview).\n' >&2
     exit 2
   fi
   if [[ ! ( -t 0 && -t 1 ) ]]; then

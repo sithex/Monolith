@@ -22,6 +22,32 @@ Item {
 
     implicitHeight: scroller.implicitHeight
 
+    // service-reasons.ts: source-specific notifications and the monitor's detail codes.
+    function serviceReason(raw) {
+        const code = raw.trim();
+        const known = {
+            "starting": ["Starting…", true],
+            "fetching": ["Loading…", true],
+            "disabled": ["This is turned off.", true],
+            "idle": ["Nothing to show right now.", true],
+            "monitoring": ["Getting ready…", true],
+            "unsupported": ["Not supported on this system."],
+            "stopped": ["This service stopped. Restart Monolith to bring it back."],
+            "bus-unavailable": ["Can’t reach the desktop message bus."],
+            "no-notification-owner": ["No notification service is running."],
+            "monitor-permission-denied": ["The desktop refused access to notifications."],
+            "monitor-state-poisoned": ["Notification watching hit an internal error. Restart Monolith."],
+            "start-failed": ["Notifications failed to start. Restart Monolith to try again."],
+            "delivery-restarting": ["Notifications hit a problem and are restarting…", true],
+            "delivery-stopped": ["Notifications stopped after repeated failures. Restart Monolith to bring them back."]
+        };
+        if (Object.prototype.hasOwnProperty.call(known, code))
+            return { text: known[code][0], quiet: !!known[code][1], code: "" };
+        if (code && !/^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/.test(code))
+            return { text: code, quiet: false, code: "" };
+        return { text: "Something went wrong with this service.", quiet: false, code: code };
+    }
+
     // notification-groups.ts
     function groupNotifications(list) {
         const sorted = list.slice().sort((a, b) => b.receivedAt - a.receivedAt);
@@ -159,11 +185,47 @@ Item {
             }
         }
 
-        ServiceNotice {
+        // AppPrimitives.tsx:162–171, workshop-apps.css:11–18: full card, not the inline variant.
+        Loader {
             width: parent.width
-            visible: root.unavailable !== ""
-            icon: "bell"
-            reason: root.unavailable
+            active: root.unavailable !== ""
+            visible: active
+            sourceComponent: Rectangle {
+                id: statusCard
+                readonly property var status: root.serviceReason(root.unavailable)
+                implicitHeight: statusBody.implicitHeight + 56
+                radius: 16
+                color: Theme.surface
+                Accessible.role: Accessible.StatusBar
+                Accessible.name: statusText.text
+                Column {
+                    id: statusBody
+                    x: 18
+                    y: 28
+                    width: parent.width - 36
+                    spacing: 10
+                    IslandIcon {
+                        anchors.horizontalCenter: parent.horizontalCenter
+                        name: "bell"
+                        size: 32
+                        // The island's amber and accent both resolve to the scheme accent.
+                        tintColor: statusCard.status.quiet ? Theme.text_hint : Theme.accent
+                    }
+                    Text {
+                        id: statusText
+                        width: parent.width
+                        text: statusCard.status.text + (statusCard.status.code ? " · " + statusCard.status.code : "")
+                        textFormat: Text.PlainText
+                        horizontalAlignment: Text.AlignHCenter
+                        color: Theme.text_hint
+                        font.family: Theme.font_family
+                        font.pixelSize: 13
+                        lineHeightMode: Text.FixedHeight
+                        lineHeight: 19.5
+                        wrapMode: Text.Wrap
+                    }
+                }
+            }
         }
         Rectangle {
             visible: root.dnd

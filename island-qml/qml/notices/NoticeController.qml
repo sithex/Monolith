@@ -78,6 +78,8 @@ Item {
             if (index >= 0) rules.splice(index, 1, ...(next ? [next] : []));
             else if (next) rules.push(next);
             op.data.call("settings_patch", {patch: {notificationAppRules: rules}}, function(saved, result) {
+                if (saved && Backend.test_mode === "p12s-probe")
+                    console.log("P14N_LIVE_RULES " + JSON.stringify({at: Date.now(), rules: result.notificationAppRules}));
                 if (!saved) root.fail(result || "Could not save notification settings");
                 else if (op.restore) {
                     if (root.mutedNotice === op.restore) root.mutedNotice = null;

@@ -12,6 +12,11 @@ Item {
     property var lyrics: null
     property var launcher: ({ items: [], editing: false })
     property var approval: null
+    function acceptApproval(snapshot) {
+        if (!snapshot || typeof snapshot.rev !== "number") return;
+        if (approval && ((snapshot.rev - approval.rev) | 0) < 0) return;
+        approval = snapshot;
+    }
     property var popups: []
     property real popupRevision: -1
     property var popupQueue: []
@@ -144,7 +149,7 @@ Item {
             launcher = p;
             break;
         case "approval-changed":
-            approval = p;
+            acceptApproval(p);
             break;
         case "notification-popups":
             acceptPopups(p);
@@ -276,7 +281,7 @@ Item {
         });
         call("approval_get", {}, function (ok, a) {
             if (ok)
-                approval = a;
+                acceptApproval(a);
         });
         changePopup({ type: "list" });
     }

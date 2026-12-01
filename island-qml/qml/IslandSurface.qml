@@ -233,14 +233,16 @@ Item {
             }
         }
 
-        // Pointer tracking (hover open / collapse / standalone click)
+        // Track containment on the common parent, not on a sibling beneath the
+        // controls. In particular, moving over Mute must not count as leaving
+        // the island when the final popup is replaced by its Undo row.
+        HoverHandler {
+            onHoveredChanged: Shell.set_pointer_inside(hovered)
+        }
         MouseArea {
             anchors.fill: parent
-            hoverEnabled: true
             acceptedButtons: Qt.LeftButton
             propagateComposedEvents: true
-            onEntered: Shell.set_pointer_inside(true)
-            onExited: Shell.set_pointer_inside(false)
             onClicked: function(mouse) {
                 if (Shell.mode !== "large") {
                     Shell.pin_island();
@@ -286,7 +288,7 @@ Item {
                 anchors.leftMargin: contentWrap.approvalHover ? 15 : 10
                 anchors.rightMargin: anchors.leftMargin
                 anchors.topMargin: contentWrap.approvalHover ? 11 : 42
-                onLoaded: contentWrap.noticeExiting = (item as HoverNotice).keepingPopup
+                onLoaded: contentWrap.noticeExiting = !!(item as HoverNotice)?.keepingPopup
                 onActiveChanged: { if (!active) contentWrap.noticeExiting = false; }
                 sourceComponent: Component {
                     HoverNotice {

@@ -24,28 +24,34 @@ def eased(fraction):
 def sample_motion(samples, outgoing):
     assert len(samples) >= 5, samples
     assert samples[-1][1] == (0 if outgoing else 1), samples
-    # QML starts its clock on an animation tick after the snapshot mutation.
-    # Fit a single <=2-frame start delay, not per-frame adjustments.
+    # Align one time origin to the compositor/browser clock (within two frames).
+    # No per-frame shifts or fit of the duration/easing.
     def score(delay):
         errors = []
-        for ms, phase in samples:
+        for ms, phase, *_ in samples:
             value = eased((ms - delay) / 150.)
             errors.append(abs(phase - (1 - value if outgoing else value)))
         return max(errors)
-    delta, lag = min((score(lag), lag) for lag in range(35))
+    delta, lag = min((score(lag), lag) for lag in range(-33, 35))
+    y_error = max(abs(y - (-8 * (1-phase))) for _, phase, y, _ in samples)
+    s_error = max(abs(scale - (.97 + .03 * phase)) for _, phase, _, scale in samples)
     return dict(frames=len(samples), max_opacity_error=round(delta, 4), offset_ms=lag,
-                completed_ms=samples[-1][0], pass_=delta <= .12)
+                max_y_error=round(y_error, 4), max_scale_error=round(s_error, 5),
+                completed_ms=next(frame[0] for frame in samples if frame[1] == (0 if outgoing else 1)),
+                pass_=delta <= .12 and y_error <= 1 and s_error <= .01)
 
 
 def main():
     arg = argparse.ArgumentParser(description=__doc__)
     arg.add_argument('scratch', type=Path)
-    root = arg.parse_args().scratch
+    arg.add_argument('--prefix', default='p14n-font')
+    opts = arg.parse_args()
+    root = opts.scratch
     sheet = Image.new('RGB', (904, 1020), '#272932')
     draw = ImageDraw.Draw(sheet)
     motion_ok = True
     for row, (skin, scheme, backdrop) in enumerate((('dark', 'skin', '#000000'), ('latte', 'catppuccin-latte', '#d6d7dc'))):
-        qml = root / f'p14n-stack-{skin}'
+        qml = root / f'{opts.prefix}-stack-{skin}'
         ref = root / f'p14n-repaint-{scheme}'
         events = [line.split('P14N_STACK ', 1)[1].split(' ', 1) for line in qml.with_suffix('.log').read_text().splitlines()
                   if 'P14N_STACK ' in line]
@@ -61,11 +67,13 @@ def main():
             delta = max(abs(x - y) for x, y in zip(a, b))
             assert delta <= 2, (skin, i, delta, a, b)
             print(f'{skin} stack card {i + 1}: max delta {delta:.3f}px')
-        for tag in ('ENTER', 'EXIT'):
+        source = json.loads((root / f'p14n-motion-{scheme}' / 'meta.json').read_text())['notice_motion']
+        for tag, name in (('ENTER', 'entry'), ('EXIT', 'exit')):
             trace = [json.loads(line) for key, line in events if key == tag]
-            result = sample_motion(trace, tag == 'EXIT')
-            print(skin, tag, result)
-            motion_ok = motion_ok and result['pass_']
+            for brand, samples in (('QML', trace), ('Tauri', source[name])):
+                result = sample_motion(samples, tag == 'EXIT')
+                print(skin, brand, tag, result)
+                motion_ok = motion_ok and result['pass_']
         tauri = Image.open(ref / 'stack.png').convert('RGBA')
         if tauri.width > 450:
             x, y, w, h = reference['bbox']

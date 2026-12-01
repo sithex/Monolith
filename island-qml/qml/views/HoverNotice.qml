@@ -1,5 +1,6 @@
 pragma ComponentBehavior: Bound
 import QtQuick
+import QtQuick.Controls.Basic as Controls
 import QtQuick.Layouts
 import com.monolith.island 1.0
 
@@ -49,6 +50,34 @@ Item {
         onTriggered: root.armed = true
     }
 
+    Loader {
+        active: Backend.test_mode === "p12s-probe" && root.presentingApproval && !!root.prompt
+        sourceComponent: Item {
+            id: approvalProbe
+            property string previous: ""
+            FrameAnimation {
+                running: true
+                onTriggered: {
+                    if (!root.visible || !root.prompt || !root.prompt.answerable || choices.width <= 0) return;
+                    const buttons = {};
+                    for (const row of choices.children) {
+                        if (!row.modelData || !row.width || !row.height) continue;
+                        const p = row.mapToGlobal(row.width / 2, row.height / 2);
+                        buttons[row.modelData.id] = [Math.round(p.x), Math.round(p.y)];
+                    }
+                    if (Object.keys(buttons).length !== root.prompt.choices.length) return;
+                    const value = {id: root.promptId, text: root.prompt.text, armed: root.armed, pending: root.pending, buttons};
+                    const signature = JSON.stringify({id: value.id, armed: value.armed, pending: value.pending});
+                    if (approvalProbe.previous === signature) return;
+                    approvalProbe.previous = signature;
+                    value.at = Date.now();
+                    value.visiblePopups = root.stackItem ? root.stackItem.hasRows : false;
+                    console.log("P14N_LIVE_APPROVAL " + JSON.stringify(value));
+                }
+            }
+        }
+    }
+
     function needsExpand(text) {
         return text.split("\n").length > 3 || text.length > 150;
     }
@@ -84,13 +113,18 @@ Item {
     function dismiss() {
         Shell.dispatch_intent(JSON.stringify({ type: "dismissPreview", rev: root.viewData.stateRev }));
     }
-    function answer(choice, detailOk) {
+    function answer(choice) {
         if (!prompt || pending || !armed || !prompt.answerable || prompt.answered)
             return;
+        const id = prompt.id;
         pending = true;
-        root.viewData.call("approval_answer", { answer: { promptId: prompt.id, choice: choice.id } }, function (ok) {
-            if (!ok)
+        root.viewData.call("approval_answer", { answer: { promptId: id, choice: choice.id } }, function (ok, state) {
+            if (ok)
+                root.viewData.acceptApproval(state);
+            else if (root.promptId === id) {
                 root.pending = false;
+                root.notices.fail(state);
+            }
         });
     }
 
@@ -275,13 +309,33 @@ Item {
                 }
             }
 
+            // ApprovalNotice.tsx:55–58: waiting has two separate rows, unlike a read-only prompt.
+            Text {
+                visible: root.waiting
+                Layout.fillWidth: true
+                text: "This prompt can only be answered in the terminal."
+                color: Theme.text_hint
+                font.family: Theme.font_family
+                font.pixelSize: 11
+                lineHeightMode: Text.FixedHeight
+                lineHeight: 16.5
+                wrapMode: Text.Wrap
+            }
+            AppButton {
+                visible: root.waiting
+                Layout.alignment: Qt.AlignLeft
+                Layout.preferredHeight: 32
+                variant: "quiet" // controls.css:14 (.approval-open)
+                text: "Open terminal ↗"
+                onClicked: Shell.select_view("terminal")
+            }
             RowLayout {
-                visible: root.waiting || (root.prompt !== null && !root.prompt.answerable)
+                visible: root.prompt !== null && !root.prompt.answerable
                 Layout.fillWidth: true
                 spacing: 8
                 Text {
                     Layout.fillWidth: true
-                    text: root.waiting ? "This prompt can only be answered in the terminal." : (root.prompt && root.prompt.note ? root.prompt.note : "Open the terminal to answer this")
+                    text: root.prompt && root.prompt.note ? root.prompt.note : "Open the terminal to answer this"
                     color: Theme.text_hint
                     font.family: Theme.font_family
                     font.pixelSize: 11
@@ -289,7 +343,7 @@ Item {
                 }
                 AppButton {
                     Layout.preferredHeight: 32
-                    visible: root.waiting || !!(root.prompt && !root.prompt.answered)
+                    visible: !!(root.prompt && !root.prompt.answered)
                     text: "Open terminal ↗"
                     onClicked: Shell.select_view("terminal")
                 }
@@ -424,7 +478,25 @@ Item {
                 font.pixelSize: 13
                 color: Theme.text
             }
-            AppButton { id: undo; text: "Undo"; onClicked: cards.notices.undoMute(cards.viewData) }
+            AppButton {
+                id: undo
+                text: "Undo"
+                onClicked: cards.notices.undoMute(cards.viewData)
+                Loader {
+                    active: Backend.test_mode === "p12s-probe" && undo.visible
+                    sourceComponent: Item {
+                        FrameAnimation {
+                            running: true
+                            onTriggered: {
+                                if (Shell.animating || !undo.visible) return;
+                                const p = undo.mapToGlobal(undo.width / 2, undo.height / 2);
+                                console.log("P14N_LIVE_UNDO " + JSON.stringify({at: Date.now(), center: [Math.round(p.x), Math.round(p.y)]}));
+                                running = false;
+                            }
+                        }
+                    }
+                }
+            }
             Item { Layout.fillWidth: true }
         }
         Repeater {
@@ -483,7 +555,24 @@ Item {
                     Component.onDestruction: { if (holding) cards.hold(entry.uid, false); }
                 }
                 Loader {
-                    active: Backend.test_mode === "p12s-probe" && !!card.hex
+                    active: Backend.test_mode === "p12s-probe" && cards.open && !!card.row
+                    sourceComponent: Item {
+                        FrameAnimation {
+                            running: true
+                            onTriggered: {
+                                if (!card.visible || !card.width || !card.height || !entry.phase || entry.departing) return;
+                                const p = card.mapToGlobal(0, 0);
+                                console.log("P14N_LIVE_BANNER " + JSON.stringify({at: Date.now(), id: entry.uid, phase: entry.phase, rect: [p.x, p.y, card.width, card.height], queued: card.queued, app: card.row.item.appName}));
+                                if (entry.phase === 1) {
+                                    card.grabToImage(image => image.saveToFile("p14n-banner-" + entry.uid + ".png"));
+                                    running = false;
+                                }
+                            }
+                        }
+                    }
+                }
+                Loader {
+                    active: Backend.test_mode === "p12s-probe" && !!card.hex && !cards.open
                     sourceComponent: Component {
                         Item {
                             id: probe
@@ -509,7 +598,8 @@ Item {
                                     if (!hex || !rgb) return;
                                     probe.captured = true;
                                     card.grabToImage(result => result.saveToFile("p14n-colour.png"));
-                                    console.log("P14N_LIVE_CARD " + JSON.stringify({id: entry.uid, width: card.width, height: card.height, hex: card.hex, rgb: card.rgb, hexButton: probe.center(hex), rgbButton: probe.center(rgb)}));
+                                    const mute = probe.find(card, "notification-mute");
+                                    console.log("P14N_LIVE_CARD " + JSON.stringify({id: entry.uid, width: card.width, height: card.height, hex: card.hex, rgb: card.rgb, hexButton: probe.center(hex), rgbButton: probe.center(rgb), muteButton: mute ? probe.center(mute) : null}));
                                 }
                             }
                             Connections {
@@ -527,11 +617,47 @@ Item {
                 }
             }
         }
-        AppButton {
+        Controls.Button {
+            id: overflow
             visible: !cards.open && cards.shown.length > cards.limit
-            variant: "quiet" // controls.css:42,45 — transparent until hovered
             anchors.horizontalCenter: parent.horizontalCenter
             text: "+" + (cards.shown.length - cards.limit) + " more · Open history"
+            implicitWidth: overflowLabel.implicitWidth + 26
+            implicitHeight: 25.6
+            padding: 0
+            hoverEnabled: true
+            HoverHandler { cursorShape: Qt.PointingHandCursor }
+            ButtonFeedback { id: feedback; down: overflow.down }
+            background: Rectangle {
+                radius: 6
+                // controls.css:40–48 — inside focus edge, quiet at rest.
+                color: overflow.hovered ? Theme.v_hover : "transparent"
+                scale: feedback.pressScale
+                border.width: overflow.visualFocus ? 2 : 0
+                border.color: Theme.accent
+                Behavior on color {
+                    enabled: !Theme.reduce_motion
+                    ColorAnimation {
+                        duration: Math.round(150 / feedback.speed)
+                        easing.type: Easing.BezierSpline
+                        easing.bezierCurve: [.25, .1, .25, 1, 1, 1]
+                    }
+                }
+            }
+            contentItem: Text {
+                id: overflowLabel
+                text: overflow.text
+                color: Theme.text_secondary
+                font.family: Theme.font_family
+                font.pixelSize: 13
+                // Match the small, pixel-hinted WebKit action label; the default
+                // Qt distance field advances give this label a 4 px wider box.
+                renderType: Text.NativeRendering
+                font.hintingPreference: Font.PreferFullHinting
+                horizontalAlignment: Text.AlignHCenter
+                verticalAlignment: Text.AlignVCenter
+                scale: feedback.pressScale
+            }
             onClicked: cards.notices.selectView("notifications")
         }
     }

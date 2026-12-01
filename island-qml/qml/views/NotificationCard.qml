@@ -244,11 +244,14 @@ Rectangle {
             verticalAlignment: Text.AlignVCenter
             font.family: Theme.font_family
             font.pixelSize: button.labelSize
+            renderType: Text.NativeRendering
+            font.hintingPreference: Font.PreferFullHinting
             elide: Text.ElideRight
             textFormat: Text.PlainText
         }
     }
     component MuteButton: NoticeButton {
+        objectName: "notification-mute"
         visible: card.canMute
         opacity: card.interacting ? 1 : 0
         text: "Mute"
@@ -308,6 +311,9 @@ Rectangle {
                         radius: swatch.radius
                         offset: Qt.vector2d(0, 4)
                         blur: 14
+                        // RectangularShadow's finite kernel falls off faster than WebKit's
+                        // 14px CSS box-shadow. Match the painted edge, with the same tint.
+                        spread: 1.5
                         color: Qt.rgba(0, 0, 0, 1 / 3)
                     }
                     NumberAnimation {
@@ -487,33 +493,34 @@ Rectangle {
             NoticeButton {
                 id: bannerOpen
                 Layout.fillWidth: true
-                Layout.fillHeight: true
-                bare: true
+                implicitHeight: 22 // 20px icon plus the 1px transparent action border
                 Accessible.name: "Open " + card.item.appName + ": " + card.item.title
                 onClicked: {
                     if (card.pickedHex) card.dismissRequested();
                     else card.actionInvoked("default");
                 }
+                leftPadding: 1
+                rightPadding: 1
                 contentItem: RowLayout {
                     spacing: 8
                     scale: bannerOpen.pressScale
                     CardIcon { Layout.preferredWidth: 20; Layout.preferredHeight: 20 }
                     Text {
                         Layout.maximumWidth: bannerOpen.width * .3
-                        text: card.item.appName || ""
+                        text: (card.item.appName || "").replace(/[ \t\r\n\f]+/g, " ").trim()
                         color: Theme.text_hint
                         font.family: Theme.font_family
-                        font.pixelSize: 14
+                        font.pixelSize: 13
                         textFormat: Text.PlainText
                         elide: Text.ElideRight
                     }
                     Text {
                         Layout.fillWidth: card.bodyText === ""
                         Layout.minimumWidth: 0
-                        text: card.item.title || ""
+                        text: (card.item.title || "").replace(/[ \t\r\n\f]+/g, " ").trim()
                         color: Theme.text
                         font.family: Theme.font_family
-                        font.pixelSize: 14
+                        font.pixelSize: 13
                         font.weight: Font.Bold
                         textFormat: Text.PlainText
                         elide: Text.ElideRight
@@ -522,10 +529,11 @@ Rectangle {
                         Layout.fillWidth: true
                         Layout.minimumWidth: 0
                         visible: card.bodyText !== ""
-                        text: card.bodyText
+                        // notification-cards.css:39 — nowrap collapses HTML whitespace.
+                        text: card.bodyText.replace(/[ \t\r\n\f]+/g, " ").trim()
                         color: Theme.text_hint
                         font.family: Theme.font_family
-                        font.pixelSize: 14
+                        font.pixelSize: 13
                         textFormat: Text.PlainText
                         elide: Text.ElideRight
                     }
@@ -550,15 +558,22 @@ Rectangle {
             color: Qt.rgba(1, 1, 1, 10 / 255)
             readonly property real remaining: card.snapshot ? (card.snapshot.remainingMs || 0) : 0
             readonly property real total: card.snapshot ? (card.snapshot.ttlMs || 1) : 1
-            readonly property bool held: card.holding || !!(card.snapshot && card.snapshot.paused)
+            readonly property bool backendPaused: !!(card.snapshot && card.snapshot.paused)
+            readonly property bool held: card.holding || backendPaused
             function sync(): void {
                 decay.stop();
                 bar.fraction = Math.min(1, track.remaining / track.total);
-                if (!track.held) decay.start();
+                if (!track.held && bar.fraction > 0) decay.start();
             }
             onRemainingChanged: sync()
             onTotalChanged: sync()
-            onHeldChanged: { decay.paused = held; }
+            // TSX keys the countdown on (remainingMs, paused). Rust may
+            // toggle paused without changing remainingMs.
+            onBackendPausedChanged: sync()
+            onHeldChanged: {
+                if (decay.running) decay.paused = held;
+                else if (!held && bar.fraction > 0) decay.start();
+            }
             Component.onCompleted: sync()
             Rectangle {
                 id: bar

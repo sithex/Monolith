@@ -236,6 +236,19 @@ Item {
 
         readonly property string liveHex: root.hsvToHex(hue, sat, val)
 
+        // The docked picker sits beside the island, outside its input region: report it as an
+        // island extension so clicks reach it instead of the desktop (Tauri geometry.ts).
+        readonly property string extensionId: "colour-picker:" + root.label
+        function reportExtension() {
+            Shell.report_extension(extensionId, visible, x, y, width, height);
+        }
+        onVisibleChanged: reportExtension()
+        onXChanged: if (visible) reportExtension()
+        onYChanged: if (visible) reportExtension()
+        onWidthChanged: if (visible) reportExtension()
+        onHeightChanged: if (visible) reportExtension()
+        Component.onDestruction: Shell.report_extension(extensionId, false, 0, 0, 0, 0)
+
         function commitHex(hex) {
             let n = root.normalizeHex(hex);
             if (!n) return;

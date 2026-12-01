@@ -529,6 +529,19 @@ pub mod qobject {
         #[qinvokable]
         fn report_palette_open(self: Pin<&mut Shell>, open: bool);
 
+        /// Docked island extension (colour picker) input/blur rect in window coordinates
+        /// (radius `EXTENSION_RADIUS`); `visible = false` clears it.
+        #[qinvokable]
+        fn report_extension(
+            self: Pin<&mut Shell>,
+            id: QString,
+            visible: bool,
+            x: f64,
+            y: f64,
+            w: f64,
+            h: f64,
+        );
+
         #[qinvokable]
         fn open_home(self: Pin<&mut Shell>);
 
@@ -814,6 +827,9 @@ impl Default for ShellRust {
         }
     }
 }
+
+/// Corner radius of docked island extensions (the colour picker's 14 px panel).
+const EXTENSION_RADIUS: f64 = 14.0;
 
 fn rgba_from_hex_alpha(hex: &str, alpha: f64) -> String {
     let trimmed = hex.trim().trim_start_matches('#');
@@ -1544,6 +1560,37 @@ impl qobject::Shell {
                 let frame = anim.step(0.0);
                 rep_to_send = frame.geometry_report.clone();
                 sync_shell_properties(self.as_mut(), anim, &frame);
+            }
+        }
+        if let (Some(rep), Some(host)) = (rep_to_send, INSTALLED_HOST.get().cloned()) {
+            schedule_geometry_drain(host, rep);
+        }
+    }
+
+    pub fn report_extension(
+        mut self: Pin<&mut Self>,
+        id: QString,
+        visible: bool,
+        x: f64,
+        y: f64,
+        w: f64,
+        h: f64,
+    ) {
+        let rect = visible.then_some(RoundedRect {
+            x,
+            y,
+            width: w,
+            height: h,
+            radius: EXTENSION_RADIUS,
+        });
+        let mut rep_to_send = None;
+        if let Ok(mut slot) = SHELL_ANIMATOR.lock() {
+            if let Some(anim) = slot.as_mut() {
+                if anim.set_extension(&id.to_string(), rect) {
+                    let frame = anim.step(0.0);
+                    rep_to_send = frame.geometry_report.clone();
+                    sync_shell_properties(self.as_mut(), anim, &frame);
+                }
             }
         }
         if let (Some(rep), Some(host)) = (rep_to_send, INSTALLED_HOST.get().cloned()) {

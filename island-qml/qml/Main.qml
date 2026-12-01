@@ -104,6 +104,39 @@ Window {
         }
     }
 
+    // Native notch scheme (Tauri Island.tsx:93-94): the scheme's roles as a `Palette` (with
+    // `name`), or null to follow the Hermes skin. Sent on start and on every change, including
+    // custom colour edits; the native side applies the background/accent overrides itself.
+    QtObject {
+        id: notchSync
+        property string sent: "\u0000"
+        readonly property bool enabled: Backend.test_mode === ""
+        readonly property var payload: {
+            if (Theme.scheme_id === "skin")
+                return null;
+            const out = { name: "monolith" };
+            const roles = { background: Theme.background, surface: Theme.surface, border: Theme.border,
+                            dim: Theme.dim, text: Theme.text, primary: Theme.primary,
+                            accent: Theme.accent, error: Theme.error };
+            for (const key of Object.keys(roles)) {
+                const value = String(roles[key]);
+                if (!/^#[0-9a-f]{6}$/i.test(value))
+                    return null;
+                out[key] = value.toLowerCase();
+            }
+            return out;
+        }
+        readonly property string key: JSON.stringify(payload)
+        onKeyChanged: send()
+        Component.onCompleted: send()
+        function send() {
+            if (!enabled || key === sent)
+                return;
+            sent = key;
+            Backend.invoke("notch_scheme_set", JSON.stringify({ palette: payload }));
+        }
+    }
+
     // P3 Bridge self-test fixture
     Loader {
         id: selfTestLoader

@@ -10,7 +10,8 @@ Item {
     id: root
     required property var viewData
     readonly property var t: viewData.timer
-    readonly property color tone: "#ff9f0a"
+    // Follows the colour scheme (Nick, Dec 1); Tauri used a fixed #ff9f0a.
+    readonly property color tone: Theme.accent
     property real nowMs: Date.now()
     property string tab: "timer"
     property string unit: "min"

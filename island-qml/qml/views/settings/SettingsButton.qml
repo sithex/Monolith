@@ -16,6 +16,8 @@ Rectangle {
     // CSS .link in Settings rows: 13px/1.2, 4px vertical padding,
     // and 1px transparent border (controls.css:5–14).
     property bool inlineLink: false
+    readonly property bool hovered: btnMouse.containsMouse
+    readonly property bool pressed: btnMouse.pressed
 
     signal clicked()
 

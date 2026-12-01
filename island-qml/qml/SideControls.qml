@@ -139,6 +139,12 @@ Item {
                         else root.run(anchorItem.action, anchorItem.btn.actionJson || "{}");
                     }
                     HoverHandler { cursorShape: Qt.PointingHandCursor }
+                    InstantTooltip {
+                        target: face
+                        text: anchorItem.btn.tooltip || ""
+                        shown: face.enabled && (face.hovered || face.visualFocus) && !face.down
+                        side: anchorItem.btn.side === "left" || anchorItem.btn.side === "right" ? anchorItem.btn.side : "below"
+                    }
                     background: Rectangle {
                         id: disc
                         radius: width / 2

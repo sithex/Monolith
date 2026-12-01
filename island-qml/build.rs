@@ -396,6 +396,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         "qml/views/NotificationsView.qml",
         "qml/views/NotificationCard.qml",
         "qml/views/HoverNotice.qml",
+        "qml/views/InstantTooltip.qml",
         "qml/views/CommandPalette.qml",
         "qml/views/TimerView.qml",
         "qml/views/ScratchpadView.qml",

@@ -1,11 +1,11 @@
 pragma ComponentBehavior: Bound
 import QtQuick
 import com.monolith.island 1.0
+import "./settings"
 import "../ThemeCache.js" as ThemeCache
 
 // Command palette (CommandPalette.tsx + command-search.ts). Ctrl+K or the side button (Shell.palette_open rising
-// edge) opens it. Items: Pages (enabled launcher entries), Quick actions, Clipboard history. Settings rows and
-// calendar events join in P7 (they need the settings model owned by that lane).
+// edge) opens it. Items: Pages, Quick actions, Settings rows, Clipboard history, and Calendar events.
 Item {
     id: root
     required property var viewData
@@ -14,9 +14,13 @@ Item {
     property int selection: 0
     property string notice: ""
     property var clips: []
+    property var calendarEvents: []
+    property int fetchSeq: 0
     readonly property bool fieldFocused: field.activeFocus
     visible: open && Shell.mode === "large"
     z: 80
+
+    SettingsModel { id: settingsModel }
 
     // ---- command-search.ts ----
     function norm(s) {
@@ -68,46 +72,200 @@ Item {
         return (index + (key === "Up" ? -1 : 1) + count) % count;
     }
 
+    // Match Tauri settings-model.ts `when` predicates for hidden conditional rows.
+    function settingVisible(rowId, s) {
+        const cfg = s || ({});
+        if (rowId === "glassStrength") return cfg.translucent !== false;
+        if (rowId === "animationSpeed") return cfg.reduceMotion !== true;
+        if (rowId === "notchMonitors") return cfg.showNotchOnEveryMonitor === true;
+        if (rowId === "shelfMaxItems" || rowId === "shelfRemoveAfterDrag") return cfg.shelfEnabled !== false;
+        if (rowId === "companionCharacter" || rowId === "companionReactive" || rowId === "companionMonitor") return cfg.companionEnabled !== false;
+        return true;
+    }
+
+    // side-actions.ts:12-20
+    readonly property var pageOrder: [
+        "launcher", "terminal", "settings", "mixer", "music", "timer", "calendar",
+        "ai", "monitor", "notifications", "clipboard", "scratchpad", "downloads",
+        "brightness", "updates", "autoclicker", "controls", "agents", "quickInfo"
+    ]
+    readonly property var quickActions: [
+        { key: "playPause", label: "Play / pause" },
+        { key: "nextTrack", label: "Next track" },
+        { key: "previousTrack", label: "Previous track" },
+        { key: "toggleDnd", label: "Do Not Disturb" },
+        { key: "micMute", label: "Mute microphone" },
+        { key: "cyclePowerProfile", label: "Cycle power profile" },
+        { key: "keepAwake", label: "Caffeine" },
+        { key: "screenshot", label: "Screenshot" },
+        { key: "pickColour", label: "Colour picker" },
+        { key: "toggleAutoclicker", label: "Start / stop autoclicker" },
+        { key: "toggleGameMode", label: "Game mode" },
+        { key: "collapse", label: "Minimize island" }
+    ]
+
     readonly property var labels: ThemeCache.viewLabels(Shell)
     readonly property var items: {
         const out = [];
         const lau = viewData.launcher.items || [];
-        out.push({ id: "open:launcher", label: "All apps", group: "Pages", kind: "view", view: "launcher" });
-        out.push({ id: "open:terminal", label: labels.terminal || "Terminal", group: "Pages", kind: "view", view: "terminal" });
-        out.push({ id: "open:settings", label: labels.settings || "Settings", group: "Pages", kind: "view", view: "settings" });
+        const allowed = {};
         for (const i of lau) {
-            const v = i.view || i.id;
-            if (!i.known || !i.enabled || v === "terminal" || v === "settings" || v === "launcher")
-                continue;
-            out.push({ id: "open:" + v, label: labels[v] || v, group: "Pages", kind: "view", view: v });
+            if (i.known && i.enabled)
+                allowed[i.view || i.id] = true;
         }
+        // 1. Pages (ACTION_OPTIONS Apps order, CommandPalette.tsx:89-90)
+        for (const v of pageOrder) {
+            if (v !== "launcher" && v !== "settings" && !allowed[v])
+                continue;
+            out.push({
+                id: v === "launcher" ? "appGrid" : ("open:" + v),
+                label: v === "launcher" ? (labels.launcher || "All apps") : (labels[v] || v),
+                group: "Pages",
+                kind: "view",
+                view: v
+            });
+        }
+        // 2. Quick actions (ACTION_OPTIONS Quick actions order, excluding commandPalette)
+        for (const q of quickActions) {
+            out.push({
+                id: q.key,
+                label: q.label,
+                group: "Quick actions",
+                kind: "quick",
+                actionType: q.key
+            });
+        }
+        // 3. Settings rows (CommandPalette.tsx:91-100)
+        const cfg = viewData.settings || ({});
+        for (const card of settingsModel.cards) {
+            const tabName = settingsModel.sectionName(card.tab);
+            for (const row of card.rows) {
+                if (!settingVisible(row.id, cfg))
+                    continue;
+                const keysStr = Array.isArray(row.keys) ? row.keys.join(" ") : "";
+                out.push({
+                    id: "setting:" + row.id,
+                    label: row.label,
+                    group: "Settings",
+                    detail: card.title,
+                    keywords: (row.hint || "") + " " + (row.synonyms || "") + " " + tabName + " " + keysStr,
+                    kind: "setting",
+                    rowId: row.id
+                });
+            }
+        }
+        // 4. Five-minute timer quick action (CommandPalette.tsx:101)
         out.push({ id: "timer:five", label: "Start a five-minute timer", group: "Quick actions", keywords: "countdown 5 minutes", kind: "timer" });
-        out.push({ id: "collapse", label: "Collapse island", group: "Quick actions", kind: "collapse" });
+        // 5. Clipboard history (CommandPalette.tsx:102)
         for (const c of clips)
             out.push({ id: "clip:" + c.id, label: (c.preview || "").slice(0, 160) || (c.kind + " clipboard item"), group: "Clipboard", detail: c.sourceApp || "Copy to clipboard", kind: "clip", clipId: c.id });
+        // 6. Calendar events (CommandPalette.tsx:103)
+        for (const ev of calendarEvents.slice(0, 100)) {
+            const whenStr = new Date(ev.startS * 1000).toLocaleString();
+            out.push({
+                id: "event:" + ev.source + ":" + ev.uid + ":" + ev.startS,
+                label: ev.summary || "",
+                group: "Calendar",
+                detail: whenStr + (ev.location ? (" " + ev.location) : ""),
+                kind: "view",
+                view: "calendar"
+            });
+        }
         return out;
     }
     readonly property var results: searchCommands(items, query, 12)
     readonly property int selected: Math.min(selection, Math.max(0, results.length - 1))
 
     function show() {
+        const seq = ++fetchSeq;
         query = "";
         selection = 0;
         notice = "";
+        clips = [];
+        calendarEvents = [];
         open = true;
         Shell.report_palette_open(true);
         Shell.dispatch_intent(JSON.stringify({ type: "pin" }));
-        viewData.call("clipboard_list", { query: null, limit: 100 }, function (ok, rows) {
-            if (ok && Array.isArray(rows))
-                root.clips = rows;
-            else if (!ok)
-                root.notice = "Clipboard history unavailable";
+        if (viewData.settings.clipboardHistory !== false) {
+            viewData.call("clipboard_list", { query: null, limit: 100 }, function (ok, rows) {
+                if (seq !== root.fetchSeq || !root.open)
+                    return;
+                if (ok && Array.isArray(rows))
+                    root.clips = rows;
+                else if (!ok)
+                    root.notice = "Clipboard history unavailable";
+            });
+        }
+        const startS = Math.floor(Date.now() / 1000);
+        viewData.call("calendar_get", {
+            query: {
+                startS: startS,
+                endS: startS + 30 * 86400,
+                localOffsetS: -new Date().getTimezoneOffset() * 60
+            }
+        }, function (ok, data) {
+            if (seq !== root.fetchSeq || !root.open)
+                return;
+            if (ok && data && Array.isArray(data.agenda))
+                root.calendarEvents = data.agenda;
         });
         Qt.callLater(() => field.forceActiveFocus());
     }
     function close() {
+        fetchSeq += 1;
         open = false;
         Shell.report_palette_open(false);
+    }
+    function runQuickAction(actionType) {
+        switch (actionType) {
+        case "playPause":
+        case "nextTrack":
+        case "previousTrack":
+            viewData.call("media_control", { cmd: { type: actionType === "playPause" ? "playPause" : (actionType === "nextTrack" ? "next" : "previous") } });
+            break;
+        case "toggleDnd":
+            Shell.dispatch_intent(JSON.stringify({ type: "setDnd", on: !Shell.dnd }));
+            break;
+        case "micMute":
+            if (!viewData.toggles || !viewData.toggles.micAvailable) {
+                notice = "Microphone control unavailable";
+                return false;
+            }
+            viewData.call("toggles_command", { op: { type: "micMute", muted: !viewData.toggles.micMuted } }, function (ok, r) {
+                if (ok && r) viewData.applyEvent("toggles-changed", r);
+            });
+            break;
+        case "cyclePowerProfile":
+            viewData.call("toggles_command", { op: { type: "cycleProfile" } }, function (ok, r) {
+                if (ok && r) viewData.applyEvent("toggles-changed", r);
+            });
+            break;
+        case "keepAwake":
+            viewData.call("tiles_command", { op: { type: "keepAwake", on: !(viewData.tiles && viewData.tiles.keepAwake && viewData.tiles.keepAwake.on), durationMs: null } });
+            break;
+        case "screenshot":
+        case "pickColour":
+            Shell.collapse();
+            viewData.call("tiles_command", { op: { type: actionType } });
+            break;
+        case "toggleAutoclicker": {
+            const running = !!(viewData.autoclicker && viewData.autoclicker.running);
+            if (!running) Shell.collapse();
+            viewData.call("autoclicker_command", { op: { type: running ? "stop" : "start" } }, function (ok, r) {
+                if (ok && r) viewData.applyEvent("autoclicker-changed", r);
+            });
+            break;
+        }
+        case "toggleGameMode":
+            viewData.call("settings_patch", { patch: { gameMode: !Shell.game_mode } });
+            break;
+        case "collapse":
+            Shell.collapse();
+            break;
+        default:
+            break;
+        }
+        return true;
     }
     function run(item) {
         if (!item)
@@ -115,15 +273,18 @@ Item {
         if (item.kind === "view") {
             Shell.select_view(item.view);
             close();
+        } else if (item.kind === "setting") {
+            close();
+            viewData.openSetting(item.rowId);
+        } else if (item.kind === "quick") {
+            if (runQuickAction(item.actionType))
+                close();
         } else if (item.kind === "timer") {
             viewData.call("timer_command", { op: { type: "setCountdown", durationMs: 300000 } }, function (ok, r) {
                 if (ok && r)
                     viewData.timer = r;
             });
             close();
-        } else if (item.kind === "collapse") {
-            close();
-            Shell.collapse();
         } else if (item.kind === "clip") {
             viewData.call("clipboard_copy", { id: item.clipId });
             close();
@@ -136,11 +297,14 @@ Item {
         function onPalette_openChanged() {
             if (Shell.palette_open && !root.open)
                 Qt.callLater(root.show);
-            else if (!Shell.palette_open && root.open)
+            else if (!Shell.palette_open && root.open) {
+                root.fetchSeq += 1;
                 root.open = false;
+            }
         }
         function onModeChanged() {
             if (Shell.mode !== "large" && root.open) {
+                root.fetchSeq += 1;
                 root.open = false;
                 Qt.callLater(() => Shell.report_palette_open(false));
             }

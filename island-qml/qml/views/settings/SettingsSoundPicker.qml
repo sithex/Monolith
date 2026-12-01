@@ -78,6 +78,7 @@ RowLayout {
     }
 
     SettingsButton {
+        id: previewBtn
         text: root.previewBusy ? "..." : "▶"
         variant: "secondary"
         controlEnabled: !(root.disabled || root.previewBusy)
@@ -88,6 +89,11 @@ RowLayout {
             ipc.invoke("notification_sound_preview", { id: targetId }, function(_ok, _data) {
                 root.previewBusy = false;
             });
+        }
+        InstantTooltip {
+            target: previewBtn
+            text: "Play"
+            shown: previewBtn.controlEnabled && previewBtn.hovered && !previewBtn.pressed
         }
     }
 }

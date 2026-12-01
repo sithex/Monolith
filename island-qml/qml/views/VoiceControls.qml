@@ -137,6 +137,7 @@ RowLayout {
     }
 
     Rectangle {
+        id: muteBtn
         visible: Boolean(root.panel && root.panel.muteAvailable)
         Layout.preferredWidth: 28
         Layout.preferredHeight: 28
@@ -161,6 +162,12 @@ RowLayout {
             enabled: !root.busy
             cursorShape: enabled ? Qt.PointingHandCursor : Qt.ArrowCursor
             onClicked: root.runOp({ type: "toggleMute" })
+        }
+
+        InstantTooltip {
+            target: muteBtn
+            text: (root.panel && root.panel.muted) ? "Voice muted" : "Mute voice"
+            shown: !root.busy && muteArea.containsMouse && !muteArea.pressed
         }
     }
 }

@@ -478,11 +478,19 @@ ColumnLayout {
                             }
 
                             MouseArea {
+                                id: btnMouse
                                 anchors.fill: parent
+                                hoverEnabled: true
                                 cursorShape: Qt.PointingHandCursor
                                 onClicked: {
                                     root.selectedId = (root.selectedId === btnRect.modelData.id) ? "" : btnRect.modelData.id;
                                 }
+                            }
+
+                            InstantTooltip {
+                                target: btnRect
+                                text: btnRect.btnModel ? (btnRect.btnModel.label || root.actionLabelFor(btnRect.btnModel.action)) : ""
+                                shown: btnMouse.containsMouse && !btnMouse.pressed
                             }
                         }
                     }
@@ -561,6 +569,12 @@ ColumnLayout {
                         }
                         onReleased: commitResize()
                         onCanceled: commitResize()
+                    }
+
+                    InstantTooltip {
+                        target: resizeHandle
+                        text: "Drag to resize"
+                        shown: resizeArea.containsMouse && !resizeArea.pressed && !resizeArea.resizing
                     }
                 }
 

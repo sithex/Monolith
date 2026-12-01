@@ -154,6 +154,12 @@ Item {
                             tintColor: homeButton.containsMouse ? Theme.text : Theme.text_secondary
                         }
                     }
+
+                    InstantTooltip {
+                        target: homeButton
+                        text: Shell.is_home ? "" : (Shell.back_label ? "Back to " + Shell.back_label : "Back")
+                        shown: !Shell.is_home && homeButton.containsMouse && !homeButton.pressed
+                    }
                 }
 
                 Text {
@@ -391,7 +397,7 @@ Item {
                                     }
                                     Text {
                                         text: Shell.view === "terminal"
-                                            ? "Monolith QML Shell — Terminal arrives in Phase 5"
+                                            ? "Terminal unavailable"
                                             : (Shell.view === "settings"
                                                 ? ("Theme: " + Theme.scheme_label + " • Press Esc or − to minimize")
                                                 : ("Shell pane: " + Shell.view + " • Swipe / ← → to switch views"))
@@ -420,9 +426,10 @@ Item {
             Connections {
                 target: root.viewData
                 function onOpenNotificationSettings() {
-                    settingsSlot.notificationJumpPending = true;
-                    Shell.select_view("settings");
-                    Qt.callLater(settingsSlot.applyNotificationJump);
+                    settingsSlot.openRow("notificationsEnabled");
+                }
+                function onOpenSetting(rowId) {
+                    settingsSlot.openRow(rowId);
                 }
             }
 
@@ -431,7 +438,13 @@ Item {
                 viewName: "settings"
                 property bool notificationJumpPending: false
                 property bool notificationFocusPending: false
-                readonly property string notificationRow: "notificationsEnabled"
+                property string targetRow: "notificationsEnabled"
+                function openRow(rowId) {
+                    targetRow = rowId || "notificationsEnabled";
+                    notificationJumpPending = true;
+                    Shell.select_view("settings");
+                    Qt.callLater(applyNotificationJump);
+                }
                 function applyNotificationJump() {
                     const page = item as SettingsView;
                     if (!notificationJumpPending || !visible || !page)
@@ -439,15 +452,15 @@ Item {
                     notificationJumpPending = false;
                     notificationFocusPending = true;
                     // This is a navigation action, not a parity driver's scroll-only jump.
-                    page.scrollToSetting(notificationRow, true);
+                    page.scrollToSetting(targetRow, true);
                     Qt.callLater(focusNotificationRow);
                 }
                 function focusNotificationRow() {
                     const page = item as SettingsView;
                     if (!notificationFocusPending || !visible || !page)
                         return;
-                    const row = page.findSettingItem(page, notificationRow, "") as Item;
-                    if (row && row.visible && row.enabled && page.highlightRowId === notificationRow) {
+                    const row = page.findSettingItem(page, targetRow, "") as Item;
+                    if (row && row.visible && row.enabled && page.highlightRowId === targetRow) {
                         notificationFocusPending = false;
                         row.forceActiveFocus(Qt.OtherFocusReason);
                     }

@@ -210,6 +210,7 @@ ColumnLayout {
                 P8Text { visible: !root.unsupported && !!root.snapshot?.stale; text: "Stale · showing last known results"; color: Theme.is_light ? "#ffb000" : Theme.accent; font.pixelSize: 11; Layout.topMargin: 8 }
             }
             P8Button {
+                id: refreshBtn
                 visible: !root.unsupported
                 enabled: root.active && !root.actionId
                 Layout.preferredWidth: 40
@@ -220,6 +221,11 @@ ColumnLayout {
                 font.pixelSize: 18
                 Accessible.name: "Check updates"
                 onClicked: root.request("updates_refresh", {})
+                InstantTooltip {
+                    target: refreshBtn
+                    text: "Check updates"
+                    shown: refreshBtn.enabled && (refreshBtn.hovered || refreshBtn.visualFocus) && !refreshBtn.down
+                }
             }
         }
     }

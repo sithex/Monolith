@@ -100,6 +100,11 @@ Item {
                     cursorShape: Qt.PointingHandCursor
                 }
             }
+            InstantTooltip {
+                target: dismiss
+                text: "Dismiss preview"
+                shown: dismiss.enabled && (dismissHover.hovered || dismiss.visualFocus) && !dismiss.down
+            }
         }
     }
 }

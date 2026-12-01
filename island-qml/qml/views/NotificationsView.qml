@@ -157,6 +157,7 @@ Item {
                 anchors.verticalCenter: parent.verticalCenter
                 spacing: 8
                 Rectangle {
+                    id: gearBtn
                     width: 28
                     height: 28
                     radius: 6
@@ -174,6 +175,11 @@ Item {
                         cursorShape: Qt.PointingHandCursor
                         Accessible.name: "Notification settings"
                         onClicked: root.viewData.openNotificationSettings()
+                    }
+                    InstantTooltip {
+                        target: gearBtn
+                        text: "Notification settings"
+                        shown: gearMouse.containsMouse && !gearMouse.pressed
                     }
                 }
                 Pill {

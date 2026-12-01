@@ -1298,37 +1298,15 @@ Item {
             }
 
             // Right scrollable content pane (.settings-content: margin-right -12px; padding: 2px 12px 12px 4px)
-            Flickable {
+            AppScroll.Pane {
                 id: contentScroll
                 Layout.fillWidth: true
                 Layout.minimumWidth: 120
                 Layout.preferredWidth: 420
                 Layout.fillHeight: true
                 Layout.rightMargin: -12
-                clip: true
-                boundsBehavior: Flickable.StopAtBounds
                 contentWidth: width
                 contentHeight: contentCol.implicitHeight + 14
-
-                ScrollBar.vertical: ScrollBar {
-                    id: settingsVBar
-                    policy: ScrollBar.AsNeeded
-                    width: 6
-                    anchors.right: contentScroll.right
-                    anchors.rightMargin: 0
-                    background: Item {}
-                    contentItem: Rectangle {
-                        implicitWidth: 4
-                        radius: 2
-                        color: Theme.v_stroke_hi
-                        visible: contentScroll.contentHeight > contentScroll.height
-                        opacity: settingsVBar.pressed ? 0.95 : (settingsVBar.hovered || settingsVBar.active ? 0.8 : 0.45)
-                        Behavior on opacity {
-                            enabled: !Theme.reduce_motion
-                            NumberAnimation { duration: 140; easing.type: Easing.OutCubic }
-                        }
-                    }
-                }
 
                 ColumnLayout {
                     id: contentCol

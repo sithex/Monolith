@@ -249,19 +249,18 @@ ColumnLayout {
                 : root.failure ? "Your packages are unchanged. Refresh to request the latest status." : "The update count will appear after a successful check."
         }
     }
-    ScrollView {
+    AppScroll.Pane {
         id: packagesScroll
         Layout.fillWidth: true
         Layout.fillHeight: true
         visible: !root.unsupported && root.sections.length > 0
-        clip: true
-        contentWidth: availableWidth
+        contentWidth: width
         contentHeight: packageList.implicitHeight
         Layout.preferredHeight: contentHeight
-        ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
+        thumbColor: Qt.alpha(Theme.is_light ? Theme.text : "white", 0.2)
         ColumnLayout {
             id: packageList
-            width: packagesScroll.availableWidth
+            width: packagesScroll.width - 12
             spacing: 16
             Repeater {
                 model: root.sections

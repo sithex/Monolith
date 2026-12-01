@@ -204,18 +204,16 @@ Item {
         if (ipc.bootstrapAllowed) queryCalendar();
     }
 
-    Flickable {
+    AppScroll.Pane {
         id: calScroll
         anchors.fill: parent
-        clip: true
+        anchors.rightMargin: -6
         contentWidth: width
         contentHeight: calCol.implicitHeight + 12
 
-        ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
-
         ColumnLayout {
             id: calCol
-            width: calScroll.width - 6
+            width: calScroll.width - 12
             spacing: 14 // workshop-apps.css:2 (.app-stack)
 
             // Top toolbar: Prev/Month label/Next + Month / Agenda buttons

@@ -58,18 +58,17 @@ ColumnLayout {
     P8Poll { id: system; command: "system_stats"; active: root.active && !root.processes }
     P8Poll { id: cost; command: "monolith_cost"; active: system.active }
 
-    ScrollView {
+    AppScroll.Pane {
         id: overview
         Layout.fillWidth: true
         Layout.fillHeight: true
         visible: !root.processes
-        clip: true
-        contentWidth: availableWidth
+        contentWidth: width
+        contentHeight: summary.implicitHeight
         Layout.preferredHeight: summary.implicitHeight
-        ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
         ColumnLayout {
             id: summary
-            width: overview.availableWidth
+            width: overview.width - 10
             spacing: 12
             P8Text {
                 Layout.fillWidth: true

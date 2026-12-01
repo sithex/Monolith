@@ -133,31 +133,13 @@ Item {
     }
     onActiveChanged: if (active && ipc.bootstrapAllowed) loadBootstrap()
 
-    Flickable {
+    AppScroll.Pane {
         id: qiScroll
         anchors.fill: parent
         anchors.topMargin: 4
         anchors.bottomMargin: 4
-        clip: true
-        boundsBehavior: Flickable.StopAtBounds
         contentWidth: width
         contentHeight: contentCol.implicitHeight + 8
-
-        ScrollBar.vertical: ScrollBar {
-            id: qiVBar
-            policy: ScrollBar.AsNeeded
-            width: 6
-            anchors.right: qiScroll.right
-            anchors.rightMargin: 2
-            background: Item {}
-            contentItem: Rectangle {
-                implicitWidth: 4
-                radius: 2
-                color: Theme.v_stroke_hi
-                visible: qiScroll.contentHeight > qiScroll.height
-                opacity: qiVBar.pressed ? 0.95 : (qiVBar.hovered || qiVBar.active ? 0.8 : 0.45)
-            }
-        }
 
         ColumnLayout {
             id: contentCol

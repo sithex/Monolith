@@ -80,16 +80,16 @@ QRegion build_region(rust::Slice<const int32_t> flat_rects) {
     return region;
 }
 
-void apply_regions_to_window(QQuickWindow *win) {
+void apply_regions_to_window(QQuickWindow *win, bool input = true, bool blur = true) {
     if (!win) {
         return;
     }
-    if (g_last_transparent_input) {
-        win->setFlag(Qt::WindowTransparentForInput, true);
-        win->setMask(QRegion());
-    } else {
-        win->setFlag(Qt::WindowTransparentForInput, false);
+    if (input) {
+        win->setFlag(Qt::WindowTransparentForInput, g_last_transparent_input);
         win->setMask(g_last_input_region);
+    }
+    if (!blur) {
+        return;
     }
     if (g_last_blur_region.isEmpty()) {
         KWindowEffects::enableBlurBehind(win, false);
@@ -371,16 +371,18 @@ void apply_mask_and_blur(rust::Slice<const int32_t> input_flat,
     const QRegion next_blur = build_region(blur_flat);
     const bool next_transparent = next_input.isEmpty();
 
-    const bool changed = !g_mask_initialized || next_transparent != g_last_transparent_input ||
-                         next_input != g_last_input_region || next_blur != g_last_blur_region;
+    const bool input_changed = !g_mask_initialized || next_input != g_last_input_region;
+    const bool blur_changed = !g_mask_initialized || next_blur != g_last_blur_region;
 
     g_last_input_region = next_input;
     g_last_blur_region = next_blur;
     g_last_transparent_input = next_transparent;
     g_mask_initialized = true;
 
-    apply_regions_to_window(g_window);
-    if (changed) {
+    // Expose/remap can recreate a native surface even with the same regions;
+    // those lifecycle paths still reapply both. Geometry updates don't.
+    apply_regions_to_window(g_window, input_changed, blur_changed);
+    if (input_changed || blur_changed) {
         // Wayland double-buffers wl_surface.set_input_region until the next surface commit.
         g_window->update();
     }

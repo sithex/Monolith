@@ -242,15 +242,6 @@ impl<B: RegionBackend> QtRegionController<B> {
     }
 }
 
-/// Union helper for `sideRects` + `island` rounded rect scanlines, matching `geometry.ts`.
-pub fn flatten_rect_list(rects: &[[i32; 4]]) -> Vec<i32> {
-    let mut out = Vec::with_capacity(rects.len() * 4);
-    for r in rects {
-        out.extend_from_slice(r);
-    }
-    out
-}
-
 /// Canonical band check helper for tests.
 pub fn band_coverage_set(rects: &[[i32; 4]]) -> BTreeMap<i32, Vec<(i32, i32)>> {
     let mut map: BTreeMap<i32, Vec<(i32, i32)>> = BTreeMap::new();

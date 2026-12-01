@@ -20,7 +20,6 @@ use crate::shell::{
     view_icon, view_label, view_wire_name, visible_views, ShellAnimator,
 };
 use crate::tray::{current_autostart_enabled, handle_tray_click, tooltip_text};
-use crate::window_region::flatten_rect_list;
 #[cfg(debug_assertions)]
 use cxx_qt::CxxQtType;
 use cxx_qt::Threading;
@@ -122,6 +121,15 @@ pub fn set_clipboard_via_qt(text: &str) -> Result<(), IslandError> {
         .map_err(|_| IslandError::timeout("clipboard write timed out"))?
 }
 
+struct RegionUpdate {
+    input_flat: Vec<i32>,
+    blur_flat: Vec<i32>,
+}
+
+// Some means one Qt delivery is queued. Producers replace its payload rather
+// than queueing frames the GUI has fallen behind on.
+static PENDING_QT_REGION: Mutex<Option<RegionUpdate>> = Mutex::new(None);
+
 pub fn apply_region_via_qt(
     input_logical: &[[i32; 4]],
     blur_logical: &[[i32; 4]],
@@ -134,16 +142,36 @@ pub fn apply_region_via_qt(
         .map_err(|_| IslandError::internal("qt thread slot poisoned"))?
         .clone()
         .ok_or_else(|| IslandError::unavailable("Qt GUI thread not initialized"))?;
-    let input_flat = flatten_rect_list(input_logical);
-    let blur_flat = flatten_rect_list(blur_logical);
-    let (tx, rx) = std::sync::mpsc::channel();
-    qt.queue(move |_| {
-        qobject::apply_mask_and_blur(&input_flat, &blur_flat);
-        let _ = tx.send(());
-    })
-    .map_err(|_| IslandError::unavailable("Qt GUI thread stopped"))?;
-    rx.recv_timeout(Duration::from_secs(2))
-        .map_err(|_| IslandError::timeout("region apply timed out"))
+    let mut pending = PENDING_QT_REGION
+        .lock()
+        .map_err(|_| IslandError::internal("Qt region mailbox poisoned"))?;
+    let already_queued = pending.is_some();
+    let update = pending.get_or_insert_with(|| RegionUpdate {
+        input_flat: Vec::new(),
+        blur_flat: Vec::new(),
+    });
+    update.input_flat.clear();
+    update.input_flat.extend(input_logical.iter().flatten());
+    update.blur_flat.clear();
+    update.blur_flat.extend(blur_logical.iter().flatten());
+    if already_queued {
+        return Ok(());
+    }
+    // The geometry worker holds the RegionController mutex here. Never wait
+    // for Qt: NativeHost::start reads that mutex before QApplication::exec.
+    if qt
+        .queue(|_| {
+            let newest = PENDING_QT_REGION.lock().ok().and_then(|mut p| p.take());
+            if let Some(update) = newest {
+                qobject::apply_mask_and_blur(&update.input_flat, &update.blur_flat);
+            }
+        })
+        .is_err()
+    {
+        pending.take();
+        return Err(IslandError::unavailable("Qt GUI thread stopped"));
+    }
+    Ok(())
 }
 
 pub fn set_focus_mode_via_qt(mode: i32) {

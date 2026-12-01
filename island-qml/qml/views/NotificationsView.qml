@@ -191,6 +191,7 @@ Item {
             active: root.unavailable !== ""
             visible: active
             sourceComponent: Rectangle {
+                id: statusCard
                 readonly property var status: root.serviceReason(root.unavailable)
                 implicitHeight: statusBody.implicitHeight + 56
                 radius: 16
@@ -208,12 +209,12 @@ Item {
                         name: "bell"
                         size: 32
                         // The island's amber and accent both resolve to the scheme accent.
-                        tintColor: status.quiet ? Theme.text_hint : Theme.accent
+                        tintColor: statusCard.status.quiet ? Theme.text_hint : Theme.accent
                     }
                     Text {
                         id: statusText
                         width: parent.width
-                        text: status.text + (status.code ? " · " + status.code : "")
+                        text: statusCard.status.text + (statusCard.status.code ? " · " + statusCard.status.code : "")
                         textFormat: Text.PlainText
                         horizontalAlignment: Text.AlignHCenter
                         color: Theme.text_hint

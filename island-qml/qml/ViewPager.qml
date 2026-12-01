@@ -465,7 +465,7 @@ Item {
                 Connections {
                     target: settingsSlot.item as SettingsView
                     function onPendingScrollRowChanged() {
-                        if (settingsSlot.notificationFocusPending && !target.pendingScrollRow) {
+                        if (settingsSlot.notificationFocusPending && !(settingsSlot.item as SettingsView)?.pendingScrollRow) {
                             settingsSlot.focusNotificationRow();
                             settingsSlot.notificationFocusPending = false;
                         }

@@ -1255,7 +1255,7 @@ dependencies = [
 
 [[package]]
 name = "monolith-core"
-version = "5.4.1"
+version = "6.0.0"
 dependencies = [
  "anyhow",
  "base64",
@@ -1285,7 +1285,7 @@ dependencies = [
 
 [[package]]
 name = "monolith-qml-island"
-version = "0.1.0"
+version = "6.0.0"
 dependencies = [
  "cxx",
  "cxx-qt",

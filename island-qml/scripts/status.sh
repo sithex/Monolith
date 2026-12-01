@@ -12,11 +12,11 @@ I_AM_NICK=0
 
 usage() {
   cat <<'EOF'
-Usage: status.sh [--dry-run] [--i-am-nick]
+Usage: status.sh [--dry-run] [--yes]
 
 Options:
   --dry-run     Print planned status checks without reading runtime state.
-  --i-am-nick   Required (along with an attached terminal) to run for real.
+  --yes         Required (along with an attached terminal) to run for real.
   -h, --help    Show this help message.
 EOF
 }
@@ -24,7 +24,7 @@ EOF
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --dry-run) DRY_RUN=1; shift ;;
-    --i-am-nick) I_AM_NICK=1; shift ;;
+    --yes|--i-am-nick) I_AM_NICK=1; shift ;;
     -h|--help) usage; exit 0 ;;
     *) printf 'Unknown argument: %s\n' "$1" >&2; usage >&2; exit 2 ;;
   esac

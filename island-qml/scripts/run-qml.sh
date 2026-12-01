@@ -8,7 +8,7 @@ ROOT="$(cd -- "$QML_DIR/.." && pwd)"
 BINARY="${MONOLITH_QML_BIN:-$QML_DIR/target/release/monolith-qml-island}"
 
 if [[ ! -x "$BINARY" ]]; then
-  printf 'QML application is not built. Run: %s/island-qml/scripts/install.sh --i-am-nick\n' "$ROOT" >&2
+  printf 'QML application is not built. Run: %s/island-qml/scripts/install.sh --yes\n' "$ROOT" >&2
   exit 1
 fi
 

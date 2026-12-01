@@ -16,11 +16,11 @@ SKIP_VERIFY=0
 
 usage() {
   cat <<'EOF'
-Usage: install.sh [--dry-run] [--i-am-nick] [--skip-build] [--skip-verify]
+Usage: install.sh [--dry-run] [--yes] [--skip-build] [--skip-verify]
 
 Options:
   --dry-run      Print every action without modifying any files or processes.
-  --i-am-nick    Required (along with an attached terminal) to run for real.
+  --yes          Required (along with an attached terminal) to run for real.
   --skip-build   Skip cargo --release build (uses existing QML binary).
   --skip-verify  Skip pre-cutover self-test verification.
   -h, --help     Show this help message.
@@ -30,7 +30,7 @@ EOF
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --dry-run) DRY_RUN=1; shift ;;
-    --i-am-nick) I_AM_NICK=1; shift ;;
+    --yes|--i-am-nick) I_AM_NICK=1; shift ;;
     --skip-build) SKIP_BUILD=1; shift ;;
     --skip-verify) SKIP_VERIFY=1; shift ;;
     -h|--help) usage; exit 0 ;;
@@ -303,13 +303,13 @@ if check_island_health qml "${MONOLITH_HEALTH_TIMEOUT:-15}"; then
   append_journal "$BACKUP_DIR" "STEP health_passed"
   append_journal "$BACKUP_DIR" "STEP cutover_complete"
   printf '[install] Cutover to QML complete! Backup: %s\n' "$BACKUP_DIR"
-  printf '[install] Rollback anytime with: %s/rollback.sh --i-am-nick\n' "$SCRIPT_DIR"
+  printf '[install] Rollback anytime with: %s/rollback.sh --yes\n' "$SCRIPT_DIR"
   exit 0
 fi
 
 append_journal "$BACKUP_DIR" "FAILED health_check"
 printf '[install] ERROR: QML health check failed; running automatic rollback...\n' >&2
-if "$SCRIPT_DIR/rollback.sh" --i-am-nick --backup "$BACKUP_DIR"; then
+if "$SCRIPT_DIR/rollback.sh" --yes --backup "$BACKUP_DIR"; then
   append_journal "$BACKUP_DIR" "STEP auto_rollback_complete"
   printf '[install] Auto-rollback succeeded; Tauri island restored.\n' >&2
 else

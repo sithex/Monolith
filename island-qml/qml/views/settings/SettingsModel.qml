@@ -219,7 +219,6 @@ QtObject {
         {
             id: "display", title: "Display", tab: "advanced", reset: true, resetsAppearance: false,
             rows: [
-                { id: "displayBackend", label: "Display server", hint: "Wayland or X11 (XWayland); applies when the island restarts", keys: ["displayBackend"] },
                 { id: "displayId", label: "Island display", hint: "Blank follows the default display; saved output names are retained", keys: ["displayId"] }
             ]
         },

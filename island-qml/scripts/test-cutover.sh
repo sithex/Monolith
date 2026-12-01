@@ -449,16 +449,16 @@ done
   exit 1
 }
 
-echo "[test-cutover] T1: safety guards (--i-am-nick + tty + no lowercase backups)"
+echo "[test-cutover] T1: safety guards (--yes + tty + no lowercase backups)"
 for sc in install.sh rollback.sh status.sh; do
-  # Missing --i-am-nick even with PTY -> must fail
+  # Missing --yes even with PTY -> must fail
   if "${FAKE_ENV[@]}" python3 -c 'import pty,sys,os; sys.exit(0)' >/dev/null 2>&1; then
     if run_in_pty "${FAKE_ENV[@]}" "$SCRIPT_DIR/$sc" >/dev/null 2>&1; then
-      echo "FAIL: $sc ran without --i-am-nick" >&2; exit 1
+      echo "FAIL: $sc ran without --yes" >&2; exit 1
     fi
   fi
-  # Missing TTY even with --i-am-nick -> must fail
-  if "${FAKE_ENV[@]}" "$SCRIPT_DIR/$sc" --i-am-nick </dev/null >/dev/null 2>&1; then
+  # Missing TTY even with --yes -> must fail
+  if "${FAKE_ENV[@]}" "$SCRIPT_DIR/$sc" --yes </dev/null >/dev/null 2>&1; then
     echo "FAIL: $sc ran without attached terminal" >&2; exit 1
   fi
 done
@@ -480,16 +480,18 @@ AFTER_DRY="$(tree_checksum)"
   exit 1
 }
 
-echo "[test-cutover] T3: status.sh before cutover"
-st_out="$(run_in_pty "${FAKE_ENV[@]}" "$SCRIPT_DIR/status.sh" --i-am-nick)"
+echo "[test-cutover] T3: status.sh before cutover (--yes and legacy --i-am-nick alias)"
+st_out="$(run_in_pty "${FAKE_ENV[@]}" "$SCRIPT_DIR/status.sh" --yes)"
 printf '%s\n' "$st_out" | grep -q 'active_app: *tauri'
+st_alias="$(run_in_pty "${FAKE_ENV[@]}" "$SCRIPT_DIR/status.sh" --i-am-nick)"
+printf '%s\n' "$st_alias" | grep -q 'active_app: *tauri'
 
 echo "[test-cutover] T4: happy-path install.sh -> status.sh -> shared configs preserved"
 CFG_BEFORE="$(sha256sum "$FAKE_CONFIG/monolith/settings.json" "$FAKE_CONFIG/monolith/layout.json" "$FAKE_CONFIG/monolith/appearance.json" "$FAKE_STATE/monolith/shelf.json")"
-inst_out="$(run_in_pty "${FAKE_ENV[@]}" "$SCRIPT_DIR/install.sh" --i-am-nick --skip-build)"
+inst_out="$(run_in_pty "${FAKE_ENV[@]}" "$SCRIPT_DIR/install.sh" --yes --skip-build)"
 printf '%s\n' "$inst_out" | grep -q 'Cutover to QML complete'
 
-st_qml="$(run_in_pty "${FAKE_ENV[@]}" "$SCRIPT_DIR/status.sh" --i-am-nick)"
+st_qml="$(run_in_pty "${FAKE_ENV[@]}" "$SCRIPT_DIR/status.sh" --yes)"
 printf '%s\n' "$st_qml" | grep -q 'active_app: *qml'
 printf '%s\n' "$st_qml" | grep -q 'autostart: *qml'
 printf '%s\n' "$st_qml" | grep -q 'panel_helper: *qml'
@@ -504,30 +506,30 @@ CFG_AFTER="$(sha256sum "$FAKE_CONFIG/monolith/settings.json" "$FAKE_CONFIG/monol
 
 echo "[test-cutover] T5: hung QML (ignores SIGTERM) -> rollback.sh forces SIGKILL & restores Tauri"
 touch "$FAKE_SYS/qml_hang_sigterm"
-rb1_out="$(run_in_pty "${FAKE_ENV[@]}" "$SCRIPT_DIR/rollback.sh" --i-am-nick)"
+rb1_out="$(run_in_pty "${FAKE_ENV[@]}" "$SCRIPT_DIR/rollback.sh" --yes)"
 rm -f "$FAKE_SYS/qml_hang_sigterm"
 printf '%s\n' "$rb1_out" | grep -q 'Rollback complete'
-st_rb1="$(run_in_pty "${FAKE_ENV[@]}" "$SCRIPT_DIR/status.sh" --i-am-nick)"
+st_rb1="$(run_in_pty "${FAKE_ENV[@]}" "$SCRIPT_DIR/status.sh" --yes)"
 printf '%s\n' "$st_rb1" | grep -q 'active_app: *tauri'
 printf '%s\n' "$st_rb1" | grep -q 'autostart: *tauri'
 printf '%s\n' "$st_rb1" | grep -q 'panel_helper: *tauri'
 
 echo "[test-cutover] T6: rollback twice (idempotent)"
-rb2_out="$(run_in_pty "${FAKE_ENV[@]}" "$SCRIPT_DIR/rollback.sh" --i-am-nick)"
+rb2_out="$(run_in_pty "${FAKE_ENV[@]}" "$SCRIPT_DIR/rollback.sh" --yes)"
 printf '%s\n' "$rb2_out" | grep -q 'Rollback complete'
-st_rb2="$(run_in_pty "${FAKE_ENV[@]}" "$SCRIPT_DIR/status.sh" --i-am-nick)"
+st_rb2="$(run_in_pty "${FAKE_ENV[@]}" "$SCRIPT_DIR/status.sh" --yes)"
 printf '%s\n' "$st_rb2" | grep -q 'active_app: *tauri'
 
 echo "[test-cutover] T7: failed QML health check (unmapped window) -> auto-rollback"
 printf 'nomap\n' > "$FAKE_SYS/qml_unhealthy"
-if run_in_pty "${FAKE_ENV[@]}" "$SCRIPT_DIR/install.sh" --i-am-nick --skip-build >"$FAKE_ROOT/t7.log" 2>&1; then
+if run_in_pty "${FAKE_ENV[@]}" "$SCRIPT_DIR/install.sh" --yes --skip-build >"$FAKE_ROOT/t7.log" 2>&1; then
   echo "FAIL: unhealthy QML install unexpectedly succeeded" >&2
   cat "$FAKE_ROOT/t7.log" >&2
   exit 1
 fi
 rm -f "$FAKE_SYS/qml_unhealthy"
 grep -q 'Auto-rollback succeeded' "$FAKE_ROOT/t7.log"
-st_t7="$(run_in_pty "${FAKE_ENV[@]}" "$SCRIPT_DIR/status.sh" --i-am-nick)"
+st_t7="$(run_in_pty "${FAKE_ENV[@]}" "$SCRIPT_DIR/status.sh" --yes)"
 printf '%s\n' "$st_t7" | grep -q 'active_app: *tauri'
 printf '%s\n' "$st_t7" | grep -q 'autostart: *tauri'
 printf '%s\n' "$st_t7" | grep -q 'panel_helper: *tauri'
@@ -535,16 +537,16 @@ printf '%s\n' "$st_t7" | grep -q 'panel_helper: *tauri'
 echo "[test-cutover] T8: interrupted install midway (SIGKILL during daemon-reload) -> rollback recovers"
 touch "$FAKE_SYS/kill_on_reload"
 rc=0
-run_in_pty "${FAKE_ENV[@]}" "$SCRIPT_DIR/install.sh" --i-am-nick --skip-build >"$FAKE_ROOT/t8.log" 2>&1 || rc=$?
+run_in_pty "${FAKE_ENV[@]}" "$SCRIPT_DIR/install.sh" --yes --skip-build >"$FAKE_ROOT/t8.log" 2>&1 || rc=$?
 rm -f "$FAKE_SYS/kill_on_reload"
 [[ $rc -ne 0 ]] || { echo "FAIL: interrupted install exited 0" >&2; exit 1; }
 # Confirm half-swapped state before rollback: autostart points to QML, anchor still points to Tauri, active stopped
 grep -q 'run-qml.sh' "$FAKE_CONFIG/autostart/hermes-island.desktop"
 [[ "$(readlink "$FAKE_STATE/monolith/anchor-client.py")" == "$FAKE_REPO/island/anchor-client.py" ]]
 
-rb_mid_out="$(run_in_pty "${FAKE_ENV[@]}" "$SCRIPT_DIR/rollback.sh" --i-am-nick)"
+rb_mid_out="$(run_in_pty "${FAKE_ENV[@]}" "$SCRIPT_DIR/rollback.sh" --yes)"
 printf '%s\n' "$rb_mid_out" | grep -q 'Rollback complete'
-st_t8="$(run_in_pty "${FAKE_ENV[@]}" "$SCRIPT_DIR/status.sh" --i-am-nick)"
+st_t8="$(run_in_pty "${FAKE_ENV[@]}" "$SCRIPT_DIR/status.sh" --yes)"
 printf '%s\n' "$st_t8" | grep -q 'active_app: *tauri'
 printf '%s\n' "$st_t8" | grep -q 'autostart: *tauri'
 printf '%s\n' "$st_t8" | grep -q 'panel_helper: *tauri'

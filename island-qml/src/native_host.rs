@@ -286,6 +286,7 @@ fn snapshot(
         "rectangles": rectangles,
         "pty": host.services.terminal.pid().unwrap_or(0),
         "showDate": settings.show_date,
+        "hourFormat": settings.hour_format,
         "stealth": settings.stealth,
         "accent": colors["accent"],
         "notchWidth": settings.notch_width,

@@ -20,7 +20,7 @@ PlasmoidItem {
         }
     }
     property var requests: Requests.create(function(operation) {backend.connectSource(root.command + " " + operation);})
-    property string clockText: Qt.formatTime(now, "hh:mm AP")
+    property string clockText: Qt.formatTime(now, root.appearance.hourFormat === "h24" ? "hh:mm" : "hh:mm AP")
     property string dateText: Qt.formatDate(now, "ddd, MMM d")
     // Stable per-user link to the checkout's client (kept current by the island; created
     // once by the install step). No machine-specific repository path lives in the widget.

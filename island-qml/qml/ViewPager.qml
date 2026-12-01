@@ -54,18 +54,10 @@ Item {
     property var savedCalendarState: ({ contentY: 0 })
     property var savedQuickInfoState: ({ contentY: 0 })
 
-    Timer {
-        id: cacheTrimTimer
-        interval: 250
-        repeat: false
-        onTriggered: Shell.release_caches()
-    }
-    function scheduleCacheTrim() {
-        cacheTrimTimer.restart();
-    }
-    function cancelCacheTrim() {
-        cacheTrimTimer.stop();
-    }
+    // Keep shared paint and component caches warm across view switches. Slot
+    // lifetimes are unchanged; the island surface owns the closed-idle trim.
+    function scheduleCacheTrim() {}
+    function cancelCacheTrim() {}
 
     component ViewSlot: Loader {
         id: slot

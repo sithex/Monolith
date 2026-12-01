@@ -821,6 +821,9 @@ pub struct ShellAnimator {
     pub content_w: Option<f64>,
     pub content_h: Option<f64>,
     pub palette_open: bool,
+    /// Docked island extensions (the colour picker): extra input/blur rects in window
+    /// coordinates, reported while the island is large (Tauri geometry.ts `data-island-extension`).
+    pub extensions: std::collections::BTreeMap<String, RoundedRect>,
     pub hover_size: (f64, f64),
     pub live_flags: LiveQuickFlags,
 
@@ -901,6 +904,7 @@ impl ShellAnimator {
             content_w: None,
             content_h: None,
             palette_open: false,
+            extensions: std::collections::BTreeMap::new(),
             hover_size: (380.0, 168.0),
             live_flags: LiveQuickFlags::default(),
             width_spring: Spring1D::new(150.0, SpringParams::monolith_ui()),
@@ -1002,6 +1006,21 @@ impl ShellAnimator {
         if (self.hover_size.0 - next.0).abs() >= 1.0 || (self.hover_size.1 - next.1).abs() >= 1.0 {
             self.hover_size = next;
             self.retarget(false);
+        }
+    }
+
+    /// Set (`Some`) or clear (`None`) one docked extension rect. Returns whether it changed.
+    pub fn set_extension(&mut self, id: &str, rect: Option<RoundedRect>) -> bool {
+        let rect = rect.filter(|r| {
+            [r.x, r.y, r.width, r.height, r.radius]
+                .iter()
+                .all(|v| v.is_finite())
+                && r.width >= 1.0
+                && r.height >= 1.0
+        });
+        match rect {
+            Some(r) => self.extensions.insert(id.to_owned(), r) != Some(r),
+            None => self.extensions.remove(id).is_some(),
         }
     }
 
@@ -1651,6 +1670,13 @@ impl ShellAnimator {
                 all_rects.push(c);
             }
         }
+        if self.state.mode == IslandMode::Large {
+            for e in self.extensions.values() {
+                if let Some(c) = clip_rect_to_viewport(*e, self.viewport_w, self.viewport_h) {
+                    all_rects.push(c);
+                }
+            }
+        }
 
         let report = GeometryReport {
             state_rev: self.state.rev,
@@ -2122,5 +2148,98 @@ mod tests {
         same_views_settings.hover_delay = 250.0;
         anim.set_settings(same_views_settings);
         assert_eq!(anim.views_rev(), init_views_rev);
+    }
+
+    #[test]
+    fn docked_extension_joins_the_large_geometry_report_only() {
+        let state = IslandState {
+            rev: 1,
+            mode: IslandMode::Large,
+            view: IslandView::Settings,
+            hover_cause: None,
+            dnd: false,
+            unread: 0,
+            terminal_started: false,
+            game_mode: false,
+        };
+        let launcher = LauncherChanged {
+            rev: 1,
+            editing: false,
+            items: vec![],
+        };
+        let mut anim = ShellAnimator::new(
+            state,
+            Settings::default(),
+            test_layout(),
+            launcher,
+            None,
+            String::new(),
+            1280.0,
+            800.0,
+            1.0,
+        );
+        let settle = |anim: &mut ShellAnimator| {
+            let mut last = None;
+            for _ in 0..200 {
+                let f = anim.step(1.0 / 60.0);
+                if f.geometry_report.is_some() {
+                    last = f.geometry_report.clone();
+                }
+                if !f.animating {
+                    break;
+                }
+            }
+            last
+        };
+        let base = settle(&mut anim).map(|r| r.rects.len()).unwrap_or(0);
+        let picker = RoundedRect {
+            x: 1000.0,
+            y: 120.0,
+            width: 260.0,
+            height: 396.0,
+            radius: 14.0,
+        };
+        assert!(anim.set_extension("colour-picker:Accent", Some(picker)));
+        assert!(!anim.set_extension("colour-picker:Accent", Some(picker)));
+        let rep = anim
+            .step(0.0)
+            .geometry_report
+            .expect("extension change must report");
+        assert_eq!(rep.rects.len(), base + 1);
+        assert!(rep.rects.contains(&picker));
+        // Invalid rects are ignored; clearing removes it again.
+        assert!(!anim.set_extension(
+            "bad",
+            Some(RoundedRect {
+                x: 0.0,
+                y: 0.0,
+                width: 0.0,
+                height: 5.0,
+                radius: 0.0
+            })
+        ));
+        assert!(anim.set_extension("colour-picker:Accent", None));
+        let rep = anim
+            .step(0.0)
+            .geometry_report
+            .expect("clearing must report");
+        assert_eq!(rep.rects.len(), base);
+        // Not part of the Still report.
+        anim.set_extension("colour-picker:Accent", Some(picker));
+        let mut still = anim.state.clone();
+        still.rev = 2;
+        still.mode = IslandMode::Still;
+        anim.set_state(still);
+        for _ in 0..300 {
+            let f = anim.step(1.0 / 60.0);
+            if let Some(r) = &f.geometry_report {
+                if r.mode == IslandMode::Still {
+                    assert!(!r.rects.contains(&picker));
+                }
+            }
+            if !f.animating {
+                break;
+            }
+        }
     }
 }

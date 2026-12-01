@@ -114,29 +114,8 @@ ColumnLayout {
         Theme.select_scheme(schemeId);
         root.pickScheme(schemeId);
         ipc.invoke("appearance_set", { appearance: schemeId }, function(_ok, _data) {});
-        paletteSyncTimer.restart();
-    }
-
-    Timer {
-        id: paletteSyncTimer
-        interval: 220
-        repeat: false
-        onTriggered: {
-            let pal = {
-                schemeId: Theme.scheme_id,
-                background: Theme.background,
-                surface: Theme.surface,
-                raised: Theme.raised,
-                border: Theme.border,
-                dim: Theme.dim,
-                text: Theme.text,
-                primary: Theme.primary,
-                accent: Theme.accent,
-                error: Theme.error
-            };
-            ipc.invoke("notch_scheme_set", { palette: pal }, function(_ok, _d) {});
-            // Hermes skin sync now lives at the root (Main.qml hermesSync), as in Tauri's Island.tsx.
-        }
+        // The notch scheme and Hermes skin sync live at the root (Main.qml notchSync/hermesSync),
+        // as in Tauri's Island.tsx, so they also run at startup and after custom colour edits.
     }
 
     component SchemeTile: Rectangle {
@@ -291,7 +270,6 @@ ColumnLayout {
                         let p = {};
                         p[seedRow.modelData.key] = hex;
                         root.patchSetting(p);
-                        paletteSyncTimer.restart();
                     }
                     onRecentAdded: function(hex) { root.recentAdded(hex); }
                 }
@@ -319,7 +297,6 @@ ColumnLayout {
             variant: "quiet"
             onClicked: {
                 root.patchSetting({ customAccent: "", customBackground: "", customText: "" });
-                paletteSyncTimer.restart();
             }
         }
     }

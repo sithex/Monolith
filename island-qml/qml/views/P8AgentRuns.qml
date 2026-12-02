@@ -42,7 +42,7 @@ AppScrollPane {
     P8Poll { active: root.active; command: 'agents_get'; interval: 0; onValueChanged: root.apply(value); onErrorChanged: if (error) root.notice = error }
     Connections {
         target: Backend
-        function onEvent(name, payloadJson) { if (name === 'agents-changed') root.apply(JSON.parse(payloadJson)); }
+        function onEvent(name, payloadJson) { if (name === 'agents-changed') { try { root.apply(JSON.parse(payloadJson)); } catch (e) {} } }
     }
     function chipDuration(secs) {
         const s = Math.max(0, Math.ceil(secs || 0));

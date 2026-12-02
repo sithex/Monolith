@@ -9,7 +9,10 @@ Item {
     anchors.fill: parent
     required property ViewData viewData
     signal failed(var error)
-    readonly property var buttons: JSON.parse(Shell.side_buttons_json || "[]")
+    function parseJson(raw, fallback) {
+        try { return JSON.parse(raw); } catch (e) { return fallback; }
+    }
+    readonly property var buttons: parseJson(Shell.side_buttons_json || "[]", [])
     readonly property real speed: Math.max(.5, Math.min(2, Theme.animation_speed / 100))
 
     // side-actions.ts:43–71. Read the shared backend snapshots, not the click
@@ -75,7 +78,7 @@ Item {
             id: anchorItem
             required property int index
             readonly property var btn: root.buttons[index] || ({})
-            readonly property var action: JSON.parse(btn.actionJson || "{}")
+            readonly property var action: root.parseJson(btn.actionJson || "{}", ({}))
             readonly property bool lit: root.quickActive(action.type || "")
             x: btn.x || 0
             y: btn.y || 0

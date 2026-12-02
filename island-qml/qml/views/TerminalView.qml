@@ -124,12 +124,15 @@ Item {
         target: Backend
         function onEvent(name, payload) {
             if (name === "settings-changed") {
+                let parsed;
+                try { parsed = JSON.parse(payload); } catch (e) { return; }
                 root.settingsRequest = 0; // A late initial read must not undo a newer event.
                 root.settingsKnown = true;
-                root.look = JSON.parse(payload);
+                root.look = parsed;
                 root.applyLook();
             } else if (name === "terminal-event") {
-                const event = JSON.parse(payload);
+                let event;
+                try { event = JSON.parse(payload); } catch (e) { return; }
                 if (event.type === "snapshot") {
                     root.attached = true;
                     root.snapshots++;
@@ -157,9 +160,11 @@ Item {
             if (requestId === root.settingsRequest) {
                 root.settingsRequest = 0;
                 if (ok) {
-                    root.settingsKnown = true;
-                    root.look = JSON.parse(payload);
-                    root.applyLook();
+                    try {
+                        root.look = JSON.parse(payload);
+                        root.settingsKnown = true;
+                        root.applyLook();
+                    } catch (e) {}
                 }
             } else if (requestId === root.attachRequest || requestId === root.restartRequest) {
                 if (requestId === root.restartRequest) {
@@ -170,7 +175,9 @@ Item {
                     root.attachRequest = 0;
                 }
                 if (!ok) {
-                    root.notice = JSON.parse(payload).message;
+                    let msg = "Terminal error";
+                    try { msg = JSON.parse(payload).message || msg; } catch (e) {}
+                    root.notice = msg;
                     if (root.fullGate)
                         Backend.finish_test(false, "P5 launch: " + root.notice);
                 }

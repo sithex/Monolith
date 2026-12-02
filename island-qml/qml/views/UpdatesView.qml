@@ -136,11 +136,14 @@ ColumnLayout {
     Connections {
         target: Backend
         function onEvent(name, payloadJson) {
-            if (name === "updates-changed") root.apply(JSON.parse(payloadJson));
+            if (name === "updates-changed") {
+                try { root.apply(JSON.parse(payloadJson)); } catch (e) {}
+            }
         }
         function onResult(requestId, ok, payloadJson) {
             if (requestId !== root.actionId) return;
-            const data = JSON.parse(payloadJson);
+            let data = {};
+            try { data = JSON.parse(payloadJson); } catch (e) {}
             const refreshing = root.action === "updates_refresh";
             if (!ok) root.actionError = (refreshing ? "Couldn’t check · " : "Couldn’t start the update · ") + (data.message || "Request failed");
             else if (refreshing) root.apply(data);

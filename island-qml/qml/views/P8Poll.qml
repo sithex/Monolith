@@ -44,7 +44,12 @@ Item {
                 root.read();
                 return;
             }
-            const data = JSON.parse(payloadJson);
+            let data = {};
+            try { data = JSON.parse(payloadJson); } catch (e) {
+                root.error = "Invalid response payload";
+                if (root.interval > 0) tick.restart();
+                return;
+            }
             if (ok) {
                 root.samples++;
                 root.value = data;

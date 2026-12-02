@@ -69,7 +69,11 @@ ColumnLayout {
         function onResult(requestId, ok, payloadJson) {
             if (requestId !== root.signalRequest) return;
             root.signalRequest = 0;
-            if (!ok && !root.failure) root.failure = JSON.parse(payloadJson).message || "Unable to signal process";
+            if (!ok && !root.failure) {
+                let msg = "Unable to signal process";
+                try { msg = JSON.parse(payloadJson).message || msg; } catch (e) {}
+                root.failure = msg;
+            }
             root.sendNext();
         }
     }

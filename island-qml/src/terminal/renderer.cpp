@@ -68,7 +68,11 @@ void MonolithTerminal::resetTerminal() {
     overflow = appSelection = false;
     emulation.reset();
     emulation.clearHistory();
-    screenWindow()->clearSelection();
+    auto *win = screenWindow();
+    if (!win) {
+        return;
+    }
+    win->clearSelection();
     scrollToEnd();
     setGrid();
 }
@@ -110,8 +114,12 @@ void MonolithTerminal::setTheme(const QColor &ink, const QColor &base, const QCo
 }
 
 void MonolithTerminal::setScroll(int line) {
-    screenWindow()->scrollTo(line);
-    screenWindow()->setTrackOutput(screenWindow()->atEndOfOutput());
+    auto *win = screenWindow();
+    if (!win) {
+        return;
+    }
+    win->scrollTo(line);
+    win->setTrackOutput(win->atEndOfOutput());
     updateImage();
 }
 
@@ -209,7 +217,11 @@ void MonolithTerminal::consumeOsc() {
                 hyperlinks.insert(id, url);
             }
         }
-        screenWindow()->screen()->setHyperlink(id);
+        if (auto *win = screenWindow()) {
+            if (auto *scr = win->screen()) {
+                scr->setHyperlink(id);
+            }
+        }
         return;
     }
     if (code == "52") {
@@ -219,7 +231,11 @@ void MonolithTerminal::consumeOsc() {
             if (decoded && !decoded.decoded.isEmpty()) {
                 QStringDecoder utf8(QStringDecoder::Utf8, QStringDecoder::Flag::Stateless);
                 const QString value = utf8(decoded.decoded);
-                if (!utf8.hasError()) QGuiApplication::clipboard()->setText(value);
+                if (!utf8.hasError()) {
+                    if (auto *cb = QGuiApplication::clipboard()) {
+                        cb->setText(value);
+                    }
+                }
             }
         }
         return; // Includes read requests: never disclose the clipboard to the PTY.
@@ -232,7 +248,13 @@ void MonolithTerminal::keyPressEvent(QKeyEvent *event) {
     const auto modifiers = event->modifiers() & (Qt::ControlModifier | Qt::ShiftModifier | Qt::AltModifier | Qt::MetaModifier);
     if (event->key() == Qt::Key_C && modifiers == Qt::ControlModifier) {
         if (!event->isAutoRepeat()) {
-            if (!screenWindow()->selectedText(true).isEmpty()) {
+            auto *win = screenWindow();
+            if (!win) {
+                appSelection = false;
+                event->accept();
+                return;
+            }
+            if (!win->selectedText(true).isEmpty()) {
                 copyClipboard();
                 emit selectionCopied();
             } else if (appSelection) {
@@ -292,8 +314,11 @@ void MonolithTerminal::mouseReleaseEvent(QMouseEvent *event) {
             // refreshes hotspots only on resize and hover updates.
             processFilters();
             if (auto *link = dynamic_cast<UrlFilter::HotSpot *>(filterChain()->hotSpotAt(row, column))) {
-                const QUrl url(link->capturedTexts().constFirst());
-                if (isWebLink(url)) emit linkActivated(url.toString());
+                const QString captured = link->capturedTexts().value(0);
+                if (!captured.isEmpty()) {
+                    const QUrl url(captured);
+                    if (isWebLink(url)) emit linkActivated(url.toString());
+                }
             }
         }
     }

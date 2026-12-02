@@ -1,3 +1,5 @@
+#[cfg(feature = "test-probes")]
+use crate::core::testhooks::{ProbeHost, TestHooks};
 use crate::core::{
     contract::{
         approvals::ApprovalChanged,
@@ -31,13 +33,14 @@ use crate::core::{
         actor::{self, Handle, MonotonicClock, Sink, Snapshot},
         machine::{Effect, Intent},
     },
-    testhooks::{ProbeHost, TestHooks},
 };
 use crate::{
     events::EventBus,
     window_region::{FocusPlan, QtRegionBackend, QtRegionController},
 };
-use serde_json::{json, Value};
+#[cfg(feature = "test-probes")]
+use serde_json::json;
+use serde_json::Value;
 use std::{
     sync::{mpsc, Arc, Mutex},
     time::Duration,
@@ -207,17 +210,13 @@ impl SystemOutlet for QmlSystemOutlet {
     }
 }
 
+#[cfg(feature = "test-probes")]
 struct QmlProbeHost {
     terminal: Arc<Terminal>,
 }
 
+#[cfg(feature = "test-probes")]
 impl ProbeHost for QmlProbeHost {
-    fn eval(&self, _script: &str) -> Result<(), IslandError> {
-        Err(IslandError::unsupported(
-            "QML eval probe is not active in P3",
-        ))
-    }
-
     fn terminal(&self) -> Value {
         json!({
             "ok": true,
@@ -423,15 +422,18 @@ impl AppHost {
             &cfg.home,
         ));
 
-        let probe_host = Arc::new(QmlProbeHost {
-            terminal: Arc::clone(&services.terminal),
-        });
-        let hooks = TestHooks::maybe_start(cfg.test_hooks, &paths.data_dir, probe_host)?;
-        *services
-            .test_hooks
-            .lock()
-            .map_err(|_| IslandError::internal("test hooks slot is poisoned"))? =
-            hooks.map(Arc::new);
+        #[cfg(feature = "test-probes")]
+        {
+            let probe_host = Arc::new(QmlProbeHost {
+                terminal: Arc::clone(&services.terminal),
+            });
+            let hooks = TestHooks::maybe_start(cfg.test_hooks, &paths.data_dir, probe_host)?;
+            *services
+                .test_hooks
+                .lock()
+                .map_err(|_| IslandError::internal("test hooks slot is poisoned"))? =
+                hooks.map(Arc::new);
+        }
 
         let failed = degraded.failed();
         if !failed.is_empty() {

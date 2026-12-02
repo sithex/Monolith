@@ -258,12 +258,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let manifest_dir = PathBuf::from(env::var("CARGO_MANIFEST_DIR")?);
     let contract_path = manifest_dir.join("assets/contract.json");
 
-    let qml_files = [
+    let mut qml_files = vec![
         "qml/Main.qml",
         "qml/BridgeSelfTest.qml",
         "qml/ShellTest.qml",
-        "qml/P11SProbe.qml",
-        "qml/P12SProbe.qml",
         "qml/P12SEdge.qml",
         "qml/views/ButtonFeedback.qml",
         "qml/IslandIcon.qml",
@@ -271,7 +269,6 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         "qml/SideControls.qml",
         "qml/ViewPager.qml",
         "qml/views/TerminalView.qml",
-        "qml/views/TerminalGate.qml",
         "qml/IslandSurface.qml",
         "qml/views/ViewData.qml",
         "qml/views/Pill.qml",
@@ -344,7 +341,6 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         "qml/views/P8Card.qml",
         "qml/views/P8Gauge.qml",
         "qml/views/P8ViewTest.qml",
-        "qml/ParityCapture.qml",
         "qml/views/P8AgentHistory.qml",
         "qml/views/P8AgentLive.qml",
         "qml/views/P8ClaudeCode.qml",
@@ -369,11 +365,20 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         "qml/notices/PreviewNotice.qml",
         "qml/notices/ErrorNotice.qml",
     ];
+    println!("cargo:rerun-if-env-changed=CARGO_FEATURE_TEST_PROBES");
+    if env::var_os("CARGO_FEATURE_TEST_PROBES").is_some() {
+        qml_files.extend([
+            "qml/P11SProbe.qml",
+            "qml/P12SProbe.qml",
+            "qml/views/TerminalGate.qml",
+            "qml/ParityCapture.qml",
+        ]);
+    }
 
     println!("cargo:rerun-if-changed={}", contract_path.display());
     println!("cargo:rerun-if-changed=src/qt_app.h");
     println!("cargo:rerun-if-changed=src/qt_app.cpp");
-    for f in qml_files {
+    for f in &qml_files {
         println!("cargo:rerun-if-changed={f}");
     }
 

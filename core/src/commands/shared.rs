@@ -416,20 +416,12 @@ pub async fn desktop_app_launch(desktop_id: String) -> Result<(), IslandError> {
     blocking(move || crate::services::desktop_apps::launch(&desktop_id)).await
 }
 pub async fn test_probe_reply(
-    services: &Services,
-    id: u32,
-    ok: bool,
-    value_json: String,
+    _services: &Services,
+    _id: u32,
+    _ok: bool,
+    _value_json: String,
 ) -> Result<(), IslandError> {
-    let hooks = services
-        .test_hooks
-        .lock()
-        .map_err(|_| IslandError::internal("test hooks are poisoned"))?
-        .clone();
-    match hooks {
-        Some(hooks) => hooks.reply(id, ok, value_json),
-        None => Err(IslandError::unsupported("test hooks are not enabled")),
-    }
+    Err(IslandError::unsupported("test hooks are not enabled"))
 }
 
 pub async fn notifications_list(

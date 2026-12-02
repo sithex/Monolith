@@ -19,5 +19,6 @@ pub mod singleton;
 pub mod state;
 #[cfg(target_os = "linux")]
 mod status_temps;
+#[cfg(any(test, feature = "test-probes"))]
 pub mod testhooks;
 pub mod window;

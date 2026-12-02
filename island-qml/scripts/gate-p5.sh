@@ -21,9 +21,9 @@ printf '[gate-p5] %s\n' "$mode"
 export CXX_QT_EXPORT_DIR="$qml/target/cxxqt"
 if [[ $build == 1 ]]; then
     cargo fmt --check --manifest-path "$qml/Cargo.toml"
-    "${limited[@]}" cargo clippy --locked --all-targets --manifest-path "$qml/Cargo.toml" -- -D warnings
-    "${limited[@]}" cargo test --locked --all-targets --manifest-path "$qml/Cargo.toml"
-    "${limited[@]}" cargo build --locked --manifest-path "$qml/Cargo.toml"
+    "${limited[@]}" cargo clippy --locked --features test-probes --all-targets --manifest-path "$qml/Cargo.toml" -- -D warnings
+    "${limited[@]}" cargo test --locked --features test-probes --all-targets --manifest-path "$qml/Cargo.toml"
+    "${limited[@]}" cargo build --locked --features test-probes --manifest-path "$qml/Cargo.toml"
     "${limited[@]}" cargo build --locked --offline --manifest-path "$qml/probe/Cargo.toml"
     /usr/lib/qt6/bin/qmllint -W 0 -I "$qml/target/cxxqt/qml_modules" "$qml"/qml/views/Terminal{View,Gate}.qml
 fi

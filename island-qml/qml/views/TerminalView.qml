@@ -194,24 +194,24 @@ Item {
     readonly property bool fullGate: Backend.test_mode === "p5-terminal-full"
     property size acknowledgedGrid
     Loader {
+        id: terminalGateLoader
         active: Backend.test_mode === "p5-terminal" || root.fullGate || Backend.test_mode === "p5-terminal-rapid" || Backend.test_mode === "p12t-repro" || Backend.test_mode === "p13t-reopen"
-        sourceComponent: TerminalGate {
-            ready: root.readyGeometry
-            pid: root.pid
-            grid: Qt.size(display.columns, display.lines)
-            acknowledgedGrid: root.acknowledgedGrid
-            scrollback: display.scrollbarMaximum
-            scrollPosition: display.scrollbarCurrentValue
-            terminal: display
-            scrollControl: scrollbar
-            notice: root.notice
-            quickExits: root.quickExits
-            ansiCount: root.ansi.length
-            snapshots: root.snapshots
-            resizes: root.resizes
-            detached: root.parent?.objectName === "terminalKeeperLoader"
-        }
+        source: active ? "TerminalGate.qml" : ""
     }
+    Binding { target: terminalGateLoader.item; property: "ready"; value: root.readyGeometry; when: !!terminalGateLoader.item }
+    Binding { target: terminalGateLoader.item; property: "pid"; value: root.pid; when: !!terminalGateLoader.item }
+    Binding { target: terminalGateLoader.item; property: "grid"; value: Qt.size(display.columns, display.lines); when: !!terminalGateLoader.item }
+    Binding { target: terminalGateLoader.item; property: "acknowledgedGrid"; value: root.acknowledgedGrid; when: !!terminalGateLoader.item }
+    Binding { target: terminalGateLoader.item; property: "scrollback"; value: display.scrollbarMaximum; when: !!terminalGateLoader.item }
+    Binding { target: terminalGateLoader.item; property: "scrollPosition"; value: display.scrollbarCurrentValue; when: !!terminalGateLoader.item }
+    Binding { target: terminalGateLoader.item; property: "terminal"; value: display; when: !!terminalGateLoader.item }
+    Binding { target: terminalGateLoader.item; property: "scrollControl"; value: scrollbar; when: !!terminalGateLoader.item }
+    Binding { target: terminalGateLoader.item; property: "notice"; value: root.notice; when: !!terminalGateLoader.item }
+    Binding { target: terminalGateLoader.item; property: "quickExits"; value: root.quickExits; when: !!terminalGateLoader.item }
+    Binding { target: terminalGateLoader.item; property: "ansiCount"; value: root.ansi.length; when: !!terminalGateLoader.item }
+    Binding { target: terminalGateLoader.item; property: "snapshots"; value: root.snapshots; when: !!terminalGateLoader.item }
+    Binding { target: terminalGateLoader.item; property: "resizes"; value: root.resizes; when: !!terminalGateLoader.item }
+    Binding { target: terminalGateLoader.item; property: "detached"; value: root.parent?.objectName === "terminalKeeperLoader"; when: !!terminalGateLoader.item }
 
     Timer {
         id: respawn

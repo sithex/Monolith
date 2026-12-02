@@ -8,16 +8,16 @@ import Monolith.Terminal 1.0 as NativeTerminal
 // Instantiated only in the isolated --test-instance --test-mode p5-terminal fixture.
 Item {
     id: gate
-    required property bool ready
-    required property int pid
-    required property size grid
-    required property size acknowledgedGrid
-    required property int scrollback
-    required property int scrollPosition
-    required property NativeTerminal.TerminalDisplay terminal
-    required property ScrollBar scrollControl
-    required property string notice
-    required property int quickExits
+    property bool ready: false
+    property int pid: 0
+    property size grid: Qt.size(0, 0)
+    property size acknowledgedGrid: Qt.size(0, 0)
+    property int scrollback: 0
+    property int scrollPosition: 0
+    property NativeTerminal.TerminalDisplay terminal: null
+    property ScrollBar scrollControl: null
+    property string notice: ""
+    property int quickExits: 0
     property int ansiCount: 0
     property string p12tLast: ""
     property int snapshots: 0

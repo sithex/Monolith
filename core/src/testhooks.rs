@@ -1,24 +1,17 @@
 //! Test-only control socket (Phase 2 acceptance tooling).
 //!
-//! Enabled ONLY when the process runs with `--test-instance` AND `HERMES_ISLAND_TEST=1`;
-//! otherwise no socket is created and `test_probe_reply` answers `unsupported`.
+//! Enabled ONLY when built with `test-probes` AND the process runs with `--test-instance` AND
+//! `HERMES_ISLAND_TEST=1`; otherwise no socket is created.
 //!
 //! `<data_dir>/test-control.sock` (mode 0600, same-uid peers only via `SO_PEERCRED`),
 //! line-delimited JSON, ≤ 64 KiB per line, one client at a time, read/write timeouts:
 //!
-//! * `{"op":"ping"}`                       → `{"ok":true,"pong":true}`
-//! * `{"op":"terminal"}`                   → `{"ok":true,"pid":…,"running":…,"seq":…}` (no data)
-//! * `{"op":"eval","js":"<expr>","timeoutMs":N}` → evaluates the JS *expression* in the island
-//!   webview, awaits it, and the page answers through `test_probe_reply`;
-//!   → `{"ok":true,"value":…}` or `{"ok":false,"error":…}` (also on timeout).
-//!
-//! Real pointer input is never synthesised here: the GUI tests click through EIS and only use
-//! this socket to *read* DOM state or call `window.island.*`.
+//! * `{"op":"ping"}`     → `{"ok":true,"pong":true}`
+//! * `{"op":"terminal"}` → `{"ok":true,"pid":…,"running":…,"seq":…}` (no data)
 
 use crate::{cli::Cli, error::IslandError};
 use serde_json::{json, Value};
 use std::{
-    collections::HashMap,
     io::{BufRead, Read, Write},
     os::{
         fd::AsRawFd,
@@ -26,8 +19,8 @@ use std::{
     },
     path::{Path, PathBuf},
     sync::{
-        atomic::{AtomicBool, AtomicU32, Ordering},
-        mpsc, Arc, Mutex,
+        atomic::{AtomicBool, Ordering},
+        Arc, Mutex,
     },
     thread::JoinHandle,
     time::Duration,
@@ -36,7 +29,6 @@ use std::{
 pub const SOCKET_NAME: &str = "test-control.sock";
 pub const MAX_LINE: usize = 64 * 1024;
 const CLIENT_IDLE: Duration = Duration::from_secs(30);
-const DEFAULT_EVAL_MS: u64 = 5000;
 
 /// The only place the gate is decided.
 pub fn hooks_enabled(cli: &Cli, env_value: Option<&str>) -> bool {
@@ -45,25 +37,11 @@ pub fn hooks_enabled(cli: &Cli, env_value: Option<&str>) -> bool {
 
 /// What the hooks need from the running app (a fake in unit tests).
 pub trait ProbeHost: Send + Sync + 'static {
-    /// Run a script in the island webview (fire and forget).
-    fn eval(&self, script: &str) -> Result<(), IslandError>;
     /// `{pid, running, seq}` — from Rust, never terminal data.
     fn terminal(&self) -> Value;
-    /// Re-place the overlay window at a new size (production host only).
-    fn resize(&self, _width: u32, _height: u32) -> Value {
-        json!({"ok": false, "error": "resize is not supported by this host"})
-    }
-}
-
-type Reply = Result<String, String>;
-
-struct Inner {
-    pending: Mutex<HashMap<u32, mpsc::Sender<Reply>>>,
-    next_id: AtomicU32,
 }
 
 pub struct TestHooks {
-    inner: Arc<Inner>,
     stop: Arc<AtomicBool>,
     worker: Mutex<Option<JoinHandle<()>>>,
     socket: PathBuf,
@@ -102,18 +80,12 @@ impl TestHooks {
         listener
             .set_nonblocking(true)
             .map_err(|e| IslandError::io(e.to_string()))?;
-        let inner = Arc::new(Inner {
-            pending: Mutex::new(HashMap::new()),
-            next_id: AtomicU32::new(1),
-        });
         let stop = Arc::new(AtomicBool::new(false));
         let worker = {
-            let inner = inner.clone();
             let stop = stop.clone();
-            std::thread::spawn(move || accept_loop(&listener, &inner, host.as_ref(), &stop))
+            std::thread::spawn(move || accept_loop(&listener, host.as_ref(), &stop))
         };
         Ok(Self {
-            inner,
             stop,
             worker: Mutex::new(Some(worker)),
             socket,
@@ -122,23 +94,6 @@ impl TestHooks {
 
     pub fn socket_path(&self) -> &Path {
         &self.socket
-    }
-
-    /// Called by the `test_probe_reply` command with the page's answer.
-    pub fn reply(&self, id: u32, ok: bool, value_json: String) -> Result<(), IslandError> {
-        let sender = self
-            .inner
-            .pending
-            .lock()
-            .map_err(|_| IslandError::internal("probe table is poisoned"))?
-            .remove(&id)
-            .ok_or_else(|| IslandError::invalid("no pending probe with that id"))?;
-        let message = if ok { Ok(value_json) } else { Err(value_json) };
-        // The waiter may have timed out in the meantime; that is not an error here.
-        if sender.send(message).is_err() {
-            tracing::debug!(id, "probe reply after the waiter gave up");
-        }
-        Ok(())
     }
 
     /// Stop the listener, join it, and remove the socket (idempotent).
@@ -185,7 +140,7 @@ fn peer_is_same_user(stream: &UnixStream) -> bool {
     rc == 0 && cred.uid == unsafe { libc::geteuid() }
 }
 
-fn accept_loop(listener: &UnixListener, inner: &Inner, host: &dyn ProbeHost, stop: &AtomicBool) {
+fn accept_loop(listener: &UnixListener, host: &dyn ProbeHost, stop: &AtomicBool) {
     while !stop.load(Ordering::Acquire) {
         match listener.accept() {
             Ok((stream, _)) => {
@@ -193,7 +148,7 @@ fn accept_loop(listener: &UnixListener, inner: &Inner, host: &dyn ProbeHost, sto
                     tracing::warn!("test-control: rejected a peer with a different uid");
                     continue;
                 }
-                serve(stream, inner, host, stop);
+                serve(stream, host, stop);
             }
             Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {
                 std::thread::sleep(Duration::from_millis(20));
@@ -207,7 +162,7 @@ fn accept_loop(listener: &UnixListener, inner: &Inner, host: &dyn ProbeHost, sto
     }
 }
 
-fn serve(stream: UnixStream, inner: &Inner, host: &dyn ProbeHost, stop: &AtomicBool) {
+fn serve(stream: UnixStream, host: &dyn ProbeHost, stop: &AtomicBool) {
     if stream.set_nonblocking(false).is_err()
         || stream.set_read_timeout(Some(CLIENT_IDLE)).is_err()
         || stream
@@ -240,7 +195,7 @@ fn serve(stream: UnixStream, inner: &Inner, host: &dyn ProbeHost, stop: &AtomicB
         } else if !complete {
             return; // EOF in the middle of a line
         } else {
-            handle(&line, inner, host, stop)
+            handle(&line, host)
         };
         if write_line(&mut writer, &reply).is_err() {
             return;
@@ -258,7 +213,7 @@ fn fail(message: impl Into<String>) -> Value {
     json!({"ok": false, "error": message.into()})
 }
 
-fn handle(line: &[u8], inner: &Inner, host: &dyn ProbeHost, stop: &AtomicBool) -> Value {
+fn handle(line: &[u8], host: &dyn ProbeHost) -> Value {
     let Ok(request) = serde_json::from_slice::<Value>(line) else {
         return fail("invalid JSON");
     };
@@ -269,92 +224,10 @@ fn handle(line: &[u8], inner: &Inner, host: &dyn ProbeHost, stop: &AtomicBool) -
             value["ok"] = json!(true);
             value
         }
-        Some("eval") => {
-            let Some(js) = request["js"].as_str() else {
-                return fail("eval needs a string `js`");
-            };
-            let timeout = request["timeoutMs"]
-                .as_u64()
-                .unwrap_or(DEFAULT_EVAL_MS)
-                .clamp(50, 60_000);
-            eval(inner, host, stop, js, Duration::from_millis(timeout))
-        }
-        Some("resize") => {
-            let size = |key: &str| request[key].as_u64().and_then(|v| u32::try_from(v).ok());
-            match (size("width"), size("height")) {
-                (Some(width), Some(height)) if width > 0 && height > 0 => {
-                    host.resize(width, height)
-                }
-                _ => fail("resize needs positive integer `width` and `height`"),
-            }
-        }
+        Some("eval") => fail("QML eval probe is not supported"),
+        Some("resize") => fail("resize is not supported by this host"),
         Some(other) => fail(format!("unknown op `{other}`")),
         None => fail("missing `op`"),
-    }
-}
-
-/// The wrapper the page runs; the newlines keep a trailing `//` comment in `js` harmless.
-pub fn eval_script(id: u32, js: &str) -> String {
-    format!(
-        "(async()=>{{try{{const v=await (\n{js}\n);window.__TAURI_INTERNALS__.invoke('test_probe_reply',{{id:{id},ok:true,valueJson:JSON.stringify(v===undefined?null:v)}})}}catch(e){{window.__TAURI_INTERNALS__.invoke('test_probe_reply',{{id:{id},ok:false,valueJson:JSON.stringify(String(e&&e.message||e))}})}}}})()"
-    )
-}
-
-fn eval(
-    inner: &Inner,
-    host: &dyn ProbeHost,
-    stop: &AtomicBool,
-    js: &str,
-    timeout: Duration,
-) -> Value {
-    let id = inner.next_id.fetch_add(1, Ordering::Relaxed);
-    let (tx, rx) = mpsc::channel();
-    match inner.pending.lock() {
-        Ok(mut pending) => {
-            pending.insert(id, tx);
-        }
-        Err(_) => return fail("probe table is poisoned"),
-    }
-    let forget = || {
-        if let Ok(mut pending) = inner.pending.lock() {
-            pending.remove(&id);
-        }
-    };
-    if let Err(error) = host.eval(&eval_script(id, js)) {
-        forget();
-        return fail(error.message);
-    }
-    let deadline = std::time::Instant::now() + timeout;
-    loop {
-        if stop.load(Ordering::Acquire) {
-            forget();
-            return fail("shutting down");
-        }
-        let slice = deadline
-            .saturating_duration_since(std::time::Instant::now())
-            .min(Duration::from_millis(100));
-        match rx.recv_timeout(slice) {
-            Ok(Ok(json)) => {
-                return match serde_json::from_str::<Value>(&json) {
-                    Ok(value) => json!({"ok": true, "value": value}),
-                    Err(_) => fail("page replied with invalid JSON"),
-                }
-            }
-            Ok(Err(json)) => {
-                let message = serde_json::from_str::<Value>(&json).unwrap_or(Value::String(json));
-                return json!({"ok": false, "error": message});
-            }
-            Err(mpsc::RecvTimeoutError::Timeout) => {
-                if std::time::Instant::now() >= deadline {
-                    forget();
-                    return fail("eval timed out (syntax error, or the page never replied)");
-                }
-            }
-            Err(mpsc::RecvTimeoutError::Disconnected) => {
-                forget();
-                return fail("probe channel closed");
-            }
-        }
     }
 }
 
@@ -364,55 +237,26 @@ mod tests {
     use crate::services::scratch;
     use std::io::BufReader;
 
-    struct FakeHost {
-        hooks: Mutex<Option<Arc<TestHooks>>>,
-        scripts: Mutex<Vec<String>>,
-        /// Reply instantly with this (ok, valueJson); `None` = never reply.
-        answer: Mutex<Option<(bool, String)>>,
-    }
+    struct FakeHost;
 
     impl FakeHost {
         fn new() -> Arc<Self> {
-            Arc::new(Self {
-                hooks: Mutex::new(None),
-                scripts: Mutex::new(Vec::new()),
-                answer: Mutex::new(None),
-            })
+            Arc::new(Self)
         }
     }
 
     impl ProbeHost for FakeHost {
-        fn eval(&self, script: &str) -> Result<(), IslandError> {
-            self.scripts.lock().unwrap().push(script.to_owned());
-            let id: u32 = script
-                .split("id:")
-                .nth(1)
-                .and_then(|s| s.split(',').next())
-                .and_then(|s| s.parse().ok())
-                .unwrap();
-            let answer = self.answer.lock().unwrap().clone();
-            let hooks = self.hooks.lock().unwrap().clone();
-            if let (Some((ok, value)), Some(hooks)) = (answer, hooks) {
-                std::thread::spawn(move || {
-                    std::thread::sleep(Duration::from_millis(20));
-                    hooks.reply(id, ok, value).unwrap();
-                });
-            }
-            Ok(())
-        }
         fn terminal(&self) -> Value {
             json!({"pid": 4242, "running": true, "seq": 9})
         }
     }
 
     fn start(dir: &Path, host: &Arc<FakeHost>) -> Arc<TestHooks> {
-        let hooks = Arc::new(
+        Arc::new(
             TestHooks::maybe_start(true, dir, host.clone())
                 .unwrap()
                 .unwrap(),
-        );
-        *host.hooks.lock().unwrap() = Some(hooks.clone());
-        hooks
+        )
     }
 
     fn talk(socket: &Path, lines: &[&str]) -> Vec<Value> {
@@ -487,7 +331,6 @@ mod tests {
                 r#"{"op":"nope"}"#,
                 "not json",
                 r#"{"foo":1}"#,
-                r#"{"op":"eval"}"#,
             ],
         );
         assert_eq!(replies[0], json!({"ok": true, "pong": true}));
@@ -506,34 +349,30 @@ mod tests {
     }
 
     #[test]
-    fn eval_round_trips_values_and_errors_and_times_out() {
+    fn eval_reports_unsupported_without_tauri_eval() {
         let dir = scratch("hooks-eval");
         let host = FakeHost::new();
         let hooks = start(&dir, &host);
         let socket = hooks.socket_path().to_path_buf();
-        *host.answer.lock().unwrap() = Some((true, r#"{"a":[1,2]}"#.into()));
-        let ok = &talk(
+        let reply = &talk(
             &socket,
             &[r#"{"op":"eval","js":"document.title","timeoutMs":3000}"#],
         )[0];
-        assert_eq!(*ok, json!({"ok": true, "value": {"a": [1, 2]}}));
-        let script = host.scripts.lock().unwrap().last().cloned().unwrap();
-        assert!(script.contains("document.title"));
-        assert!(script.contains("test_probe_reply"));
-        assert!(script.contains("valueJson:JSON.stringify(v===undefined?null:v)"));
-        *host.answer.lock().unwrap() = Some((false, r#""boom""#.into()));
-        let err = &talk(&socket, &[r#"{"op":"eval","js":"x()","timeoutMs":3000}"#])[0];
-        assert_eq!(*err, json!({"ok": false, "error": "boom"}));
-        *host.answer.lock().unwrap() = None;
-        let timeout = &talk(&socket, &[r#"{"op":"eval","js":"1","timeoutMs":100}"#])[0];
-        assert_eq!(timeout["ok"], false);
-        assert!(timeout["error"].as_str().unwrap().contains("timed out"));
-        assert!(
-            hooks.inner.pending.lock().unwrap().is_empty(),
-            "timed-out probe must be forgotten"
-        );
-        // A late reply for a forgotten probe is a clean error, not a panic.
-        assert!(hooks.reply(9999, true, "1".into()).is_err());
+        assert_eq!(reply["ok"], false);
+        assert!(reply["error"].as_str().unwrap().contains("not supported"));
+        hooks.shutdown();
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn resize_reports_unsupported_without_tauri_eval() {
+        let dir = scratch("hooks-resize");
+        let host = FakeHost::new();
+        let hooks = start(&dir, &host);
+        let socket = hooks.socket_path().to_path_buf();
+        let reply = &talk(&socket, &[r#"{"op":"resize","width":640,"height":480}"#])[0];
+        assert_eq!(reply["ok"], false);
+        assert!(reply["error"].as_str().unwrap().contains("not supported"));
         hooks.shutdown();
         std::fs::remove_dir_all(dir).unwrap();
     }
@@ -565,12 +404,5 @@ mod tests {
         assert_eq!(talk(&socket, &[&line])[0]["pong"], true);
         hooks.shutdown();
         std::fs::remove_dir_all(dir).unwrap();
-    }
-
-    #[test]
-    fn eval_script_survives_trailing_line_comments() {
-        let script = eval_script(7, "1+1 // comment");
-        assert!(script.contains("\n1+1 // comment\n)"));
-        assert!(script.contains("id:7,ok:true"));
     }
 }

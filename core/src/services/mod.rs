@@ -19,6 +19,8 @@ pub mod terminal;
 pub mod voice;
 pub mod workspace;
 
+#[cfg(any(test, feature = "test-probes"))]
+use crate::testhooks::TestHooks;
 use crate::{
     bus::{self, Latest},
     cli::Cli,
@@ -28,7 +30,6 @@ use crate::{
         settings::Settings,
     },
     error::IslandError,
-    testhooks::TestHooks,
 };
 use std::{
     fs,
@@ -131,6 +132,7 @@ pub struct Services {
     pub approvals: Arc<approvals::ApprovalService>,
     pub settings_topic: Arc<Latest<Settings>>,
     pub palette_topic: Arc<Latest<Palette>>,
+    #[cfg(any(test, feature = "test-probes"))]
     pub test_hooks: Mutex<Option<Arc<TestHooks>>>,
     palette_watcher: Mutex<Option<palette::PaletteWatcher>>,
     pub overlay: bool,
@@ -217,6 +219,7 @@ impl Services {
             approvals,
             settings_topic: Arc::new(Latest::new()),
             palette_topic: Arc::new(Latest::new()),
+            #[cfg(any(test, feature = "test-probes"))]
             test_hooks: Mutex::new(None),
             palette_watcher: Mutex::new(None),
             overlay: cfg.overlay,
@@ -256,6 +259,7 @@ impl Services {
                 watcher.stop();
             }
         }
+        #[cfg(any(test, feature = "test-probes"))]
         if let Ok(mut slot) = self.test_hooks.lock() {
             if let Some(hooks) = slot.take() {
                 hooks.shutdown();

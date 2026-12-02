@@ -70,13 +70,13 @@ in_dir() { local d="$1"; shift; (cd -- "$d" && "$@"); }
 # TMPDIR=/tmp: test scratch dirs hold Unix sockets, and a long caller TMPDIR pushes their
 # paths past the 108-byte sun_path limit (notification-pump tests then fail to bind).
 step core-test "core: cargo test --lib --test units --test services" \
-  in_dir "$CORE" run env TMPDIR=/tmp cargo test --locked --no-fail-fast --lib --test units --test services
+  in_dir "$CORE" run env TMPDIR=/tmp cargo test --locked --features test-probes --no-fail-fast --lib --test units --test services
 step core-clippy "core: cargo clippy --all-targets -D warnings" \
-  in_dir "$CORE" run cargo clippy --locked --all-targets -- -D warnings
+  in_dir "$CORE" run cargo clippy --locked --features test-probes --all-targets -- -D warnings
 step qml-test "island-qml: cargo test --locked" \
-  in_dir "$QML" run cargo test --locked
+  in_dir "$QML" run cargo test --locked --features test-probes
 step qml-clippy "island-qml: cargo clippy --all-targets -D warnings" \
-  in_dir "$QML" run cargo clippy --locked --all-targets -- -D warnings
+  in_dir "$QML" run cargo clippy --locked --features test-probes --all-targets -- -D warnings
 step node-models "P8 JS model tests (node)" \
   in_dir "$ROOT" run bash "$QML/probe/p8live/run-model-tests.sh"
 # A Qt 6 tool by name: QT6_BIN/<name>, Arch's /usr/lib/qt6/bin, Fedora's /usr/lib64/qt6/bin, then

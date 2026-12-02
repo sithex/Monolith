@@ -1,10 +1,11 @@
+#[cfg(feature = "test-probes")]
+use crate::core::testhooks;
 use crate::core::{
     cli::{Cli, TEST_ENV},
     data_dirs::DataDirs,
     error::IslandError,
     paths::{self, Paths},
     services::ServiceConfig,
-    testhooks,
 };
 use std::path::{Path, PathBuf};
 
@@ -92,7 +93,10 @@ impl LaunchOptions {
             ensure_not_live_path(&resolved.config_dir, &repo_root)?;
             ensure_not_live_path(&resolved.runtime_dir, &repo_root)?;
         }
+        #[cfg(feature = "test-probes")]
         let hooks_on = testhooks::hooks_enabled(&self.cli, self.test_env.as_deref());
+        #[cfg(not(feature = "test-probes"))]
+        let hooks_on = false;
         let mut cfg =
             ServiceConfig::from_cli(&self.cli, repo_root, resolved.data_dir.clone(), hooks_on);
         cfg.config_dir = resolved.config_dir.clone();

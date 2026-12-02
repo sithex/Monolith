@@ -14,6 +14,9 @@ path = "src/lib.rs"
 name = "monolith-qml-island"
 path = "src/main.rs"
 
+[features]
+test-probes = ["monolith-core/test-probes"]
+
 [dependencies]
 monolith-core = { path = "../core", default-features = false }
 cxx = "=1.0.205"

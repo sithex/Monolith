@@ -15,10 +15,11 @@ ColumnLayout {
     readonly property var periods: ['today', 'week', 'month']
     readonly property var periodLabels: ['Today', '7 days', '30 days']
     property real now: Date.now()
+    property real dashboardNow: now
     property string notice: ''
     property var fixture: null
     readonly property var usageData: fixture ?? usagePoll.value
-    readonly property var dashboard: Ai.dashboard(usageData, periods[periodIndex], now)
+    readonly property var dashboard: Ai.dashboard(usageData, periods[periodIndex], dashboardNow)
     readonly property var insights: Ai.insights(usageData, periods[periodIndex])
     readonly property bool usagePolling: usagePoll.active
     signal failure(string message)
@@ -27,11 +28,21 @@ ColumnLayout {
     readonly property real naturalHeight: topTabs.implicitHeight + spacing + statsContent.implicitHeight
         + (usage ? subTabs.implicitHeight + spacing : 0)
     spacing: 8
+    onNowChanged: {
+        if (Math.abs(now - dashboardNow) >= 60000)
+            dashboardNow = now;
+    }
+    onFixtureChanged: dashboardNow = now
+    onActiveChanged: if (active) now = Date.now()
     P8Poll {
         id: usagePoll
         active: root.active && root.usage && Backend.test_mode === ''
         command: 'ai_usage'; interval: 60000
-        onValueChanged: root.now = Date.now()
+        onValueChanged: {
+            const t = Date.now();
+            root.now = t;
+            root.dashboardNow = t;
+        }
         onErrorChanged: if (error) root.failure(error)
     }
     P8LiveCall { id: bridge }

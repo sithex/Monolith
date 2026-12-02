@@ -94,7 +94,13 @@ qml_run() {
   runner=$(qt6_tool qmltestrunner) || { echo "Qt 6 qmltestrunner not found (Arch: qt6-declarative, Fedora: qt6-qtdeclarative-devel)"; return 1; }
   QT_QPA_PLATFORM=offscreen run "$runner" -platform offscreen -input "$ROOT/island/qmltests"
 }
+qml_views_run() {
+  local runner
+  runner=$(qt6_tool qmltestrunner) || { echo "Qt 6 qmltestrunner not found (Arch: qt6-declarative, Fedora: qt6-qtdeclarative-devel)"; return 1; }
+  QT_QPA_PLATFORM=offscreen run "$runner" -platform offscreen -input "$QML/qml/tests/views" -import "$QML/qml/tests/p11m/imports"
+}
 step qml "qmltestrunner (offscreen) island/qmltests" in_dir "$ROOT" qml_run
+step qml-views "qmltestrunner (offscreen) island-qml/qml/tests/views" in_dir "$ROOT" qml_views_run
 step cutover "fake-HOME install/rollback/status tests" in_dir "$ROOT" bash "$QML/scripts/test-cutover.sh"
 step py-tests "island/tests (python)" in_dir "$ROOT" run python3 -m unittest discover -s island/tests -p 'test_*.py'
 step secrets "scripts/check-secrets.sh (staged, as the pre-commit hook)" in_dir "$ROOT" bash scripts/check-secrets.sh

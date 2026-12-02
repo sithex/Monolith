@@ -411,7 +411,8 @@ void set_focus_mode(int32_t mode) {
     auto *ls = LayerShellQt::Window::get(g_window);
     if (mode == 1) {
         g_focus_mode = 1;
-        g_observer->cancelRemap();
+        if (g_observer)
+            g_observer->cancelRemap();
         if (ls) {
             // Commit a None frame before OnDemand so KWin honours explicit user activation.
             ls->setKeyboardInteractivity(LayerShellQt::Window::KeyboardInteractivityNone);
@@ -439,7 +440,8 @@ void set_focus_mode(int32_t mode) {
         g_window->update();
         if (was_active) {
             // Never destroy the painted surface in the middle of its withdrawal.
-            g_observer->oweRemap();
+            if (g_observer)
+                g_observer->oweRemap();
         }
     }
 }

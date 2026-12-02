@@ -299,6 +299,7 @@ Item {
                             Text {
                                 anchors.verticalCenter: parent.verticalCenter
                                 text: group.modelData.name
+                                textFormat: Text.PlainText
                                 color: Theme.text
                                 font.family: Theme.font_family
                                 font.pixelSize: 13
@@ -367,6 +368,7 @@ Item {
                                         Text {
                                             anchors.verticalCenter: parent.verticalCenter
                                             text: nrow.item.title
+                                            textFormat: Text.PlainText
                                             color: Theme.text
                                             font.family: Theme.font_family
                                             font.pixelSize: 13

@@ -194,6 +194,7 @@ Item {
                         Text {
                             anchors.verticalCenter: parent.verticalCenter
                             text: clipRow.modelData.kind + " · " + root.size(clipRow.modelData.bytes) + " · Captured" + (clipRow.modelData.sourceApp ? " · " + clipRow.modelData.sourceApp : "")
+                            textFormat: Text.PlainText
                             color: Theme.text_hint
                             font.family: Theme.font_family
                             font.pixelSize: 11
@@ -210,6 +211,7 @@ Item {
                         elide: Text.ElideRight
                         wrapMode: Text.Wrap
                         text: clipRow.modelData.preview || (clipRow.modelData.kind + " item")
+                        textFormat: Text.PlainText
                         color: Theme.text
                         font.family: Theme.font_family
                         font.pixelSize: 13

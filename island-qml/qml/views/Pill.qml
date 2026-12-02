@@ -45,6 +45,7 @@ Rectangle {
         id: pillText
         anchors.centerIn: parent
         text: pill.text
+        textFormat: Text.PlainText
         color: pill.primary ? Theme.background : (pill.danger ? Theme.error : (pill.quiet ? (pill.hot ? Theme.text : Theme.text_secondary) : Theme.text))
         font.family: Theme.font_family
         font.pixelSize: 13

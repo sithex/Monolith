@@ -225,10 +225,13 @@ void MonolithTerminal::consumeOsc() {
         return;
     }
     if (code == "52") {
+        // Cap clipboard writes at 128 KiB decoded; oversized payloads are dropped before decoding.
+        constexpr qsizetype maxOsc52Bytes = 128 * 1024;
         const auto data = payload.indexOf(';');
-        if (data >= 0) {
-            auto decoded = QByteArray::fromBase64Encoding(payload.mid(data + 1), QByteArray::AbortOnBase64DecodingErrors);
-            if (decoded && !decoded.decoded.isEmpty()) {
+        const auto encoded = data >= 0 ? payload.mid(data + 1) : QByteArray();
+        if (data >= 0 && encoded.size() <= (maxOsc52Bytes / 3 + 1) * 4) {
+            auto decoded = QByteArray::fromBase64Encoding(encoded, QByteArray::AbortOnBase64DecodingErrors);
+            if (decoded && !decoded.decoded.isEmpty() && decoded.decoded.size() <= maxOsc52Bytes) {
                 QStringDecoder utf8(QStringDecoder::Utf8, QStringDecoder::Flag::Stateless);
                 const QString value = utf8(decoded.decoded);
                 if (!utf8.hasError()) {

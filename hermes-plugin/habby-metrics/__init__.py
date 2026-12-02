@@ -35,6 +35,7 @@ import json
 import os
 import queue
 import re
+import tempfile
 import threading
 import time
 from collections import deque
@@ -158,10 +159,14 @@ def _pid_alive(pid: int) -> Optional[bool]:
 
 
 def _atomic_write_json(path: Path, data: Any) -> None:
-    """Write a sibling temp file, then ``os.replace`` (atomic on POSIX: readers see old or new, never half)."""
-    tmp = path.with_name(f"{path.name}.{os.getpid()}.{threading.get_ident()}.tmp")
+    """Write a 0600 sibling temp file, then ``os.replace`` (atomic on POSIX: readers see old or new, never half).
+
+    No fsync: snapshots are live state rewritten up to 4x/s, and a forced flush per write costs
+    a filesystem commit for data that is stale seconds later anyway."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.", suffix=".tmp")
     try:
-        with open(tmp, "w", encoding="utf-8") as f:
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
             json.dump(data, f, separators=(",", ":"), default=str)
         os.replace(tmp, path)
     except BaseException:
@@ -989,6 +994,7 @@ _started = False
 _disabled = False
 _closing = False
 _start_lock = threading.Lock()
+_write_lock = threading.Lock()
 _metrics: Optional[Metrics] = None
 
 
@@ -1035,13 +1041,15 @@ def _writer_step(m: Metrics, q: "queue.SimpleQueue", clock: Callable[[], float] 
     now = clock()
     if not m.dirty and m.any_busy() and now - m.last_snapshot >= HEARTBEAT_S:
         m.dirty = True  # heartbeat: re-stamp written_at
-    if m.dirty and not _closing and now - m.last_snapshot >= _write_backoff(m):
-        try:
-            m.write_snapshot(now)
-            m.write_failures = 0
-        except Exception:
-            m.write_failures += 1
-            m.last_snapshot = now  # stay dirty: retried after 250 ms; after 5 failures every 5 s (minor 12)
+    if m.dirty and now - m.last_snapshot >= _write_backoff(m):
+        with _write_lock:
+            if not _closing:
+                try:
+                    m.write_snapshot(now)
+                    m.write_failures = 0
+                except Exception:
+                    m.write_failures += 1
+                    m.last_snapshot = now  # stay dirty: retried after 250 ms; after 5 failures every 5 s (minor 12)
 
 
 def _writer_loop(m: Metrics) -> None:
@@ -1071,12 +1079,13 @@ def _plan_loop(p: PlanPoller) -> None:
 
 def _cleanup_snapshot() -> None:
     global _closing
-    _closing = True  # the writer must not re-create the file after this (minor 9)
-    try:
-        if _metrics is not None:
-            _metrics.snapshot_path.unlink()
-    except Exception:
-        pass
+    with _write_lock:
+        _closing = True  # the writer must not re-create the file after this (minor 9)
+        try:
+            if _metrics is not None:
+                _metrics.snapshot_path.unlink()
+        except Exception:
+            pass
 
 
 def _start() -> None:

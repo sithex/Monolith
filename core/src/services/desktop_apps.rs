@@ -86,15 +86,30 @@ mod linux {
         dirs
     }
 
-    fn collect_desktop_files(base: &Path, dir: &Path, out: &mut Vec<(String, PathBuf)>) {
+    const MAX_DESKTOP_DEPTH: usize = 8;
+
+    pub(super) fn collect_desktop_files(
+        base: &Path,
+        dir: &Path,
+        depth: usize,
+        out: &mut Vec<(String, PathBuf)>,
+    ) {
+        if depth > MAX_DESKTOP_DEPTH {
+            return;
+        }
         let Ok(entries) = fs::read_dir(dir) else {
             return;
         };
         for entry in entries.flatten() {
+            let Ok(ft) = entry.file_type() else {
+                continue;
+            };
             let path = entry.path();
-            if path.is_dir() {
-                collect_desktop_files(base, &path, out);
-            } else if path.extension().is_some_and(|e| e == "desktop") {
+            if ft.is_dir() {
+                collect_desktop_files(base, &path, depth + 1, out);
+            } else if path.extension().is_some_and(|e| e == "desktop")
+                && (ft.is_file() || (ft.is_symlink() && path.is_file()))
+            {
                 if let Ok(rel) = path.strip_prefix(base) {
                     let s = rel.to_string_lossy().replace('/', "-");
                     if let Some(id) = s.strip_suffix(".desktop") {
@@ -174,7 +189,7 @@ mod linux {
         let mut apps = Vec::new();
         for dir in app_dirs() {
             let mut found = Vec::new();
-            collect_desktop_files(&dir, &dir, &mut found);
+            collect_desktop_files(&dir, &dir, 0, &mut found);
             for (id, path) in found {
                 if !seen.insert(id.clone()) || !valid_desktop_id(&id) {
                     continue;
@@ -209,7 +224,7 @@ mod linux {
         }
         for dir in app_dirs() {
             let mut found = Vec::new();
-            collect_desktop_files(&dir, &dir, &mut found);
+            collect_desktop_files(&dir, &dir, 0, &mut found);
             if let Some((_, path)) = found.into_iter().find(|(fid, _)| fid == id) {
                 if !path.is_absolute()
                     || path.extension().is_none_or(|ext| ext != "desktop")
@@ -380,5 +395,66 @@ mod tests {
         ] {
             assert_eq!(glyph(categories), expected);
         }
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn collect_desktop_files_skips_dir_symlink_loops_caps_depth_and_keeps_file_symlinks() {
+        use std::os::unix::fs::symlink;
+
+        let root = crate::services::scratch("desktop-loop");
+        let apps = root.join("applications");
+        let target_dir = root.join("targets");
+        std::fs::create_dir_all(&apps).unwrap();
+        std::fs::create_dir_all(&target_dir).unwrap();
+
+        let real_desktop = target_dir.join("real.desktop");
+        std::fs::write(
+            &real_desktop,
+            "[Desktop Entry]\nType=Application\nName=Real\n",
+        )
+        .unwrap();
+
+        // Symlinked .desktop file must still be collected.
+        symlink(&real_desktop, apps.join("linked.desktop")).unwrap();
+
+        // Directory symlink loop must not recurse.
+        symlink(&apps, apps.join("loop")).unwrap();
+        let sub = apps.join("sub");
+        std::fs::create_dir_all(&sub).unwrap();
+        symlink(&apps, sub.join("up")).unwrap();
+
+        // Symlinked directory ending in .desktop must not be collected as a file.
+        symlink(&sub, apps.join("dirlink.desktop")).unwrap();
+
+        // Depth > 8 must be capped.
+        let mut deep = apps.clone();
+        for i in 1..=10 {
+            deep = deep.join(format!("d{i}"));
+        }
+        std::fs::create_dir_all(&deep).unwrap();
+        std::fs::write(
+            deep.join("too-deep.desktop"),
+            "[Desktop Entry]\nType=Application\nName=Deep\n",
+        )
+        .unwrap();
+
+        let mut found = Vec::new();
+        linux::collect_desktop_files(&apps, &apps, 0, &mut found);
+        let ids: Vec<&str> = found.iter().map(|(id, _)| id.as_str()).collect();
+        assert!(
+            ids.contains(&"linked"),
+            "symlinked .desktop file missing: {ids:?}"
+        );
+        assert!(
+            !ids.contains(&"dirlink"),
+            "symlinked dir named .desktop collected: {ids:?}"
+        );
+        assert!(
+            !ids.iter().any(|id| id.contains("too-deep")),
+            "depth cap failed: {ids:?}"
+        );
+
+        std::fs::remove_dir_all(root).unwrap();
     }
 }

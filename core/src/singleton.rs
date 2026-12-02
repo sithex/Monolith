@@ -1,8 +1,11 @@
 //! Linux singleton/coexistence guard, independent of Tauri and the display.
-//! Locks are acquired in fixed order: SPEC island.lock, then legacy instance.lock.
-//! Existing status/socket artifacts are never unlinked to attempt takeover. This
-//! deliberately fails closed even for stale artifacts; recovery is an explicit
-//! operator action, not an assumption about another runtime's ownership.
+//! Locks are acquired in fixed order: SPEC island.lock, then legacy instance.lock
+//! (plus `.monolith-instance.lock` in the state parent when data != state).
+//! With the locks held, stale `status.json` + `panel.sock` (and leftover `ingest.sock`)
+//! are reclaimed only when proven stale: `status.json` names a PID proven not to be our
+//! live owner (process gone, started >2s after status mtime, or different `comm` than
+//! `/proc/self/comm`), `panel.sock` is ours and refuses `connect`, and identities match
+//! before removal. Anything live, foreign, lone, or unverifiable fails closed untouched.
 #[cfg(target_os = "linux")]
 mod linux {
     use crate::integrations::plasma::status_file::{Identity, StatusFile};
@@ -19,6 +22,7 @@ mod linux {
             },
         },
         path::{Path, PathBuf},
+        time::{Duration, UNIX_EPOCH},
     };
 
     pub struct InstanceGuard {
@@ -87,10 +91,192 @@ mod linux {
         })
     }
 
+    const START_TIME_TOLERANCE: Duration = Duration::from_secs(2);
+
+    #[derive(Debug, PartialEq, Eq)]
+    pub(super) struct ProcStat {
+        pub(super) comm: String,
+        pub(super) start_ticks: u64,
+    }
+
+    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+    pub(super) enum ReclaimReason {
+        Gone,
+        StartedAfterStatus,
+        DifferentProgram,
+    }
+
+    impl ReclaimReason {
+        pub(super) fn as_str(self) -> &'static str {
+            match self {
+                Self::Gone => "gone",
+                Self::StartedAfterStatus => "started after status",
+                Self::DifferentProgram => "different program",
+            }
+        }
+    }
+
+    #[derive(Debug, PartialEq, Eq)]
+    pub(super) enum OwnerCheck {
+        Reclaim(ReclaimReason),
+        Live,
+    }
+
+    pub(super) enum ProcStatRead<S = String> {
+        Gone,
+        Present(S),
+        Unreadable,
+    }
+
+    /// Parse `(comm, starttime)` from `/proc/<pid>/stat`.
+    /// `comm` (field 2) may contain spaces and parentheses, so split at the first `(` and LAST `)`.
+    pub(super) fn parse_proc_stat(text: &str) -> Result<ProcStat> {
+        let open = text.find('(').context("Missing '(' in /proc/<pid>/stat")?;
+        let close = text.rfind(')').context("Missing ')' in /proc/<pid>/stat")?;
+        ensure!(
+            open < close,
+            "Malformed comm delimiters in /proc/<pid>/stat"
+        );
+        let pid: u64 = text[..open]
+            .trim()
+            .parse()
+            .context("Invalid pid in /proc/<pid>/stat")?;
+        ensure!(pid > 0, "Non-positive pid in /proc/<pid>/stat");
+        let comm = text[open + 1..close].to_owned();
+        let after = text
+            .get(close + 1..)
+            .filter(|s| s.starts_with(char::is_whitespace))
+            .context("Missing separator after comm in /proc/<pid>/stat")?;
+        // Fields after `)`: [0]=state, [1]=ppid, ..., [19]=starttime (field 22 overall).
+        let start_ticks = after
+            .split_whitespace()
+            .nth(19)
+            .context("Missing starttime in /proc/<pid>/stat")?
+            .parse::<u64>()
+            .context("Invalid starttime in /proc/<pid>/stat")?;
+        Ok(ProcStat { comm, start_ticks })
+    }
+
+    /// Parse boot time (`btime` seconds since Unix epoch) from `/proc/stat`.
+    pub(super) fn parse_btime(proc_stat: &str) -> Result<u64> {
+        proc_stat
+            .lines()
+            .find_map(|line| {
+                let mut parts = line.split_whitespace();
+                (parts.next() == Some("btime")).then(|| parts.next())?
+            })
+            .context("Missing btime in /proc/stat")?
+            .parse::<u64>()
+            .context("Invalid btime in /proc/stat")
+    }
+
+    fn clock_ticks_per_second() -> Result<u64> {
+        // SAFETY: sysconf has no preconditions.
+        let hz = unsafe { libc::sysconf(libc::_SC_CLK_TCK) };
+        u64::try_from(hz)
+            .ok()
+            .filter(|&hz| hz > 0)
+            .context("Invalid _SC_CLK_TCK")
+    }
+
+    pub(super) fn process_start_time(
+        btime_secs: u64,
+        start_ticks: u64,
+        clk_tck: u64,
+    ) -> Result<Duration> {
+        ensure!(clk_tck > 0, "Invalid clock ticks per second");
+        let secs = start_ticks / clk_tck;
+        let rem_ticks = start_ticks % clk_tck;
+        let nanos = u32::try_from(u128::from(rem_ticks) * 1_000_000_000 / u128::from(clk_tck))
+            .context("Subsecond tick overflow")?;
+        Duration::from_secs(btime_secs)
+            .checked_add(Duration::new(secs, nanos))
+            .context("Process start time overflow")
+    }
+
+    /// Fail-closed owner identity decision: returns `Reclaim` only when inputs prove the PID is
+    /// gone, started >2s after `status_mtime`, or has a different `comm` than `/proc/self/comm`.
+    pub(super) fn decide_owner_from_inputs(
+        pid_stat: ProcStatRead<&str>,
+        proc_stat: Option<&str>,
+        self_comm: Option<&str>,
+        status_mtime: Option<Duration>,
+        clk_tck: Option<u64>,
+    ) -> OwnerCheck {
+        let stat_text = match pid_stat {
+            ProcStatRead::Gone => return OwnerCheck::Reclaim(ReclaimReason::Gone),
+            ProcStatRead::Unreadable => return OwnerCheck::Live,
+            ProcStatRead::Present(text) => text,
+        };
+        let (Some(proc_stat), Some(self_comm), Some(status_mtime), Some(clk_tck)) =
+            (proc_stat, self_comm, status_mtime, clk_tck)
+        else {
+            return OwnerCheck::Live;
+        };
+        let Ok(parsed_stat) = parse_proc_stat(stat_text) else {
+            return OwnerCheck::Live;
+        };
+        let Ok(btime) = parse_btime(proc_stat) else {
+            return OwnerCheck::Live;
+        };
+        let Ok(proc_start) = process_start_time(btime, parsed_stat.start_ticks, clk_tck) else {
+            return OwnerCheck::Live;
+        };
+        let own_comm = self_comm.trim();
+        if own_comm.is_empty() {
+            return OwnerCheck::Live;
+        }
+        let Some(deadline) = status_mtime.checked_add(START_TIME_TOLERANCE) else {
+            return OwnerCheck::Live;
+        };
+        if proc_start > deadline {
+            return OwnerCheck::Reclaim(ReclaimReason::StartedAfterStatus);
+        }
+        if parsed_stat.comm != own_comm {
+            return OwnerCheck::Reclaim(ReclaimReason::DifferentProgram);
+        }
+        OwnerCheck::Live
+    }
+
+    fn read_pid_stat(pid: u64) -> ProcStatRead {
+        match fs::read_to_string(format!("/proc/{pid}/stat")) {
+            Ok(text) => ProcStatRead::Present(text),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => ProcStatRead::Gone,
+            Err(e) => {
+                tracing::warn!(pid, error = %e, "Cannot read /proc/<pid>/stat; treating owner as live");
+                ProcStatRead::Unreadable
+            }
+        }
+    }
+
+    fn check_status_owner(pid: u64, status_meta: &fs::Metadata) -> OwnerCheck {
+        let pid_stat = read_pid_stat(pid);
+        let pid_stat_ref = match &pid_stat {
+            ProcStatRead::Gone => return OwnerCheck::Reclaim(ReclaimReason::Gone),
+            ProcStatRead::Unreadable => return OwnerCheck::Live,
+            ProcStatRead::Present(text) => ProcStatRead::Present(text.as_str()),
+        };
+        let proc_stat = fs::read_to_string("/proc/stat").ok();
+        let self_comm = fs::read_to_string("/proc/self/comm").ok();
+        let status_mtime = status_meta
+            .modified()
+            .ok()
+            .and_then(|t| t.duration_since(UNIX_EPOCH).ok());
+        let clk_tck = clock_ticks_per_second().ok();
+        decide_owner_from_inputs(
+            pid_stat_ref,
+            proc_stat.as_deref(),
+            self_comm.as_deref(),
+            status_mtime,
+            clk_tck,
+        )
+    }
+
     /// SPEC §8 Phase 3 (revised): with BOTH locks held, stale artifacts are reclaimed only when
-    /// the status PID is not alive AND the socket path is a socket owned by `euid` whose
-    /// `connect` fails with ECONNREFUSED. Anything live, foreign-owned, non-socket or
-    /// unverifiable (including a lone status or a lone socket) is refused and left untouched.
+    /// the status PID is proven not to be our live owner (gone, started >2s after status mtime,
+    /// or different `comm`) AND the socket path is a socket owned by `euid` whose `connect` fails
+    /// with ECONNREFUSED. Anything live, foreign-owned, non-socket or unverifiable (including a
+    /// lone status or a lone socket) is refused and left untouched.
     /// No signal (not even signal 0) is ever sent to another process.
     pub fn reclaim_stale(data: &Path, euid: u32) -> Result<()> {
         reclaim_as(data, euid, euid)
@@ -145,10 +331,12 @@ mod linux {
             .and_then(|value| value["pid"].as_u64())
             .filter(|pid| *pid > 0 && *pid <= i32::MAX as u64)
             .context("Existing status names no verifiable owner; refusing takeover")?;
-        ensure!(
-            !Path::new("/proc").join(pid.to_string()).exists(),
-            "Existing status has a live owner (pid {pid}); refusing takeover"
-        );
+        let reclaim_reason = match check_status_owner(pid, &status) {
+            OwnerCheck::Reclaim(reason) => reason,
+            OwnerCheck::Live => {
+                anyhow::bail!("Existing status has a live owner (pid {pid}); refusing takeover");
+            }
+        };
         ensure!(
             socket.file_type().is_socket() && socket.uid() == socket_uid,
             "Existing panel socket is not a socket of ours; refusing takeover"
@@ -168,7 +356,11 @@ mod linux {
         );
         fs::remove_file(&socket_path).context("Removing stale panel socket")?;
         fs::remove_file(&status_path).context("Removing stale status")?;
-        tracing::info!(pid, "Reclaimed stale status and panel socket");
+        tracing::info!(
+            pid,
+            reason = reclaim_reason.as_str(),
+            "Reclaimed stale status and panel socket"
+        );
         Ok(())
     }
     /// What happened to a leftover `ingest.sock` at startup.
@@ -732,5 +924,241 @@ pub(crate) mod tests {
         fs::remove_file(fixture.0.join("island.lock")).unwrap();
         fs::hard_link(fixture.0.join("target"), fixture.0.join("island.lock")).unwrap();
         assert!(acquire(&fixture.0).is_err());
+    }
+
+    fn make_stat_line(pid: u64, comm: &str, start_ticks: u64) -> String {
+        // Fields after `)`: [0]=state [1]=ppid ... [18]=itrealvalue [19]=starttime
+        let prefix = "S 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18";
+        format!("{pid} ({comm}) {prefix} {start_ticks} 999 100")
+    }
+
+    #[test]
+    fn proc_stat_parser_handles_spaces_and_parens_and_fails_closed() {
+        let line = make_stat_line(6128, "my (weird) proc ) name", 987_654);
+        let parsed = linux::parse_proc_stat(&line).unwrap();
+        assert_eq!(parsed.comm, "my (weird) proc ) name");
+        assert_eq!(parsed.start_ticks, 987_654);
+
+        for malformed in [
+            "",
+            "6128 no-parens S 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 100",
+            "6128 )backwards( S 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 100",
+            "notapid (ok) S 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 100",
+            "0 (zero) S 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 100",
+            "6128 (ok)S 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 100",
+            "6128 (short) S 1 2 3 4 5",
+            "6128 (badtick) S 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 nope",
+        ] {
+            assert!(
+                linux::parse_proc_stat(malformed).is_err(),
+                "must fail closed on: {malformed}"
+            );
+        }
+
+        assert_eq!(
+            linux::parse_btime("cpu 1 2\nbtime 1700000000\nprocesses 12\n").unwrap(),
+            1_700_000_000
+        );
+        assert!(linux::parse_btime("cpu 1 2\nprocesses 12\n").is_err());
+        assert!(linux::parse_btime("btime not-a-number\n").is_err());
+    }
+
+    #[test]
+    fn owner_decision_covers_gone_start_time_tolerance_comm_and_unreadable() {
+        use linux::{decide_owner_from_inputs, OwnerCheck, ProcStatRead, ReclaimReason};
+        use std::time::Duration;
+
+        let proc_stat = "cpu 0 0\nbtime 1000\n";
+        let own_comm = "monolith-qml-is\n";
+        let mtime = Duration::from_secs(1100);
+        let clk_tck = 100;
+
+        // Gone -> reclaim.
+        assert_eq!(
+            decide_owner_from_inputs(ProcStatRead::Gone, None, None, None, None),
+            OwnerCheck::Reclaim(ReclaimReason::Gone)
+        );
+
+        // Started after mtime + 2s (1103s > 1102s) -> reclaim even with same comm.
+        let after = make_stat_line(6128, "monolith-qml-is", 10_300);
+        assert_eq!(
+            decide_owner_from_inputs(
+                ProcStatRead::Present(&after),
+                Some(proc_stat),
+                Some(own_comm),
+                Some(mtime),
+                Some(clk_tck),
+            ),
+            OwnerCheck::Reclaim(ReclaimReason::StartedAfterStatus)
+        );
+
+        // Same comm + started before mtime (1095s < 1100s) -> refuse.
+        let before_same = make_stat_line(6128, "monolith-qml-is", 9_500);
+        assert_eq!(
+            decide_owner_from_inputs(
+                ProcStatRead::Present(&before_same),
+                Some(proc_stat),
+                Some(own_comm),
+                Some(mtime),
+                Some(clk_tck),
+            ),
+            OwnerCheck::Live
+        );
+
+        // Different comm + started before mtime -> reclaim.
+        let before_diff = make_stat_line(6128, "dockerd", 9_500);
+        assert_eq!(
+            decide_owner_from_inputs(
+                ProcStatRead::Present(&before_diff),
+                Some(proc_stat),
+                Some(own_comm),
+                Some(mtime),
+                Some(clk_tck),
+            ),
+            OwnerCheck::Reclaim(ReclaimReason::DifferentProgram)
+        );
+
+        // Within the 2s tolerance (+1.5s and exact +2.0s), same comm -> refuse.
+        for ticks in [10_150, 10_200] {
+            let within = make_stat_line(6128, "monolith-qml-is", ticks);
+            assert_eq!(
+                decide_owner_from_inputs(
+                    ProcStatRead::Present(&within),
+                    Some(proc_stat),
+                    Some(own_comm),
+                    Some(mtime),
+                    Some(clk_tck),
+                ),
+                OwnerCheck::Live,
+                "ticks={ticks} must stay within tolerance"
+            );
+        }
+
+        // Just past the 2s tolerance (+2.01s), same comm -> reclaim.
+        let past_tol = make_stat_line(6128, "monolith-qml-is", 10_201);
+        assert_eq!(
+            decide_owner_from_inputs(
+                ProcStatRead::Present(&past_tol),
+                Some(proc_stat),
+                Some(own_comm),
+                Some(mtime),
+                Some(clk_tck),
+            ),
+            OwnerCheck::Reclaim(ReclaimReason::StartedAfterStatus)
+        );
+
+        // Unreadable / malformed inputs -> refuse (fail closed).
+        assert_eq!(
+            decide_owner_from_inputs(
+                ProcStatRead::Unreadable,
+                Some(proc_stat),
+                Some(own_comm),
+                Some(mtime),
+                Some(clk_tck),
+            ),
+            OwnerCheck::Live
+        );
+        for (ps, sc, mt, hz) in [
+            (None, Some(own_comm), Some(mtime), Some(clk_tck)),
+            (Some("cpu 0\n"), Some(own_comm), Some(mtime), Some(clk_tck)),
+            (Some(proc_stat), None, Some(mtime), Some(clk_tck)),
+            (Some(proc_stat), Some("  \n"), Some(mtime), Some(clk_tck)),
+            (Some(proc_stat), Some(own_comm), None, Some(clk_tck)),
+            (Some(proc_stat), Some(own_comm), Some(mtime), None),
+            (Some(proc_stat), Some(own_comm), Some(mtime), Some(0)),
+        ] {
+            assert_eq!(
+                decide_owner_from_inputs(ProcStatRead::Present(&after), ps, sc, mt, hz),
+                OwnerCheck::Live
+            );
+        }
+        assert_eq!(
+            decide_owner_from_inputs(
+                ProcStatRead::Present("malformed"),
+                Some(proc_stat),
+                Some(own_comm),
+                Some(mtime),
+                Some(clk_tck),
+            ),
+            OwnerCheck::Live
+        );
+    }
+
+    struct ChildReaper(Option<std::process::Child>);
+    impl Drop for ChildReaper {
+        fn drop(&mut self) {
+            if let Some(mut child) = self.0.take() {
+                let _ = child.kill();
+                let _ = child.wait();
+            }
+        }
+    }
+
+    #[test]
+    fn reclaim_succeeds_when_live_pid_is_reused_by_another_program_after_status_mtime() {
+        use std::time::{Duration, SystemTime};
+
+        let fixture = Fixture::new();
+        let status_path = fixture.0.join("status.json");
+        fs::write(&status_path, json!({"pid":1,"mode":"idle"}).to_string()).unwrap();
+
+        let child = std::process::Command::new("sleep")
+            .arg("30")
+            .spawn()
+            .unwrap();
+        let pid = child.id();
+        let mut guard = ChildReaper(Some(child));
+
+        // Update status to name the live `sleep` PID, then backdate mtime 60s before `sleep` started.
+        write_status(&fixture.0, pid);
+        let file = fs::OpenOptions::new()
+            .write(true)
+            .open(&status_path)
+            .unwrap();
+        file.set_modified(SystemTime::now() - Duration::from_secs(60))
+            .unwrap();
+        drop(file);
+        stale_socket(&fixture.0.join("panel.sock"));
+
+        let instance = acquire(&fixture.0).unwrap();
+        assert!(!status_path.exists());
+        assert!(!fixture.0.join("panel.sock").exists());
+        drop(instance);
+
+        let mut child = guard.0.take().unwrap();
+        assert!(
+            child.try_wait().unwrap().is_none(),
+            "sleep child must still be alive during acquire"
+        );
+        child.kill().unwrap();
+        child.wait().unwrap();
+    }
+
+    #[test]
+    fn reclaim_succeeds_when_live_pid_has_different_comm_even_with_current_mtime() {
+        let fixture = Fixture::new();
+        let child = std::process::Command::new("sleep")
+            .arg("30")
+            .spawn()
+            .unwrap();
+        let pid = child.id();
+        let mut guard = ChildReaper(Some(child));
+
+        // Written AFTER `sleep` started, so start <= mtime + 2s; only `comm` differs.
+        write_status(&fixture.0, pid);
+        stale_socket(&fixture.0.join("panel.sock"));
+
+        let instance = acquire(&fixture.0).unwrap();
+        assert!(!fixture.0.join("status.json").exists());
+        assert!(!fixture.0.join("panel.sock").exists());
+        drop(instance);
+
+        let mut child = guard.0.take().unwrap();
+        assert!(
+            child.try_wait().unwrap().is_none(),
+            "sleep child must still be alive during acquire"
+        );
+        child.kill().unwrap();
+        child.wait().unwrap();
     }
 }

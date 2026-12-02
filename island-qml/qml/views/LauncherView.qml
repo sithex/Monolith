@@ -40,6 +40,31 @@ Item {
     readonly property bool quiet: Theme.reduce_motion
     readonly property string extraId: "__quickInfo"
 
+    // One clock for the entrance, independent of the slot springs and drag hit boxes.
+    // Delays are in unscaled milliseconds; speed stretches the whole wave equally.
+    property real entranceMs: 560
+    property bool entranceReady: false
+    NumberAnimation {
+        id: entrance
+        target: root
+        property: "entranceMs"
+        from: 0
+        to: 560
+        duration: Math.round(to / root.speed)
+    }
+    function startEntrance() {
+        if (entranceReady && pageActive && !quiet && !editing) {
+            entranceMs = 0;
+            entrance.restart();
+        }
+    }
+    function finishEntrance() {
+        entrance.stop();
+        entranceMs = entrance.to;
+    }
+    onQuietChanged: if (quiet) finishEntrance()
+    onEditingChanged: if (editing) finishEntrance()
+
     // Layout (surface.css .app-tile / .app-grid): 100x86 tiles, 8 px gaps.
     readonly property int tileW: 100
     readonly property int tileH: 86
@@ -104,6 +129,8 @@ Item {
     Component.onCompleted: {
         syncIds();
         syncArrangement();
+        entranceReady = true;
+        startEntrance();
     }
     readonly property var drawnShown: shownIds.filter(id => id !== "system-tiles" && !!byId[id])
     readonly property var drawnHidden: hiddenIds.filter(id => id !== "system-tiles" && !!byId[id])
@@ -183,6 +210,23 @@ Item {
                 return t;
         }
         return null;
+    }
+    // Pointer picks the topmost visible face during the entrance. Drag placement
+    // still uses the stationary grid slots below.
+    function pointerTileAt(x, y) {
+        if (!entrance.running)
+            return tileIdAt(x, y, "");
+        let hit = null;
+        for (let i = tiles.count - 1; i >= 0; --i) {
+            const t = tiles.itemAt(i);
+            if (!t || !t.visible || t.zone === "none" || t.faceItem.opacity <= 0 || (hit && hit.z >= t.z))
+                continue;
+            const card = t.cardItem;
+            const p = card.mapFromItem(stage, x, y);
+            if (card.containsCard(p))
+                hit = t;
+        }
+        return hit ? hit.tid : "";
     }
     function tileIdAt(x, y, skip) {
         for (let i = 0; i < tiles.count; ++i) {
@@ -388,7 +432,10 @@ Item {
     }
     // Leaving the page or the grid mid-gesture drops the lift (Launcher.tsx:125-129).
     onPageActiveChanged: {
-        if (!pageActive) {
+        if (pageActive) {
+            startEntrance();
+        } else {
+            entrance.stop();
             longPress.stop();
             pressId = "";
             dragId = "";
@@ -440,7 +487,7 @@ Item {
                 : (root.editing ? (root.hoveredId !== "" ? Qt.OpenHandCursor : Qt.ArrowCursor)
                 : (root.hoveredId !== "" && root.tileById(root.hoveredId)?.zone !== "hidden" && !!hovered?.known ? Qt.PointingHandCursor : Qt.ArrowCursor))
             onPressed: m => {
-                const id = root.tileIdAt(m.x, m.y, "");
+                const id = root.pointerTileAt(m.x, m.y);
                 root.pressX = m.x;
                 root.pressY = m.y;
                 root.suppressClick = false;
@@ -458,7 +505,7 @@ Item {
                     longPress.restart();
             }
             onPositionChanged: m => {
-                root.hoveredId = containsMouse ? root.tileIdAt(m.x, m.y, "") : "";
+                root.hoveredId = containsMouse ? root.pointerTileAt(m.x, m.y) : "";
                 if (!pressed)
                     return;
                 if (root.dragId !== "") {
@@ -598,6 +645,10 @@ Item {
                 model: root.allIds
                 delegate: Item {
                     id: tile
+                    readonly property alias faceItem: face
+                    readonly property alias cardItem: tileCard
+                    // Later slots enter over earlier ones, matching pointerTileAt.
+                    z: entrance.running ? Math.max(0, si) : 0
                     required property string modelData
                     readonly property string tid: modelData
                     readonly property var item: root.byId[tid]
@@ -650,14 +701,30 @@ Item {
                     }
                     onVisibleChanged: if (visible) retarget()
 
-                    // `.tile-face`: only the jiggle rotates, so layout and press transforms stay clean.
+                    // The wave lives on the face, not the slot used by the drag and click logic.
                     Item {
                         id: face
                         anchors.fill: parent
+                        readonly property real columnOffset: tile.si % root.cols - (root.cols - 1) / 2
+                        readonly property real row: Math.floor(tile.si / root.cols)
+                        // Let the shell make room before the tiles fan into it.
+                        readonly property real delay: 140 + Math.min(160, row * 84 + Math.abs(columnOffset) * 34)
+                        readonly property real progress: root.quiet || root.editing || tile.si < 0 ? 1
+                            : Math.max(0, Math.min(1, (root.entranceMs - delay) / 260))
+                        readonly property real remaining: 1 - progress
+                        readonly property real travel: remaining * remaining
+                        opacity: 1 - Math.pow(1 - Math.min(1, progress * 1.55), 3)
+                        // A small overshoot on scale only; no bounce on position or layout.
+                        scale: 1 - 0.22 * remaining * remaining * (1 - 2.7 * progress)
+                        transform: Translate {
+                            x: -Math.max(-72, Math.min(72, face.columnOffset * 27)) * face.travel
+                            y: -(46 + Math.min(22, face.row * 10)) * face.travel
+                        }
                         rotation: tile.wiggle && root.wiggling ? root.wiggleAngle(root.wiggleClock, tile.period, tile.phase) : 0
                         transformOrigin: Item.Center
 
                         TileCard {
+                            id: tileCard
                             anchors.fill: parent
                             item: tile.item
                             hot: tile.hot
@@ -794,6 +861,13 @@ Item {
 
     component TileCard: Rectangle {
         id: card
+        function containsCard(p: point): bool {
+            if (!contains(p))
+                return false;
+            const dx = Math.max(0, radius - Math.min(p.x, width - p.x));
+            const dy = Math.max(0, radius - Math.min(p.y, height - p.y));
+            return dx * dx + dy * dy <= radius * radius;
+        }
         property var item
         property bool hot: false
         property bool hovered: false

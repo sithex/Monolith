@@ -66,7 +66,7 @@ has 'qt6-tools pipewire pipewire-pulse' 'arch optional'
 has 'power-profiles-daemon pacman-contrib' 'arch optional ppd'
 has 'paru' 'arch paru note'
 run arch --print --with-test-deps
-has 'qt6-tools dbus python-gobject pipewire pipewire-audio wireplumber' 'arch tests'
+has 'qt6-tools dbus python-gobject pipewire pipewire-audio wireplumber nodejs npm' 'arch tests'
 run arch --print --with-optional --with-test-deps --yes
 has 'pacman -S --needed --noconfirm rust' 'arch --yes'
 [[ $(grep -o ' pipewire-audio ' <<<"$out " | wc -l) == 1 ]] || fail "arch duplicate pipewire-audio: $out"
@@ -83,7 +83,7 @@ has 'qt6-qttools pipewire-utils pulseaudio-utils libcanberra-gtk3' 'fedora optio
 lacks 'power-profiles-daemon ' 'fedora never ppd'
 has 'tuned-ppd' 'fedora tuned-ppd note'
 run fedora --print --with-test-deps
-has 'qt6-qttools dbus-daemon python3-gobject-base pipewire wireplumber pipewire-utils' 'fedora tests'
+has 'qt6-qttools dbus-daemon python3-gobject-base pipewire wireplumber pipewire-utils nodejs npm' 'fedora tests'
 run fedora --print --with-optional --with-test-deps -y
 has 'dnf install -y gcc' 'fedora -y'
 [[ $(grep -o ' pipewire-utils ' <<<"$out " | wc -l) == 1 ]] || fail "fedora duplicate pipewire-utils: $out"

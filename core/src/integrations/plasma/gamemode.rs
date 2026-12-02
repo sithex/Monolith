@@ -22,7 +22,10 @@ use std::{
     fs,
     os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt, PermissionsExt},
     path::{Path, PathBuf},
-    sync::Arc,
+    sync::{
+        atomic::{AtomicU64, Ordering},
+        Arc,
+    },
     time::Duration,
 };
 use tokio::sync::watch;
@@ -262,21 +265,31 @@ fn write_script(dir: &Path) -> Result<PathBuf> {
     {
         anyhow::bail!("Game mode script directory must be private");
     }
+    static SCRIPT_SERIAL: AtomicU64 = AtomicU64::new(0);
     let path = dir.join("gamemode-focus.qml");
-    let temp = dir.join(format!(".gamemode-focus-{}.qml", std::process::id()));
-    {
+    let temp = dir.join(format!(
+        ".gamemode-focus-{}-{}.qml",
+        std::process::id(),
+        SCRIPT_SERIAL.fetch_add(1, Ordering::Relaxed)
+    ));
+    let result = (|| -> std::io::Result<()> {
         use std::io::Write;
         let mut file = fs::OpenOptions::new()
             .write(true)
-            .create(true)
-            .truncate(true)
+            .create_new(true)
             .mode(0o600)
             .custom_flags(libc::O_NOFOLLOW | libc::O_CLOEXEC)
             .open(&temp)?;
         file.write_all(SCRIPT.as_bytes())?;
         file.sync_all()?;
+        drop(file);
+        fs::rename(&temp, &path)?;
+        Ok(())
+    })();
+    if result.is_err() {
+        let _ = fs::remove_file(&temp);
     }
-    fs::rename(&temp, &path)?;
+    result?;
     Ok(path)
 }
 

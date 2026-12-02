@@ -23,7 +23,10 @@ use std::{
     fs,
     io::Write,
     path::PathBuf,
-    sync::{Arc, Mutex, MutexGuard},
+    sync::{
+        atomic::{AtomicU64, Ordering},
+        Arc, Mutex, MutexGuard,
+    },
     time::{Duration, Instant},
 };
 use tokio::sync::watch;
@@ -137,14 +140,27 @@ fn cache_write(dir: &std::path::Path, key: &str, lookup: &Lookup) -> bool {
     let Ok(bytes) = serde_json::to_vec(&cached) else {
         return false;
     };
-    let temp = dir.join(format!(".{key}.{}.tmp", std::process::id()));
-    let written = fs::OpenOptions::new()
+    static CACHE_SERIAL: AtomicU64 = AtomicU64::new(0);
+    let temp = dir.join(format!(
+        ".{key}.{}.{}.tmp",
+        std::process::id(),
+        CACHE_SERIAL.fetch_add(1, Ordering::Relaxed)
+    ));
+    let Ok(mut file) = fs::OpenOptions::new()
         .write(true)
         .create_new(true)
         .mode(0o600)
         .open(&temp)
-        .and_then(|mut file| file.write_all(&bytes).and_then(|()| file.sync_all()))
-        .and_then(|()| fs::rename(&temp, &target));
+    else {
+        return false;
+    };
+    let written = file
+        .write_all(&bytes)
+        .and_then(|()| file.sync_all())
+        .and_then(|()| {
+            drop(file);
+            fs::rename(&temp, &target)
+        });
     if written.is_err() {
         let _removed = fs::remove_file(&temp);
         return false;

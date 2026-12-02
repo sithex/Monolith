@@ -7,6 +7,7 @@ use std::{
     fs,
     os::unix::fs::DirBuilderExt,
     path::{Component, Path, PathBuf},
+    sync::atomic::{AtomicU64, Ordering},
 };
 
 const LIVE_DIR_NAMES: [&str; 2] = [".island-data", ".island-data-overlay"];
@@ -328,8 +329,12 @@ pub fn publish_anchor_client(link: &Path, repo_root: &Path) -> std::io::Result<b
     }
     let parent = link.parent().ok_or(std::io::ErrorKind::InvalidInput)?;
     crate::data_dirs::private_dir(parent)?;
-    let staging = parent.join(format!(".anchor-client.{}.tmp", std::process::id()));
-    let _ = std::fs::remove_file(&staging);
+    static ANCHOR_SERIAL: AtomicU64 = AtomicU64::new(0);
+    let staging = parent.join(format!(
+        ".anchor-client.{}.{}.tmp",
+        std::process::id(),
+        ANCHOR_SERIAL.fetch_add(1, Ordering::Relaxed)
+    ));
     std::os::unix::fs::symlink(&target, &staging)?;
     std::fs::rename(&staging, link).inspect_err(|_| {
         let _ = std::fs::remove_file(&staging);

@@ -28,7 +28,7 @@ use std::{
     path::PathBuf,
     process::Command,
     sync::{
-        atomic::{AtomicI32, Ordering},
+        atomic::{AtomicI32, AtomicU64, Ordering},
         Arc, Mutex,
     },
     time::{Duration, Instant},
@@ -341,21 +341,31 @@ fn script_file() -> Result<PathBuf> {
     {
         anyhow::bail!("Companion script directory must be private");
     }
+    static SCRIPT_SERIAL: AtomicU64 = AtomicU64::new(0);
     let path = dir.join("companion-gaze.qml");
-    let temp = dir.join(format!(".companion-gaze-{}.qml", std::process::id()));
-    {
+    let temp = dir.join(format!(
+        ".companion-gaze-{}-{}.qml",
+        std::process::id(),
+        SCRIPT_SERIAL.fetch_add(1, Ordering::Relaxed)
+    ));
+    let result = (|| -> std::io::Result<()> {
         use std::io::Write;
         let mut file = fs::OpenOptions::new()
             .write(true)
-            .create(true)
-            .truncate(true)
+            .create_new(true)
             .mode(0o600)
             .custom_flags(libc::O_NOFOLLOW | libc::O_CLOEXEC)
             .open(&temp)?;
         file.write_all(SCRIPT.as_bytes())?;
         file.sync_all()?;
+        drop(file);
+        fs::rename(&temp, &path)?;
+        Ok(())
+    })();
+    if result.is_err() {
+        let _ = fs::remove_file(&temp);
     }
-    fs::rename(&temp, &path)?;
+    result?;
     Ok(path)
 }
 

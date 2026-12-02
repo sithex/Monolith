@@ -129,12 +129,14 @@ fn runtime_only(name: &str) -> bool {
     let preference_temp = name
         .strip_suffix(".new")
         .and_then(|stem| stem.rsplit_once('.'))
-        .is_some_and(|(base, pid)| {
+        .is_some_and(|(base, suffix)| {
+            let digits = |s: &str| !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit());
             matches!(
                 base,
                 "settings.json" | "layout.json" | "appearance.json" | "agent-live-blocks.json"
-            ) && !pid.is_empty()
-                && pid.bytes().all(|b| b.is_ascii_digit())
+            ) && suffix
+                .split_once('-')
+                .map_or_else(|| digits(suffix), |(pid, seq)| digits(pid) && digits(seq))
         });
     preference_temp
         || name.ends_with(".sock")
@@ -688,6 +690,7 @@ mod tests {
             "stale.pid",
             ".apps-1-2.tmp",
             "settings.json.123.new",
+            "settings.json.123-4.new",
         ] {
             write_private(&f.old().join(name), b"runtime").unwrap();
         }
@@ -701,6 +704,7 @@ mod tests {
             "stale.pid",
             ".apps-1-2.tmp",
             "settings.json.123.new",
+            "settings.json.123-4.new",
         ] {
             assert!(!dirs.state.join(name).exists(), "{name}");
         }

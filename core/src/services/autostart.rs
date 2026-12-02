@@ -10,7 +10,10 @@ use std::{
     io::Write,
     os::unix::fs::OpenOptionsExt,
     path::{Path, PathBuf},
+    sync::atomic::{AtomicU64, Ordering},
 };
+
+static ATOMIC_WRITE_SERIAL: AtomicU64 = AtomicU64::new(0);
 
 #[derive(Debug, Clone)]
 pub struct Autostart {
@@ -113,16 +116,20 @@ pub fn atomic_write(file: &Path, bytes: &[u8], failure: &str) -> Result<(), Isla
         .ok_or_else(|| IslandError::invalid("Invalid storage path"))?;
     fs::create_dir_all(parent).map_err(|_| IslandError::io("Cannot create storage directory"))?;
     let mut name = file.file_name().unwrap_or_default().to_os_string();
-    name.push(format!(".{}.new", std::process::id()));
+    let seq = ATOMIC_WRITE_SERIAL.fetch_add(1, Ordering::Relaxed);
+    name.push(format!(".{}-{seq}.new", std::process::id()));
     let tmp = parent.join(name);
+    let mut output = fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .mode(0o600)
+        .custom_flags(libc::O_NOFOLLOW | libc::O_CLOEXEC)
+        .open(&tmp)
+        .map_err(|_| IslandError::io(failure))?;
     let result = (|| -> std::io::Result<()> {
-        let mut output = fs::OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .mode(0o600)
-            .open(&tmp)?;
         output.write_all(bytes)?;
         output.sync_all()?;
+        drop(output);
         fs::rename(&tmp, file)?;
         fs::File::open(parent)?.sync_all()?;
         Ok(())
@@ -181,6 +188,55 @@ mod tests {
         );
         assert!(refused.snapshot().is_err());
         assert!(!dir.join(".config").exists());
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn concurrent_atomic_writes_never_collide_and_leave_complete_payload() {
+        use std::sync::{Arc, Barrier};
+
+        let dir = scratch("auto-concurrent");
+        let target = Arc::new(dir.join("concurrent.json"));
+        let threads = 16;
+        let iters = 25;
+        let barrier = Arc::new(Barrier::new(threads));
+        let pad = "x".repeat(4000);
+
+        let handles: Vec<_> = (0..threads)
+            .map(|tid| {
+                let target = Arc::clone(&target);
+                let barrier = Arc::clone(&barrier);
+                let pad = pad.clone();
+                std::thread::spawn(move || {
+                    barrier.wait();
+                    for iter in 0..iters {
+                        let payload = format!("payload-{tid:02}-{iter:02}:{pad}");
+                        atomic_write(&target, payload.as_bytes(), "concurrent write failed")
+                            .unwrap();
+                    }
+                })
+            })
+            .collect();
+
+        for h in handles {
+            h.join().unwrap();
+        }
+
+        let final_text = fs::read_to_string(&*target).unwrap();
+        let (header, body) = final_text.split_once(':').unwrap();
+        assert!(
+            header.starts_with("payload-"),
+            "unexpected header: {header}"
+        );
+        assert_eq!(body, pad, "final payload was truncated or interleaved");
+
+        let leftovers: Vec<_> = fs::read_dir(&dir)
+            .unwrap()
+            .flatten()
+            .filter(|e| e.file_name().to_string_lossy().ends_with(".new"))
+            .collect();
+        assert!(leftovers.is_empty(), "leftover temp files: {leftovers:?}");
+
         fs::remove_dir_all(dir).unwrap();
     }
 }

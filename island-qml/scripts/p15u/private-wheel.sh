@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 here=$(cd -- "$(dirname -- "$0")" && pwd)
+source "$here/../wait-helper.sh"
 qml=$(cd -- "$here/../../qml" && pwd)
 : "${MONOLITH_SCRATCH:=$HOME/.hermes/cache/scratch/p15u}"
 mkdir -p "$MONOLITH_SCRATCH"
@@ -21,9 +22,9 @@ cleanup() {
 }
 trap cleanup EXIT
 "${priv[@]}" dbus-daemon --session --nofork --address="unix:path=$dir/r/b" > "$dir/bus.log" 2>&1 & bus=$!
-hermes-wait file "$dir/r/b" 15
+monolith_wait file "$dir/r/b" 15
 "${priv[@]}" QT_QPA_PLATFORM=offscreen kwin_wayland --virtual --socket "$sock" --width 1280 --height 800 \
     --no-lockscreen --no-global-shortcuts --no-kactivities > "$dir/kwin.log" 2>&1 & kwin=$!
-hermes-wait file "$dir/r/$sock" 20
+monolith_wait file "$dir/r/$sock" 20
 (cd "$dir"; "${priv[@]}" WAYLAND_DISPLAY="$sock" QT_QPA_PLATFORM=wayland timeout -k 2s 25s /usr/lib/qt6/bin/qmltestrunner \
     -import "$qml/tests/p11m/imports" -input "$dir/t" "${@:2}") 2>&1 | tee "$dir/results.log"

@@ -41,6 +41,8 @@ grep '^qml: P8_OK' "$OUT/app.log"
 for name in monitor processes updates agent-live claude ai-overview ai-sessions preview error; do
     test -s "$OUT/p8-$name-dark.png"
     test -s "$OUT/p8-$name-light.png"
-    hermes-sheet sheet "$OUT/p8-$name-sheet.png" "$OUT/p8-$name-dark.png" "$OUT/p8-$name-light.png"
+    if command -v hermes-sheet >/dev/null 2>&1; then
+        hermes-sheet sheet "$OUT/p8-$name-sheet.png" "$OUT/p8-$name-dark.png" "$OUT/p8-$name-light.png"
+    fi
 done
 echo 'P8 view gate: PASS'

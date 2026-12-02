@@ -15,6 +15,7 @@ import argparse
 import json
 import math
 import os
+import re
 import shutil
 import subprocess as sp
 import sys
@@ -45,11 +46,24 @@ def ease_out_val(p):
 
 
 def wait_log(path, pattern, timeout=15):
-    return sp.run(['hermes-wait', 'log', str(path), pattern, str(timeout)], stdout=sp.DEVNULL).returncode == 0
+    deadline = time.monotonic() + float(timeout)
+    p = Path(path)
+    pat = re.compile(pattern)
+    while time.monotonic() < deadline:
+        if p.is_file() and pat.search(p.read_text(errors='replace')):
+            return True
+        time.sleep(0.05)
+    return False
 
 
 def wait_file(path, timeout=15):
-    return sp.run(['hermes-wait', 'file', str(path), str(timeout)], stdout=sp.DEVNULL).returncode == 0
+    deadline = time.monotonic() + float(timeout)
+    p = Path(path)
+    while time.monotonic() < deadline:
+        if p.exists():
+            return True
+        time.sleep(0.05)
+    return False
 
 
 def main():

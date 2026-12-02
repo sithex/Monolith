@@ -4,6 +4,7 @@
 set -euo pipefail
 
 SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+source "$SCRIPT_DIR/wait-helper.sh"
 QML_DIR="$(cd -- "$SCRIPT_DIR/.." && pwd)"
 WT_DIR="$(cd -- "$QML_DIR/.." && pwd)"
 SCRATCH="${MONOLITH_SCRATCH:-${XDG_CACHE_HOME:-$HOME/.cache}/monolith-qml-port}"
@@ -106,7 +107,7 @@ env -i PATH=/usr/bin:/bin HOME="$RT_DIR/scratch_home" XDG_CONFIG_HOME="$RT_DIR/c
   XDG_RUNTIME_DIR="$RT_DIR/runtime" LANG=C.UTF-8 TMPDIR="$RT_DIR" \
   dbus-daemon --nofork --nosyslog --config-file="$RT_DIR/bus.conf" >"$RT_DIR/bus.log" 2>&1 &
 RT_BUS_PID=$!
-hermes-wait file "$RT_DIR/sysbus" 15 >/dev/null
+monolith_wait file "$RT_DIR/sysbus" 15
 
 env -i PATH=/usr/bin:/bin HOME="$RT_DIR/scratch_home" XDG_CONFIG_HOME="$RT_DIR/config" \
   XDG_DATA_HOME="$RT_DIR/data" XDG_CACHE_HOME="$RT_DIR/cache" XDG_STATE_HOME="$RT_DIR/state" \

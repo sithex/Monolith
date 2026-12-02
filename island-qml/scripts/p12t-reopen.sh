@@ -4,6 +4,7 @@
 set -euo pipefail
 repo=$(cd -- "$(dirname -- "$0")/../.." && pwd)
 scripts=$repo/island-qml/scripts
+source "$scripts/wait-helper.sh"
 base=${MONOLITH_SCRATCH:-$HOME/.hermes/cache/scratch/p12t}
 mkdir -p "$base"
 run=$(mktemp -d "$base/p12t-XXXX")
@@ -27,26 +28,26 @@ anchor='{"output":"Virtual-1","panel":1,"widget":7,"native":true,"center":640,"t
 /usr/bin/python3 -c 'import json,shlex,sys; print(json.dumps({"terminalCommand":shlex.join(["/usr/bin/python3","-I",sys.argv[1]])}))' "$scripts/p12t-fixture.py" > "$run/config/settings.json"
 private=(env -i PATH=/usr/bin:/bin LANG=C.UTF-8 QT_FORCE_STDERR_LOGGING=1 "HOME=$run/home" "XDG_RUNTIME_DIR=$short" "XDG_CONFIG_HOME=$run/config" "XDG_CACHE_HOME=$run/cache" "XDG_STATE_HOME=$run/state" "XDG_DATA_HOME=$run/data" "DBUS_SESSION_BUS_ADDRESS=unix:path=$short/bus" "DBUS_SYSTEM_BUS_ADDRESS=unix:path=$run/no-system" "PULSE_SERVER=unix:$run/no-pulse" "PIPEWIRE_REMOTE=$run/no-pipewire" ALSA_CONFIG_PATH=/dev/null)
 "${private[@]}" dbus-daemon --session --nofork --address="unix:path=$short/bus" > "$run/bus.log" 2>&1 & bus=$!
-hermes-wait file "$short/bus" 15
+monolith_wait file "$short/bus" 15
 "${private[@]}" QT_QPA_PLATFORM=offscreen kwin_wayland --virtual --socket p12t-virtual --width 1280 --height 800 --no-lockscreen --no-global-shortcuts --no-kactivities > "$run/kwin.log" 2>&1 & kwin=$!
-hermes-wait file "$short/p12t-virtual" 25
+monolith_wait file "$short/p12t-virtual" 25
 cd "$run/shots"
 "${private[@]}" "MONOLITH_TEST_ANCHOR_JSON=$anchor" WAYLAND_DISPLAY=p12t-virtual QT_QPA_PLATFORM=wayland MONOLITH_REPO_ROOT="$repo" MONOLITH_CONFIG_DIR="$run/config" MONOLITH_DATA_DIR="$run/data" MONOLITH_RUNTIME_DIR="$short" MONOLITH_SCRATCH="$short" HERMES_ISLAND_TEST=1 "$repo/island-qml/target/debug/monolith-qml-island" --test-instance --data-dir "$run/data" --ui island --test-mode p12t-repro > "$run/app.log" 2>&1 & app=$!
-hermes-wait file "$short/panel.sock" 15
+monolith_wait file "$short/panel.sock" 15
 ready() {
     for _ in $(seq 60); do
         "${private[@]}" /usr/bin/python3 -I -S "$run/replica/island/anchor-client.py" status 2>/dev/null | /usr/bin/python3 -c 'import json,sys; sys.exit(0 if json.load(sys.stdin).get("appearanceReady") else 1)' && return 0
-        hermes-wait file "$run/never" 1 >/dev/null 2>&1 || true
+        sleep 0.5
     done
     return 1
 }
 ready || true; "${private[@]}" /usr/bin/python3 -I -S "$run/replica/island/anchor-client.py" status | head -c 600; echo
 pin() { "${private[@]}" /usr/bin/python3 -I -S "$run/replica/island/anchor-client.py" pin 7 > "$run/pin.json"; }
 pin; cp "$run/pin.json" "$run/pin1.json"; /usr/bin/python3 -c "import json,sys; d=json.load(open(sys.argv[1])); print({k:d[k] for k in (\"mode\",\"view\",\"rectangles\")})" "$run/pin.json"
-hermes-wait log "$run/app.log" P12T_COLLAPSED 25
-if [[ ${1:-} == expect-retained ]]; then hermes-wait log "$run/app.log" P12T_PAGER_RELEASED 15; else hermes-wait log "$run/app.log" P12T_VIEW_DESTROYED 15; fi
+monolith_wait log "$run/app.log" P12T_COLLAPSED 25
+if [[ ${1:-} == expect-retained ]]; then monolith_wait log "$run/app.log" P12T_PAGER_RELEASED 15; else monolith_wait log "$run/app.log" P12T_VIEW_DESTROYED 15; fi
 pin; cp "$run/pin.json" "$run/pin1.json"; /usr/bin/python3 -c "import json,sys; d=json.load(open(sys.argv[1])); print({k:d[k] for k in (\"mode\",\"view\",\"rectangles\")})" "$run/pin.json"
-hermes-wait log "$run/app.log" 'P12T_STATE.*catppuccin-latte' 25
+monolith_wait log "$run/app.log" 'P12T_STATE.*catppuccin-latte' 25
 /usr/bin/python3 - "$run/app.log" <<'PY'
 import json, sys
 s = [json.loads(l.split("P12T_STATE ", 1)[1]) for l in open(sys.argv[1]) if "P12T_STATE " in l]

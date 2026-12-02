@@ -3,6 +3,7 @@
 set -euo pipefail
 
 SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+source "$SCRIPT_DIR/wait-helper.sh"
 QML_DIR="$(cd -- "$SCRIPT_DIR/.." && pwd)"
 WT_DIR="$(cd -- "$QML_DIR/.." && pwd)"
 SCRATCH="${MONOLITH_SCRATCH:-${XDG_CACHE_HOME:-$HOME/.cache}/monolith-qml-port}"
@@ -93,13 +94,13 @@ EOF
 
   "${priv_env[@]}" dbus-daemon --nofork --nosyslog --config-file="$run/bus.conf" > "$run/bus.log" 2>&1 &
   local bus_pid=$!
-  hermes-wait file "$run/sysbus" 15 >/dev/null
+  monolith_wait file "$run/sysbus" 15
 
   "${priv_env[@]}" QT_QPA_PLATFORM=offscreen kwin_wayland --virtual --socket "$sock" \
     --width 1280 --height 800 --no-lockscreen --no-global-shortcuts --no-kactivities \
     > "$run/kwin.log" 2>&1 &
   local kwin_pid=$!
-  hermes-wait file "$run/run/$sock" 30 >/dev/null
+  monolith_wait file "$run/run/$sock" 30
 
   local rc=0
   if [[ "$kind" == "render" ]]; then
@@ -115,7 +116,7 @@ EOF
     if [[ $rc -eq 0 ]]; then
       python3 "$SCRIPT_DIR/verify-p4.py" render "$run/shots" "$run/app.log" || rc=$?
     fi
-    if [[ $rc -eq 0 && -n "${P4_SHEET_OUT:-}" ]]; then
+    if [[ $rc -eq 0 && -n "${P4_SHEET_OUT:-}" ]] && command -v hermes-sheet >/dev/null 2>&1; then
       mkdir -p "$(dirname -- "$P4_SHEET_OUT")"
       hermes-sheet sheet "$P4_SHEET_OUT" "$run/shots"/p4-{closed,mid,open,side,themes}.png || true
     fi

@@ -142,7 +142,12 @@ def probe(args, out, r):
         return p
 
     def readyfile(path):
-        sp.run(['hermes-wait', 'file', str(path), '25'], check=True)
+        deadline = time.monotonic() + 25.0
+        p = Path(path)
+        while not p.exists():
+            if time.monotonic() >= deadline:
+                raise TimeoutError(f'timed out waiting for {path}')
+            time.sleep(0.05)
 
     try:
         spawn(['dbus-daemon', '--session', f'--address=unix:path={r}/bus', '--nofork', '--nosyslog'])

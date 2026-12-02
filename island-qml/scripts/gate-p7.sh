@@ -3,6 +3,7 @@
 set -euo pipefail
 
 SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+source "$SCRIPT_DIR/wait-helper.sh"
 QML_DIR="$(cd -- "$SCRIPT_DIR/.." && pwd)"
 WT_DIR="$(cd -- "$QML_DIR/.." && pwd)"
 SCRATCH="${MONOLITH_SCRATCH:-${XDG_CACHE_HOME:-$HOME/.cache}/monolith-qml-port}"
@@ -138,8 +139,8 @@ cleanup_kwin() {
 }
 trap cleanup_kwin EXIT
 
-hermes-wait file "$RUN/sysbus" 15 >/dev/null
-hermes-wait file "$RUN/run/$SOCK" 30 >/dev/null
+monolith_wait file "$RUN/sysbus" 15
+monolith_wait file "$RUN/run/$SOCK" 30
 
 (
   cd "$RUN/shots"
@@ -163,7 +164,7 @@ python3 "$SCRIPT_DIR/verify-p7.py" "$RUN/shots" "$RUN/app.log" || {
   exit 1
 }
 
-if [[ -n "${P7_SHEET_OUT:-}" ]]; then
+if [[ -n "${P7_SHEET_OUT:-}" ]] && command -v hermes-sheet >/dev/null 2>&1; then
   mkdir -p "$(dirname -- "$P7_SHEET_OUT")"
   hermes-sheet sheet "$P7_SHEET_OUT" "$RUN/shots"/p7-{settings-dark,settings-light,calendar-dark,quickinfo-light,terminal-voice-dark}.png
 fi

@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 scripts=$(cd -- "$(dirname -- "$0")" && pwd)
+source "$scripts/wait-helper.sh"
 qml=$(cd -- "$scripts/.." && pwd)
 repo=$(dirname -- "$qml")
 base=${MONOLITH_SCRATCH:-${XDG_CACHE_HOME:-$HOME/.cache}/monolith-qml-port}
@@ -62,20 +63,20 @@ private=(env -i PATH=/usr/bin:/bin "HOME=$home" LANG=C.UTF-8 QT_FORCE_STDERR_LOG
     "MONOLITH_RUNTIME_DIR=$short" "MONOLITH_REPO_ROOT=$repo" HERMES_ISLAND_TEST=1)
 "${private[@]}" dbus-daemon --session --address="unix:path=$short/bus" --nofork --nosyslog > "$run/bus.log" 2>&1 &
 bus=$!
-hermes-wait file "$short/bus" 15
+monolith_wait file "$short/bus" 15
 "${private[@]}" QT_QPA_PLATFORM=offscreen kwin_wayland --virtual --socket "$socket" --width 1280 --height 800 --no-lockscreen --no-global-shortcuts --no-kactivities > "$run/kwin.log" 2>&1 &
 kwin=$!
-hermes-wait file "$short/$socket" 25
+monolith_wait file "$short/$socket" 25
 seat_env=("${private[@]}" "WAYLAND_DISPLAY=$socket" QT_QPA_PLATFORM=wayland)
 cd "$run/shots"
 app_bin="$qml/target/debug/monolith-qml-island"
-log() { hermes-wait log "$run/app.log" "$1" 12; }
+log() { monolith_wait log "$run/app.log" "$1" 12; }
 probe() { "${seat_env[@]}" "$qml/probe/target/debug/monolith-qml-probe" "$@" >> "$run/probe.log" 2>&1; }
 seat_sequence=0
 seat_input() {
     printf '%s\n' "$*" >&"${SEAT[1]}"
     seat_sequence=$((seat_sequence + 1))
-    hermes-wait log "$run/seat.log" "^P5_SEAT_ACK $seat_sequence\$" 5 >/dev/null
+    monolith_wait log "$run/seat.log" "^P5_SEAT_ACK $seat_sequence\$" 5
 }
 keys() {
     if [[ $mode == RUNTIME-ONLY ]]; then probe --key-inject "$1"; else seat_input keys "$1"; fi
@@ -90,7 +91,7 @@ if [[ $mode != RUNTIME-ONLY ]]; then
     # Bind the fake device before Qt connects, and retain it for both instances.
     coproc SEAT { exec "${seat_env[@]}" "$run/p5-seat" > "$run/seat.log"; }
     seat_pid=$SEAT_PID
-    hermes-wait log "$run/seat.log" '^P5_SEAT_ACK 0$' 5
+    monolith_wait log "$run/seat.log" '^P5_SEAT_ACK 0$' 5
     # Capture actual backend opener argv, without running a browser (even privately).
     mkdir "$run/bin" "$short/replica" "$short/replica/island"
     cp "$repo/island/anchor-client.py" "$short/replica/island/"
@@ -110,7 +111,7 @@ else
 fi
 app=$!
 native_pin() {
-    hermes-wait file "$short/panel.sock" 12
+    monolith_wait file "$short/panel.sock" 12
     "${seat_env[@]}" /usr/bin/python3 -I -S "$short/replica/island/anchor-client.py" pin 7 > "$run/pin.json"
     /usr/bin/python3 -c 'import json, sys; assert json.load(open(sys.argv[1]))["online"]' "$run/pin.json"
 }
@@ -149,7 +150,7 @@ if [[ $mode != RUNTIME-ONLY ]]; then
     hit() {
         click "$((x + $2 * dx + dx / 3))" "$((y + $1 * dy + dy / 2))"
     }
-    link() { hermes-wait log "$run/links.log" "^https://example\\.invalid/$1$" 5; }
+    link() { monolith_wait log "$run/links.log" "^https://example\\.invalid/$1$" 5; }
     clipboard() { timeout 5 "${seat_env[@]}" wl-paste --no-newline; }
     cells P5_LINK_CELLS
     hit 0 2; link labelled
@@ -214,7 +215,9 @@ if [[ $mode != RUNTIME-ONLY ]]; then
     /usr/bin/python3 "$scripts/p5-processes.py" "$run"
     printf 'P5 configured argv and owned child cleanup: PASS\n'
 fi
-hermes-sheet sheet "$run/p5-sheet.png" p5-dark.png p5-light.png
+if command -v hermes-sheet >/dev/null 2>&1; then
+    hermes-sheet sheet "$run/p5-sheet.png" p5-dark.png p5-light.png
+fi
 printf 'P5 seat draft, respawn %s -> %s, and PTY shutdown: PASS\n' "$first" "$second"
 if [[ $mode != RUNTIME-ONLY ]]; then
     # A separate private instance, with a genuinely failing configured command.

@@ -118,8 +118,16 @@ def main():
         return proc
 
     def wait(kind, path, marker=None, timeout=15):
-        return sp.run(['hermes-wait', kind, str(path), *([marker] if marker else []), str(timeout)],
-                      stdout=sp.DEVNULL).returncode == 0
+        deadline = time.monotonic() + float(timeout)
+        p = Path(path)
+        pat = re.compile(marker) if marker else None
+        while time.monotonic() < deadline:
+            if kind == 'file' and p.exists():
+                return True
+            if kind == 'log' and p.is_file() and pat.search(p.read_text(errors='replace')):
+                return True
+            time.sleep(0.05)
+        return False
 
     app_log = out / 'app.log'
 

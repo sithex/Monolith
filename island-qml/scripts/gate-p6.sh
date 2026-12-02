@@ -4,6 +4,7 @@
 set -euo pipefail
 
 SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+source "$SCRIPT_DIR/wait-helper.sh"
 QML_DIR="$(cd -- "$SCRIPT_DIR/.." && pwd)"
 WT_DIR="$(cd -- "$QML_DIR/.." && pwd)"
 SCRATCH="${MONOLITH_SCRATCH:-${XDG_CACHE_HOME:-$HOME/.cache}/monolith-qml-port}"
@@ -59,11 +60,11 @@ priv_env=(env -i PATH=/usr/bin:/bin HOME="$shome" XDG_CONFIG_HOME="$run/config" 
 echo "[gate-p6] 3/5 private KWin render of the lane-B pages"
 "${priv_env[@]}" dbus-daemon --nofork --nosyslog --config-file="$run/bus.conf" > "$run/bus.log" 2>&1 &
 bus_pid=$!
-hermes-wait file "$run/sysbus" 15 >/dev/null
+monolith_wait file "$run/sysbus" 15
 "${priv_env[@]}" QT_QPA_PLATFORM=offscreen kwin_wayland --virtual --socket "$sock" \
   --width 1280 --height 800 --no-lockscreen --no-global-shortcuts --no-kactivities > "$run/kwin.log" 2>&1 &
 kwin_pid=$!
-hermes-wait file "$run/run/$sock" 30 >/dev/null
+monolith_wait file "$run/run/$sock" 30
 rc=0
 probe_bin="$QML_DIR/probe/target/debug/monolith-qml-probe"
 printf 'p6-seat-token' > "$run/runtime/seat-token"
@@ -80,7 +81,7 @@ app_pid=$!
 # step's key codes through the private KWin's fake_input (probe). Steps and codes mirror P6Test.qml `keys`.
 inject() {
   local name="$1" codes="$2"
-  hermes-wait log "$run/app.log" "P6_KEYS_READY .*\"name\":\"$name\"" 100 >/dev/null || { echo "FAIL: $name never became ready" >&2; return 1; }
+  monolith_wait log "$run/app.log" "P6_KEYS_READY .*\"name\":\"$name\"" 100 || { echo "FAIL: $name never became ready" >&2; return 1; }
   "${priv_env[@]}" WAYLAND_DISPLAY="$sock" MONOLITH_PRIVATE_RUNTIME="$run/runtime" MONOLITH_SCRATCH="$run" \
     MONOLITH_SEAT_TOKEN=p6-seat-token "$probe_bin" --key-inject "$codes" > "$run/inject-$name.log" 2>&1
 }
@@ -100,7 +101,7 @@ fi
 
 echo "[gate-p6] 4/5 verify grabs, contact sheet"
 python3 "$SCRIPT_DIR/verify-p6.py" "$run/shots" "$run/app.log"
-if [[ -n "${P6_SHEET_OUT:-}" ]]; then
+if [[ -n "${P6_SHEET_OUT:-}" ]] && command -v hermes-sheet >/dev/null 2>&1; then
   mkdir -p "$(dirname -- "$P6_SHEET_OUT")"
   hermes-sheet sheet "$P6_SHEET_OUT" "$run/shots"/p6-*.png
 fi

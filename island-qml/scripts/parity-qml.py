@@ -239,7 +239,12 @@ def main():
         return p
 
     def wait_file(path, secs):
-        subprocess.run(['hermes-wait', 'file', str(path), str(secs)], check=True, stdout=subprocess.DEVNULL)
+        deadline = time.monotonic() + float(secs)
+        p = Path(path)
+        while not p.exists():
+            if time.monotonic() >= deadline:
+                raise TimeoutError(f'timed out waiting for {path}')
+            time.sleep(0.05)
 
     t0 = time.monotonic()
     rc = None

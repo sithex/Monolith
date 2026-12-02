@@ -1,4 +1,4 @@
-import os, shutil, signal, subprocess, time, json
+import os, re, shutil, signal, subprocess, time, json
 from pathlib import Path
 from PIL import Image
 import numpy as np
@@ -82,12 +82,24 @@ def spawn(cmd, env, logname):
     procs.append(p)
     return p
 
+def wait_for(kind, path, timeout, marker=None):
+    deadline = time.monotonic() + float(timeout)
+    p = Path(path)
+    pat = re.compile(marker) if marker else None
+    while time.monotonic() < deadline:
+        if kind == 'file' and p.exists():
+            return
+        if kind == 'log' and p.is_file() and pat.search(p.read_text(errors='replace')):
+            return
+        time.sleep(0.05)
+    raise TimeoutError(f'timed out waiting for {kind} {path}')
+
 try:
     spawn(['dbus-daemon', '--nofork', '--nosyslog', f'--config-file={root}/bus.conf'], base, 'bus.log')
-    subprocess.run(['hermes-wait', 'file', str(sock_bus), '10'], check=True)
+    wait_for('file', sock_bus, 10)
     sock = 'p12s-repro4'
     spawn(['kwin_wayland', '--virtual', '--socket', sock, '--width', '1280', '--height', '800', '--no-lockscreen', '--no-global-shortcuts', '--no-kactivities'], dict(base, QT_QPA_PLATFORM='offscreen'), 'kwin.log')
-    subprocess.run(['hermes-wait', 'file', str(root / 'p12s-run' / sock), '15'], check=True)
+    wait_for('file', root / 'p12s-run' / sock, 15)
     wenv = dict(base, WAYLAND_DISPLAY=sock, QT_QPA_PLATFORM='wayland')
     seat_p = subprocess.Popen([str(scratch / 'p12s-seat')], env=wenv, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, bufsize=1)
     procs.append(seat_p)
@@ -106,7 +118,7 @@ try:
     # Launch island
     binp = os.environ['ISLAND_BIN']
     spawn([binp, '--test-instance', '--data-dir', str(root / 'data'), '--ui', 'island', '--test-mode', 'p12s-edge'], wenv, 'app.log')
-    subprocess.run(['hermes-wait', 'log', str(root / 'app.log'), 'P12S_EDGE_READY', '30'], check=True)
+    wait_for('log', root / 'app.log', 30, 'P12S_EDGE_READY')
     pass
 
     subprocess.run(['spectacle', '-b', '-f', '-n', '-o', str(root / 'shots/01_closed.png')], env=wenv, check=True)
@@ -119,7 +131,7 @@ try:
     subprocess.run(['spectacle', '-b', '-f', '-n', '-o', str(root / 'shots/02_morph_80ms.png')], env=wenv, check=True)
     pass
     subprocess.run(['spectacle', '-b', '-f', '-n', '-o', str(root / 'shots/03_morph_160ms.png')], env=wenv, check=True)
-    subprocess.run(['hermes-wait', 'log', str(root / 'app.log'), '"mode":"large","anim":false', '20'], check=True)
+    wait_for('log', root / 'app.log', 20, '"mode":"large","anim":false')
     subprocess.run(['spectacle', '-b', '-f', '-n', '-o', str(root / 'shots/04_open_idle.png')], env=wenv, check=True)
     print('shots captured in', root / 'shots')
 finally:

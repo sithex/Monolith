@@ -9,6 +9,7 @@ from pathlib import Path
 import shutil
 import subprocess as sp
 import tempfile
+import time
 
 HERE = Path(__file__).resolve().parent
 
@@ -41,17 +42,25 @@ def main():
         shutil.copytree(args.views, base / 'qml' / 'views')
         for js in HERE.parents[1].glob('*.js'):  # shared JS libraries views import as "../X.js" (IconMotion.js, ThemeCache.js)
             shutil.copyfile(js, base / 'qml' / js.name)
+        def wait_file(path, timeout):
+            deadline = time.monotonic() + float(timeout)
+            p = Path(path)
+            while not p.exists():
+                if time.monotonic() >= deadline:
+                    raise TimeoutError(f'timed out waiting for {path}')
+                time.sleep(0.05)
+
         with sp.Popen(['dbus-daemon', '--session', '--nofork', '--nosyslog',
                        f'--address={env["DBUS_SESSION_BUS_ADDRESS"]}'], env=env) as bus:
             try:
-                sp.run(['hermes-wait', 'file', runtime / 'bus', '10'], check=True, env=env)
+                wait_file(runtime / 'bus', 10)
                 with (base / 'kwin.log').open('wb') as log, sp.Popen(
                     ['kwin_wayland', '--virtual', '--socket', sock, '--width', '1280', '--height', '800',
                      '--no-lockscreen', '--no-global-shortcuts', '--no-kactivities'],
                     env=dict(env, QT_QPA_PLATFORM='offscreen'), stdout=log, stderr=sp.STDOUT,
                 ) as kwin:
                     try:
-                        sp.run(['hermes-wait', 'file', runtime / sock, '15'], check=True, env=env)
+                        wait_file(runtime / sock, 15)
                         return sp.run(['/usr/lib/qt6/bin/qmltestrunner', '-input', test_dir / args.test, '-import', HERE / 'imports'],
                                       env=dict(env, WAYLAND_DISPLAY=sock, QT_QPA_PLATFORM='wayland'), timeout=60).returncode
                     finally:

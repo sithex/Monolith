@@ -8,6 +8,7 @@
 set -euo pipefail
 repo=$(cd -- "$(dirname -- "$0")/../.." && pwd)
 scripts=$repo/island-qml/scripts
+source "$scripts/wait-helper.sh"
 base=${MONOLITH_SCRATCH:-$HOME/.hermes/cache/scratch/p13t}
 mkdir -p "$base"
 run=$(mktemp -d "$base/p13t-XXXX")
@@ -32,17 +33,17 @@ anchor='{"output":"Virtual-1","panel":1,"widget":7,"native":true,"center":640,"t
 /usr/bin/python3 -c 'import json,shlex,sys; print(json.dumps({"terminalCommand":sys.argv[2] or shlex.join(["/usr/bin/python3","-I",sys.argv[1]])}))' "$scripts/p13t-fixture.py" "${P13T_COMMAND:-}" > "$run/config/settings.json"
 private=(env -i PATH=/usr/bin:/bin LANG=C.UTF-8 QT_FORCE_STDERR_LOGGING=1 "HOME=$run/home" "XDG_RUNTIME_DIR=$short" "XDG_CONFIG_HOME=$run/config" "XDG_CACHE_HOME=$run/cache" "XDG_STATE_HOME=$run/state" "XDG_DATA_HOME=$run/data" "DBUS_SESSION_BUS_ADDRESS=unix:path=$short/bus" "DBUS_SYSTEM_BUS_ADDRESS=unix:path=$run/no-system" "PULSE_SERVER=unix:$run/no-pulse" "PIPEWIRE_REMOTE=$run/no-pipewire" ALSA_CONFIG_PATH=/dev/null)
 "${private[@]}" dbus-daemon --session --nofork --address="unix:path=$short/bus" > "$run/bus.log" 2>&1 & bus=$!
-hermes-wait file "$short/bus" 15
+monolith_wait file "$short/bus" 15
 "${private[@]}" QT_QPA_PLATFORM=offscreen kwin_wayland --virtual --socket p13t-virtual --width 1280 --height 800 --no-lockscreen --no-global-shortcuts --no-kactivities > "$run/kwin.log" 2>&1 & kwin=$!
-hermes-wait file "$short/p13t-virtual" 25
+monolith_wait file "$short/p13t-virtual" 25
 cd "$run/shots"
 "${private[@]}" "MONOLITH_TEST_ANCHOR_JSON=$anchor" QML_XHR_ALLOW_FILE_READ=1 MONOLITH_TERMINAL_PAINT_TRACE=1 ${P13T_LOGGING:+QT_LOGGING_RULES=$P13T_LOGGING} WAYLAND_DISPLAY=p13t-virtual QT_QPA_PLATFORM=wayland MONOLITH_REPO_ROOT="$repo" MONOLITH_CONFIG_DIR="$run/config" MONOLITH_DATA_DIR="$run/data" MONOLITH_RUNTIME_DIR="$short" MONOLITH_SCRATCH="$short" HERMES_ISLAND_TEST=1 "${P13T_BIN:-$repo/island-qml/target/debug/monolith-qml-island}" --test-instance --data-dir "$run/data" --ui island --test-mode p13t-reopen > "$run/app.log" 2>&1 & app=$!
-hermes-wait file "$short/panel.sock" 15
+monolith_wait file "$short/panel.sock" 15
 client() { "${private[@]}" /usr/bin/python3 -I -S "$run/replica/island/anchor-client.py" "$@"; }
 # Wait (bounded) for the shell to report its appearance before the first native pin.
 { printf '#!/bin/sh\nexec '; printf '%q ' "${private[@]}" /usr/bin/python3 -I -S "$run/replica/island/anchor-client.py" status; printf '\n'; } > "$run/status.sh"
 chmod +x "$run/status.sh"
-hermes-wait cmd "$run/status.sh | /usr/bin/grep -q '\"appearanceReady\": *true'" 1 30 > /dev/null || true
+monolith_wait cmd "$run/status.sh | /usr/bin/grep -q '\"appearanceReady\": *true'" 1 30 || true
 client pin 7 > "$run/pin1.json"
-hermes-wait log "$run/app.log" 'QML_TEST_DONE' 240 > /dev/null || true
+monolith_wait log "$run/app.log" 'QML_TEST_DONE' 240 || true
 /usr/bin/python3 "$scripts/p13t-check.py" "$run"

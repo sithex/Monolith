@@ -82,11 +82,44 @@ cleanup() {
 }
 trap cleanup EXIT
 
+wait_for_path() {
+  local path="$1" timeout_s="${2:-15}" deadline=$((SECONDS + ${2:-15}))
+  while [[ ! -e "$path" && ! -S "$path" ]]; do
+    if (( SECONDS >= deadline )); then
+      printf 'Timed out waiting for %s after %ss\n' "$path" "$timeout_s" >&2
+      return 1
+    fi
+    sleep 0.05
+  done
+}
+
+resolve_qml_import_path() {
+  local tool="" qml_dir=""
+  for tool in qtpaths6 qtpaths-qt6 /usr/lib/qt6/bin/qtpaths /usr/lib64/qt6/bin/qtpaths; do
+    if command -v "$tool" >/dev/null 2>&1; then
+      qml_dir="$("$tool" --query QT_INSTALL_QML 2>/dev/null || true)"
+      if [[ -n "$qml_dir" && -d "$qml_dir" ]]; then
+        printf '%s\n' "$qml_dir"
+        return 0
+      fi
+    fi
+  done
+  for qml_dir in /usr/lib/qt6/qml /usr/lib64/qt6/qml; do
+    if [[ -d "$qml_dir" ]]; then
+      printf '%s\n' "$qml_dir"
+      return 0
+    fi
+  done
+  printf '/usr/lib/qt6/qml\n'
+}
+
+QML_IMPORT_DIR="$(resolve_qml_import_path)"
+
 # 1. Private D-Bus
 "${PRIV_ENV[@]}" dbus-daemon --nofork --nosyslog --config-file="$RUN/bus.conf" \
   > "$OUT_DIR/bus.log" 2>&1 &
 BUS_PID=$!
-hermes-wait file "$RUN/sysbus" 15 >/dev/null
+wait_for_path "$RUN/sysbus" 15
 
 COMMON_APP_ENV=(
   "${PRIV_ENV[@]}"
@@ -96,7 +129,7 @@ COMMON_APP_ENV=(
   MONOLITH_RUNTIME_DIR="$RUN/runtime"
   MONOLITH_REPO_ROOT="$WT_DIR"
   MONOLITH_TEST_MODE="$MODE"
-  QML2_IMPORT_PATH="/usr/lib/qt6/qml"
+  QML2_IMPORT_PATH="$QML_IMPORT_DIR"
 )
 
 APP_ARGS=(
@@ -115,7 +148,7 @@ else
     --width 1280 --height 800 --no-lockscreen --no-global-shortcuts --no-kactivities \
     > "$OUT_DIR/kwin.log" 2>&1 &
   KWIN_PID=$!
-  hermes-wait file "$RUN/run/$SOCK" 30 >/dev/null
+  wait_for_path "$RUN/run/$SOCK" 30 >/dev/null
 
   "${COMMON_APP_ENV[@]}" WAYLAND_DISPLAY="$SOCK" QT_QPA_PLATFORM=wayland \
     nice -n 15 ionice -c3 "$BIN" "${APP_ARGS[@]}" > "$OUT_DIR/app.log" 2>&1

@@ -2,6 +2,7 @@
 # Run the view probes against the working tree or an archived 6fe03b4 qml tree.
 set -euo pipefail
 here=$(cd -- "$(dirname -- "$0")" && pwd)
+source "$here/../wait-helper.sh"
 qml=$(cd -- "$here/../../qml" && pwd)
 source_qml=${1:-$qml}
 : "${MONOLITH_SCRATCH:=$HOME/.hermes/cache/scratch/p14m}"
@@ -24,10 +25,10 @@ cleanup() {
 }
 trap cleanup EXIT
 "${priv[@]}" dbus-daemon --session --nofork --address="unix:path=$dir/r/b" > "$dir/bus.log" 2>&1 & bus=$!
-hermes-wait file "$dir/r/b" 15
+monolith_wait file "$dir/r/b" 15
 "${priv[@]}" QT_QPA_PLATFORM=offscreen kwin_wayland --virtual --socket "$sock" --width 1280 --height 800 \
     --no-lockscreen --no-global-shortcuts --no-kactivities > "$dir/kwin.log" 2>&1 & kwin=$!
-hermes-wait file "$dir/r/$sock" 20
+monolith_wait file "$dir/r/$sock" 20
 printf 'Probe output: %s\n' "$dir/results.log"
 if [[ ${2:-} == seat ]]; then
     cp "$here/settings-seat.qml" "$dir/tests/"

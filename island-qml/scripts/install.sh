@@ -10,7 +10,7 @@ source "$SCRIPT_DIR/cutover-common.sh"
 cutover_init_paths
 
 DRY_RUN=0
-I_AM_NICK=0
+CONFIRMED=0
 SKIP_BUILD=0
 SKIP_VERIFY=0
 
@@ -30,7 +30,7 @@ EOF
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --dry-run) DRY_RUN=1; shift ;;
-    --yes|--i-am-nick) I_AM_NICK=1; shift ;;
+    --yes) CONFIRMED=1; shift ;;
     --skip-build) SKIP_BUILD=1; shift ;;
     --skip-verify) SKIP_VERIFY=1; shift ;;
     -h|--help) usage; exit 0 ;;
@@ -38,7 +38,7 @@ while [[ $# -gt 0 ]]; do
   esac
 done
 
-require_human_or_dry_run "$DRY_RUN" "$I_AM_NICK"
+require_human_or_dry_run "$DRY_RUN" "$CONFIRMED"
 
 TS="$(date -u +%Y%m%dT%H%M%SZ)"
 BACKUP_DIR="$BACKUP_ROOT/$TS"

@@ -471,11 +471,9 @@ AFTER_DRY="$(tree_checksum)"
   exit 1
 }
 
-echo "[test-cutover] T3: status.sh before install (--yes and legacy --i-am-nick alias)"
+echo "[test-cutover] T3: status.sh before install (--yes)"
 st_out="$(run_in_pty "${FAKE_ENV[@]}" "$SCRIPT_DIR/status.sh" --yes)"
 printf '%s\n' "$st_out" | grep -q 'autostart: *qml (.*prev_repo'
-st_alias="$(run_in_pty "${FAKE_ENV[@]}" "$SCRIPT_DIR/status.sh" --i-am-nick)"
-printf '%s\n' "$st_alias" | grep -q 'active_app: *qml'
 
 echo "[test-cutover] T4: happy-path install.sh -> status.sh -> shared configs preserved"
 CFG_BEFORE="$(sha256sum "$FAKE_CONFIG/monolith/settings.json" "$FAKE_CONFIG/monolith/layout.json" "$FAKE_CONFIG/monolith/appearance.json" "$FAKE_STATE/monolith/shelf.json")"

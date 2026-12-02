@@ -65,10 +65,10 @@ libraries from [instructions.md](instructions.md), and a checkout of the reposit
 `run-qml.sh`, the notch widget and the helper scripts:
 
 ```sh
-git clone --branch v6.0.0 https://github.com/sithex/Monolith.git ~/Hermes/Monolith
+git clone --branch v6.0.1 https://github.com/sithex/Monolith.git ~/Hermes/Monolith
 cd ~/Hermes/Monolith
 mkdir -p island-qml/target/release
-tar -xzf ~/Downloads/monolith-v6.0.0-x86_64-linux.tar.gz -C island-qml/target/release
+tar -xzf ~/Downloads/monolith-v6.0.1-x86_64-linux.tar.gz -C island-qml/target/release
 island-qml/scripts/run-qml.sh --overlay --ui island
 ```
 

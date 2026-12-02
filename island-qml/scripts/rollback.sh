@@ -9,7 +9,7 @@ source "$SCRIPT_DIR/cutover-common.sh"
 cutover_init_paths
 
 DRY_RUN=0
-I_AM_NICK=0
+CONFIRMED=0
 BACKUP_ARG=""
 
 usage() {
@@ -27,7 +27,7 @@ EOF
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --dry-run) DRY_RUN=1; shift ;;
-    --yes|--i-am-nick) I_AM_NICK=1; shift ;;
+    --yes) CONFIRMED=1; shift ;;
     --backup)
       [[ $# -ge 2 ]] || { printf '--backup requires a value\n' >&2; exit 2; }
       BACKUP_ARG="$2"; shift 2 ;;
@@ -37,7 +37,7 @@ while [[ $# -gt 0 ]]; do
   esac
 done
 
-require_human_or_dry_run "$DRY_RUN" "$I_AM_NICK"
+require_human_or_dry_run "$DRY_RUN" "$CONFIRMED"
 
 resolve_backup_dir() {
   if [[ -n "$BACKUP_ARG" ]]; then

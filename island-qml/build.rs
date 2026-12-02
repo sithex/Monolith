@@ -378,7 +378,22 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     println!("cargo:rerun-if-changed={}", contract_path.display());
     println!("cargo:rerun-if-changed=src/qt_app.h");
     println!("cargo:rerun-if-changed=src/qt_app.cpp");
-    for f in &qml_files {
+    // JS modules and the shader are QRC resources, not QML files: watch them too so edits rebuild.
+    let qrc_resources = [
+        "qml/ThemeCache.js",
+        "qml/IconMotion.js",
+        "qml/views/P8Metrics.js",
+        "qml/views/P8AgentLiveModel.js",
+        "qml/views/P8AgentLiveStore.js",
+        "qml/views/P8AiModel.js",
+        "qml/views/P8Fixtures.js",
+        "qml/views/P8ClaudeCodeModel.js",
+        "qml/views/P8ClaudeCodeStore.js",
+        "qml/views/P8LiveFormat.js",
+        "qml/notices/NoticeModel.js",
+        "qml/views/lyric-gaussian.frag.qsb",
+    ];
+    for f in qml_files.iter().chain(qrc_resources.iter()) {
         println!("cargo:rerun-if-changed={f}");
     }
 
@@ -394,20 +409,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             .qt_module("QuickControls2")
             .qt_module("Widgets")
             .file("src/bridge.rs")
-            .qrc_resources([
-                "qml/ThemeCache.js",
-                "qml/IconMotion.js",
-                "qml/views/P8Metrics.js",
-                "qml/views/P8AgentLiveModel.js",
-                "qml/views/P8AgentLiveStore.js",
-                "qml/views/P8AiModel.js",
-                "qml/views/P8Fixtures.js",
-                "qml/views/P8ClaudeCodeModel.js",
-                "qml/views/P8ClaudeCodeStore.js",
-                "qml/views/P8LiveFormat.js",
-                "qml/notices/NoticeModel.js",
-                "qml/views/lyric-gaussian.frag.qsb",
-            ])
+            .qrc_resources(qrc_resources)
             .cpp_file("src/qt_app.cpp");
 
     unsafe {

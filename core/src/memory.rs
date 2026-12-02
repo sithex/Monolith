@@ -1,14 +1,14 @@
 //! Process-wide memory knobs, applied once at the top of `run()` before any thread or
 //! allocation-heavy work starts.
 //!
-//! - The async runtime: Tauri's default is a tokio multi-thread runtime with one worker per CPU
+//! - The async runtime: Tokio's default multi-thread runtime spawns one worker per CPU
 //!   (16 on a 16-thread desktop) and up to 512 blocking threads. The island's async work is IPC, D-Bus and
 //!   timers; every blocking call goes through `spawn_blocking` (commands::blocking), so a few
 //!   workers carry it. Each idle worker still costs a stack and a glibc malloc arena.
 //! - glibc malloc arenas: by default up to 8 × CPUs, each keeping its own freed pages. Two
 //!   arenas keep the multi-threaded allocation path while capping that retained memory.
 
-/// tokio worker threads for `tauri::async_runtime`.
+/// Tokio worker threads for the shared core async runtime.
 pub const ASYNC_WORKERS: usize = 4;
 /// Cap on tokio's on-demand blocking pool. The audit (VERIFICATION.md, W2) found no blocking
 /// task that waits on another one, and the longest concurrent holders are the input-region
@@ -19,7 +19,7 @@ pub const MAX_BLOCKING_THREADS: usize = 32;
 /// glibc `M_ARENA_MAX`.
 pub const MALLOC_ARENAS: i32 = 2;
 
-/// The runtime Tauri uses for every `async_runtime::spawn/spawn_blocking/block_on`.
+/// The shared Tokio runtime used for `crate::runtime::spawn/spawn_blocking/block_on`.
 pub fn async_runtime() -> std::io::Result<tokio::runtime::Runtime> {
     tokio::runtime::Builder::new_multi_thread()
         .worker_threads(ASYNC_WORKERS)

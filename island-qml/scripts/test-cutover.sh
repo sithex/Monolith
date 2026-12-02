@@ -11,7 +11,7 @@ WT_DIR="$(cd -- "$QML_DIR/.." && pwd)"
 REAL_HOME="$HOME"
 REAL_CONFIG="${XDG_CONFIG_HOME:-$REAL_HOME/.config}"
 REAL_STATE="${XDG_STATE_HOME:-$REAL_HOME/.local/state}"
-REAL_CUTOVER_BACKUPS="$REAL_HOME/Hermes/Backups/monolith-cutover"
+REAL_CUTOVER_BACKUPS="$REAL_STATE/monolith/backups"
 
 # Snapshot real user files BEFORE anything runs (read-only checksums)
 REAL_WATCH_LIST=(
@@ -68,9 +68,9 @@ FAKE_BIN="$FAKE_ROOT/bin"
 FAKE_SYS="$FAKE_ROOT/sys"
 PREV_REPO="$FAKE_ROOT/prev_repo"
 FAKE_REPO="$FAKE_ROOT/repo"
-FAKE_BACKUP="$FAKE_HOME/Hermes/Backups/monolith-cutover"
+FAKE_BACKUP="$FAKE_STATE/monolith/backups"
 
-mkdir -p "$FAKE_HOME/Hermes/Backups" \
+mkdir -p \
   "$FAKE_CONFIG/autostart" \
   "$FAKE_CONFIG/monolith" \
   "$FAKE_STATE/monolith" \
@@ -365,7 +365,6 @@ FAKE_ENV=(
   MONOLITH_QML_BIN="$FAKE_REPO/island-qml/target/release/monolith-qml-island"
   MONOLITH_QML_RUN="$FAKE_REPO/island-qml/scripts/run-qml.sh"
   MONOLITH_QML_ANCHOR="$FAKE_REPO/island-qml/scripts/anchor-client-qml.py"
-  MONOLITH_BACKUP_ROOT="$FAKE_BACKUP"
   MONOLITH_INSTALL_VERIFY_CMD="true"
   MONOLITH_STOP_TIMEOUT=1
   MONOLITH_HEALTH_TIMEOUT=5
@@ -445,7 +444,7 @@ done
   exit 1
 }
 
-echo "[test-cutover] T1: safety guards (--yes + tty + no lowercase backups)"
+echo "[test-cutover] T1: safety guards (--yes + tty + XDG default & override backup paths)"
 for sc in install.sh rollback.sh status.sh; do
   if "${FAKE_ENV[@]}" python3 -c 'import pty,sys,os; sys.exit(0)' >/dev/null 2>&1; then
     if run_in_pty "${FAKE_ENV[@]}" "$SCRIPT_DIR/$sc" >/dev/null 2>&1; then
@@ -456,10 +455,9 @@ for sc in install.sh rollback.sh status.sh; do
     echo "FAIL: $sc ran without attached terminal" >&2; exit 1
   fi
 done
-if env HOME="$FAKE_HOME" MONOLITH_BACKUP_ROOT="$FAKE_HOME/Hermes/backups/monolith-cutover" \
-  "$SCRIPT_DIR/install.sh" --dry-run >/dev/null 2>&1; then
-  echo "FAIL: lowercase backups path was accepted" >&2; exit 1
-fi
+"${FAKE_ENV[@]}" "$SCRIPT_DIR/install.sh" --dry-run | grep -q "$FAKE_STATE/monolith/backups/"
+env HOME="$FAKE_HOME" MONOLITH_BACKUP_ROOT="$FAKE_HOME/custom/backups/monolith-cutover" \
+  "$SCRIPT_DIR/install.sh" --dry-run | grep -q "$FAKE_HOME/custom/backups/monolith-cutover/"
 
 echo "[test-cutover] T2: --dry-run touches nothing (full fake tree checksum)"
 BEFORE_DRY="$(tree_checksum)"

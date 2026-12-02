@@ -30,7 +30,6 @@ while [[ $# -gt 0 ]]; do
   esac
 done
 
-validate_backup_root
 require_human_or_dry_run "$DRY_RUN" "$I_AM_NICK"
 
 if [[ "$DRY_RUN" == "1" ]]; then

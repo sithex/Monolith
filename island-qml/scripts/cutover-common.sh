@@ -25,16 +25,7 @@ cutover_init_paths() {
   QML_RUN="${MONOLITH_QML_RUN:-$script_dir/run-qml.sh}"
   QML_ANCHOR="${MONOLITH_QML_ANCHOR:-$script_dir/anchor-client-qml.py}"
 
-  BACKUP_ROOT="${MONOLITH_BACKUP_ROOT:-$home_dir/Hermes/Backups/monolith-cutover}"
-}
-
-validate_backup_root() {
-  case "/$BACKUP_ROOT/" in
-    */backups/*)
-      printf 'FAIL: backup path must use capital Backups, got: %s\n' "$BACKUP_ROOT" >&2
-      exit 2
-      ;;
-  esac
+  BACKUP_ROOT="${MONOLITH_BACKUP_ROOT:-$MONOLITH_STATE_DIR/backups}"
 }
 
 require_human_or_dry_run() {

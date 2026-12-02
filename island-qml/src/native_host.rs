@@ -24,7 +24,10 @@ use crate::{
 use serde::Deserialize;
 use serde_json::{json, Value};
 use std::{
-    sync::{mpsc, Arc, Mutex},
+    sync::{
+        atomic::{AtomicBool, Ordering},
+        mpsc, Arc, Mutex,
+    },
     thread::{self, JoinHandle},
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
@@ -46,6 +49,7 @@ pub enum StatusMsg {
 pub struct NativeHost {
     panel: Mutex<Option<PanelSocket>>,
     stop: mpsc::SyncSender<StatusMsg>,
+    stop_flag: Arc<AtomicBool>,
     worker: Mutex<Option<JoinHandle<()>>>,
 }
 
@@ -331,6 +335,8 @@ impl NativeHost {
             .map_err(|e| format!("Initial status.json write failed: {e:#}"))?;
 
         let (tx, rx) = mpsc::sync_channel::<StatusMsg>(16);
+        let stop_flag = Arc::new(AtomicBool::new(false));
+        let stop_flag_worker = Arc::clone(&stop_flag);
         let host_for_sock = Arc::clone(&host);
         let tx_for_sock = tx.clone();
         let cached = Arc::new(Mutex::new(initial_snap));
@@ -402,13 +408,19 @@ impl NativeHost {
                     && anchor::plasma_session(std::env::var("XDG_CURRENT_DESKTOP").ok().as_deref());
 
                 'worker: loop {
+                    if stop_flag_worker.load(Ordering::Acquire) {
+                        break 'worker;
+                    }
                     let msg = rx.recv_timeout(HEARTBEAT);
+                    if stop_flag_worker.load(Ordering::Acquire) {
+                        break 'worker;
+                    }
                     let mut moved = matches!(msg, Ok(StatusMsg::Moved));
                     if matches!(
                         msg,
                         Ok(StatusMsg::Stop) | Err(mpsc::RecvTimeoutError::Disconnected)
                     ) {
-                        break;
+                        break 'worker;
                     }
                     while let Ok(next_msg) = rx.try_recv() {
                         match next_msg {
@@ -416,6 +428,9 @@ impl NativeHost {
                             StatusMsg::Moved => moved = true,
                             StatusMsg::Refresh => {}
                         }
+                    }
+                    if stop_flag_worker.load(Ordering::Acquire) {
+                        break 'worker;
                     }
 
                     std::thread::sleep(MIN_WRITE_INTERVAL.saturating_sub(last_write.elapsed()));
@@ -486,11 +501,13 @@ impl NativeHost {
         Ok(Self {
             panel: Mutex::new(Some(panel)),
             stop: tx,
+            stop_flag,
             worker: Mutex::new(Some(worker)),
         })
     }
 
     pub fn shutdown(&self) {
+        self.stop_flag.store(true, Ordering::Release);
         let _ = self.stop.try_send(StatusMsg::Stop);
         if let Ok(mut panel) = self.panel.lock() {
             panel.take();
@@ -511,4 +528,87 @@ pub fn initial_region_backend_bounds(
     h: i32,
 ) {
     backend.set_window_bounds(x, y, w, h);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{
+        core::{cli::Cli, singleton::InstanceGuard},
+        events::EventBus,
+        paths::LaunchOptions,
+    };
+    use std::fs;
+
+    #[test]
+    fn shutdown_returns_promptly_even_when_status_channel_is_full() {
+        let dir = std::env::temp_dir().join(format!(
+            "monolith-nh-stop-{}-{}",
+            std::process::id(),
+            SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .map(|d| d.as_nanos())
+                .unwrap_or(0)
+        ));
+        let data = dir.join("data");
+        let config = dir.join("config");
+        let runtime = dir.join("run");
+        let repo = dir.join("repo");
+        fs::create_dir_all(&repo).unwrap();
+
+        let opts = LaunchOptions {
+            cli: Cli::parse_with_env(
+                ["--test-instance", "--data-dir", data.to_str().unwrap()],
+                Some("1"),
+            )
+            .unwrap(),
+            test_mode: None,
+            data_dir_override: Some(data),
+            config_dir_override: Some(config),
+            runtime_dir_override: Some(runtime),
+            repo_root_override: Some(repo),
+            home: dir.join("home"),
+            test_env: Some("1".into()),
+        };
+        let (paths, mut cfg) = opts.resolve().unwrap();
+        cfg.test_instance = true;
+
+        let guard =
+            InstanceGuard::acquire_with_status(&paths.runtime_dir, &paths.data_dir).unwrap();
+        let host = AppHost::start(
+            paths,
+            &cfg,
+            Some(guard),
+            EventBus::new(),
+            Arc::new(|_| Ok(())),
+            Arc::new(|| {}),
+        )
+        .unwrap();
+        let guard_taken = host.take_instance_guard().unwrap();
+        let nh = Arc::new(NativeHost::start(Arc::clone(&host), guard_taken, None).unwrap());
+
+        // Wake the worker into its MIN_WRITE_INTERVAL sleep, then saturate the 16-slot channel.
+        let _ = nh.stop.try_send(StatusMsg::Refresh);
+        thread::sleep(Duration::from_millis(10));
+        while nh.stop.try_send(StatusMsg::Refresh).is_ok() {}
+        assert!(matches!(
+            nh.stop.try_send(StatusMsg::Refresh),
+            Err(mpsc::TrySendError::Full(_))
+        ));
+
+        let (done_tx, done_rx) = mpsc::channel();
+        let nh_stop = Arc::clone(&nh);
+        thread::spawn(move || {
+            nh_stop.shutdown();
+            let _ = done_tx.send(());
+        });
+
+        let finished = done_rx.recv_timeout(Duration::from_secs(1));
+        host.shutdown();
+        let _ = fs::remove_dir_all(&dir);
+        assert!(
+            finished.is_ok(),
+            "NativeHost::shutdown deadlocked when status channel was full"
+        );
+    }
 }

@@ -580,6 +580,7 @@ pub fn module_route(id: &str) -> Option<IslandView> {
         "update-badge" => IslandView::Updates,
         "shelf" => IslandView::Shelf,
         "autoclicker" => IslandView::Autoclicker,
+        "quick-info" => IslandView::QuickInfo,
         _ => return None,
     })
 }

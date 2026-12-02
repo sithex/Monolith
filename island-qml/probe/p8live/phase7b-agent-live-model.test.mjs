@@ -205,6 +205,45 @@ const ch1 = v1.agents.subs.find(x => x.id === 'S_CHILD1')
 check('view (plugin): child current tool + plugin totals win over DB', [ch1.tool.name, ch1.tokens.output, ch1.calls], ['patch', 900, 5])
 check('view (plugin): main row now/turn/tools', [v1.agents.main.tool.name, v1.agents.main.turn.cost, v1.stats.toolsByName[0].n, v1.stats.ttfbMs, v1.stats.compressions], ['terminal', 0.5, 9, 900, 1])
 check('view (plugin): plan alerts (91 % -> crit)', v1.alerts.map(a => a.level), ['crit'])
+
+test('mixed plan alerts stay with their provider under a gpt-6.2-sol Hermes session', () => {
+    const snapshot = M.parseSnapshot({ ...snapRaw, sessions: { S_MAIN: { model: 'gpt-6.2-sol' } } });
+    const fetched = new Date(now - 60_000).toISOString();
+    const reset = new Date(now + 3_600_000).toISOString();
+    const account = (provider, session, weekly, fetched_at = fetched) => ({
+        provider, fetched_at, windows: [
+            { label: 'Session', used_percent: session, remaining_percent: 100, reset_at: reset },
+            { label: 'Weekly', used_percent: weekly, reset_at: reset },
+        ],
+    });
+    const view = rawPlans => {
+        const { plans, planError } = M.readSessionAndPlugin({ plan: rawPlans });
+        return M.buildView({ ...inpFree, snapshot, plans, planError }, opts);
+    };
+    const first = view([account('anthropic', 100, 84), account('openai-codex', 0, null)]);
+    assert.equal(first.header.model, 'gpt-6.2-sol');
+    assert.deepEqual(first.alerts.map(a => a.text), [
+        'Claude plan · Session: 100 % of plan used (≥ 95 %)',
+        'Claude plan · Weekly: 84 % of plan used (≥ 80 %)',
+    ]);
+    assert.equal(first.sources.plan, 'Claude ok / Codex ok');
+
+    const old = new Date(now - 901_000).toISOString();
+    const second = view([account('anthropic', 100, 84, old), account('openai-codex', 100, 84)]);
+    assert.deepEqual(second.alerts.map(a => a.text), [
+        'Codex plan · Session: 100 % of plan used (≥ 95 %)',
+        'Codex plan · Weekly: 84 % of plan used (≥ 80 %)',
+    ]);
+    assert.equal(second.sources.plan, 'Claude stale / Codex ok');
+
+    const codex = account('openai-codex', 100, null);
+    codex.windows[0].reset_at = fetched;
+    assert.equal(view([codex]).alerts.length, 0);
+    assert.equal(view([codex]).sources.plan, 'Claude missing / Codex reset');
+    codex.windows[0].used_percent = null;
+    assert.equal(view([codex]).sources.plan, 'Claude missing / Codex unavailable');
+    assert.equal(view(null).sources.plan, 'not cached');
+});
 // stale snapshot -> back to log status
 const stale = M.parseSnapshot({ ...snapRaw, written_at: now / 1000 - 3600 })
 const v2 = M.buildView({ ...inpFree, snapshot: stale, snapshotError: null }, opts)
@@ -239,7 +278,7 @@ check('blocks: same window (reset jitter) keeps the peak', [b.blocks.length, b.b
     const base = { islandPid: 1, terminalPid: 100, procs, activeSessions: null, snapshots: [], snapshotError: null, plan: null, planError: null }
     const raw = { ...base, activeSessions: { entries: [{ pid: 23848, session_id: 'S_MAIN', surface: 'tui', started_at: t }] } }
     let rr = M.readSessionAndPlugin({ ...raw, snapshotError: 'not found', planError: 'not found' })
-    check('reader: no plugin dir -> not installed (footer reads "plugin not installed", QA nit 5)', [rr.sessionId, rr.matchedBy, rr.snapshot, rr.snapshotError, rr.planError], ['S_MAIN', 'habby-child', null, 'not installed', 'not installed'])
+    check('reader: missing plugin snapshot and missing plan cache', [rr.sessionId, rr.matchedBy, rr.snapshot, rr.snapshotError, rr.planError], ['S_MAIN', 'habby-child', null, 'not installed', 'not cached'])
     rr = M.readSessionAndPlugin({ ...raw, snapshots: [{ pid: 23848, alive: true, mtimeMs: now, data: snapRaw }], plan: { windows: [{ label: 'Current session', used_percent: 17 }] } })
     check('reader: snapshot-<pid>.json by the active-session pid + plan.json', [rr.snapshotPid, rr.snapshot.sessions.has('S_MAIN'), rr.plan.windows[0].pct], [23848, true, 17])
     rr = M.readSessionAndPlugin({ ...raw, procs: [...procs, { pid: 777, ppid: 1, exe: 'python' }], snapshots: [{ pid: 777, alive: true, mtimeMs: now, data: snapRaw }] })

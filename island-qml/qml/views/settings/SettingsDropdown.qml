@@ -15,6 +15,7 @@ Item {
     property var options: [] // [{ value: string, label: string, hint?: string }]
     property bool controlEnabled: true
     property bool compact: false
+    property bool keyboardNavigation: false
     property real menuMinWidth: 0
 
     signal selected(string nextValue)
@@ -22,6 +23,15 @@ Item {
     implicitWidth: compact ? 140 : 210
     implicitHeight: compact ? 28 : 32
     opacity: controlEnabled ? 1.0 : 0.4
+    activeFocusOnTab: controlEnabled && keyboardNavigation
+
+    Keys.enabled: controlEnabled && keyboardNavigation
+    Keys.onPressed: event => {
+        if ([Qt.Key_Space, Qt.Key_Return, Qt.Key_Enter, Qt.Key_Down, Qt.Key_Up].includes(event.key)) {
+            popup.open();
+            event.accepted = true;
+        }
+    }
 
     readonly property var currentOption: {
         for (let i = 0; i < options.length; i++) {
@@ -35,7 +45,8 @@ Item {
         anchors.fill: parent
         radius: height / 2
         color: popup.visible || triggerMouse.containsMouse ? Theme.v_fill_hi : Theme.v_fill
-        border.width: 0
+        border.width: root.keyboardNavigation && root.activeFocus ? 1 : 0
+        border.color: Theme.accent
 
         RowLayout {
             anchors.fill: parent
@@ -84,6 +95,8 @@ Item {
             hoverEnabled: true
             cursorShape: root.controlEnabled ? Qt.PointingHandCursor : Qt.ArrowCursor
             onClicked: {
+                if (root.keyboardNavigation)
+                    root.forceActiveFocus(Qt.MouseFocusReason);
                 if (popup.visible) popup.close();
                 else popup.open();
             }
@@ -99,6 +112,17 @@ Item {
         modal: false
         focus: true
         closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutsideParent
+        onOpened: {
+            if (root.keyboardNavigation) {
+                menuList.currentIndex = Math.max(0, root.options.findIndex(o => o.value === root.value));
+                menuList.forceActiveFocus();
+            }
+        }
+        function choose(value) {
+            close();
+            if (value !== root.value)
+                root.selected(value);
+        }
 
         background: Rectangle {
             radius: 16
@@ -114,6 +138,14 @@ Item {
             clip: true
             model: root.options
             boundsBehavior: Flickable.StopAtBounds
+            Keys.enabled: root.keyboardNavigation
+            Keys.onPressed: event => {
+                const option = root.options[menuList.currentIndex];
+                if (option && [Qt.Key_Space, Qt.Key_Return, Qt.Key_Enter].includes(event.key)) {
+                    popup.choose(option.value);
+                    event.accepted = true;
+                }
+            }
 
             delegate: Rectangle {
                 id: optRow
@@ -122,7 +154,8 @@ Item {
                 width: menuList.width
                 height: 34
                 radius: 10
-                color: optMouse.containsMouse ? Theme.v_hover : "transparent"
+                color: optMouse.containsMouse || (root.keyboardNavigation && ListView.isCurrentItem)
+                    ? Theme.v_hover : "transparent"
 
                 RowLayout {
                     anchors.fill: parent
@@ -164,13 +197,7 @@ Item {
                     anchors.fill: parent
                     hoverEnabled: true
                     cursorShape: Qt.PointingHandCursor
-                    onClicked: {
-                        const chosen = optRow.modelData.value;
-                        popup.close();
-                        if (chosen !== root.value) {
-                            root.selected(chosen);
-                        }
-                    }
+                    onClicked: popup.choose(optRow.modelData.value)
                 }
             }
         }

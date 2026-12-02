@@ -164,7 +164,10 @@ Item {
         preferredRendererType: Shape.CurveRenderer
 
         ShapePath {
-            fillColor: {
+            readonly property real notchCut: Theme.translucent && Shell.mode !== "still"
+                ? (1.0 - Shell.notch_progress) * Shell.glass_open * Theme.glass_strength
+                : 0
+            function notchShade(fraction: real): color {
                 var p = Shell.notch_progress;
                 var a = Qt.color(Theme.background);
                 var b = Qt.color(Theme.panel_clock_color);
@@ -172,9 +175,28 @@ Item {
                     a.r * (1.0 - p) + b.r * p,
                     a.g * (1.0 - p) + b.g * p,
                     a.b * (1.0 - p) + b.b * p,
-                    1.0
+                    1.0 - fraction * notchCut
                 );
             }
+            fillGradient: LinearGradient {
+                x1: 0
+                y1: 0
+                x2: 0
+                y2: 146
+                GradientStop { position: 0.0; color: notchPath.notchShade(0.0) }
+                GradientStop { position: 26 / 146; color: notchPath.notchShade(0.0) }
+                GradientStop { position: 38 / 146; color: notchPath.notchShade(0.028) }
+                GradientStop { position: 50 / 146; color: notchPath.notchShade(0.104) }
+                GradientStop { position: 62 / 146; color: notchPath.notchShade(0.216) }
+                GradientStop { position: 74 / 146; color: notchPath.notchShade(0.352) }
+                GradientStop { position: 86 / 146; color: notchPath.notchShade(0.5) }
+                GradientStop { position: 98 / 146; color: notchPath.notchShade(0.648) }
+                GradientStop { position: 110 / 146; color: notchPath.notchShade(0.784) }
+                GradientStop { position: 122 / 146; color: notchPath.notchShade(0.896) }
+                GradientStop { position: 134 / 146; color: notchPath.notchShade(0.972) }
+                GradientStop { position: 1.0; color: notchPath.notchShade(1.0) }
+            }
+            id: notchPath
             strokeColor: {
                 const ink = Qt.color(Theme.notch_border_color);
                 return Theme.notch_border_enabled

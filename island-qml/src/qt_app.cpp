@@ -271,6 +271,11 @@ bool set_clipboard_text(rust::Str text) {
     return true;
 }
 
+bool is_gui_thread() {
+    auto *app = QCoreApplication::instance();
+    return app != nullptr && QThread::currentThread() == app->thread();
+}
+
 rust::String current_thread_id_str() {
     const QString s = QString::number(reinterpret_cast<quintptr>(QThread::currentThreadId()), 16);
     const QByteArray utf8 = s.toUtf8();

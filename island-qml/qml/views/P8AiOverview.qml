@@ -1,8 +1,8 @@
 pragma ComponentBehavior: Bound
 import QtQuick
-import QtQuick.Controls.Basic
 import QtQuick.Layouts
 import com.monolith.island 1.0
+import "settings"
 import "P8AiModel.js" as Ai
 import "P8LiveFormat.js" as F
 
@@ -166,37 +166,16 @@ ColumnLayout {
             Layout.fillWidth: true; Layout.fillHeight: true; Layout.preferredWidth: 1; Layout.minimumHeight: 96
             P8LiveHeader {
                 title: 'Spending'; kind: 'spend'
-                Rectangle {
-                    implicitWidth: perRow.implicitWidth + 16
+                SettingsDropdown {
+                    objectName: "aiOverviewPeriod"
+                    implicitWidth: 80
                     implicitHeight: 20
-                    radius: 10
-                    color: perMa.containsMouse ? Theme.v_hover : Theme.v_fill_hi
-                    RowLayout {
-                        id: perRow
-                        anchors.centerIn: parent
-                        spacing: 6
-                        P8LiveText { text: root.periodLabel; color: Theme.text }
-                        P8LiveText { text: '▾'; hint: true }
-                    }
-                    MouseArea {
-                        id: perMa
-                        anchors.fill: parent
-                        hoverEnabled: true
-                        cursorShape: Qt.PointingHandCursor
-                        onClicked: spendMenu.popup()
-                    }
-                    Menu {
-                        id: spendMenu
-                        Repeater {
-                            model: root.periodLabels
-                            MenuItem {
-                                required property string modelData
-                                required property int index
-                                text: modelData
-                                onTriggered: root.selectPeriod(index)
-                            }
-                        }
-                    }
+                    compact: true
+                    menuMinWidth: 116
+                    keyboardNavigation: true
+                    value: String(root.periodIndex)
+                    options: root.periodLabels.map((label, i) => ({ value: String(i), label: label }))
+                    onSelected: value => root.selectPeriod(Number(value))
                 }
             }
             RowLayout {

@@ -254,17 +254,13 @@ def test_plan_off_file_pauses_everything():
         rmtree(out)
 
 
-def test_default_token_reader_is_read_only():
-    """_default_token only reads the Claude Code credentials; an expired token yields None (no refresh)."""
-    mod = load_plugin()
-    import agent.anthropic_credentials as A
-    orig_read, orig_valid = A.read_claude_code_credentials, A.is_claude_code_token_valid
+def test_fake_fetch_requires_an_injected_token():
+    out = tmpdir("plan-")
     try:
-        A.read_claude_code_credentials = lambda: {"accessToken": "x", "refreshToken": "r", "expiresAt": 1}
-        assert mod._default_token() is None
-        A.read_claude_code_credentials = lambda: {"accessToken": "tok", "expiresAt": int(time.time() * 1000) + 3_600_000}
-        assert mod._default_token() == "tok"
-        A.read_claude_code_credentials = lambda: None
-        assert mod._default_token() is None
+        mod = load_plugin()
+        poller = mod.PlanPoller(out, lambda: ["https://api.anthropic.com"], mode="fetch",
+                                cached_fn=lambda urls: None, fetch_fn=lambda *_: _snap())
+        assert poller.tick() == poller.interval and poller.fetches == 0
+        assert not poller.path.exists()
     finally:
-        A.read_claude_code_credentials, A.is_claude_code_token_valid = orig_read, orig_valid
+        rmtree(out)

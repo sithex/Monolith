@@ -24,6 +24,13 @@ QtObject {
     property bool reduce_motion: true
     property bool is_light: false
     property bool translucent: true
+    property real glass_strength: 1.0
+    property color panel_clock_color: "#1c1c20"
+    property color island_border: "#26ffffff"
+    property bool notch_border_enabled: false
+    property color notch_border_color: "#303034"
+    property real notch_border_opacity: 0.4
+    property real notch_border_width: 1
     property string scheme_id: "skin"
     property string font_family: "Noto Sans"
     property string mono_family: "monospace"

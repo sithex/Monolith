@@ -38,8 +38,6 @@ static SHELL_ANIMATOR: Mutex<Option<ShellAnimator>> = Mutex::new(None);
 /// Island extension changes queued by `Shell::report_extension`, applied on the next event-loop pass.
 static PENDING_EXTENSIONS: Mutex<Vec<(String, Option<RoundedRect>)>> = Mutex::new(Vec::new());
 static LAST_STEP_TIME: Mutex<Option<Instant>> = Mutex::new(None);
-static PENDING_GEOMETRY: Mutex<Option<GeometryReport>> = Mutex::new(None);
-static GEOMETRY_IN_FLIGHT: AtomicBool = AtomicBool::new(false);
 static QT_RUNNING: AtomicBool = AtomicBool::new(false);
 
 static QT_THREAD: Mutex<Option<cxx_qt::CxxQtThread<qobject::Backend>>> = Mutex::new(None);
@@ -154,6 +152,17 @@ pub fn apply_region_via_qt(
     if !qt_running() {
         return Ok(());
     }
+    if qobject::is_gui_thread() {
+        // Apply synchronously before Qt commits the Wayland frame so KWin blur
+        // arrives with (never after) the first visible translucent frame.
+        if let Ok(mut pending) = PENDING_QT_REGION.lock() {
+            pending.take();
+        }
+        let input_flat: Vec<i32> = input_logical.iter().flatten().copied().collect();
+        let blur_flat: Vec<i32> = blur_logical.iter().flatten().copied().collect();
+        qobject::apply_mask_and_blur(&input_flat, &blur_flat);
+        return Ok(());
+    }
     let qt = QT_THREAD
         .lock()
         .map_err(|_| IslandError::internal("qt thread slot poisoned"))?
@@ -243,18 +252,18 @@ pub fn apply_relocation_via_qt(
                     &output_owned,
                 );
                 qobject::apply_mask_and_blur(&[], &[]);
+                let mut rep_to_send = None;
                 if let Ok(mut slot) = SHELL_ANIMATOR.lock() {
                     if let Some(anim) = slot.as_mut() {
                         anim.set_viewport(f64::from(win_w), f64::from(win_h), anim.scale);
                         anim.set_native_pill(pill, output_owned);
                         let frame = anim.step(0.0);
+                        rep_to_send = frame.geometry_report.clone();
                         sync_shell_properties(obj.as_mut(), anim, &frame);
-                        if let (Some(host), Some(report)) =
-                            (INSTALLED_HOST.get(), frame.geometry_report)
-                        {
-                            schedule_geometry_drain(host.clone(), report);
-                        }
                     }
+                }
+                if let (Some(host), Some(report)) = (INSTALLED_HOST.get(), rep_to_send.as_ref()) {
+                    apply_geometry_on_qt_thread(host, report);
                 }
                 qobject::show_root_window();
             });
@@ -292,39 +301,31 @@ pub fn on_window_pointer_left() {
     }
 }
 
-fn schedule_geometry_drain(host: Arc<AppHost>, report: GeometryReport) {
-    if let Ok(mut pending) = PENDING_GEOMETRY.lock() {
-        *pending = Some(report);
-    }
-    if GEOMETRY_IN_FLIGHT
-        .compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire)
-        .is_err()
-    {
-        return;
-    }
-    crate::core::runtime::spawn(async move {
-        let cmd_host = QmlCommandHost(host);
-        loop {
-            let next = PENDING_GEOMETRY.lock().ok().and_then(|mut p| p.take());
-            let Some(rep) = next else {
-                GEOMETRY_IN_FLIGHT.store(false, Ordering::Release);
-                if PENDING_GEOMETRY.lock().ok().is_some_and(|p| p.is_some())
-                    && GEOMETRY_IN_FLIGHT
-                        .compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire)
-                        .is_ok()
-                {
-                    continue;
-                }
-                break;
-            };
-            let current = cmd_host.actor.handle.state();
-            if rep.state_rev == current.rev && rep.mode == current.mode {
-                if let Err(error) = shared::island_report_geometry(cmd_host.clone(), rep).await {
-                    tracing::warn!(%error, "island_report_geometry failed");
-                }
+/// Applies the geometry report synchronously on the Qt GUI thread so
+/// window mask and KWin blur are committed in the same pass as the QML frame.
+fn apply_geometry_on_qt_thread(host: &Arc<AppHost>, report: &GeometryReport) {
+    use crate::core::commands::shared::{GeometryGuard, GeometryHost};
+    let cmd_host = QmlCommandHost(Arc::clone(host));
+    let ack = match cmd_host.lock_geometry() {
+        Ok(mut controller) => {
+            let current = controller.state();
+            if controller.actor_geometry()
+                && (report.state_rev != current.rev || report.mode != current.mode)
+            {
+                return;
             }
+            controller.apply(report)
         }
-    });
+        Err(error) => {
+            tracing::warn!(%error, "apply_geometry_on_qt_thread lock failed");
+            return;
+        }
+    };
+    match ack {
+        Ok(ack) if ack.applied => cmd_host.geometry_applied(),
+        Ok(_) => {}
+        Err(error) => tracing::warn!(%error, "island_report_geometry failed"),
+    }
 }
 
 #[cxx_qt::bridge]
@@ -345,6 +346,7 @@ pub mod qobject {
         pub fn destroy_qapplication();
         pub fn register_font_bytes(data: &[u8]) -> bool;
         pub fn set_clipboard_text(text: &str) -> bool;
+        pub fn is_gui_thread() -> bool;
         pub fn current_thread_id_str() -> String;
         pub fn attach_root_window(engine: Pin<&mut QQmlApplicationEngine>) -> bool;
         pub fn primary_screen_geometry(x: i32, y: i32) -> String;
@@ -1211,22 +1213,27 @@ impl cxx_qt::Initialize for qobject::Backend {
                         if let Ok(t) = SHELL_THREAD.lock() {
                             if let Some(st) = t.as_ref() {
                                 let _ = st.queue(move |mut obj| {
+                                    let mut rep_to_send = None;
+                                    let mut animating = false;
+                                    let mut retargeted = false;
                                     if let Ok(mut slot) = SHELL_ANIMATOR.lock() {
                                         if let Some(anim) = slot.as_mut() {
-                                            let retarget = anim.state.mode != next.mode;
+                                            retargeted = anim.state.mode != next.mode;
                                             anim.set_state(next);
                                             let frame = anim.step(0.0);
-                                            if let Some(rep) = frame.geometry_report.clone() {
-                                                if let Some(h2) = INSTALLED_HOST.get().cloned() {
-                                                    schedule_geometry_drain(h2, rep);
-                                                }
-                                            }
+                                            rep_to_send = frame.geometry_report.clone();
+                                            animating = frame.animating;
                                             sync_shell_properties(obj.as_mut(), anim, &frame);
-                                            if retarget && frame.animating {
-                                                if let Ok(mut previous) = LAST_STEP_TIME.lock() {
-                                                    *previous = Some(onset);
-                                                }
-                                            }
+                                        }
+                                    }
+                                    if let (Some(rep), Some(h2)) =
+                                        (rep_to_send.as_ref(), INSTALLED_HOST.get())
+                                    {
+                                        apply_geometry_on_qt_thread(h2, rep);
+                                    }
+                                    if retargeted && animating {
+                                        if let Ok(mut previous) = LAST_STEP_TIME.lock() {
+                                            *previous = Some(onset);
                                         }
                                     }
                                 });
@@ -1242,17 +1249,19 @@ impl cxx_qt::Initialize for qobject::Backend {
                             if let Ok(t) = SHELL_THREAD.lock() {
                                 if let Some(st) = t.as_ref() {
                                     let _ = st.queue(move |mut obj| {
+                                        let mut rep_to_send = None;
                                         if let Ok(mut slot) = SHELL_ANIMATOR.lock() {
                                             if let Some(anim) = slot.as_mut() {
                                                 anim.set_settings(s1);
                                                 let frame = anim.step(0.0);
-                                                if let Some(rep) = frame.geometry_report.clone() {
-                                                    if let Some(h2) = INSTALLED_HOST.get().cloned() {
-                                                        schedule_geometry_drain(h2, rep);
-                                                    }
-                                                }
+                                                rep_to_send = frame.geometry_report.clone();
                                                 sync_shell_properties(obj.as_mut(), anim, &frame);
                                             }
+                                        }
+                                        if let (Some(rep), Some(h2)) =
+                                            (rep_to_send.as_ref(), INSTALLED_HOST.get())
+                                        {
+                                            apply_geometry_on_qt_thread(h2, rep);
                                         }
                                     });
                                 }
@@ -1302,17 +1311,19 @@ impl cxx_qt::Initialize for qobject::Backend {
                             if let Ok(t) = SHELL_THREAD.lock() {
                                 if let Some(st) = t.as_ref() {
                                     let _ = st.queue(move |mut obj| {
+                                        let mut rep_to_send = None;
                                         if let Ok(mut slot) = SHELL_ANIMATOR.lock() {
                                             if let Some(anim) = slot.as_mut() {
                                                 anim.set_layout(next);
                                                 let frame = anim.step(0.0);
-                                                if let Some(rep) = frame.geometry_report.clone() {
-                                                    if let Some(h2) = INSTALLED_HOST.get().cloned() {
-                                                        schedule_geometry_drain(h2, rep);
-                                                    }
-                                                }
+                                                rep_to_send = frame.geometry_report.clone();
                                                 sync_shell_properties(obj.as_mut(), anim, &frame);
                                             }
+                                        }
+                                        if let (Some(rep), Some(h2)) =
+                                            (rep_to_send.as_ref(), INSTALLED_HOST.get())
+                                        {
+                                            apply_geometry_on_qt_thread(h2, rep);
                                         }
                                     });
                                 }
@@ -1326,12 +1337,19 @@ impl cxx_qt::Initialize for qobject::Backend {
                                 if let Ok(t) = SHELL_THREAD.lock() {
                                     if let Some(st) = t.as_ref() {
                                         let _ = st.queue(move |mut obj| {
+                                            let mut rep_to_send = None;
                                             if let Ok(mut slot) = SHELL_ANIMATOR.lock() {
                                                 if let Some(anim) = slot.as_mut() {
                                                     anim.set_launcher(next);
                                                     let frame = anim.step(0.0);
+                                                    rep_to_send = frame.geometry_report.clone();
                                                     sync_shell_properties(obj.as_mut(), anim, &frame);
                                                 }
+                                            }
+                                            if let (Some(rep), Some(h2)) =
+                                                (rep_to_send.as_ref(), INSTALLED_HOST.get())
+                                            {
+                                                apply_geometry_on_qt_thread(h2, rep);
                                             }
                                         });
                                     }
@@ -1486,8 +1504,8 @@ impl cxx_qt::Initialize for qobject::Shell {
             cfg.scale,
         );
         let frame = anim.step(0.0);
-        if let Some(rep) = frame.geometry_report.clone() {
-            schedule_geometry_drain(Arc::clone(host), rep);
+        if let Some(rep) = frame.geometry_report.as_ref() {
+            apply_geometry_on_qt_thread(host, rep);
         }
         sync_shell_properties(self.as_mut(), &anim, &frame);
         if let Ok(mut slot) = SHELL_ANIMATOR.lock() {
@@ -1519,8 +1537,8 @@ impl qobject::Shell {
                 sync_shell_properties(self.as_mut(), anim, &frame);
             }
         }
-        if let (Some(rep), Some(host)) = (rep_to_send, INSTALLED_HOST.get().cloned()) {
-            schedule_geometry_drain(host, rep);
+        if let (Some(rep), Some(host)) = (rep_to_send.as_ref(), INSTALLED_HOST.get()) {
+            apply_geometry_on_qt_thread(host, rep);
         }
     }
 
@@ -1534,8 +1552,8 @@ impl qobject::Shell {
                 sync_shell_properties(self.as_mut(), anim, &frame);
             }
         }
-        if let (Some(rep), Some(host)) = (rep_to_send, INSTALLED_HOST.get().cloned()) {
-            schedule_geometry_drain(host, rep);
+        if let (Some(rep), Some(host)) = (rep_to_send.as_ref(), INSTALLED_HOST.get()) {
+            apply_geometry_on_qt_thread(host, rep);
         }
     }
 
@@ -1549,8 +1567,8 @@ impl qobject::Shell {
                 sync_shell_properties(self.as_mut(), anim, &frame);
             }
         }
-        if let (Some(rep), Some(host)) = (rep_to_send, INSTALLED_HOST.get().cloned()) {
-            schedule_geometry_drain(host, rep);
+        if let (Some(rep), Some(host)) = (rep_to_send.as_ref(), INSTALLED_HOST.get()) {
+            apply_geometry_on_qt_thread(host, rep);
         }
     }
 
@@ -1564,8 +1582,8 @@ impl qobject::Shell {
                 sync_shell_properties(self.as_mut(), anim, &frame);
             }
         }
-        if let (Some(rep), Some(host)) = (rep_to_send, INSTALLED_HOST.get().cloned()) {
-            schedule_geometry_drain(host, rep);
+        if let (Some(rep), Some(host)) = (rep_to_send.as_ref(), INSTALLED_HOST.get()) {
+            apply_geometry_on_qt_thread(host, rep);
         }
     }
 
@@ -1628,8 +1646,8 @@ impl qobject::Shell {
                 .qt_thread()
                 .queue(|shell: Pin<&mut qobject::Shell>| shell.apply_pending_extensions());
         }
-        if let (Some(rep), Some(host)) = (rep_to_send, INSTALLED_HOST.get().cloned()) {
-            schedule_geometry_drain(host, rep);
+        if let (Some(rep), Some(host)) = (rep_to_send.as_ref(), INSTALLED_HOST.get()) {
+            apply_geometry_on_qt_thread(host, rep);
         }
     }
 
@@ -1643,8 +1661,8 @@ impl qobject::Shell {
                 sync_shell_properties(self.as_mut(), anim, &frame);
             }
         }
-        if let (Some(rep), Some(host)) = (rep_to_send, INSTALLED_HOST.get().cloned()) {
-            schedule_geometry_drain(host, rep);
+        if let (Some(rep), Some(host)) = (rep_to_send.as_ref(), INSTALLED_HOST.get()) {
+            apply_geometry_on_qt_thread(host, rep);
         }
     }
 

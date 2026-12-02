@@ -4,6 +4,7 @@ import QtTest
 import com.monolith.island 1.0
 import "../../views"
 import "../../views/P8Fixtures.js" as Fx
+import "../../views/P8AgentLiveModel.js" as Live
 
 Item {
     id: host
@@ -24,6 +25,66 @@ Item {
     TestCase {
         name: "AiStatsCoarseClock"
         when: windowShown
+
+        function test_retained_plan_alert_expires_independently_of_claude_code() {
+            const now = Date.now();
+            const { plans } = Live.readSessionAndPlugin({ plan: [{
+                provider: "anthropic", fetched_at: now - 60_000,
+                windows: [{ label: "Session", used_percent: 100, reset_at: now + 1000 }],
+            }, {
+                provider: "openai-codex", fetched_at: now - 60_000,
+                windows: [{ label: "Session", used_percent: 0, reset_at: now + 1000 }],
+            }] });
+            const snapshot = Live.parseSnapshot({ written_at: now, sessions: { main: { model: "gpt-6.2-sol" } } });
+            const view = Live.buildView({ sessionId: "main", plans, snapshot, blocks: [] }, {
+                now, page: "live", pluginStaleSec: 120, cacheTtlSec: 300, contextMaxDefault: 1000000,
+            });
+            const comp = Qt.createComponent("../../views/P8AgentLive.qml");
+            compare(comp.status, Component.Ready, comp.errorString());
+            const live = createTemporaryObject(comp, host, {
+                width: 700, active: false, historyPage: false, now,
+                fixture: { view }, claudeFixture: { live: { sessions: [], idleHideMin: 30 } },
+            });
+            verify(host.findText(live, t => t === "gpt-6.2-sol"));
+            verify(host.findText(live, t => t.startsWith("No live Claude Code session")));
+            verify(host.findText(live, t => t.startsWith("Claude plan · Session: 100 %")));
+            compare(live.alerts.length, 1);
+            live.now = now + 1000;
+            compare(live.alerts.length, 0);
+        }
+
+        function test_overview_themed_period_picker_preserves_filter_and_keyboard() {
+            const comp = Qt.createComponent("../../views/P8AiStats.qml");
+            compare(comp.status, Component.Ready, comp.errorString());
+            const stats = createTemporaryObject(comp, host, {
+                width: 700, height: 800, active: true, usage: true,
+                fixture: Fx.ai(Date.now()),
+            });
+            const period = findChild(stats, "aiOverviewPeriod");
+            verify(period);
+            compare(period.currentOption.label, "Today");
+            verify(period.activeFocusOnTab);
+            period.forceActiveFocus();
+            keyClick(Qt.Key_Space);
+            keyClick(Qt.Key_Down);
+            keyClick(Qt.Key_Return);
+            compare(stats.periodIndex, 1);
+            compare(period.currentOption.label, "7 days");
+            const selected = stats.dashboard;
+
+            mouseClick(period);
+            keyClick(Qt.Key_Down);
+            keyClick(Qt.Key_Escape);
+            compare(stats.periodIndex, 1);
+            compare(stats.dashboard, selected);
+
+            keyClick(Qt.Key_Return);
+            keyClick(Qt.Key_Down);
+            keyClick(Qt.Key_Return);
+            compare(stats.periodIndex, 2);
+            compare(period.currentOption.label, "30 days");
+            verify(stats.dashboard !== selected);
+        }
 
         function test_dashboard_not_recomputed_on_1s_ticks_while_clocks_update() {
             const t0 = Date.now();

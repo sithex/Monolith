@@ -750,3 +750,88 @@ fn tall_wide_island_offers_five_per_side_and_seven_along_the_bottom() {
         (5, 5, 7)
     );
 }
+
+#[test]
+fn quick_info_module_defaults_hide_restore_and_preserves_unrelated_surfaces() {
+    use monolith_core::services::workspace::module_route;
+
+    let dir = Scratch::new("quick-info-toggle");
+    let settings_svc = dir.settings();
+    let baseline = settings_svc.get().unwrap();
+    let registry = baseline.module_registry.clone();
+    let quick_default = registry
+        .modules()
+        .iter()
+        .find(|m| m.id.as_str() == "quick-info")
+        .expect("quick-info present in defaults");
+    assert!(quick_default.enabled);
+    assert_eq!(module_route("quick-info"), Some(IslandView::QuickInfo));
+
+    let workspace = dir.workspace(registry.clone());
+    begin(&workspace, &registry);
+    let after_disable = workspace
+        .launcher_command(
+            &registry,
+            &LauncherOp::Disable {
+                id: "quick-info".into(),
+            },
+        )
+        .unwrap();
+    assert!(!after_disable
+        .items
+        .iter()
+        .find(|i| i.id == "quick-info")
+        .unwrap()
+        .enabled);
+    let patch_hide = workspace.prepare_commit(&registry).unwrap().unwrap();
+    let saved_after_hide = settings_svc.patch(&patch_hide).unwrap();
+    let hidden_view = workspace
+        .committed(&saved_after_hide.module_registry)
+        .unwrap();
+    assert!(!hidden_view
+        .items
+        .iter()
+        .find(|i| i.id == "quick-info")
+        .unwrap()
+        .enabled);
+    assert!(!saved_after_hide
+        .module_registry
+        .modules()
+        .iter()
+        .find(|m| m.id.as_str() == "quick-info")
+        .unwrap()
+        .enabled);
+    // Unrelated info settings surfaces (weather) remain untouched.
+    assert_eq!(saved_after_hide.weather_enabled, baseline.weather_enabled);
+    assert_eq!(saved_after_hide.weather_unit, baseline.weather_unit);
+
+    // Restore quick-info back to enabled.
+    let updated_hide = saved_after_hide.module_registry;
+    begin(&workspace, &updated_hide);
+    workspace
+        .launcher_command(
+            &updated_hide,
+            &LauncherOp::Enable {
+                id: "quick-info".into(),
+            },
+        )
+        .unwrap();
+    let patch_restore = workspace.prepare_commit(&updated_hide).unwrap().unwrap();
+    let saved_after_restore = settings_svc.patch(&patch_restore).unwrap();
+    let restored_view = workspace
+        .committed(&saved_after_restore.module_registry)
+        .unwrap();
+    assert!(restored_view
+        .items
+        .iter()
+        .find(|i| i.id == "quick-info")
+        .unwrap()
+        .enabled);
+    assert!(saved_after_restore
+        .module_registry
+        .modules()
+        .iter()
+        .find(|m| m.id.as_str() == "quick-info")
+        .unwrap()
+        .enabled);
+}

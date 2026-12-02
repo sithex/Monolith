@@ -560,6 +560,14 @@ impl AppHost {
         guard.install()
     }
 
+    pub fn reapply_region(&self) -> Result<(), IslandError> {
+        let mut guard = self
+            .region
+            .lock()
+            .map_err(|_| IslandError::internal("region lock poisoned"))?;
+        guard.reapply()
+    }
+
     pub fn shutdown(&self) {
         let secs = Duration::from_secs;
         let clipboard = self.clipboard.clone();

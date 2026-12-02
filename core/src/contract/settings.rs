@@ -391,6 +391,9 @@ settings_schema! {
     game_mode_pause_pollers: bool = true, "gameModePausePollers", plain;
     /// KDE global shortcut that opens the command palette (`""` = none).
     palette_shortcut: String = String::new(), "paletteShortcut", with(check_shortcut);
+    /// User skipped the optional Calendar subscription prompt; stays off until skipped or
+    /// connected in Settings. Preserves existing subscriptions and local calendar events.
+    calendar_setup_skipped: bool = false, "calendarSetupSkipped", plain;
 }
 
 /// Strict per present key (wrong type = error, values validated/clamped like a patch); keys
@@ -1019,8 +1022,8 @@ mod tests {
         // motion, terminal options) + 8 on Nov 6 (KDE popups, sound, app rules, approvals,
         // game-mode extras, palette shortcut) + 1 later Nov 6 (notification sound choice).
         // + 1 on Nov 14 (file-copy progress). Every key comes from the one `settings_schema!` table.
-        assert_eq!(keys.len(), 82);
-        assert_eq!(SETTINGS_KEYS.len(), 82);
+        assert_eq!(keys.len(), 83);
+        assert_eq!(SETTINGS_KEYS.len(), 83);
         let mut table: Vec<_> = SETTINGS_KEYS.iter().map(|k| k.to_string()).collect();
         table.sort();
         assert_eq!(table, keys, "file keys must equal the serde (IPC) keys");
@@ -1248,6 +1251,21 @@ mod tests {
         assert_eq!(loaded.ui_font, UiFont::Openrunde);
         assert!(loaded.border_enabled);
         assert!(!loaded.notifications_enabled);
+        assert!(!loaded.calendar_setup_skipped);
         assert_eq!(Settings::from_file_value(&json!([1])), Settings::default());
+
+        let skipped = patch(json!({"calendarSetupSkipped": true}))
+            .unwrap()
+            .apply(&Settings::default())
+            .unwrap();
+        assert!(skipped.calendar_setup_skipped);
+        assert!(
+            Settings::from_file_value(&json!(skipped.to_file_map())).calendar_setup_skipped
+        );
+        let restored = patch(json!({"calendarSetupSkipped": false}))
+            .unwrap()
+            .apply(&skipped)
+            .unwrap();
+        assert!(!restored.calendar_setup_skipped);
     }
 }

@@ -147,10 +147,14 @@ Semantics:
 - Reading: plain read + JSON parse; `os.replace` is atomic on Linux, so a torn read never happens (tested
   with Python and Node readers). Readers never block the writer.
 
-### `plan.json` — official plan windows (one file shared by all processes)
+### Plan windows shared by Hermes processes
+
+`plan.json` holds Anthropic windows. `plan-openai-codex.json` holds Codex windows.
+Older Monolith Anthropic files may omit `provider`.
 
 ```jsonc
-{ "fetched_at": "…" | null,              // when these windows were fetched (kept across failures)
+{ "provider": "anthropic" | "openai-codex",
+  "fetched_at": "…" | null,              // when these windows were fetched (kept across failures)
   "windows": [ { "label": "Current session", "used_percent": 17.0, "reset_at": "…", "scope": "account" },
                { "label": "Current week",    "used_percent": 39.0, "reset_at": "…", "scope": "account" } ],
   "details": [ "…" ],                      // Hermes's extra lines (e.g. extra-usage credits)
@@ -158,10 +162,12 @@ Semantics:
   "source": "fetch|hermes-cache",          // (additive)
   "attempted_at": "…", "next_attempt_at": "…", "failures": 0 }   // (additive) cross-process backoff
 ```
-- Only windows present in the response are listed (this plan has no Opus-week window); labels are Hermes's.
+- Only windows present in the response are listed. Labels and used percentages come from Hermes.
+  Zero means a known unused window and null means that its usage is unavailable.
 - **Default: cache only, no network.** The plan thread copies the windows from Hermes's in-memory
   `account_usage_cache` (the TUI refreshes it on its per-turn `session.usage`) when that copy is newer than
-  `plan.json`. Consumers should treat it as stale after 15 min and ignore windows whose reset time has passed.
+  the corresponding provider file. Consumers should treat it as stale after 15 min and ignore windows
+  whose reset time has passed.
 - This Monolith copy is **cache-only**. The upstream `HABBY_METRICS_PLAN=fetch` opt-in is disabled;
   it does not contact providers or refresh credentials. `HABBY_METRICS_PLAN=0` disables the plan
   thread entirely. The inherited poller's injected fake-fetch path remains for unit tests only.

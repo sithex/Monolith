@@ -13,8 +13,8 @@ use crate::core::contract::{
 use crate::spring::{
     arrival_time, glass_fade_plan, glass_openness, hand_off_fade, notch_morph_path,
     notch_morph_span, notch_progress, side_drop_path, side_pose, surface_radius, GlassFade,
-    Spring1D, SpringParams, BLUR_RELEASE_MS, GLASS_OPEN, GLASS_SHUT, NOTCH_MORPH_SPAN,
-    WITHDRAW_LEAD, WITHDRAW_SECONDS,
+    Spring1D, SpringParams, BLUR_RELEASE_MS, GLASS_OPEN, NOTCH_MORPH_SPAN, WITHDRAW_LEAD,
+    WITHDRAW_SECONDS,
 };
 use serde::Serialize;
 use std::collections::HashMap;
@@ -349,10 +349,7 @@ pub fn visible_layout(layout: &LayoutModel, enabled_views: &[IslandView]) -> Lay
             let view = layout_action_view(&b.action);
             matches!(
                 view,
-                IslandView::Launcher
-                    | IslandView::Terminal
-                    | IslandView::Settings
-                    | IslandView::QuickInfo
+                IslandView::Launcher | IslandView::Terminal | IslandView::Settings
             ) || enabled_views.contains(&view)
         })
         .cloned()
@@ -842,8 +839,6 @@ pub struct ShellAnimator {
     notch_span: f64,
     glass_fade: GlassFade,
     glass_now: f64,
-    frost_waiting: bool,
-    frost_elapsed_secs: f64,
     arrived: bool,
     still_elapsed_ms: f64,
     morph_active: bool,
@@ -921,8 +916,6 @@ impl ShellAnimator {
             notch_span: NOTCH_MORPH_SPAN,
             glass_fade: GLASS_OPEN,
             glass_now: 1.0,
-            frost_waiting: false,
-            frost_elapsed_secs: 0.0,
             arrived: native_pill.is_some(),
             still_elapsed_ms: BLUR_RELEASE_MS as f64 + 1.0,
             morph_active: false,
@@ -1226,8 +1219,6 @@ impl ShellAnimator {
             }
         }
 
-        let entering_open =
-            self.previous_mode != self.state.mode && self.state.mode != IslandMode::Still;
         let entering_still =
             self.previous_mode != IslandMode::Still && self.state.mode == IslandMode::Still;
         let entering_large =
@@ -1251,22 +1242,11 @@ impl ShellAnimator {
             self.arrived = false;
         }
 
-        if entering_open && !reduced && (target_h - cur_h > 2.0 || target_w - cur_w > 2.0) {
-            self.glass_fade = GLASS_SHUT;
-            self.frost_waiting = true;
-            self.frost_elapsed_secs = 0.0;
-            self.glass_now = 0.0;
-        } else if self.frost_waiting && self.state.mode != IslandMode::Still {
-            self.glass_fade = GLASS_SHUT;
-            self.glass_now = 0.0;
+        if self.state.mode != IslandMode::Still {
+            self.glass_fade = GLASS_OPEN;
+            self.glass_now = 1.0;
         } else {
-            self.frost_waiting = false;
-            self.glass_fade = glass_fade_plan(
-                cur_h,
-                target_h,
-                self.state.mode != IslandMode::Still,
-                self.glass_now,
-            );
+            self.glass_fade = glass_fade_plan(cur_h, target_h, false, self.glass_now);
             self.glass_now = glass_openness(self.glass_fade, cur_h);
         }
 
@@ -1331,7 +1311,7 @@ impl ShellAnimator {
     pub fn is_animating(&self) -> bool {
         let blur_held =
             self.state.mode == IslandMode::Still && self.still_elapsed_ms < BLUR_RELEASE_MS as f64;
-        self.morph_active || self.frost_waiting || blur_held || self.dirty
+        self.morph_active || blur_held || self.dirty
     }
 
     pub fn step(&mut self, dt_secs: f64) -> ShellFrame {
@@ -1386,20 +1366,11 @@ impl ShellAnimator {
         let cur_w = self.width_spring.value;
         let cur_h = self.height_spring.value;
 
-        if !springs_moving && self.frost_waiting && self.state.mode != IslandMode::Still {
-            let speed = self.speed().clamp(50.0, 200.0) / 100.0;
-            let dur = (0.18 / speed).max(0.01);
-            self.frost_elapsed_secs += dt;
-            let t = (self.frost_elapsed_secs / dur).clamp(0.0, 1.0);
-            let eased = 1.0 - (1.0 - t).powi(3);
-            self.glass_now = eased;
-            if t >= 1.0 {
-                self.frost_waiting = false;
-                self.glass_fade = GLASS_OPEN;
-            }
+        self.glass_now = if self.state.mode != IslandMode::Still {
+            1.0
         } else {
-            self.glass_now = glass_openness(self.glass_fade, cur_h);
-        }
+            glass_openness(self.glass_fade, cur_h)
+        };
 
         let (base_x, base_y) = if let Some(pill) = self.native_pill {
             if self.state.mode == IslandMode::Still && !self.morph_active {
@@ -2240,6 +2211,85 @@ mod tests {
             if !f.animating {
                 break;
             }
+        }
+    }
+
+    #[test]
+    fn quick_info_side_button_respects_module_enablement() {
+        let mut layout = test_layout().layout;
+        layout.buttons.push(LayoutButton {
+            id: "quick-info-btn".into(),
+            side: LayoutSide::Bottom,
+            slot: 0,
+            action: LayoutAction::OpenApp {
+                view: IslandView::QuickInfo,
+            },
+            label: Some("Quick Info".into()),
+        });
+
+        let hidden = visible_layout(&layout, &[IslandView::Monitor]);
+        assert!(hidden.buttons.iter().all(|b| b.id != "quick-info-btn"));
+        assert!(hidden.buttons.iter().any(|b| b.id == "apps"));
+
+        let restored = visible_layout(&layout, &[IslandView::Monitor, IslandView::QuickInfo]);
+        assert!(restored.buttons.iter().any(|b| b.id == "quick-info-btn"));
+    }
+
+    #[test]
+    fn translucent_open_sets_glass_open_immediately_without_holding_opaque() {
+        let state = IslandState {
+            rev: 1,
+            mode: IslandMode::Still,
+            view: IslandView::Terminal,
+            hover_cause: None,
+            dnd: false,
+            unread: 0,
+            terminal_started: false,
+            game_mode: false,
+        };
+        let launcher = LauncherChanged {
+            rev: 1,
+            editing: false,
+            items: vec![],
+        };
+        for reduce_motion in [false, true] {
+            let mut settings = Settings::default();
+            settings.translucent = true;
+            settings.reduce_motion = reduce_motion;
+            let mut anim = ShellAnimator::new(
+                state.clone(),
+                settings,
+                test_layout(),
+                launcher.clone(),
+                None,
+                String::new(),
+                1280.0,
+                800.0,
+                1.0,
+            );
+            let mut open_hover = anim.state.clone();
+            open_hover.rev = 2;
+            open_hover.mode = IslandMode::Hover;
+            anim.set_state(open_hover);
+            let first = anim.step(0.0);
+            assert_eq!(first.glass_open, 1.0, "hover opening frame must not hold opaque");
+            let second = anim.step(1.0 / 60.0);
+            assert_eq!(second.glass_open, 1.0);
+
+            let mut open_large = anim.state.clone();
+            open_large.rev = 3;
+            open_large.mode = IslandMode::Large;
+            anim.set_state(open_large);
+            let large_first = anim.step(0.0);
+            assert_eq!(large_first.glass_open, 1.0, "large opening frame must not hold opaque");
+
+            // Closing back to Still still holds blur during BLUR_RELEASE_MS.
+            let mut close = anim.state.clone();
+            close.rev = 4;
+            close.mode = IslandMode::Still;
+            anim.set_state(close);
+            let closing = anim.step(1.0 / 60.0);
+            assert!(closing.animating);
         }
     }
 }

@@ -11,7 +11,7 @@ use std::fmt;
 
 pub const CURRENT_VERSION: u32 = 2;
 pub const MAX_JSON_BYTES: usize = 256 * 1024;
-pub const KNOWN_IDS: [&str; 19] = [
+pub const KNOWN_IDS: [&str; 20] = [
     "terminal",
     "monitor",
     "ai",
@@ -31,10 +31,11 @@ pub const KNOWN_IDS: [&str; 19] = [
     "system-tiles",
     "shelf",
     "autoclicker",
+    "quick-info",
 ];
 /// Known modules added after version 2 shipped: a saved v2 registry without one gets it
 /// appended (enabled, last), so an existing launcher shows the new app.
-const ADDED_IN_V2: [&str; 2] = ["shelf", "autoclicker"];
+const ADDED_IN_V2: [&str; 3] = ["shelf", "autoclicker", "quick-info"];
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum RegistryError {
@@ -136,6 +137,7 @@ pub enum ModuleConfig {
     Downloads {},
     Shelf {},
     Autoclicker {},
+    QuickInfo {},
     Calendar {},
     Terminal {
         font_size: f64,
@@ -177,6 +179,7 @@ impl ModuleConfig {
             Self::Downloads {} => Some("downloads"),
             Self::Shelf {} => Some("shelf"),
             Self::Autoclicker {} => Some("autoclicker"),
+            Self::QuickInfo {} => Some("quick-info"),
             Self::Calendar {} => Some("calendar"),
             Self::Terminal { .. } => Some("terminal"),
             Self::Monitor {} => Some("monitor"),
@@ -348,6 +351,7 @@ impl Registry {
             ModuleConfig::SystemTiles {},
             ModuleConfig::Shelf {},
             ModuleConfig::Autoclicker {},
+            ModuleConfig::QuickInfo {},
         ];
         let modules = KNOWN_IDS
             .into_iter()

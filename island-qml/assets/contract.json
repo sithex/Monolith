@@ -5866,6 +5866,12 @@
             "fields": {
               "named": {}
             },
+            "name": "QuickInfo"
+          },
+          {
+            "fields": {
+              "named": {}
+            },
             "name": "Calendar"
           },
           {
@@ -7532,6 +7538,10 @@
               "optional": false,
               "ty": "bool"
             },
+            "calendar_setup_skipped": {
+              "optional": false,
+              "ty": "bool"
+            },
             "click_sounds": {
               "optional": false,
               "ty": "bool"
@@ -7965,6 +7975,10 @@
               }
             },
             "border_enabled": {
+              "optional": true,
+              "ty": "bool"
+            },
+            "calendar_setup_skipped": {
               "optional": true,
               "ty": "bool"
             },

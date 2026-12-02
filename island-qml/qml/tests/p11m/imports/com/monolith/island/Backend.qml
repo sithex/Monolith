@@ -7,9 +7,15 @@ QtObject {
     signal invokeResult(int id, bool ok, string payload)
     signal result(int requestId, bool ok, string payloadJson)
     signal event(string name, string payloadJson)
+    signal invoked(int requestId, string command, var args)
     property int _next: 1
+    property var invokeHook: null
     function invoke(cmd, jsonArgs) {
-        return _next++;
+        const id = _next++;
+        if (invokeHook)
+            invokeHook(id, cmd, jsonArgs);
+        invoked(id, cmd, JSON.parse(jsonArgs));
+        return id;
     }
     function finish_test(ok, msg) {}
 }

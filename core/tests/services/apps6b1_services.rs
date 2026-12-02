@@ -241,6 +241,56 @@ fn scratchpad_debounce_atomic_private_reload_and_caps() {
     assert!(!service.current().unwrap().dirty);
 }
 #[test]
+fn scratchpad_existing_notes_sort_and_flush_across_service_restarts() {
+    let dir = Scratch::new();
+    let old = ScratchpadService::new(dir.0.clone());
+    for (id, updated, body) in [
+        ("first", 300_000, "Previously newest"),
+        ("second", 100_000, "Old second note"),
+    ] {
+        old.apply(updated, ScratchpadOp::Create { id: id.into() })
+            .unwrap();
+        old.apply(
+            updated,
+            ScratchpadOp::Edit {
+                id: id.into(),
+                body: body.into(),
+            },
+        )
+        .unwrap();
+    }
+    old.shutdown().unwrap();
+    let old_rev = old.current().unwrap().rev;
+    let service = ScratchpadService::new(dir.0.clone());
+    let opened = service.current().unwrap();
+    assert!((opened.rev.wrapping_sub(old_rev) as i32) > 0);
+    assert_eq!(opened.notes[0].body, "Previously newest");
+    assert_eq!(opened.notes[1].body, "Old second note");
+
+    let body = "<b>plain text</b>\nSecond line 📝";
+    service
+        .apply(
+            service.now(),
+            ScratchpadOp::Edit {
+                id: "second".into(),
+                body: body.into(),
+            },
+        )
+        .unwrap();
+    // Closing the view only requires another read. Quitting must flush the pending debounce.
+    let reopened = service.current().unwrap();
+    assert!(reopened.dirty);
+    assert_eq!(reopened.notes[0].body, body);
+    service.shutdown().unwrap();
+
+    let restarted = ScratchpadService::new(dir.0.clone()).current().unwrap();
+    assert!(!restarted.dirty);
+    assert_eq!(restarted.notes[0].body, body);
+    assert_eq!(restarted.notes[0].created_ms, 100_000.0);
+    assert_eq!(restarted.notes[1].body, "Previously newest");
+}
+
+#[test]
 fn scratchpad_permission_failure_preserves_the_original_file() {
     use std::os::unix::fs::PermissionsExt;
     let dir = Scratch::new();
@@ -509,4 +559,38 @@ async fn calendar_group_only_url_file_is_rejected_before_any_request() {
     let s = calendar(&dir, Duration::from_millis(50));
     assert!(s.refresh(1000.).await.is_err());
     assert!(!agenda(&s, 1000.).configured);
+}
+
+#[tokio::test]
+async fn calendar_skip_settings_preserves_existing_subscription_and_local_events() {
+    use monolith_core::contract::settings::{Settings, SettingsPatch};
+    use serde_json::json;
+
+    let dir = Scratch::new();
+    let s = calendar(&dir, Duration::from_secs(2));
+    // Skipping optional setup does not touch calendar-secret-url or block local events.
+    let skipped = serde_json::from_value::<SettingsPatch>(json!({"calendarSetupSkipped": true}))
+        .unwrap()
+        .apply(&Settings::default())
+        .unwrap();
+    assert!(skipped.calendar_setup_skipped);
+    s.apply(CalendarOp::Create {
+        ics: ics("local-1", "Local dentist"),
+    })
+    .unwrap();
+    assert!(!dir.0.join("calendar-secret-url").exists());
+    let local_only = agenda(&s, 1000.);
+    assert!(!local_only.configured);
+    assert_eq!(local_only.agenda.len(), 1);
+    assert_eq!(local_only.agenda[0].summary, "Local dentist");
+    assert!(!local_only.agenda[0].read_only);
+
+    // Connecting later via Settings keeps existing local events and adds subscription events.
+    let server = CalendarFixture::start(ics("remote-1", "Team sync"));
+    s.set_subscription(Some(server.url()), 2000.).await.unwrap();
+    let connected = agenda(&s, 2000.);
+    assert!(connected.configured);
+    assert_eq!(connected.agenda.len(), 2);
+    assert!(connected.agenda.iter().any(|e| e.summary == "Local dentist"));
+    assert!(connected.agenda.iter().any(|e| e.summary == "Team sync"));
 }

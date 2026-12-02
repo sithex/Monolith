@@ -189,8 +189,11 @@ fn run() -> Result<std::process::ExitCode, String> {
             initial_anchor.is_none(),
             output,
         );
-        if native_pill.is_some() || waiting_for_anchor {
-            qobject::apply_mask_and_blur(&[], &[]);
+        if let Err(error) = host.reapply_region() {
+            tracing::warn!(%error, "Initial region sync failed");
+            if native_pill.is_some() || waiting_for_anchor {
+                qobject::apply_mask_and_blur(&[], &[]);
+            }
         }
         if !waiting_for_anchor {
             qobject::show_root_window();

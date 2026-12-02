@@ -579,6 +579,7 @@ Item {
                 sourceComponent: Component {
                     CalendarView {
                         active: Shell.view === "calendar" && Shell.mode !== "still"
+                        viewData: root.viewData
                         persistedState: root.savedCalendarState
                     }
                 }

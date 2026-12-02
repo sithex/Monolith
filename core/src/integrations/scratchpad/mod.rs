@@ -8,11 +8,21 @@ use crate::{
 };
 use std::{
     path::PathBuf,
-    sync::{Arc, Condvar, Mutex},
+    sync::{
+        atomic::{AtomicU32, Ordering},
+        Arc, Condvar, Mutex,
+    },
     thread::JoinHandle,
-    time::{Duration, Instant},
+    time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 pub const FILE_CAP: usize = 64 * 1024 * 1024;
+// ViewData outlives a module disable/enable, so a new service needs a newer revision.
+static NEXT_REV: AtomicU32 = AtomicU32::new(0);
+
+fn next_rev() -> u32 {
+    NEXT_REV.fetch_add(1, Ordering::Relaxed)
+}
+
 struct State {
     store: core::Scratchpad,
     rev: u32,
@@ -25,6 +35,7 @@ pub struct ScratchpadService {
     state: Mutex<State>,
     wake: Condvar,
     origin: Instant,
+    epoch_at_start: u64,
     pub topic: Latest<ScratchpadChanged>,
     worker: Mutex<Option<JoinHandle<()>>>,
 }
@@ -46,7 +57,7 @@ impl ScratchpadService {
             path,
             state: Mutex::new(State {
                 store: loaded.unwrap_or_default(),
-                rev: 0,
+                rev: next_rev(),
                 stopped: false,
                 readable,
                 detail: if readable {
@@ -58,6 +69,10 @@ impl ScratchpadService {
             }),
             wake: Condvar::new(),
             origin: Instant::now(),
+            epoch_at_start: SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .map(|d| d.as_millis() as u64)
+                .unwrap_or(0),
             topic: Latest::new(),
             worker: Mutex::new(None),
         });
@@ -109,14 +124,14 @@ impl ScratchpadService {
             ScratchpadOp::Pin { id, pinned } => state.store.set_pinned(now, &id, pinned),
         };
         result.map_err(|e| IslandError::invalid(e.to_string()))?;
-        state.rev = state.rev.wrapping_add(1);
+        state.rev = next_rev();
         let snapshot = Self::snapshot(&state);
         self.topic.publish(snapshot.clone());
         self.wake.notify_one();
         Ok(snapshot)
     }
     pub fn now(&self) -> u64 {
-        self.origin.elapsed().as_millis() as u64
+        self.epoch_at_start + self.origin.elapsed().as_millis() as u64
     }
     /// Injected deadline processing; no save before the core says it is due.
     pub fn save_due(&self, now: u64, flush: bool) -> Result<(), IslandError> {
@@ -137,12 +152,12 @@ impl ScratchpadService {
                 Err(error) => {
                     state.store.scheduler_mut().save_failed(now);
                     state.detail = "save-failed".into();
-                    state.rev = state.rev.wrapping_add(1);
+                    state.rev = next_rev();
                     self.topic.publish(Self::snapshot(&state));
                     return Err(error);
                 }
             }
-            state.rev = state.rev.wrapping_add(1);
+            state.rev = next_rev();
             self.topic.publish(Self::snapshot(&state));
         }
         Ok(())

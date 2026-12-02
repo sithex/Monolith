@@ -38,7 +38,6 @@ Item {
     readonly property bool pageActive: forceActive || (Shell.mode === "large" && Shell.view === "launcher")
     readonly property real speed: Math.max(.5, Math.min(2, Theme.animation_speed / 100))
     readonly property bool quiet: Theme.reduce_motion
-    readonly property string extraId: "__quickInfo"
 
     // One clock for the entrance, independent of the slot springs and drag hit boxes.
     // Delays are in unscaled milliseconds; speed stretches the whole wave equally.
@@ -93,7 +92,6 @@ Item {
         const m = {};
         for (const it of items)
             m[it.id] = it;
-        m[extraId] = { id: extraId, view: "quickInfo", locked: true, known: true, enabled: true };
         return m;
     }
     // Delegate model: only changes when the set of apps changes, so polls never re-create tiles.
@@ -104,7 +102,7 @@ Item {
         const k = ids.join("\n");
         if (k !== allKey) {
             allKey = k;
-            allIds = ids.concat([extraId]);
+            allIds = ids;
         }
     }
     onItemsChanged: {
@@ -136,7 +134,7 @@ Item {
     readonly property var drawnHidden: hiddenIds.filter(id => id !== "system-tiles" && !!byId[id])
 
     readonly property int cols: columns(col.width)
-    readonly property int shownCount: drawnShown.length + (editing ? 0 : 1)
+    readonly property int shownCount: drawnShown.length
     readonly property int shownRows: Math.ceil(shownCount / cols)
     readonly property int hiddenRows: Math.ceil(drawnHidden.length / cols)
     readonly property real gridWidth: cols * 108 - 8
@@ -531,7 +529,7 @@ Item {
                     root.drop();
                 } else if (root.pressId !== "" && !root.suppressClick && !root.editing) {
                     const t = root.tileById(root.pressId);
-                    if (t && (t.zone === "shown" || t.zone === "extra"))
+                    if (t && t.zone === "shown")
                         root.navigate(root.pressId);
                 } else if (root.pressId === "" && !root.suppressClick && root.editing
                            && !root.inside(root.hiddenRect(), m.x, m.y) && Math.hypot(m.x - root.pressX, m.y - root.pressY) <= 6) {
@@ -652,10 +650,9 @@ Item {
                     required property string modelData
                     readonly property string tid: modelData
                     readonly property var item: root.byId[tid]
-                    readonly property bool isExtra: tid === root.extraId
-                    readonly property int si: isExtra ? (root.editing ? -1 : root.drawnShown.length) : root.drawnShown.indexOf(tid)
-                    readonly property int hi: isExtra ? -1 : root.drawnHidden.indexOf(tid)
-                    readonly property string zone: isExtra ? (si >= 0 ? "extra" : "none") : (si >= 0 ? "shown" : (hi >= 0 ? "hidden" : "none"))
+                    readonly property int si: root.drawnShown.indexOf(tid)
+                    readonly property int hi: root.drawnHidden.indexOf(tid)
+                    readonly property string zone: si >= 0 ? "shown" : (hi >= 0 ? "hidden" : "none")
                     readonly property bool disabled: !item || !item.known || zone === "hidden"
                     readonly property int slotIndex: zone === "hidden" ? hi : si
                     readonly property real tx: (zone === "hidden" ? root.hiddenOriginX : root.shownOriginX) + (slotIndex % root.cols) * 108
@@ -666,7 +663,7 @@ Item {
                     property real vy: 0
                     property bool moving: false
                     property bool placed: false
-                    readonly property bool wiggle: root.editing && !root.fixed(item) && !isExtra && root.dragId !== tid && root.landId !== tid
+                    readonly property bool wiggle: root.editing && !root.fixed(item) && root.dragId !== tid && root.landId !== tid
                     readonly property real period: .22 + periodSample * .06
                     // Sampled once per tile, never per render (launcher-motion.ts wiggleTiming).
                     readonly property real periodSample: Math.random()
@@ -678,7 +675,7 @@ Item {
                     height: root.tileH
                     x: px
                     y: py + (zone === "hidden" ? (1 - root.hiddenReveal) * 8 : 0)
-                    visible: zone === "shown" || zone === "extra" || (zone === "hidden" && root.hiddenReveal > 0)
+                    visible: zone === "shown" || (zone === "hidden" && root.hiddenReveal > 0)
                     opacity: lifted ? 0 : (zone === "hidden" ? root.hiddenReveal : 1)
 
                     onTxChanged: retarget()
@@ -740,7 +737,7 @@ Item {
                             Loader {
                                 // Reduced motion: no jiggle, a dashed inset outline marks edit mode instead.
                                 anchors.fill: parent
-                                active: root.quiet && root.editing && !root.fixed(tile.item) && !tile.isExtra
+                                active: root.quiet && root.editing && !root.fixed(tile.item)
                                 sourceComponent: DashedRect {
                                     inset: 3.5
                                     radius: 9
@@ -752,7 +749,7 @@ Item {
                         // Edit-mode badge: hide (grey minus) / show (green plus), tween(DUR.fast) in/out.
                         Item {
                             id: badge
-                            readonly property bool wanted: root.editing && !!tile.item && !tile.item.locked && !tile.isExtra
+                            readonly property bool wanted: root.editing && !!tile.item && !tile.item.locked
                             property real p: wanted ? 1 : 0
                             Behavior on p {
                                 enabled: !root.quiet

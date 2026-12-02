@@ -21,16 +21,16 @@ The AI Agents tab (`view: 'ai'`, `ui/views/AiStatsView.tsx`) gets a **Live | Usa
 ## Data path
 
 ```
-Hermes ──(habby-metrics plugin)──> ~/.hermes/cache/habby-metrics/{snapshot-<pid>.json, plan.json}
+Hermes ──(habby-metrics plugin)──> ~/.hermes/cache/habby-metrics/{snapshot-<pid>.json, plan.json, plan-openai-codex.json}
 Hermes ──> ~/.hermes/state.db, logs/agent.log, runtime/active_sessions.json, processes.json
       Rust services/agent_live.rs  (dumb, read-only bridge: files, /proc, read-only sqlite)
       ──> command agent_live_raw ──> ui/views/agent-live-model.ts (Habby logic, ported)
       ──> buildView ──> React cards
 ```
 
-Rust never interprets plugin JSON beyond "is it valid JSON"; parsing/normalising stays in the TS
-model so Habby's tested logic is reused. Rust does: file reads, the rotation-safe agent.log cursor,
-/proc scan, sqlite queries (ported verbatim from metrics-reader.ts), and the blocks file.
+Rust checks each plan file's provider and tags legacy Anthropic files. The QML model normalizes
+the windows and evaluates alerts. Rust also handles file reads, the rotation-safe agent.log
+cursor, /proc scan, SQLite queries, and the blocks file.
 
 ## Contract (both sides MUST follow this exactly)
 
@@ -55,7 +55,7 @@ interface AgentLiveRaw {
   processes: unknown | null             // raw JSON of ~/.hermes/processes.json
   snapshots: { pid: number, alive: boolean, mtimeMs: number, data: unknown }[]  // every cache/habby-metrics/snapshot-<pid>.json that parses, newest first; alive = /proc/<pid> exists
   snapshotError: string | null
-  plan: unknown | null                  // raw JSON of cache/habby-metrics/plan.json
+  plan: unknown[] | null                // provider-tagged plans from cache/habby-metrics
   planError: string | null
   log: { cursor: string, lines: string[], rotated: boolean, error: string | null }
         // complete new lines of logs/agent.log since logCursor (rotation-safe: inode change or
@@ -119,7 +119,9 @@ or repeated logging. Available log/database estimates still render, or explicit 
 placeholders when no session data exists. Usage's existing account/session dashboards and database
 history work independently of the plugin; the 5-hour card shows saved peaks or an explanatory
 empty state. With the plugin enabled by the user, a new Hermes session supplies detailed status,
-context/cache/turn/subagent activity. Plan windows appear only when Hermes already cached them.
+context/cache/turn/subagent activity. Plan alerts name the provider whose quota they measure.
+Hermes supplies already-cached Anthropic and Codex percentages independently of the model shown
+in the Live header or Claude Code activity.
 Prices from the imported model are list-price estimates, not subscription bills.
 
 ### Optional installation: source only

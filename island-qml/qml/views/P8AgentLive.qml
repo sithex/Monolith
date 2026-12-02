@@ -21,6 +21,7 @@ ColumnLayout {
     readonly property var cache: v.cache ?? ({})
     readonly property var turn: v.turn ?? ({})
     readonly property var session: v.session ?? ({})
+    readonly property var alerts: (v.alerts ?? []).filter(a => a.validUntil === undefined || a.validUntil > now)
     readonly property bool polling: poller.running
     readonly property bool hasSession: !!v.who?.id || !!head.model || !!v.session
     property bool breakdown: false
@@ -101,11 +102,11 @@ ColumnLayout {
         }
     }
     Repeater {
-        model: root.historyPage ? 0 : Math.min(4, (root.v.alerts ?? []).length)
+        model: root.historyPage ? 0 : Math.min(4, root.alerts.length)
         P8LiveCard {
             id: alert
             required property int index
-            readonly property var item: (root.v.alerts ?? [])[index] ?? ({})
+            readonly property var item: root.alerts[index] ?? ({})
             Layout.fillWidth: true
             P8Text { text: alert.item.text ?? ''; color: Theme.error; Layout.fillWidth: true; wrapMode: Text.Wrap }
         }

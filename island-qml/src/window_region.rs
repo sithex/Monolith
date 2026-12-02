@@ -108,6 +108,7 @@ pub struct QtRegionController<B: RegionBackend> {
     settled: Option<(u32, IslandMode)>,
     applied_input: Option<Vec<ShapeRow>>,
     applied_blur: Option<Vec<ShapeRow>>,
+    last_scale: f64,
     pill_exclusion: Option<RoundedRect>,
 }
 
@@ -120,6 +121,7 @@ impl<B: RegionBackend> QtRegionController<B> {
             settled: None,
             applied_input: None,
             applied_blur: None,
+            last_scale: 1.0,
             pill_exclusion,
         }
     }
@@ -164,6 +166,20 @@ impl<B: RegionBackend> QtRegionController<B> {
             .as_deref()
             .map(band_rows)
             .unwrap_or_default()
+    }
+
+    pub fn reapply(&mut self) -> Result<(), IslandError> {
+        let input_rects = self
+            .applied_input
+            .as_deref()
+            .map(|rows| to_logical_flat_rects(rows, self.last_scale))
+            .unwrap_or_default();
+        let blur_rects = self
+            .applied_blur
+            .as_deref()
+            .map(|rows| to_logical_flat_rects(rows, self.last_scale))
+            .unwrap_or_default();
+        self.backend.apply(&input_rects, &blur_rects)
     }
 
     pub fn report(&mut self, report: &GeometryReport) -> Result<GeometryAck, IslandError> {
@@ -228,6 +244,7 @@ impl<B: RegionBackend> QtRegionController<B> {
             self.backend.apply(&input_rects, &blur_rects)?;
             self.applied_input = Some(input_norm);
             self.applied_blur = Some(blur_norm);
+            self.last_scale = report.scale;
         }
 
         self.newest_rev = Some(report.state_rev);
@@ -360,5 +377,36 @@ mod tests {
             FocusPlan::plan(IslandMode::Still, false),
             FocusPlan::Release
         );
+    }
+
+    #[test]
+    fn first_unsettled_open_frame_applies_blur_immediately_and_reapply_preserves_startup_bands() {
+        let backend = FakeBackend::default();
+        let pill = rect(565.0, 8.0, 150.0, 36.0, 18.0);
+        let mut ctl = QtRegionController::new(backend.clone(), true, Some(pill));
+        ctl.install().unwrap();
+        assert_eq!(backend.0.lock().unwrap().len(), 1);
+
+        // First open frame (Hover, unsettled): blur and input bands must be applied immediately.
+        let hover_box = rect(460.0, 8.0, 360.0, 120.0, 26.0);
+        let ack = ctl
+            .report(&GeometryReport {
+                state_rev: 2,
+                mode: IslandMode::Hover,
+                rects: vec![hover_box],
+                scale: 2.0,
+                settled: false,
+            })
+            .unwrap();
+        assert!(ack.applied);
+        assert!(!ctl.applied_blur_bands().is_empty());
+        assert_eq!(backend.0.lock().unwrap().len(), 2);
+
+        // Reapply after attach_root_window reproduces the non-empty initial blur & input bands.
+        ctl.reapply().unwrap();
+        let history = backend.0.lock().unwrap();
+        assert_eq!(history.len(), 3);
+        assert_eq!(history[2], history[1]);
+        assert!(!history[2].1.is_empty());
     }
 }

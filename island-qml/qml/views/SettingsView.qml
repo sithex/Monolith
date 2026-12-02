@@ -69,7 +69,8 @@ Item {
         hardwareMonitor: "hardwareMonitor", clipboardHistory: "clipboardHistory",
         clipboardPersist: "clipboardPersist", weatherEnabled: "weatherEnabled",
         batteryAlerts: "batteryAlerts", lyricsEnabled: "lyricsEnabled",
-        equalizerEnabled: "equalizerEnabled", terminalCursorBlink: "terminalCursorBlink"
+        equalizerEnabled: "equalizerEnabled", terminalCursorBlink: "terminalCursorBlink",
+        calendarSetupSkipped: "calendarSetupSkipped"
     })
 
     readonly property var stepperKeys: ["terminalScrollback", "clipboardHistorySize", "equalizerBands"]
@@ -751,6 +752,7 @@ Item {
                         if (rowItem.rId === "deniedApps" && root.deniedOpen) return deniedAppsBodyComp;
                         if (rowItem.rId === "mutedApps" && root.mutedRulesList().length > 0) return mutedAppsBodyComp;
                         if (rowItem.rId === "appRules" && root.rulesOpen) return appRulesBodyComp;
+                        if (rowItem.rId === "calendarConnection") return calendarConnectionBodyComp;
                         return null;
                     }
                 }
@@ -1079,6 +1081,19 @@ Item {
                     SettingsWeatherLocation {
                         value: root.settings.weatherLocation || null
                         onSavePlace: function(place) { root.patchSetting({ weatherLocation: place }); }
+                    }
+                }
+
+                Component {
+                    id: calendarConnectionBodyComp
+                    // 17. Optional Calendar subscription connect/disconnect
+                    SettingsCalendarConnect {
+                        setupSkipped: root.settings.calendarSetupSkipped === true
+                        onSubscriptionUpdated: function(connected) {
+                            if (connected && root.settings.calendarSetupSkipped === true) {
+                                root.patchSetting({ calendarSetupSkipped: false });
+                            }
+                        }
                     }
                 }
             }

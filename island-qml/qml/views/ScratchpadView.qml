@@ -19,13 +19,33 @@ Item {
         return notes.length ? notes[0] : null;
     }
     readonly property bool avail: sp ? sp.available : false
+    readonly property string noteId: note?.id ?? ""
+    readonly property string noteBody: note ? (viewData.scratchpadDrafts[note.id]?.op?.body ?? note.body) : ""
     implicitHeight: stack.implicitHeight
 
     function send(opObj) {
-        viewData.call("scratchpad_command", { op: opObj });
+        viewData.changeScratchpad(opObj);
     }
     function newId() {
         return "n" + Date.now().toString(36) + Math.floor(Math.random() * 1e6).toString(36);
+    }
+    function syncEditor() {
+        // Acknowledging the current text must leave the caret and undo stack alone.
+        if (!edit || (edit.noteId === noteId && edit.text === noteBody))
+            return;
+        edit.syncing = true;
+        if (edit.noteId !== noteId && edit.text === noteBody)
+            edit.clear();
+        edit.noteId = noteId;
+        edit.text = noteBody;
+        edit.syncing = false;
+    }
+    onNoteIdChanged: syncEditor()
+    onNoteBodyChanged: syncEditor()
+    Component.onCompleted: {
+        syncEditor();
+        if (Backend.test_mode === "")
+            viewData.refreshScratchpad();
     }
 
     // `button` in the workshop: 13px/1.2, 4px 12px padding, 6px radius, v-fill-hi; aria-pressed mixes 14 % accent
@@ -200,20 +220,28 @@ Item {
                     border.color: Theme.border
                     TextEdit {
                         id: edit
+                        objectName: "scratchpadEditor"
+                        property bool syncing: false
+                        property string noteId: ""
                         x: 15
                         y: 15
                         width: parent.width - 30
                         height: parent.height - 30
                         clip: true
                         readOnly: !root.avail
-                        text: root.note ? root.note.body : ""
+                        activeFocusOnPress: true
+                        textFormat: TextEdit.PlainText
                         color: Theme.text
                         selectionColor: Theme.accent
                         font.family: Theme.font_family
                         font.pixelSize: 14
                         wrapMode: TextEdit.Wrap
-                        onTextChanged: if (activeFocus && root.note && text !== root.note.body)
-                            root.send({ type: "edit", id: root.note.id, body: text })
+                        onTextChanged: {
+                            if (!syncing && activeFocus && root.note && text !== root.noteBody) {
+                                root.pickedId = root.note.id;
+                                root.send({ type: "edit", id: root.note.id, body: text });
+                            }
+                        }
                     }
                 }
                 Row {
@@ -257,7 +285,10 @@ Item {
         Text {
             width: parent.width
             topPadding: 6
-            text: root.sp && root.sp.dirty ? "Saving… · Debounced save pending" : "Saved"
+            text: root.viewData.scratchpadEditError || root.viewData.scratchpadError
+                || (root.sp && !root.sp.available ? root.sp.detail
+                    : root.viewData.scratchpadBusy || root.sp?.dirty ? "Saving… · Debounced save pending"
+                    : root.sp ? "Saved" : "")
             color: Theme.text_hint
             font.family: Theme.font_family
             font.pixelSize: 14

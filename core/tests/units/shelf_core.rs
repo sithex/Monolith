@@ -188,7 +188,8 @@ fn shelf_launcher_app_is_appended_to_a_saved_v2_registry_last() {
             ("settings", 1, true),
             ("downloads", 2, false),
             ("shelf", 3, true),
-            ("autoclicker", 4, true)
+            ("autoclicker", 4, true),
+            ("quick-info", 5, true),
         ]
     );
     // Already there (even disabled by the user): left exactly as saved.
@@ -197,7 +198,7 @@ fn shelf_launcher_app_is_appended_to_a_saved_v2_registry_last() {
         r#"{"type":"downloads"}},{"id":"shelf","enabled":false,"order":10,"config":{"type":"shelf"}}]"#,
     );
     let (kept, _) = Registry::from_json(&off).unwrap();
-    assert_eq!(kept.modules().len(), 5);
+    assert_eq!(kept.modules().len(), 6);
     assert!(!kept.modules()[3].enabled);
     assert!(Registry::defaults()
         .modules()

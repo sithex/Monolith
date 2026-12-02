@@ -190,6 +190,13 @@ QtObject {
             ]
         },
         {
+            id: "calendar", title: "Calendar", tab: "apps", reset: true, resetsAppearance: false,
+            rows: [
+                { id: "calendarConnection", label: "Calendar subscription", hint: "Optional read-only iCal (ICS) link from Google, Outlook or iCloud", synonyms: "calendar google outlook icloud ics subscription connect account sync", keys: [] },
+                { id: "calendarSetupSkipped", label: "Hide setup prompt in Calendar", hint: "Skip the connection banner on the Calendar page; you can still connect here", synonyms: "calendar skip prompt setup banner hide", keys: ["calendarSetupSkipped"] }
+            ]
+        },
+        {
             id: "battery", title: "Battery", tab: "apps", reset: true, resetsAppearance: false,
             rows: [
                 { id: "batteryAlerts", label: "Battery alerts", keys: ["batteryAlerts"] },

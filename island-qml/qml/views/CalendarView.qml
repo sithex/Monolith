@@ -9,9 +9,18 @@ Item {
     id: root
 
     property bool active: true
+    property var viewData: null
     property var persistedState: null
 
     SettingsIpc { id: ipc }
+
+    property bool localSetupSkipped: Boolean(viewData && viewData.settings && viewData.settings.calendarSetupSkipped)
+    readonly property var _viewSettings: viewData ? viewData.settings : null
+    on_ViewSettingsChanged: {
+        if (_viewSettings && _viewSettings.calendarSetupSkipped !== undefined)
+            localSetupSkipped = Boolean(_viewSettings.calendarSetupSkipped);
+    }
+    readonly property bool setupSkipped: localSetupSkipped
 
     property date displayMonth: {
         let now = new Date();
@@ -177,15 +186,38 @@ Item {
             root.subEditing = false;
             root.subConfirmDisconnect = false;
             root.subExpanded = false;
+            if (urlOrNull !== null && root.setupSkipped) {
+                root.localSetupSkipped = false;
+                ipc.invoke("settings_patch", { patch: { calendarSetupSkipped: false } }, function(_o, _d) {});
+            }
             root.queryCalendar();
+        });
+    }
+
+    function skipSetup() {
+        subError = "";
+        ipc.invoke("settings_patch", { patch: { calendarSetupSkipped: true } }, function(ok, data) {
+            if (!ok) {
+                root.subError = typeof data === "string" ? data : "Could not save calendar preference";
+                return;
+            }
+            root.localSetupSkipped = true;
+            root.subEditing = false;
         });
     }
 
     Connections {
         target: Backend
-        function onEvent(name, _payloadJson) {
+        function onEvent(name, payloadJson) {
             if (name === "calendar-changed" && root.active) {
                 root.queryCalendar();
+            } else if (name === "settings-changed") {
+                try {
+                    let s = JSON.parse(payloadJson);
+                    if (s && s.calendarSetupSkipped !== undefined) {
+                        root.localSetupSkipped = Boolean(s.calendarSetupSkipped);
+                    }
+                } catch (e) {}
             }
         }
     }
@@ -193,7 +225,16 @@ Item {
     Component.onCompleted: {
         if (persistedState && persistedState.contentY > 0)
             Qt.callLater(() => { calScroll.contentY = persistedState.contentY; });
-        if (ipc.bootstrapAllowed) queryCalendar();
+        if (ipc.bootstrapAllowed) {
+            queryCalendar();
+            if (!viewData) {
+                ipc.invoke("settings_get", {}, function(ok, s) {
+                    if (ok && s && s.calendarSetupSkipped !== undefined) {
+                        root.localSetupSkipped = Boolean(s.calendarSetupSkipped);
+                    }
+                });
+            }
+        }
     }
     Component.onDestruction: {
         if (persistedState) persistedState.contentY = calScroll.contentY;
@@ -300,8 +341,9 @@ Item {
                 }
             }
 
-            // Subscription banner / card
+            // Subscription banner / card (hidden when unconfigured and skipped, preserving local features and existing accounts)
             Rectangle {
+                visible: subCol.configured || root.subEditing || !root.setupSkipped
                 Layout.fillWidth: true
                 implicitHeight: subCol.implicitHeight + 28
                 radius: 16
@@ -489,6 +531,14 @@ Item {
                                     root.subEditing = false;
                                     root.subError = "";
                                 }
+                            }
+
+                            SettingsButton {
+                                visible: !subCol.configured && !root.subEditing
+                                text: "Skip for now"
+                                variant: "quiet"
+                                controlEnabled: !root.subBusy
+                                onClicked: root.skipSetup()
                             }
                         }
                     }

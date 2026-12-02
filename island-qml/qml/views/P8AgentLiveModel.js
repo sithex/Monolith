@@ -498,6 +498,7 @@ function followContinuation(snap, sid) {
 }
 /** plan data older than this is "stale": no alerts, badge says stale (review M5) */
 const PLAN_STALE_MS = 15 * 60e3;
+const PLAN_NAMES = { anthropic: 'Claude', 'openai-codex': 'Codex' };
 function parsePlan(raw) {
     var _a, _b;
     if (!isObj(raw)) {
@@ -506,14 +507,17 @@ function parsePlan(raw) {
     const windows = [];
     for (const w of Array.isArray(raw.windows) ? raw.windows : []) {
         const pct = numOr(w === null || w === void 0 ? void 0 : w.used_percent);
-        if (!isObj(w) || pct === null) {
+        if (!isObj(w) || pct === null || pct < 0) {
             continue;
         }
         windows.push({ label: truncate((_b = (_a = strOr(w.label)) !== null && _a !== void 0 ? _a : strOr(w.scope)) !== null && _b !== void 0 ? _b : 'window', 32), pct, resetAt: toMs(w.reset_at), scope: strOr(w.scope) });
     }
     // Hermes's extra lines, e.g. "Extra usage: 12.40 / 50.00 USD" (QA m4)
     const details = (Array.isArray(raw.details) ? raw.details : []).filter((x) => typeof x === 'string' && x.trim()).slice(0, 4).map((x) => truncate(x, 80));
-    return { fetchedAt: toMs(raw.fetched_at), windows: windows.slice(0, 6), unavailable: truncate(strOr(raw.unavailable_reason), 80), details };
+    const provider = raw.provider === undefined ? 'anthropic' : raw.provider;
+    if (typeof provider !== 'string' || !Object.prototype.hasOwnProperty.call(PLAN_NAMES, provider))
+        return null;
+    return { provider, fetchedAt: toMs(raw.fetched_at), windows: windows.slice(0, 6), unavailable: truncate(strOr(raw.unavailable_reason), 80), details };
 }
 /** Window length from Hermes's label/scope: 5 h for the "session" window, 7 d for weekly ones. */
 function windowLengthMs(w) {
@@ -557,12 +561,21 @@ function planMarker(w, now) {
     const f = (len - (w.resetAt - now)) / len;
     return f >= 0 && f <= 1 ? f : null;
 }
+function stalePlan(plan, now) {
+    return plan.fetchedAt === null || plan.fetchedAt > now || now - plan.fetchedAt > PLAN_STALE_MS;
+}
 /** Plan data the dock may trust for alerts: windows not yet reset, fetched in the last 15 min. */
 function livePlan(plan, now) {
-    if (!plan || plan.fetchedAt === null || now - plan.fetchedAt > PLAN_STALE_MS) {
+    if (!plan || plan.unavailable || stalePlan(plan, now)) {
         return null;
     }
     return Object.assign(Object.assign({}, plan), { windows: plan.windows.filter(w => w.resetAt === null || w.resetAt > now) });
+}
+function planStatus(plan, now) {
+    if (!plan) return 'missing';
+    if (plan.unavailable || !plan.windows.length) return 'unavailable';
+    if (stalePlan(plan, now)) return 'stale';
+    return livePlan(plan, now).windows.length ? 'ok' : 'reset';
 }
 function planAlerts(plan) {
     var _a;
@@ -570,13 +583,20 @@ function planAlerts(plan) {
     for (const w of (_a = plan === null || plan === void 0 ? void 0 : plan.windows) !== null && _a !== void 0 ? _a : []) {
         const lvl = w.pct >= 95 ? 95 : w.pct >= 90 ? 90 : w.pct >= 80 ? 80 : 0;
         if (lvl) {
-            out.push({ level: lvl >= 90 ? 'crit' : 'warn', text: `${w.label}: ${Math.round(w.pct)} % of plan used (\u2265 ${lvl} %)` });
+            const provider = PLAN_NAMES[plan.provider];
+            out.push({ level: lvl >= 90 ? 'crit' : 'warn', pct: w.pct,
+                validUntil: Math.min(plan.fetchedAt + PLAN_STALE_MS, w.resetAt ?? Infinity),
+                text: `${provider ? provider + ' plan · ' : ''}${w.label}: ${Math.round(w.pct)} % of plan used (\u2265 ${lvl} %)` });
         }
     }
     return out;
 }
 function buildAlerts(a) {
-    const out = planAlerts(a.plan);
+    const planRows = [];
+    for (const plan of a.plans ?? [a.plan])
+        planRows.push(...planAlerts(plan));
+    const out = planRows.sort((a, b) => b.pct - a.pct)
+        .map(({ level, text, validUntil }) => ({ level, text, validUntil }));
     if (a.contextPct !== null && a.contextPct >= 85) {
         out.push({ level: a.contextPct >= 95 ? 'crit' : 'warn', text: `Context ${Math.round(a.contextPct)} % full: compaction soon` });
     }
@@ -750,8 +770,12 @@ function buildView(inp, o) {
         recost: priceModel && ctxUsed !== null ? ctxUsed * (priceModel.cacheWrite - priceModel.cacheRead) / 1e6 : null,
     };
     // ---- plan
-    const plan = inp.plan;
-    const planStale = !!plan && (plan.fetchedAt === null || now - plan.fetchedAt > PLAN_STALE_MS);
+    const plans = inp.plans ?? (inp.plan ? [inp.plan] : []);
+    const plan = plans[0] ?? null;
+    const planStale = !!plan && stalePlan(plan, now);
+    const planSource = plans.length ? Object.entries(PLAN_NAMES)
+        .map(([id, name]) => name + ' ' + planStatus(plans.find(p => p.provider === id), now))
+        .join(' / ') : (inp.planError ?? 'n/a');
     const planView = plan ? {
         fetchedAt: plan.fetchedAt, unavailable: plan.unavailable, stale: planStale, details: (_3 = plan.details) !== null && _3 !== void 0 ? _3 : [],
         windows: plan.windows.map(w => {
@@ -978,7 +1002,7 @@ function buildView(inp, o) {
     const priorTurnCosts = ((_43 = ls === null || ls === void 0 ? void 0 : ls.turns) !== null && _43 !== void 0 ? _43 : []).map(t => t.cost).filter((x) => x !== null);
     const alerts = buildAlerts({
         // M5: no plan alerts from data older than 15 min or from windows that already reset
-        plan: livePlan(plan, now), contextPct: ctxPct, turnCost: (_44 = turn === null || turn === void 0 ? void 0 : turn.cost) !== null && _44 !== void 0 ? _44 : null, priorTurnCosts,
+        plans: plans.map(p => livePlan(p, now)), contextPct: ctxPct, turnCost: (_44 = turn === null || turn === void 0 ? void 0 : turn.cost) !== null && _44 !== void 0 ? _44 : null, priorTurnCosts,
         status, lastError: (_45 = ls === null || ls === void 0 ? void 0 : ls.lastError) !== null && _45 !== void 0 ? _45 : null, now,
     });
     // ---- history
@@ -991,7 +1015,7 @@ function buildView(inp, o) {
         who: { id: sid, short: sid ? sid.slice(-6) : null, matchedBy: inp.matchedBy },
         sources: {
             plugin: inp.snapshot ? (snapFresh ? 'ok' : 'stale') : ((_46 = inp.snapshotError) !== null && _46 !== void 0 ? _46 : 'n/a'),
-            plan: inp.plan ? 'ok' : ((_47 = inp.planError) !== null && _47 !== void 0 ? _47 : 'n/a'),
+            plan: planSource,
             db: inp.dbBusy ? 'db busy' : inp.db ? 'ok' : ((_48 = inp.dbError) !== null && _48 !== void 0 ? _48 : 'n/a'),
             log: inp.log && !inp.logError ? 'ok' : ((_49 = inp.logError) !== null && _49 !== void 0 ? _49 : 'n/a'),
         },
@@ -1221,11 +1245,13 @@ function readSessionAndPlugin(raw) {
     }
     const pid = (_d = snapshot === null || snapshot === void 0 ? void 0 : snapshot.pid) !== null && _d !== void 0 ? _d : snapshotPid;
     const snapshotPidAlive = snapshot && alive && pid ? alive.has(pid) : null;
-    const plan = parsePlan(raw.plan);
+    const plans = (Array.isArray(raw.plan) ? raw.plan : [raw.plan]).map(parsePlan).filter(Boolean);
+    // This existing history is keyed by reset time and contains Anthropic peaks.
+    const plan = plans.find(p => p.provider === 'anthropic') ?? null;
     const pe = strOr(raw.planError);
     return {
         sessionId, matchedBy, entry, snapshot, snapshotPid, snapshotError, snapshotPidAlive,
-        plan, planError: plan ? null : (pe === null || pe === 'not found' ? 'not installed' : pe),
+        plan, plans, planError: plans.length ? null : (pe === null || pe === 'not found' ? 'not cached' : pe),
     };
 }
 /** Hermes's background-process checkpoint (processes.json): who started what, still running (QA m4). */
@@ -1373,7 +1399,7 @@ class AgentLiveFeed {
             const view = buildView({
                 sessionId: rr.sessionId, matchedBy: rr.matchedBy,
                 snapshot: rr.snapshot, snapshotError: rr.snapshotError, snapshotPidAlive: rr.snapshotPidAlive,
-                plan: rr.plan, planError: rr.planError,
+                plans: rr.plans, planError: rr.planError,
                 db, dbError, dbBusy,
                 log: this.log.state, logError: this.log.stats.error,
                 history: this.history, blocks: (_e = this.blocks) !== null && _e !== void 0 ? _e : [],

@@ -68,14 +68,7 @@ impl AgentLiveService {
             read_json(&home.join("runtime/active_sessions.json"), MAX_JSON);
         let (processes, _) = read_json(&home.join("processes.json"), 512 * 1024);
         let (snapshots, snapshot_error) = read_snapshots(&metrics);
-        let (plan, plan_error) = read_json(&metrics.join("plan.json"), MAX_JSON);
-        let plan_error = plan_error.map(|e| {
-            if e == "not found" {
-                "not installed".to_owned()
-            } else {
-                e
-            }
-        });
+        let (plan, plan_error) = read_plans(&metrics);
         let log = log::read(&home.join("logs/agent.log"), req.log_cursor.as_deref());
         let db_path = home.join("state.db");
         let mut cache = self.cache.lock().unwrap_or_else(|p| p.into_inner());
@@ -248,6 +241,42 @@ fn read_json(file: &Path, max: u64) -> (serde_json::Value, Option<String>) {
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => fail("not found"),
         Err(e) if e.kind() == std::io::ErrorKind::InvalidData => fail("file too large"),
         Err(_) => fail("unreadable"),
+    }
+}
+
+fn read_plans(dir: &Path) -> (serde_json::Value, Option<String>) {
+    use serde_json::Value;
+
+    let mut plans = Vec::new();
+    let mut issue = "not cached".to_owned();
+    for (file, provider) in [
+        ("plan.json", "anthropic"),
+        ("plan-openai-codex.json", "openai-codex"),
+    ] {
+        let (plan, error) = read_json(&dir.join(file), MAX_JSON);
+        match (plan, error.as_deref()) {
+            (Value::Object(mut fields), None) => {
+                match fields.get("provider") {
+                    Some(id) if id.as_str() == Some(provider) => {}
+                    // Older Monolith versions only wrote Anthropic to plan.json.
+                    None if provider == "anthropic" => {
+                        fields.insert("provider".into(), Value::String(provider.into()));
+                    }
+                    _ => {
+                        issue = "invalid plan provider".into();
+                        continue;
+                    }
+                }
+                plans.push(Value::Object(fields));
+            }
+            (_, Some("not found")) => {}
+            (_, error) => issue = error.unwrap_or("invalid plan").into(),
+        }
+    }
+    if plans.is_empty() {
+        (Value::Null, Some(issue))
+    } else {
+        (Value::Array(plans), None)
     }
 }
 
@@ -434,7 +463,7 @@ mod tests {
         assert!(raw.processes.is_null());
         assert!(raw.snapshots.is_empty());
         assert_eq!(raw.snapshot_error.as_deref(), Some("not installed"));
-        assert_eq!(raw.plan_error.as_deref(), Some("not installed"));
+        assert_eq!(raw.plan_error.as_deref(), Some("not cached"));
         assert_eq!(raw.log.error.as_deref(), Some("agent.log not found"));
         assert!(raw.db.is_none());
         assert_eq!(raw.db_error.as_deref(), Some("state.db not found"));
@@ -476,7 +505,7 @@ mod tests {
             let raw = svc.raw(&req(Some("s"), true), None);
             assert!(raw.snapshots.is_empty() && raw.plan.is_null());
             assert_eq!(raw.snapshot_error.as_deref(), Some("not installed"));
-            assert_eq!(raw.plan_error.as_deref(), Some("not installed"));
+            assert_eq!(raw.plan_error.as_deref(), Some("not cached"));
             assert!(raw.db.is_some() && raw.db_error.is_none() && !raw.db_busy);
             assert!(raw.history.is_some() && raw.history_error.is_none());
             assert!(raw.log.error.is_none() && raw.active_sessions_error.is_none());
@@ -659,6 +688,37 @@ mod tests {
         assert_eq!(fs::metadata(file).unwrap().mode() & 0o777, 0o600);
         assert_eq!(fs::read_dir(&data).unwrap().count(), 1);
         assert!(!home.exists());
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn mixed_plan_cache_keeps_legacy_anthropic_and_explicit_codex_provenance() {
+        let dir = scratch("alive-plan-providers");
+        fs::write(
+            dir.join("plan.json"),
+            br#"{"windows":[{"label":"Session","used_percent":100}]}"#,
+        )
+        .unwrap();
+        let codex = dir.join("plan-openai-codex.json");
+        fs::write(
+            &codex,
+            br#"{"provider":"openai-codex","windows":[{"label":"Session","used_percent":0}]}"#,
+        )
+        .unwrap();
+        let (plans, error) = read_plans(&dir);
+        assert!(error.is_none());
+        assert_eq!(plans[0]["provider"], "anthropic");
+        assert_eq!(plans[0]["windows"][0]["used_percent"], 100);
+        assert_eq!(plans[1]["provider"], "openai-codex");
+        assert_eq!(plans[1]["windows"][0]["used_percent"], 0);
+
+        for bad in ["{}", r#"{"provider":"anthropic"}"#] {
+            fs::write(&codex, bad).unwrap();
+            let (plans, error) = read_plans(&dir);
+            assert!(error.is_none());
+            assert_eq!(plans.as_array().unwrap().len(), 1);
+            assert_eq!(plans[0]["provider"], "anthropic");
+        }
         fs::remove_dir_all(dir).unwrap();
     }
 

@@ -328,6 +328,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         "qml/views/settings/SettingsShortcutRecorder.qml",
         "qml/views/settings/SettingsAppRulesEditor.qml",
         "qml/views/settings/SettingsWeatherLocation.qml",
+        "qml/views/settings/SettingsCalendarConnect.qml",
         "qml/views/settings/SettingsDesktopAppPicker.qml",
         "qml/views/settings/SettingsCompanionPicker.qml",
         "qml/views/settings/SettingsNotchControls.qml",

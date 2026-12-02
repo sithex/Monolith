@@ -17,7 +17,7 @@ DESIGN-metrics-panel.md F3/§8, habby-FIXES-metrics.md):
   bucket and never touch the session's status, turn or totals.
 * Context-compression rotation (new session id, same turn_id) migrates the session's state to the
   new id (``continued_from``); the old id keeps a stub with ``continued_to``.
-* One daemon plan thread mirrors official plan windows to ``plan.json`` from Hermes's in-memory
+* One daemon plan thread mirrors provider-specific plan windows from Hermes's in-memory
   ``account_usage_cache`` only. Monolith disables network fetching, including when an inherited
   ``HABBY_METRICS_PLAN=fetch`` is present. ``<dir>/plan.off`` stops mirroring on the next poll.
 * Nothing that could carry message text ever reaches disk: assistant messages, responses, tool
@@ -51,6 +51,7 @@ HEARTBEAT_S = float(os.environ.get("HABBY_METRICS_HEARTBEAT_S", "30"))
 EVENTS_MAX_BYTES = int(os.environ.get("HABBY_METRICS_EVENTS_MAX_BYTES", str(5 * 1024 * 1024)))
 PLAN_INTERVAL_S = float(os.environ.get("HABBY_METRICS_PLAN_INTERVAL_S", "300"))
 PLAN_CACHE_POLL_S = 60.0
+PLAN_PROVIDERS = ("anthropic", "openai-codex")
 PLAN_MAX_BACKOFF_S = 3600.0
 PLAN_LOCK_STALE_S = 120.0
 PRUNE_INTERVAL_S = 600.0
@@ -300,8 +301,7 @@ class Metrics:
         self.sessions: dict[str, dict] = {}
         self.child_parent: dict[str, str] = {}           # child session id -> parent session id
         self.pending_children: deque = deque()            # (parent_sid, row, ts) whose child sid was unknown
-        self.anthropic_base_urls: dict[str, float] = {}   # base_url -> last seen (writer thread only)
-        self.base_urls_snapshot: tuple = ()               # immutable copy read by the plan thread
+        self.base_urls_snapshot: dict[str, tuple] = {}    # replaced, never mutated, for the plan thread
         self.events: list[dict] = []
         self.dirty = False
         self.last_snapshot = 0.0
@@ -515,10 +515,12 @@ class Metrics:
         inp, out, cr, cw = _int(d.get("in")), _int(d.get("out")), _int(d.get("cr")), _int(d.get("cw"))
         prompt = _int(d.get("prompt")) or (inp + cr + cw)
         model, provider, base_url = d.get("model"), d.get("provider"), d.get("base_url")
-        if str(provider or "").lower() == "anthropic":
-            self.anthropic_base_urls[str(base_url or "")] = ts
-            self.base_urls_snapshot = tuple(sorted(self.anthropic_base_urls, key=self.anthropic_base_urls.get,
-                                                   reverse=True))
+        plan_provider = str(provider or "").lower()
+        if plan_provider in PLAN_PROVIDERS:
+            url = str(base_url or "")
+            known = self.base_urls_snapshot.get(plan_provider, ())
+            self.base_urls_snapshot = {**self.base_urls_snapshot,
+                                       plan_provider: (url, *[u for u in known if u != url][:7])}
         cost = self.cost_fn(model, provider, base_url, inp, out, cr, cw)
         n_tools = _int(d.get("tool_calls"))
         if self._is_background(s, tid):
@@ -829,35 +831,23 @@ def _is_compression(task: Any) -> bool:
 # =============================================================================================
 # Plan windows (official 5h / weekly %)
 # =============================================================================================
-def _default_token() -> Optional[str]:
-    """The Claude Code OAuth access token ONLY while it is currently valid (read-only: never refreshes)."""
-    try:
-        from agent.anthropic_credentials import is_claude_code_token_valid, read_claude_code_credentials
-        creds = read_claude_code_credentials()
-        if not creds or not is_claude_code_token_valid(creds):
-            return None
-        tok = creds.get("accessToken")
-        return tok if isinstance(tok, str) and tok else None
-    except Exception:
-        return None
-
-
 def _default_fetch(base_url: Optional[str], token: str):
     # Monolith's port is strictly local, even with an inherited FETCH env.
     # The upstream poller tests can still inject a fake fetch_fn.
     raise RuntimeError("Monolith metrics are cache-only; network fetching is disabled")
 
 
-def _default_cached(base_urls: list):
+def _default_cached(base_urls: list, provider: str = "anthropic"):
     """Freshest non-stale snapshot already in Hermes's in-memory cache (no network)."""
     from agent.account_usage_cache import cached_account_usage, snapshot_is_stale
     best = None
     for bu in list(base_urls) + [None]:
         try:
-            snap = cached_account_usage("anthropic", base_url=bu or None)
+            snap = cached_account_usage(provider, base_url=bu or None)
         except Exception:
             snap = None
-        if snap is None or not getattr(snap, "windows", None) or snapshot_is_stale(snap):
+        if (snap is None or snap.provider != provider or not snap.windows
+                or snap.unavailable_reason or snapshot_is_stale(snap)):
             continue
         if best is None or snap.fetched_at > best.fetched_at:
             best = snap
@@ -883,17 +873,21 @@ class PlanPoller:
     ``plan.off`` in the output dir pauses everything."""
 
     def __init__(self, out_dir: Path, base_urls: Callable[[], Any], *, mode: str = "cache",
-                 fetch_fn: Callable = _default_fetch, cached_fn: Callable = _default_cached,
-                 token_fn: Callable[[], Optional[str]] = _default_token,
+                 provider: str = "anthropic", fetch_fn: Callable = _default_fetch,
+                 cached_fn: Optional[Callable] = None, token_fn: Callable[[], Optional[str]] = lambda: None,
                  clock: Callable[[], float] = time.time, interval_s: float = PLAN_INTERVAL_S,
                  max_backoff_s: float = PLAN_MAX_BACKOFF_S, lock_stale_s: float = PLAN_LOCK_STALE_S) -> None:
         self.out = Path(out_dir)
-        self.path = self.out / "plan.json"
-        self.lock = self.out / "plan.lock"
+        if provider not in PLAN_PROVIDERS:
+            raise ValueError("unsupported plan provider")
+        self.provider = provider
+        name = "plan" if provider == "anthropic" else f"plan-{provider}"
+        self.path = self.out / f"{name}.json"
+        self.lock = self.out / f"{name}.lock"
         self.off = self.out / "plan.off"
         self.mode = "fetch" if mode == "fetch" else "cache"
-        self.base_urls, self.fetch_fn, self.cached_fn, self.token_fn, self.clock = \
-            base_urls, fetch_fn, cached_fn, token_fn, clock
+        self.base_urls, self.fetch_fn, self.token_fn, self.clock = base_urls, fetch_fn, token_fn, clock
+        self.cached_fn = cached_fn if cached_fn is not None else lambda urls: _default_cached(urls, provider)
         self.interval, self.max_backoff, self.lock_stale = interval_s, max_backoff_s, lock_stale_s
         self.fetches = 0  # network fetches made by this process (tests)
 
@@ -917,7 +911,7 @@ class PlanPoller:
 
     def _write(self, rec: dict) -> None:
         self.out.mkdir(parents=True, exist_ok=True)
-        _atomic_write_json(self.path, rec)
+        _atomic_write_json(self.path, {**rec, "provider": self.provider})
 
     def tick(self) -> float:
         """One poll step; returns how long to sleep before the next one."""
@@ -928,16 +922,25 @@ class PlanPoller:
         urls = [u for u in self.base_urls()]
         # 1) Hermes already holds a fresher snapshot (the TUI's session.usage refreshes it): no network.
         try:
-            snap = self.cached_fn(urls) if urls else None
+            snap = self.cached_fn(urls)
         except Exception:
             snap = None
-        if snap is not None:
+        if snap is not None and snap.provider == self.provider and not snap.unavailable_reason:
             ft = snap.fetched_at.timestamp() if hasattr(snap.fetched_at, "timestamp") else None
-            if ft and now - ft < self.interval and ft > (_parse_iso((rec or {}).get("fetched_at")) or 0.0) + 1:
-                self._write({"fetched_at": _iso(ft), "windows": _windows(snap), "details": [str(x) for x in snap.details or ()],
-                             "unavailable_reason": None, "source": "hermes-cache", "attempted_at": _iso(now),
-                             "next_attempt_at": _iso(max(now, ft + self.interval)), "failures": 0})
-                return PLAN_CACHE_POLL_S if self.mode == "cache" else max(30.0, ft + self.interval - now)
+            if ft and 0 <= now - ft < self.interval and ft > (_parse_iso((rec or {}).get("fetched_at")) or 0.0) + 1:
+                self.out.mkdir(parents=True, exist_ok=True)
+                fd = _try_lock(self.lock, self.lock_stale, now)
+                if fd is not None:
+                    try:
+                        current = self.read() or {}
+                        if ft > (_parse_iso(current.get("fetched_at")) or 0.0) + 1:
+                            self._write({"fetched_at": _iso(ft), "windows": _windows(snap),
+                                         "details": [str(x) for x in snap.details or ()],
+                                         "unavailable_reason": None, "source": "hermes-cache", "attempted_at": _iso(now),
+                                         "next_attempt_at": _iso(max(now, ft + self.interval)), "failures": 0})
+                        return PLAN_CACHE_POLL_S if self.mode == "cache" else max(30.0, ft + self.interval - now)
+                    finally:
+                        _unlock(self.lock, fd)
         if self.mode != "fetch":  # M7: cache-only by default
             return PLAN_CACHE_POLL_S
         wait = self._due(rec, now)
@@ -965,7 +968,7 @@ class PlanPoller:
             except Exception:
                 snap = None
             now = self.clock()
-            if snap is not None and getattr(snap, "windows", None) and not getattr(snap, "unavailable_reason", None):
+            if snap is not None and snap.provider == self.provider and snap.windows and not snap.unavailable_reason:
                 self._write({"fetched_at": _iso(now), "windows": _windows(snap),
                              "details": [str(x) for x in (getattr(snap, "details", ()) or ())],
                              "unavailable_reason": None, "source": "fetch", "attempted_at": _iso(now),
@@ -1068,13 +1071,14 @@ def _writer_loop(m: Metrics) -> None:
         _writer_step(m, _Q)
 
 
-def _plan_loop(p: PlanPoller) -> None:
+def _plan_loop(pollers: list[PlanPoller]) -> None:
     while not _closing:
-        try:
-            delay = p.tick()
-        except Exception:
-            delay = 300.0
-        time.sleep(max(1.0, float(delay)))
+        for poller in pollers:
+            try:
+                poller.tick()
+            except Exception:
+                pass
+        time.sleep(PLAN_CACHE_POLL_S)
 
 
 def _cleanup_snapshot() -> None:
@@ -1099,8 +1103,9 @@ def _start() -> None:
             _metrics = m
             mode = os.environ.get("HABBY_METRICS_PLAN", "cache").strip().lower()
             if mode not in ("0", "off", "false"):
-                poller = PlanPoller(m.out, lambda: list(m.base_urls_snapshot), mode="cache")
-                threading.Thread(target=_plan_loop, args=(poller,), name="habby-metrics-plan", daemon=True).start()
+                pollers = [PlanPoller(m.out, lambda p=p: list(m.base_urls_snapshot.get(p, ())), provider=p)
+                           for p in PLAN_PROVIDERS]
+                threading.Thread(target=_plan_loop, args=(pollers,), name="habby-metrics-plan", daemon=True).start()
             atexit.register(_cleanup_snapshot)
             _started = True
         except Exception:

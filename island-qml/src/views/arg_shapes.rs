@@ -40,6 +40,7 @@ fn shapes() -> Vec<(&'static str, Value)> {
         ),
         ("timer_command", op(json!({ "type": "lap" }))),
         // Scratchpad
+        ("scratchpad_get", json!({})),
         (
             "scratchpad_command",
             op(json!({ "type": "create", "id": "n1" })),
@@ -64,6 +65,11 @@ fn shapes() -> Vec<(&'static str, Value)> {
         (
             "calendar_get",
             json!({ "query": { "startS": 1775000000, "endS": 1777592000, "localOffsetS": -18000 } }),
+        ),
+        ("calendar_set_subscription", json!({ "url": null })),
+        (
+            "settings_patch",
+            json!({ "patch": { "calendarSetupSkipped": true } }),
         ),
         ("clipboard_pin", json!({ "id": "x", "pinned": true })),
         ("clipboard_delete", json!({ "id": "x" })),

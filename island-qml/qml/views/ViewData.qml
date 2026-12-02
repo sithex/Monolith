@@ -67,6 +67,61 @@ Item {
     }
     property var timer: null
     property var scratchpad: null
+    property var scratchpadQueue: []
+    property bool scratchpadBusy: false
+    property var scratchpadDrafts: ({})
+    property string scratchpadError: ""
+    readonly property string scratchpadEditError:
+        Object.values(scratchpadDrafts).find(draft => draft.error)?.error ?? ""
+
+    function acceptScratchpad(snapshot) {
+        if (!snapshot || !Array.isArray(snapshot.notes) || typeof snapshot.rev !== "number")
+            return;
+        if (!scratchpad || ((snapshot.rev - scratchpad.rev) | 0) > 0)
+            scratchpad = snapshot;
+    }
+    function refreshScratchpad() {
+        call("scratchpad_get", {}, function(ok, reply) {
+            if (ok)
+                acceptScratchpad(reply);
+        });
+    }
+    function changeScratchpad(op) {
+        scratchpadError = "";
+        if (op.type === "edit") {
+            const drafts = Object.assign(Object.create(null), scratchpadDrafts);
+            drafts[op.id] = { op: op, error: "" };
+            scratchpadDrafts = drafts;
+            const last = scratchpadQueue[scratchpadQueue.length - 1];
+            if (last?.type === "edit" && last.id === op.id)
+                scratchpadQueue.pop();
+        }
+        scratchpadQueue.push(op);
+        pumpScratchpad();
+    }
+    function pumpScratchpad() {
+        if (scratchpadBusy || !scratchpadQueue.length)
+            return;
+        scratchpadBusy = true;
+        const next = scratchpadQueue.shift();
+        call("scratchpad_command", { op: next }, function(ok, reply) {
+            if (ok)
+                acceptScratchpad(reply);
+            const draft = scratchpadDrafts[next.id];
+            if ((next.type === "edit" && draft?.op === next) || (next.type === "delete" && ok && draft)) {
+                const drafts = Object.assign(Object.create(null), scratchpadDrafts);
+                if (ok)
+                    delete drafts[next.id];
+                else
+                    drafts[next.id] = { op: next, error: reply?.message || "Could not save note" };
+                scratchpadDrafts = drafts;
+            } else if (!ok && next.type !== "edit") {
+                scratchpadError = reply?.message || "Could not update notes";
+            }
+            scratchpadBusy = false;
+            pumpScratchpad();
+        });
+    }
     property var clipboardStatus: null
     property var mixer: null
     property var brightness: null
@@ -206,7 +261,7 @@ Item {
             timer = p;
             break;
         case "scratchpad-changed":
-            scratchpad = p;
+            acceptScratchpad(p);
             break;
         default:
             break;
@@ -260,7 +315,7 @@ Item {
                 gameMode = !!snap.state.gameMode;
             if (snap.apps) {
                 timer = snap.apps.timer;
-                scratchpad = snap.apps.scratchpad;
+                acceptScratchpad(snap.apps.scratchpad);
                 mixer = snap.apps.mixer;
                 brightness = snap.apps.brightness;
                 downloads = snap.apps.downloads;

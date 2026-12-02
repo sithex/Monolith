@@ -8,6 +8,7 @@ use crate::error::IslandError;
 use std::{
     collections::{HashMap, HashSet},
     fs,
+    os::fd::{AsRawFd, FromRawFd, OwnedFd},
     time::Instant,
 };
 
@@ -307,6 +308,20 @@ pub fn kill(pid: u32, start_ticks: f64, signal: KillSignal) -> Result<(), Island
             "that process cannot be ended from here",
         ));
     }
+    let pid_t = libc::pid_t::try_from(pid).map_err(|_| IslandError::invalid("bad pid"))?;
+    // Pin the process via pidfd before verifying its identity so PID reuse cannot race the signal.
+    // SAFETY: pidfd_open takes a validated positive pid and flags = 0.
+    let raw_pidfd = unsafe { libc::syscall(libc::SYS_pidfd_open, pid_t, 0 as libc::c_uint) };
+    let pidfd = if raw_pidfd >= 0 {
+        // SAFETY: raw_pidfd is a newly opened file descriptor owned by this call.
+        Some(unsafe { OwnedFd::from_raw_fd(raw_pidfd as i32) })
+    } else {
+        if std::io::Error::last_os_error().raw_os_error() == Some(libc::ESRCH) {
+            return Err(IslandError::unavailable("the process has already exited"));
+        }
+        // ENOSYS (pre-5.3 kernel) or anything else: fall back to kill(2) after the identity check.
+        None
+    };
     let stat = fs::read_to_string(format!("/proc/{pid}/stat"))
         .ok()
         .and_then(|t| parse_stat(&t))
@@ -323,9 +338,22 @@ pub fn kill(pid: u32, start_ticks: f64, signal: KillSignal) -> Result<(), Island
         KillSignal::Term => libc::SIGTERM,
         KillSignal::Kill => libc::SIGKILL,
     };
-    let pid = libc::pid_t::try_from(pid).map_err(|_| IslandError::invalid("bad pid"))?;
-    // SAFETY: plain kill(2) on a positive, validated pid.
-    if unsafe { libc::kill(pid, sig) } == 0 {
+    let rc = if let Some(ref fd) = pidfd {
+        // SAFETY: fd is a valid pidfd for the verified process; info is null and flags = 0.
+        unsafe {
+            libc::syscall(
+                libc::SYS_pidfd_send_signal,
+                fd.as_raw_fd(),
+                sig,
+                std::ptr::null::<libc::siginfo_t>(),
+                0 as libc::c_uint,
+            )
+        }
+    } else {
+        // SAFETY: fallback kill(2) on a positive, validated pid when pidfd_open is unavailable.
+        unsafe { libc::kill(pid_t, sig) as libc::c_long }
+    };
+    if rc == 0 {
         Ok(())
     } else {
         Err(IslandError::io(format!(

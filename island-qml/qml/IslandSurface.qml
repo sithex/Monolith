@@ -403,6 +403,13 @@ Item {
                 active: shouldLoad || lingering
                 visible: opened || opacity > 0
                 enabled: opened
+                // Native glyphs snap in the masked body's moving pixel grid.
+                // Rasterize the page first and filter it through the full spring settle.
+                layer.enabled: opened && Shell.view === "settings" && !Theme.reduce_motion
+                    && (effectiveScale < 1 || Shell.animating)
+                layer.smooth: true
+                // The default layer quad expands at fractional positions.
+                layer.effect: ShaderEffect { property var source }
                 opacity: opened ? openingOpacity : root.captureMorphMs < 0 ? revealOpacity
                     : 1 - root.revealEase(root.captureMorphMs / (Theme.reduce_motion ? 120 : 140 / speed))
                 // island.css:44,47 — 10px wrap padding plus the 1px shell border.

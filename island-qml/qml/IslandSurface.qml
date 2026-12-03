@@ -85,17 +85,33 @@ Item {
     visible: !(Shell.panel_anchor && Shell.mode === "still" && Shell.arrived)
     opacity: Shell.hand_off_fade
 
+    // Align the Settings mask and body render targets, not the spring geometry.
+    // Otherwise their fractional bounds make the compositor repeatedly resample
+    // text edges between sharp and soft even with the page's own layer enabled.
+    readonly property bool alignBody: Shell.view === "settings"
+        && (Shell.animating || viewPagerLoader.effectiveScale < 1)
+    readonly property real dpr: Screen.devicePixelRatio
+    readonly property real leftPad: alignBody ? x - Math.floor(x * dpr) / dpr : 0
+    readonly property real topPad: alignBody ? y - Math.floor(y * dpr) / dpr : 0
+    readonly property real maskWidth: alignBody
+        ? (Math.ceil((x + width) * dpr) - Math.floor(x * dpr)) / dpr : width
+    readonly property real maskHeight: alignBody
+        ? (Math.ceil((y + height) * dpr) - Math.floor(y * dpr)) / dpr : height
+
     // Offscreen rounded rectangle mask used by MultiEffect during morph and open
     Item {
         id: surfaceMask
-        width: root.width
-        height: root.height
+        width: root.maskWidth
+        height: root.maskHeight
         visible: false
         layer.enabled: true
         layer.smooth: true
 
         Rectangle {
-            anchors.fill: parent
+            x: root.leftPad
+            y: root.topPad
+            width: root.width
+            height: root.height
             radius: Shell.radius
             color: "#ffffff"
         }
@@ -213,7 +229,10 @@ Item {
     // Rounded-clipped body (MultiEffect guarantees pixel-exact corner clipping at all morph heights)
     Item {
         id: clippedBody
-        anchors.fill: parent
+        x: -root.leftPad
+        y: -root.topPad
+        width: root.maskWidth
+        height: root.maskHeight
         layer.enabled: true
         layer.effect: MultiEffect {
             maskEnabled: true
@@ -224,6 +243,16 @@ Item {
             maskThresholdMin: 0.6
             maskSpreadAtMin: 0.4
         }
+
+    }
+
+    // Restore the original local geometry for layout, drawing and hit testing.
+    Item {
+        parent: clippedBody
+        x: root.leftPad
+        y: root.topPad
+        width: root.width
+        height: root.height
 
         // surface.css: a border-box ramp from 26 to 146 px on both skins.
         // The mask crops short surfaces; never compress the gradient to fit.

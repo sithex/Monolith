@@ -117,19 +117,32 @@ TestCase {
     function test_nurgling_giggle_and_doze() {
         const f = createTemporaryObject(factory, suite, { character: "nurgling" }), a = f.art;
         compare(f.preferredSize, 26);
-        point(f, 0, -900);
-        const up = picture(f);
-        point(f, 0, 900);
-        verify(picture(f) !== up, "Nurgling up and down gaze differ");
+        const body = findChild(a, "nurglingBody");
+        const poses = new Set();
+        for (const p of [[0, 0], [-900, 0], [900, 0], [0, -900], [0, 900]]) {
+            point(f, p[0], p[1]);
+            poses.add(picture(f));
+            if (p[0] < 0) compare(body.x, -1, "Nurgling leans 1 px left");
+            else if (p[0] > 0) compare(body.x, 1, "Nurgling leans 1 px right");
+            else compare(body.x, 0, "Nurgling centered");
+        }
+        compare(poses.size, 5, "Nurgling center and L/R/U/D poses all differ");
+        point(f, 0, 0);
+        const rest = picture(f);
 
         const pupil = findChild(a, "companionEye0");
-        const body = findChild(a, "nurglingBody");
         const fly = findChild(a, "nurglingFly");
+        const mouth = findChild(a, "nurglingMouth");
         verify(pupil.visible);
         verify(!fly.visible);
         f.blink = 0.08;
         verify(!pupil.visible, "blink closes the eye");
         f.blink = 1;
+
+        f.happy = true;
+        verify(findChild(a, "hoverMark").visible, "hover sticks tongue out");
+        verify(!pupil.visible, "hover squints happily");
+        f.happy = false;
 
         a.habitFrame = 1;
         compare(body.x, -1);
@@ -142,11 +155,15 @@ TestCase {
         a.resetHabit();
         compare(body.x, 0);
         verify(!fly.visible);
+        compare(picture(f), rest, "giggle settles back to exact rest picture");
 
         f.sleepy = true;
         verify(!pupil.visible, "doze closes the eye");
+        verify(mouth.visible, "doze shows sleeping mouth with snot bubble");
         verify(fly.visible, "the fly lands while dozing");
         compare(fly.y, 0);
+        f.sleepy = false;
+        compare(picture(f), rest, "waking from doze restores exact rest picture");
     }
 
     function test_directional_habits() {

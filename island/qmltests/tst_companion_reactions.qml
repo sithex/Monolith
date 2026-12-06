@@ -467,4 +467,49 @@ TestCase {
         compare(String(art.heartColors.H), String(pill.alertColor));
         pill.waiting = false;
     }
+
+    function test_nurgling_reactions_and_moods() {
+        const s = setupPill("nurgling");
+        const pill = s.pill, face = s.face, art = face.art;
+        findChild(face, "companionBlinker").stop();
+        tryCompare(face, "blink", 1, 500);
+        tryCompare(face, "glance", 0, 500);
+        const bodySprite = findChild(art, "companionBody");
+        const mouth = findChild(art, "nurglingMouth");
+        const fly = findChild(art, "nurglingFly");
+        const pupil = findChild(art, "companionEye0");
+        const restBodyRows = JSON.stringify(bodySprite.rows);
+        const restSig = signature(face);
+
+        // Music: up-beat squeezes eyes shut happily and widens grin, then snaps back on pause.
+        pill.playing = true;
+        tryVerify(() => face.bobbing && face.bobPx === 1, 1400);
+        verify(art.squint && !pupil.visible, "music up-beat squeezes eyes shut");
+        verify(mouth.visible, "music up-beat shows wide grin");
+        pill.playing = false;
+        compare(signature(face), restSig);
+
+        // Notification startle: wide eyes, "o" mouth, fly zips off, then settles back.
+        pill.notifyArrived();
+        compare(face.startled, true);
+        verify(art.wideEyes, "startle widens eyes");
+        verify(mouth.visible, "startle shows 'o' mouth");
+        verify(fly.visible, "startle makes the fly zip off");
+        tryCompare(face, "reaction", "", 1500);
+        tryCompare(face, "shownY", 0, 400);
+        compare(signature(face), restSig);
+
+        // Jump: arms raised up and huge grin while airborne, then settles back.
+        pill.islandOpened();
+        compare(face.reaction, "jump");
+        verify(JSON.stringify(bodySprite.rows) !== restBodyRows, "jump raises arms with huge grin");
+        tryCompare(face, "reaction", "", 1000);
+        compare(signature(face), restSig);
+
+        // Waiting: wide eyes staring straight at you.
+        pill.waiting = true;
+        verify(art.wideEyes && pupil.visible, "waiting widens eyes");
+        pill.waiting = false;
+        compare(signature(face), restSig);
+    }
 }

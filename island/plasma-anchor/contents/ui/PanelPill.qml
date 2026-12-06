@@ -332,6 +332,7 @@ Item {
         pointerAt: pill.pointerAt
         frozen: pill.companionFrozen
         frame: pill.frame
+        playing: pill.playing
         happy: pill.hovered
         reactive: pill.companionReactive
         working: pill.working && pill.companionReactive
@@ -340,6 +341,12 @@ Item {
         motion: pill.motion
         bodyColor: pill.textColor
         eyeColor: pill.background
+    }
+    function notifyArrived() { companionFace.notifyArrived(); }
+    function islandOpened() { companionFace.islandOpened(); }
+    Connections {
+        target: pill
+        function onActivated() { companionFace.triggerJump("click"); }
     }
     Kirigami.Icon {
         id: micMutedMark

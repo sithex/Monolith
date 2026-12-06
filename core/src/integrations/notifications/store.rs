@@ -192,9 +192,14 @@ impl NotificationStore {
         } else {
             self.fresh_id(input.source)
         };
+        let toast = !self.policy.dnd && input.urgency != Urgency::Low;
+        // The companion startles only for notifications that would pop up: never during Do
+        // Not Disturb or for low-urgency (progress-style) ones.
+        let arrived = previous.is_empty() && input.replaces_id == 0 && toast;
         let mut changes = Changes {
             id: Some(id.clone()),
-            toast: !self.policy.dnd && input.urgency != Urgency::Low,
+            toast,
+            arrived,
             ..Changes::default()
         };
         for entry in previous {
@@ -357,5 +362,73 @@ mod tests {
             .unwrap();
         assert_eq!(second.id.as_deref(), Some("h-1"));
         assert_eq!(store.list()[0].rev, 1);
+    }
+
+    #[test]
+    fn arrived_flag_is_true_only_for_new_unfiltered_non_replacement_notifications() {
+        let mut policy = StorePolicy::default();
+        policy.denied_apps.insert("MutedApp".into());
+        let mut store = NotificationStore::new(policy).unwrap();
+
+        let fresh = store
+            .insert(NotificationInput::hermes("Hello"), 10.0)
+            .unwrap();
+        assert!(fresh.arrived);
+
+        let mut progress = NotificationInput::hermes("Downloading");
+        progress.dedupe_key = Some("dl-1".into());
+        let first_progress = store.insert(progress.clone(), 20.0).unwrap();
+        assert!(first_progress.arrived);
+        let second_progress = store.insert(progress, 30.0).unwrap();
+        assert!(
+            !second_progress.arrived,
+            "dedupe replacement must not fire arrived"
+        );
+
+        let mut sys = NotificationInput::hermes("Mail");
+        sys.source = NotificationSource::System;
+        sys.dedupe_key = None;
+        sys.server_id = Some(42);
+        assert!(store.insert(sys.clone(), 40.0).unwrap().arrived);
+        assert!(
+            !store.insert(sys, 50.0).unwrap().arrived,
+            "same server_id update must not fire arrived"
+        );
+
+        let mut replaces = NotificationInput::hermes("Updated");
+        replaces.source = NotificationSource::System;
+        replaces.server_id = Some(43);
+        replaces.replaces_id = 42;
+        assert!(
+            !store.insert(replaces, 60.0).unwrap().arrived,
+            "replaces_id != 0 must not fire arrived"
+        );
+
+        let mut denied = NotificationInput::hermes("Denied");
+        denied.app_name = "MutedApp".into();
+        assert!(!store.insert(denied, 70.0).unwrap().arrived);
+
+        let mut own = NotificationInput::hermes("Self");
+        own.app_name = "Hermes Island".into();
+        assert!(!store.insert(own, 80.0).unwrap().arrived);
+
+        let mut quiet = NotificationInput::hermes("Progress");
+        quiet.urgency = Urgency::Low;
+        assert!(
+            !store.insert(quiet, 90.0).unwrap().arrived,
+            "low urgency must not fire arrived"
+        );
+
+        let dnd_policy = StorePolicy {
+            dnd: true,
+            ..Default::default()
+        };
+        let mut dnd = NotificationStore::new(dnd_policy).unwrap();
+        assert!(
+            !dnd.insert(NotificationInput::hermes("Shh"), 10.0)
+                .unwrap()
+                .arrived,
+            "Do Not Disturb must not fire arrived"
+        );
     }
 }

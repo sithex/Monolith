@@ -50,7 +50,20 @@ Item {
     // wants steady motion (Isaac's tear flow) advances on it instead of running a timer of
     // its own, so the clock's repaint and the character's are the same repaint.
     property int frame: 0
+    property bool playing: false
     readonly property bool clockWanted: !!art && art.clockWanted === true
+    // Shared reaction state (music bob, notification startle+glance, click/open jump).
+    // Priority: notify > jump > bob.
+    property string reaction: ""        // "" | "notify" | "jump"
+    property int reactionFrame: 0
+    property double lastClickJumpAt: 0
+    readonly property bool startled: reaction === "notify" && (reactionFrame === 1 || reactionFrame === 2)
+    readonly property bool bobbing: playing && reactive && attended && visible && motion && !frozen && !happy && !sleepy && mood !== "waiting" && reaction === ""
+    readonly property int bobPx: bobbing && (Math.floor(frame / 4) % 2 === 1) ? 1 : 0
+    readonly property int hopPx: !motion || !reactive || frozen || !visible ? 0
+        : reaction === "notify" ? (startled ? 1 : 0)
+        : reaction === "jump" ? ([0, 2, 2, 1, 0][Math.min(4, Math.max(0, reactionFrame))])
+        : 0
     property color bodyColor: "#f1ede4"
     property color eyeColor: "#171717"
     readonly property real size: Math.min(width, height)
@@ -108,9 +121,10 @@ Item {
     // Where the eyes point: the pointer, a thinking look, a doze or a passing glance.
     function retarget() {
         const reach = art && art.gazeScale > 0 ? art.gazeScale : 1;
+        const notifyLook = reaction === "notify" && reactionFrame >= 3;
         // Waiting looks straight out at you and ignores the pointer, so it redraws nothing.
-        const sx = waiting ? 0 : thinking ? .08 : sleepy ? 0 : lookX + glance;
-        const sy = waiting ? .04 : thinking ? -.07 : sleepy ? .05 : lookY;
+        const sx = notifyLook ? 0 : waiting ? 0 : thinking ? .08 : sleepy ? 0 : lookX + glance;
+        const sy = notifyLook ? maxY : waiting ? .04 : thinking ? -.07 : sleepy ? .05 : lookY;
         const tx = quarter(sx * size * reach), ty = quarter(sy * size * reach);
         // Compare with where the eyes are headed, not where a glide has got to so far:
         // a target reversed mid-glide would otherwise look unchanged, and the glide
@@ -152,12 +166,17 @@ Item {
         if (working) { sleepy = false; if (attended && !frozen) ponder.restart(); }
         else { ponder.stop(); if (attended && !frozen) thinking = false; }
     }
-    onVisibleChanged: if (visible && attended && !frozen) updateLook()
+    onVisibleChanged: {
+        if (!visible) stopReaction();
+        else if (attended && !frozen) updateLook();
+    }
+    onReactiveChanged: if (!reactive) stopReaction()
     // Freeze: stop every timer and animation and leave the face as it is (a blink in progress
     // is closed out to open eyes, a side glance ends). Thaw: pick the pointer up again; the
     // doze and settle clocks start over, nothing else resets.
     onFrozenChanged: {
         if (frozen) {
+            stopReaction();
             wake.stop(); blinkOnce.stop(); blink = 1;
             unglance.stop(); glance = 0;
             ponder.stop(); settle.stop(); blinker.stop();
@@ -167,6 +186,85 @@ Item {
             if (working && !thinking) ponder.restart();
             if (visible && motion && !sleepy && !happy) blinker.restart();
         }
+    }
+
+    function stopReaction() {
+        reactionTimer.stop();
+        const hadNotify = reaction === "notify";
+        if (reaction !== "") reaction = "";
+        if (reactionFrame !== 0) reactionFrame = 0;
+        if (blink !== 1) blink = 1;
+        if (hadNotify) retarget();
+    }
+    function notifyArrived() {
+        if (!visible || frozen || !reactive) return;
+        if (reaction === "notify") return;
+        if (sleepy) sleepy = false;
+        if (drowsy.running) drowsy.restart();
+        wake.stop();
+        blinkOnce.stop();
+        unglance.stop();
+        if (glance !== 0) glance = 0;
+        if (motion) {
+            reaction = "notify";
+            reactionFrame = 1;
+            blink = 1.25;
+            retarget();
+        } else {
+            reaction = "notify";
+            reactionFrame = 3;
+            blink = 1;
+            retarget();
+        }
+        reactionTimer.restart();
+    }
+    function triggerJump(source) {
+        if (!visible || frozen || !reactive || !motion) return;
+        const isOpen = source === "open";
+        const now = Date.now();
+        if (!isOpen) {
+            lastClickJumpAt = now;
+        } else if (lastClickJumpAt > 0 && now - lastClickJumpAt < 1000) {
+            return;
+        }
+        if (reaction === "notify" || reaction === "jump") return;
+        reaction = "jump";
+        reactionFrame = 1;
+        reactionTimer.restart();
+    }
+    function islandOpened() { triggerJump("open"); }
+    function stepReaction() {
+        if (!visible || frozen || !reactive || reaction === "") {
+            stopReaction();
+            return;
+        }
+        if (reaction === "notify") {
+            if (reactionFrame >= 9) {
+                stopReaction();
+            } else {
+                reactionFrame++;
+                if (reactionFrame === 3) {
+                    if (blink !== 1) blink = 1;
+                    retarget();
+                }
+            }
+        } else if (reaction === "jump") {
+            if (reactionFrame >= 4) {
+                stopReaction();
+            } else {
+                reactionFrame++;
+            }
+        } else {
+            stopReaction();
+        }
+    }
+    Timer {
+        id: reactionTimer
+        objectName: "companionReactionTimer"
+        interval: 125
+        repeat: true
+        running: false
+        onTriggered: face.stepReaction()
     }
 
     // Dozes off after ten minutes with no pointer move and no Hermes turn, on every notch
@@ -197,7 +295,7 @@ Item {
         id: blinker
         objectName: "companionBlinker"
         interval: 3000
-        running: face.visible && !face.frozen && face.attended && face.motion && !face.sleepy && !face.happy
+        running: face.visible && !face.frozen && face.attended && face.motion && !face.sleepy && !face.happy && face.reaction === ""
         onTriggered: {
             blinkOnce.restart();
             const resting = Date.now() - face.pointerAt > 4000;
@@ -233,6 +331,9 @@ Item {
     Loader {
         id: artLoader
         anchors.fill: parent
+        readonly property real dpr: Math.max(1, Screen.devicePixelRatio)
+        readonly property int offsetPx: face.hopPx > 0 ? face.hopPx : face.bobPx
+        transform: Translate { y: -Math.round(artLoader.offsetPx * artLoader.dpr) / artLoader.dpr }
         function load() { setSource(Qt.resolvedUrl(face.characters[face.shownCharacter]), { face: face }); }
         Component.onCompleted: load()
         Connections { target: face; function onShownCharacterChanged() { artLoader.load(); } }

@@ -136,6 +136,10 @@ async fn run_companion(host: Arc<AppHost>, initial: Settings, mut stopped: watch
         companion.relay_copy_progress(system.apps.transfers.progress());
         companion.relay_clicking(system.apps.autoclicker.running());
     }
+    if let Some(notifications) = &host.notifications {
+        companion.relay_notifications(notifications.hub.arrived());
+    }
+    companion.relay_opened(host.actor.handle.watch());
     let mut attempted = None;
     loop {
         if *stopped.borrow() {

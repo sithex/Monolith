@@ -221,6 +221,8 @@ pub struct Changes {
     pub events: Vec<Delta>,
     pub id: Option<String>,
     pub toast: bool,
+    /// True only when a genuinely new (non-replacement, non-filtered) notification was inserted.
+    pub arrived: bool,
     /// Best-effort CloseNotification requests; no transport work happens here.
     pub close_server_ids: Vec<u32>,
 }

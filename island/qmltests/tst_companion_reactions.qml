@@ -1,0 +1,377 @@
+import QtQuick
+import QtTest
+import "../plasma-anchor/contents/ui" as Panel
+
+TestCase {
+    id: suite
+    name: "CompanionReactions"
+    width: 320
+    height: 120
+    visible: true
+    when: windowShown
+
+    readonly property var allCharacters: [
+        "blob", "isaac", "companioncube", "nurgling", "hollowknight", "frog",
+        "necronwarrior", "necronoverlord", "canoptekscarab", "eyeofsauron", "mushroom", "sonichu"
+    ]
+
+    Component {
+        id: pillFactory
+        Panel.PanelPill {
+            x: 40
+            y: 40
+            width: 160
+            height: 32
+            companion: true
+            clockText: "11:59 PM"
+            dateText: "Sun, Nov 1"
+        }
+    }
+
+    function setupPill(character) {
+        const pill = createTemporaryObject(pillFactory, suite, { companionCharacter: character || "blob" });
+        const face = findChild(pill, "notchCompanion");
+        face.screenArea = Qt.rect(-100000, -100000, 200000, 200000);
+        const centre = face.mapToGlobal(face.width / 2, face.height / 2);
+        pill.pointerX = centre.x;
+        pill.pointerY = centre.y;
+        pill.pointerAt = Math.max(Date.now(), pill.pointerAt + 1);
+        wait(200);
+        return { pill: pill, face: face, centre: centre };
+    }
+
+    function runs(item, face, out) {
+        if (!item || !item.visible) return out;
+        if (item instanceof Rectangle && item.width > 0 && item.height > 0) {
+            const a = item.mapToItem(face, 0, 0);
+            const b = item.mapToItem(face, item.width, item.height);
+            out.push([
+                Math.round(Math.min(a.x, b.x) * 4) / 4,
+                Math.round(Math.min(a.y, b.y) * 4) / 4,
+                Math.round(Math.max(a.x, b.x) * 4) / 4,
+                Math.round(Math.max(a.y, b.y) * 4) / 4,
+                item.color.toString()
+            ]);
+        }
+        for (let i = 0; i < item.children.length; i++) runs(item.children[i], face, out);
+        return out;
+    }
+
+    function signature(face) {
+        return JSON.stringify(runs(face.art, face, []));
+    }
+
+    function test_notification_source_compiles() {
+        const comp = Qt.createComponent("../plasma-anchor/contents/ui/NotificationSource.qml");
+        compare(comp.status, Component.Ready, comp.errorString());
+    }
+
+    function test_music_bob_data() {
+        return allCharacters.map(id => ({ tag: id, id: id }));
+    }
+
+    function test_music_bob(data) {
+        const s = setupPill(data.id);
+        const pill = s.pill, face = s.face;
+        // Freeze Isaac's tear flow and blinker so only bob drives picture changes.
+        face.settled = true;
+        findChild(face, "companionBlinker").stop();
+        tryCompare(face, "blink", 1, 500);
+        tryCompare(face, "glance", 0, 500);
+
+        const rest = signature(face);
+        const reactionTimer = findChild(face, "companionReactionTimer");
+        compare(reactionTimer.running, false);
+
+        pill.playing = true;
+        verify(face.bobbing, data.id + " must bob while playing + attended");
+        compare(reactionTimer.running, false, "bob uses shared notchStepper, never a reaction timer");
+
+        let bobChanges = 0;
+        const onBob = function() { bobChanges++; };
+        face.bobPxChanged.connect(onBob);
+
+        const poses = new Set();
+        const deadline = Date.now() + 1400;
+        while (Date.now() < deadline && poses.size < 2) {
+            poses.add(signature(face));
+            wait(60);
+        }
+        compare(poses.size, 2, data.id + " must alternate between exactly two poses while bobbing");
+        verify(poses.has(rest), data.id + " bob downbeat matches rest picture");
+
+        bobChanges = 0;
+        wait(1000);
+        face.bobPxChanged.disconnect(onBob);
+        verify(bobChanges >= 1 && bobChanges <= 3, data.id + " bobPx changes in 1s bounded <= 3, got " + bobChanges);
+
+        pill.playing = false;
+        compare(face.bobPx, 0);
+        compare(face.bobbing, false);
+        compare(signature(face), rest, data.id + " snaps back to exact rest picture when paused");
+        compare(reactionTimer.running, false);
+    }
+
+    function test_music_bob_gates() {
+        const s = setupPill("frog");
+        const pill = s.pill, face = s.face;
+        const rest = signature(face);
+        pill.playing = true;
+        tryVerify(() => face.bobPx === 1, 1200);
+
+        const gates = [
+            ["attended", () => { face.screenArea = Qt.rect(5000, 5000, 10, 10); }, () => { face.screenArea = Qt.rect(-100000, -100000, 200000, 200000); }],
+            ["visible", () => { pill.visible = false; }, () => { pill.visible = true; }],
+            ["motion", () => { face.motion = false; }, () => { face.motion = true; }],
+            ["frozen", () => { pill.companionFrozen = true; }, () => { pill.companionFrozen = false; }],
+            ["happy", () => { face.happy = true; }, () => { face.happy = false; }],
+            ["sleepy", () => { face.sleepy = true; }, () => { face.sleepy = false; }],
+            ["waiting", () => { pill.waiting = true; }, () => { pill.waiting = false; }],
+            ["reactive", () => { pill.companionReactive = false; }, () => { pill.companionReactive = true; }]
+        ];
+        for (const g of gates) {
+            tryVerify(() => face.bobPx === 1, 1200, "wait for bobPx=1 before " + g[0]);
+            g[1]();
+            compare(face.bobbing, false, g[0] + " stops bobbing");
+            compare(face.bobPx, 0, g[0] + " snaps bobPx to 0");
+            if (g[0] === "attended" || g[0] === "motion" || g[0] === "frozen" || g[0] === "reactive")
+                compare(signature(face), rest, g[0] + " restores rest picture");
+            g[2]();
+        }
+        pill.playing = false;
+    }
+
+    function test_notification_reaction() {
+        const s = setupPill("blob");
+        const pill = s.pill, face = s.face;
+        findChild(face, "companionBlinker").stop();
+        tryCompare(face, "blink", 1, 500);
+        const rest = signature(face);
+        const timer = findChild(face, "companionReactionTimer");
+
+        pill.notifyArrived();
+        compare(face.reaction, "notify");
+        compare(face.startled, true);
+        compare(face.hopPx, 1);
+        compare(face.blink, 1.25);
+        compare(timer.running, true);
+        const startledSig = signature(face);
+        verify(startledSig !== rest, "startle pose differs from rest");
+
+        // Transitions to down-glance (~0.25 s after start).
+        tryCompare(face, "startled", false, 600);
+        compare(face.hopPx, 0);
+        compare(face.blink, 1);
+        tryVerify(() => face.shownY > 0.5, 400);
+        const glanceSig = signature(face);
+        verify(glanceSig !== rest && glanceSig !== startledSig, "down-glance differs from rest and startle");
+
+        // Settles back to exact rest picture within 1.5 s.
+        tryCompare(face, "reaction", "", 1500);
+        compare(timer.running, false);
+        tryCompare(face, "shownY", 0, 400);
+        compare(signature(face), rest, "settles back to exact rest picture");
+
+        // Pointer following is restored afterwards (point right, notify, check returned right).
+        pill.pointerX = s.centre.x + 900;
+        pill.pointerY = s.centre.y;
+        pill.pointerAt = Date.now() + 1;
+        wait(220);
+        const rightX = face.shownX;
+        verify(rightX > 1, "looking right before notify");
+        pill.notifyArrived();
+        tryCompare(face, "startled", false, 600);
+        tryVerify(() => face.shownX === 0 && face.shownY > 0.5, 400);
+        tryCompare(face, "reaction", "", 1500);
+        tryCompare(face, "shownX", rightX, 400);
+
+        // Wakes a sleeping companion and restarts doze countdown.
+        const drowsy = findChild(face, "companionDrowsy");
+        face.sleepy = true;
+        compare(face.mood, "sleeping");
+        pill.notifyArrived();
+        compare(face.sleepy, false);
+        compare(drowsy.running, true);
+        tryCompare(face, "reaction", "", 1500);
+
+        // Unattended monitor still runs the rare bounded notification burst.
+        face.screenArea = Qt.rect(5000, 5000, 10, 10);
+        verify(!face.attended);
+        pill.notifyArrived();
+        compare(face.reaction, "notify");
+        compare(face.startled, true);
+        tryCompare(face, "reaction", "", 1500);
+        compare(timer.running, false);
+        face.screenArea = Qt.rect(-100000, -100000, 200000, 200000);
+
+        // Reduced motion: no hop, no startle, gaze still glances down once and restores.
+        face.motion = false;
+        pill.pointerX = s.centre.x;
+        pill.pointerY = s.centre.y;
+        pill.pointerAt = Date.now() + 2;
+        compare(face.shownY, 0);
+        pill.notifyArrived();
+        compare(face.reaction, "notify");
+        compare(face.startled, false);
+        compare(face.hopPx, 0);
+        verify(face.shownY > 0.5, "reduced-motion notification still glances down once");
+        tryCompare(face, "reaction", "", 1500);
+        compare(face.shownY, 0);
+        compare(timer.running, false);
+        face.motion = true;
+
+        // Frozen, reactive=false, visible=false suppress notify; mid-burst freeze stops timer.
+        pill.companionFrozen = true;
+        pill.notifyArrived();
+        compare(face.reaction, "");
+        compare(timer.running, false);
+        pill.companionFrozen = false;
+
+        pill.notifyArrived();
+        compare(timer.running, true);
+        pill.companionFrozen = true;
+        compare(face.reaction, "");
+        compare(timer.running, false);
+        pill.companionFrozen = false;
+
+        pill.companionReactive = false;
+        pill.notifyArrived();
+        compare(face.reaction, "");
+        pill.companionReactive = true;
+
+        pill.visible = false;
+        pill.notifyArrived();
+        compare(face.reaction, "");
+        pill.visible = true;
+    }
+
+    function test_click_and_open_jump() {
+        const s = setupPill("frog");
+        const pill = s.pill, face = s.face;
+        findChild(face, "companionBlinker").stop();
+        const timer = findChild(face, "companionReactionTimer");
+        const rest = signature(face);
+
+        let hops = [];
+        const rec = function() { hops.push(face.hopPx); };
+        face.hopPxChanged.connect(rec);
+
+        // Opened() from elsewhere triggers jump sequence (2, 2, 1, 0) and settles to exact rest.
+        pill.islandOpened();
+        compare(face.reaction, "jump");
+        compare(face.hopPx, 2);
+        compare(timer.running, true);
+        tryCompare(face, "reaction", "", 1000);
+        compare(timer.running, false);
+        compare(face.hopPx, 0);
+        compare(signature(face), rest, "open jump settles to exact rest picture");
+        compare(JSON.stringify(hops), JSON.stringify([2, 1, 0]));
+
+        // Click on the pill triggers jump, and Opened() within 1 s is de-duplicated -> ONE jump!
+        hops = [];
+        mouseClick(pill, 72, 16);
+        compare(face.reaction, "jump");
+        compare(face.hopPx, 2);
+        compare(timer.running, true);
+        const hoveredRest = signature(face); // wait until hop settles below
+
+        wait(80);
+        pill.islandOpened();
+        wait(40);
+        // Repeat click during burst is also ignored.
+        mouseClick(pill, 72, 16);
+
+        tryCompare(face, "reaction", "", 1000);
+        compare(timer.running, false);
+        compare(face.hopPx, 0);
+        compare(JSON.stringify(hops), JSON.stringify([2, 1, 0]), "click + open within 1 s produces one jump");
+        verify(hoveredRest !== signature(face), "resting after click differs from jump-1 frame");
+
+        // Opened() still within 1 s of click is suppressed even after the 0.5 s jump finished.
+        hops = [];
+        pill.islandOpened();
+        wait(150);
+        compare(face.reaction, "");
+        compare(hops.length, 0);
+
+        // After > 1 s, Opened() from elsewhere triggers a jump on its own.
+        wait(950);
+        pill.islandOpened();
+        compare(face.reaction, "jump");
+        compare(face.hopPx, 2);
+        tryCompare(face, "reaction", "", 1000);
+        compare(JSON.stringify(hops), JSON.stringify([2, 1, 0]));
+        face.hopPxChanged.disconnect(rec);
+
+        // Gates disable jump.
+        pill.companionReactive = false;
+        pill.islandOpened();
+        compare(face.reaction, "");
+        pill.companionReactive = true;
+
+        face.motion = false;
+        mouseClick(pill, 72, 16);
+        compare(face.reaction, "");
+        face.motion = true;
+
+        pill.companionFrozen = true;
+        pill.islandOpened();
+        compare(face.reaction, "");
+        pill.companionFrozen = false;
+    }
+
+    function test_priority_and_habit_cancellation() {
+        const s = setupPill("frog");
+        const pill = s.pill, face = s.face, art = face.art;
+        const timer = findChild(face, "companionReactionTimer");
+
+        // Jump overrides bob, then bob resumes when jump ends.
+        pill.playing = true;
+        verify(face.bobbing);
+        pill.islandOpened();
+        compare(face.reaction, "jump");
+        compare(face.bobbing, false);
+        compare(face.bobPx, 0);
+        compare(face.hopPx, 2);
+
+        // Notify replaces running jump (notify > jump).
+        pill.notifyArrived();
+        compare(face.reaction, "notify");
+        compare(face.startled, true);
+        compare(face.hopPx, 1);
+
+        // Jump cannot replace running notify.
+        pill.islandOpened();
+        compare(face.reaction, "notify");
+
+        tryCompare(face, "reaction", "", 1500);
+        verify(face.bobbing, "bob resumes after burst ends");
+        pill.playing = false;
+
+        // Running reaction cancels an idle habit and suppresses new habits until it ends.
+        art.lastHabitAt = 0;
+        art.startHabit();
+        verify(art.habitRunning);
+        verify(art.habitFrame >= 1);
+        pill.notifyArrived();
+        compare(art.habitRunning, false, "notify cancels running habit");
+        compare(art.habitFrame, 0);
+        art.lastHabitAt = 0;
+        art.startHabit();
+        compare(art.habitRunning, false, "habit suppressed while notify runs");
+        tryCompare(face, "reaction", "", 1500);
+        compare(timer.running, false);
+
+        art.lastHabitAt = 0;
+        art.startHabit();
+        verify(art.habitRunning);
+        pill.islandOpened();
+        compare(art.habitRunning, false, "jump cancels running habit");
+        compare(art.habitFrame, 0);
+        art.lastHabitAt = 0;
+        face.blinked(true);
+        compare(art.habitRunning, false, "habit suppressed while jump runs");
+        tryCompare(face, "reaction", "", 1000);
+        compare(timer.running, false);
+    }
+}

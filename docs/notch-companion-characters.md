@@ -88,6 +88,24 @@ at 16–20 px) are drawn as **crisp pixel sprites** instead:
   notch's monitor).
 - `face.blinked(resting)` signal after each idle blink; `resting` means the pointer has
   been still for 4 s. This is the hook for habits (Isaac's tear shot).
+- **Reactions (`face.reaction`, `face.reactionFrame`, `face.startled`, `face.bobbing`,
+  `face.bobPx`, `face.hopPx`):** the brain already gives every character a whole-sprite
+  bob while music plays (`bobPx` 0 or 1 on the shared 125 ms beat), a startle hop + down
+  glance when a new notification arrives (`reaction === "notify"`, frames 1–9), and a
+  happy jump when the notch is clicked or the island opens (`reaction === "jump"`,
+  frames 1–4; `hopPx` 2, 2, 1, 0). Priority is `notify > jump > bob`, `HabitCharacter`
+  cancels and holds habits while `face.reaction !== ""`, and `companionReactive` off
+  disables all three (reduced motion disables bob and hops while keeping the one-shot
+  notification glance). A character needs zero code to react, and can layer its own
+  pose on top without new timers:
+  - **Music bob:** check `face.bobbing` (true whenever bobbing is active) for a steady
+    music look (e.g. a note glyph), or `face.bobbing && face.bobPx > 0` to swap sprite
+    rows on the beat without adding extra redraws on the off-ticks.
+  - **Notification:** check `face.startled` (true on `"notify"` frames 1–2) to show
+    wide-eyed / startled sprite rows or an alert spark; during frames 3–9 the brain
+    points `shownX`/`shownY` downward at the island, so ordinary gaze tracking follows it.
+  - **Click / open jump:** check `face.reaction === "jump"` (and `face.reactionFrame`
+    1–4) to add a celebratory expression or pose while the brain lifts the sprite.
 - `face.quarter(v)`: snap to quarter pixels.
 - `face.bodyColor` / `face.eyeColor` follow the notch scheme. A character with fixed
   colours (Isaac's skin) may ignore them.

@@ -52,7 +52,10 @@ jobs:
         working-directory: core
         env:
           TMPDIR: /tmp
-        run: cargo test --locked --features test-probes --no-fail-fast --lib --test units --test services
+        # The live PipeWire capture test needs a real audio server; it stays in local precheck.
+        run: >-
+          cargo test --locked --features test-probes --no-fail-fast --lib --test units --test services
+          -- --skip private_pipewire_
 
   secrets:
     runs-on: ubuntu-latest

@@ -250,7 +250,10 @@ mod tests {
         pause.set(true);
         let clock = Arc::new(Clock(std::sync::atomic::AtomicU64::new(100000)));
         let (_power, power) = watch::channel(None);
-        let updates = UpdatesService::start_gated(
+        // A fixed backend keeps the test independent of the host distro (CI runs Ubuntu,
+        // where the host backend is Unsupported and never schedules a check).
+        let updates = UpdatesService::start_with_backend(
+            crate::integrations::updates::core::Backend::Pacman,
             Runner::for_instance(true, None),
             clock.clone(),
             power,

@@ -6,7 +6,7 @@ use crate::contract::island::{IslandMode, RoundedRect};
 use crate::error::IslandError;
 use std::collections::BTreeMap;
 
-/// Logical island window size (tauri.conf.json). The 1 px slack in `shape_rows` is inherited.
+/// Default logical island window size. The 1 px slack in `shape_rows` is inherited.
 pub const WINDOW_WIDTH: f64 = 1180.;
 pub const WINDOW_HEIGHT: f64 = 820.;
 /// Largest window any page uses: the island overlay (`window::ISLAND_OVERLAY_*`, clamped to

@@ -1,5 +1,5 @@
 //! Mic-mute tile logic (PipeWire's pulse server via `pactl`). Only
-//! argv building and text parsing live here; the Tauri side runs the
+//! argv building and text parsing live here; the toggles service runs the
 //! process (with LC_ALL=C) and feeds us stdout.
 
 use crate::integrations::toggles::core::error::ParseError;

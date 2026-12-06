@@ -10,8 +10,9 @@
 //! * `_NET_WM_NAME` = `TITLE_*` (UTF-8, em dash U+2014), selected by `--overlay`.
 //! * `WM_CLASS`     = (`WM_CLASS_INSTANCE`, `WM_CLASS_CLASS`). GTK derives both from
 //!   `glib::set_prgname(PRGNAME)`: instance = prgname, class = prgname with the first letter
-//!   upper-cased. `tauri.conf.json` `enableGTKAppId` (app id `local.hermes.island`) does NOT
-//!   influence them, which is why prgname must be set before the event loop starts.
+//!   upper-cased, so prgname must be set before the event loop starts. The current Qt host
+//!   does not call `set_prgname`; it sets its application and desktop-file name to
+//!   `hermes-island` in `island-qml/src/qt_app.cpp`.
 
 pub const PRGNAME: &str = "hermes-island";
 pub const APPLICATION_NAME: &str = "Hermes Island";

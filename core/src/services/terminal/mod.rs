@@ -1,8 +1,8 @@
 //! The island terminal (port of island-rust `terminal.rs`, SPEC §3.4).
 //!
 //! The renderer owns a view, not the process: collapse/unmount/webview reload never closes the
-//! PTY. Output is delivered to the *currently attached* sink (a `tauri::ipc::Channel` in
-//! production) with credit-based flow control (`flow.rs`); the replay buffer (1 MiB) lets a
+//! PTY. Output is delivered to the *currently attached* sink (the Qt host's
+//! terminal event signal in production) with credit-based flow control (`flow.rs`); the replay buffer (1 MiB) lets a
 //! re-attached client catch up. `attach` swaps the sink and takes the snapshot under the same
 //! lock that `append` uses, so a client gets `snapshot.seq` and then only newer chunks.
 //!

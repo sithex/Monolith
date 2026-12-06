@@ -2,7 +2,7 @@
 //! mode bullets): the phone-style "jiggle" edit session for the Hermes Island
 //! app grid. This crate decides the edit state machine — which tiles are
 //! visible/hidden, where a moved tile lands, lock rules, cancel/commit
-//! semantics, and how `reconcile` merges module-registry changes. The Tauri
+//! semantics, and how `reconcile` merges module-registry changes. The host
 //! side applies the resulting `ArrangeCommit` to the module registry; this
 //! crate never imports it.
 //!

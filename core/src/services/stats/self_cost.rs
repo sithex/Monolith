@@ -1,5 +1,5 @@
 //! Monolith's own running cost, for the Monitor view's "Monolith cost" card: CPU %, PSS and
-//! scheduler wakeups of the island's whole process tree (Tauri main, WebKit processes, helpers,
+//! scheduler wakeups of the island's whole process tree (the Qt main process, helpers,
 //! the embedded terminal and whatever runs in it), plus the CPU % of `plasmashell` and
 //! `kwin_wayland`, where the notch's redraws land.
 //!

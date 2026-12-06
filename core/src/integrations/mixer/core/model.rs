@@ -57,7 +57,7 @@ pub struct AppGroup {
     pub idle: bool,
 }
 
-/// The full mixer model the Tauri actor works from.
+/// The full mixer model the mixer service works from.
 #[derive(Debug, Clone)]
 pub struct MixerModel {
     sinks: Vec<Sink>,

@@ -1,7 +1,7 @@
 //! XDG autostart entry (port of island-rust `set_autostart` + its rollback semantics).
 //!
-//! The default launcher stays `island-rust/run.sh`; the Tauri binary is selected only in
-//! Phase 9 (SPEC §7). Test instances REFUSE autostart changes so a GUI test can never touch a
+//! Production passes `island-qml/scripts/run-qml.sh` (see `Services::new`); the
+//! `island-rust/run.sh` default below is only used by tests. Test instances REFUSE autostart changes so a GUI test can never touch a
 //! real home directory.
 
 use crate::error::IslandError;

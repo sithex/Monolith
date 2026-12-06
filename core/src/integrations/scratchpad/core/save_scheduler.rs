@@ -16,7 +16,7 @@ struct InFlight {
 }
 
 /// Debounced save scheduler: decides *when* the dirty scratchpad should be
-/// written. The Tauri actor polls [`SaveScheduler::next_save_at`] /
+/// written. The caller polls [`SaveScheduler::next_save_at`] /
 /// [`SaveScheduler::due`], calls [`SaveScheduler::begin_save`] when due, then
 /// reports success via [`SaveScheduler::saved`] or failure via
 /// [`SaveScheduler::save_failed`].

@@ -1,5 +1,5 @@
 //! Pure core behind SPEC §0.5 "More tiles/features Nick picked" item (8) —
-//! the Agent run tracker for the Hermes Island widget. The Tauri actor
+//! the Agent run tracker for the Hermes Island widget. The host service
 //! reads the `sessions` table of `~/.hermes/state.db` (read-only) and
 //! passes rows here; this crate classifies them (Running / Stale /
 //! Finished), builds live chips and emits transition events. It never

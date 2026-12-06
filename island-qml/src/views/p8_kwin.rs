@@ -1,5 +1,5 @@
 //! Lifetime of the QML front end's native KWin/Plasma services. The scripts, D-Bus
-//! endpoints, policy, and notch drawing stay shared with the Tauri front end.
+//! endpoints, policy, and notch drawing live in `monolith_core`.
 use monolith_qml_island::{
     core::{
         contract::settings::Settings,

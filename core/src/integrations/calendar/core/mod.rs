@@ -1,7 +1,7 @@
 //! Pure iCalendar (RFC 5545 subset) core for the Phase 6b read-only Calendar
 //! app (SPEC §8 "Phase 6b"; design direction in §0.5 "Apps"). The calendar
 //! backend is not chosen yet, but every KDE/online option can export
-//! iCalendar text: the Tauri side supplies `.ics` TEXT and this crate parses
+//! iCalendar text: the caller supplies `.ics` TEXT and this crate parses
 //! events and expands an agenda over a time window.
 //!
 //! Platform-free: no IO, no network, no threads, no clock, no `unsafe`, no

@@ -1,4 +1,4 @@
-//! Linux singleton/coexistence guard, independent of Tauri and the display.
+//! Linux singleton/coexistence guard, independent of the UI toolkit and the display.
 //! Locks are acquired in fixed order: SPEC island.lock, then legacy instance.lock
 //! (plus `.monolith-instance.lock` in the state parent when data != state).
 //! With the locks held, stale `status.json` + `panel.sock` (and leftover `ingest.sock`)

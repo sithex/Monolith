@@ -67,7 +67,7 @@ impl SetRequest {
     }
 }
 
-/// An event from the Tauri side (decoded from D-Bus).
+/// An event from the brightness service (decoded from D-Bus).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", rename_all_fields = "camelCase")]
 pub enum Event {

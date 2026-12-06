@@ -64,7 +64,7 @@ pub async fn island_report_geometry<H: GeometryHost>(
 ) -> Result<GeometryAck, IslandError> {
     blocking(move || {
         let mut controller = host.lock_geometry()?;
-        // Read authority AFTER the region lock, just as the Tauri controller always did.
+        // Read authority only AFTER taking the region lock.
         let current = controller.state();
         if controller.actor_geometry()
             && (report.state_rev != current.rev || report.mode != current.mode)

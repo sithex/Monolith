@@ -1,4 +1,4 @@
-//! Canonical contract registry (commands, events, and Specta type schema) without Tauri.
+//! Canonical contract registry (commands, events, and Specta type schema), independent of the UI toolkit.
 //!
 //! `island-qml/assets/contract.json` is generated from this module and verified by tests in
 //! both `monolith-core` and `monolith-qml-island` so commands, events, and payload shapes cannot

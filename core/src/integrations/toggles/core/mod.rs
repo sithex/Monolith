@@ -1,7 +1,7 @@
 //! Pure core behind SPEC §0.5 "Design direction" (bullet "Quick toggles"):
 //! the Controls quick toggles for the Hermes Island — power profile
 //! (power-profiles-daemon), mic mute (PipeWire's pulse server via
-//! `pactl`) and Do Not Disturb. The Tauri actor owns the D-Bus and
+//! `pactl`) and Do Not Disturb. The toggles service owns the D-Bus and
 //! process machinery; this crate turns zbus-derived values into tile
 //! states, builds exact `pactl` argv, parses `pactl` text output and
 //! runs the optimistic toggle state machine. It never runs anything.

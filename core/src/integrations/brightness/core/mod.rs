@@ -1,6 +1,6 @@
 //! Pure core behind SPEC §0.5 "Design direction" (Apps bullet) and §8
 //! "Phase 6b" — the Controls app's brightness slider for the Hermes
-//! Island widget. The Tauri actor talks to KDE PowerDevil over D-Bus
+//! Island widget. The brightness service talks to KDE PowerDevil over D-Bus
 //! (zbus) and passes DECODED values here; this crate keeps the display
 //! model, converts percent <-> raw values, coalesces slider drags and
 //! builds the method-call requests. It never does IO.

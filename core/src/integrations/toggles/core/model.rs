@@ -48,7 +48,7 @@ pub struct PpdHold {
 }
 
 /// The zbus-derived snapshot of the power-profiles-daemon (converted by
-/// the Tauri side): `ActiveProfile`, `Profiles`, `PerformanceDegraded`
+/// the toggles service): `ActiveProfile`, `Profiles`, `PerformanceDegraded`
 /// and `ActiveProfileHolds`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]

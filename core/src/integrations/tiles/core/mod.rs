@@ -15,7 +15,7 @@
 //! 7. **Hermes voice switcher** — parse `hermes-fish` output into a
 //!    [`VoiceList`]; build `hermes-fish <name>` argv.
 //!
-//! The Tauri actor runs the commands and D-Bus calls; this crate only
+//! The tiles service runs the commands and D-Bus calls; this crate only
 //! models, parses and builds argv. It never runs anything.
 //!
 //! Platform-free: no IO, no network, no threads, no clock (time is always

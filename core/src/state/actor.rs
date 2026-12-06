@@ -1,5 +1,6 @@
 //! A bounded single-owner actor: the ONLY authority for `IslandState` (SPEC §4.1/§8 Phase 3).
-//! It is wired to the host by `state::host` (event emission + window effects).
+//! It is wired to the host by `QmlActorSink` in `island-qml/src/host.rs` (event emission +
+//! window effects).
 use super::machine::{Clock, Effect, Intent, Machine, Presentation};
 use crate::{
     contract::{island::IslandState, settings::Settings},
@@ -37,7 +38,8 @@ impl From<&Machine> for Snapshot {
     }
 }
 /// Effect delivery is synchronous and must not block. A host should enqueue to
-/// its GTK/service executor. Errors terminate the actor rather than vanish.
+/// its GUI/service executor. Errors are logged and returned to the caller; the actor
+/// keeps running.
 pub trait Sink: Send + 'static {
     fn apply(&mut self, effects: &[Effect], snapshot: &Snapshot) -> Result<(), IslandError>;
 }
@@ -45,7 +47,7 @@ struct Request {
     intent: Option<Intent>,
     settings: Option<Settings>,
     tick: bool,
-    /// The intent came from the webview DOM, which already gave its own click feedback.
+    /// The intent came from the UI (`island_dispatch`), which gives its own click feedback.
     ui_origin: bool,
     reply: oneshot::Sender<Result<Snapshot, IslandError>>,
 }
@@ -101,9 +103,8 @@ impl Handle {
     pub async fn dispatch(&self, intent: Intent) -> Result<Snapshot, IslandError> {
         self.request(Some(intent), None, false, false).await
     }
-    /// Intent originating in the webview DOM (`island_dispatch`). Identical to `dispatch`
-    /// except that `PlayClick` is withheld: the DOM click capture already played the sound,
-    /// so the cue would double it. Rust-origin intents (panel, tray) keep their cue.
+    /// Intent originating in the UI (`island_dispatch`). Identical to `dispatch` except that
+    /// `PlayClick` is withheld: a UI click gives its own feedback, so the cue would double it. Rust-origin intents (panel, tray) keep their cue.
     pub async fn dispatch_ui(&self, intent: Intent) -> Result<Snapshot, IslandError> {
         self.request(Some(intent), None, false, true).await
     }

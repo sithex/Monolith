@@ -1,5 +1,4 @@
-//! Plasma panel socket & `status.json` lifecycle for the Qt/QML port
-//! (mirrored from Tauri 5.4.1 `integrations::plasma::runtime`, removed).
+//! Plasma panel socket & `status.json` lifecycle for the Qt/QML host.
 
 use crate::{
     core::{
@@ -360,8 +359,7 @@ impl NativeHost {
                         let _ = actor.dispatch(Intent::PanelLeave).await;
                     });
                 }
-                // This port has one attached notch. As on Tauri's same-output route,
-                // dispatch every press here rather than coalescing it with status writes.
+                // This host has one attached notch. Dispatch every press here rather than coalescing it with status writes.
                 PanelCommand::Pin | PanelCommand::PinAt(_) => {
                     host_for_sock.actor.handle.try_dispatch(Intent::PanelPin)?;
                     mutated = true;

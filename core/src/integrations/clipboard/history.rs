@@ -3,8 +3,7 @@
 //! This crate is deliberately platform-free: it never touches the system
 //! clipboard, never opens sockets, never performs filesystem IO, and never
 //! accesses the network. It is a self-contained data structure that the
-//! platform integration layer (`integrations/clipboard/` in the Tauri app)
-//! will drive.
+//! platform integration layer (`integrations/clipboard/`) drives.
 //!
 //! # Safety
 //! The crate is `#![forbid(unsafe_code)]` and denies `unwrap`/`expect` in

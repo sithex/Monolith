@@ -1,6 +1,6 @@
 //! Pure core behind SPEC §0.5 "Design direction" (Apps bullet) and §8
 //! "Phase 6b" — the Controls + Volume mixer app for the Hermes Island
-//! widget. The Tauri actor runs `pactl` (PipeWire's pulse compatibility)
+//! widget. The mixer service runs `pactl` (PipeWire's pulse compatibility)
 //! and passes its TEXT output here; this crate parses it into a mixer
 //! model and builds the argv for volume/mute commands. It never runs
 //! anything.

@@ -1,7 +1,7 @@
 //! Quitting cannot hang: one aggregate deadline for every teardown step.
 //!
-//! Each step runs on its own short-lived thread, in order, and the caller (the GTK main
-//! thread on `RunEvent::Exit`) waits at most for that step's own cap and never past the
+//! Each step runs on its own short-lived thread, in order, and the caller (the Qt host's
+//! `shutdown` in `island-qml/src/host.rs`, run as the app quits) waits at most for that step's own cap and never past the
 //! shared deadline. A step that overruns is logged as `timed out` and left behind (the
 //! process is exiting), a step that returns an error as `failed`, a step that panics as
 //! `panicked`, so a hung quit and a clean quit no longer look the same in the log.

@@ -2,7 +2,7 @@
 //! "Phase 6b" — the Scratchpad app for the Hermes Island widget: plain-text
 //! notes stored in the data dir with debounced, atomic saves. This crate
 //! decides **what** to write (notes, titles, ordering, limits) and **when**
-//! (the debounced save scheduler); the Tauri actor performs the actual file
+//! (the debounced save scheduler); the caller performs the actual file
 //! IO against the data dir.
 //!
 //! Platform-free: no IO, no network, no threads, no clock, no `unsafe`, and

@@ -1,4 +1,4 @@
-//! Tray action mapping and autostart helpers (mirrored from Tauri UI v5.4.1, removed).
+//! Tray action mapping and autostart helpers.
 use crate::core::contract::island::{IslandMode, IslandState, UiIntent};
 use std::{
     path::{Path, PathBuf},
@@ -202,7 +202,7 @@ pub fn run_system_action(
     let s = |p: &Path| p.display().to_string();
     match act {
         SystemAction::RestartApp => {
-            // Mirrors Tauri UI v5.4.1 (removed) tray.rs: relaunch through the launcher script (never
+            // Relaunch through the launcher script (never
             // current_exe(), which reads "<path> (deleted)" after a rebuild), then quit this
             // instance once the helper has left our cgroup.
             let pid = std::process::id();

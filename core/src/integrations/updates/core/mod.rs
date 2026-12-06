@@ -1,5 +1,5 @@
 //! Pure core behind SPEC §0.5 item (12) — the read-only "package updates"
-//! badge. Arch family (CachyOS/Arch): the Tauri actor runs `checkupdates`
+//! badge. Arch family (CachyOS/Arch): the updates service runs `checkupdates`
 //! (pacman-contrib) and `paru -Qua`. Fedora: `dnf check-upgrade --json` and
 //! a batched `rpm -q` for installed versions. [`select_backend`] picks one
 //! from os-release. This crate parses exit code / stdout / stderr into an

@@ -1,4 +1,4 @@
-//! Pure reducer with caller-injected monotonic clock; no Tauri, I/O or sleeping.
+//! Pure reducer with caller-injected monotonic clock; no UI toolkit, I/O or sleeping.
 use crate::contract::{
     island::{HoverCause, IslandMode, IslandState, IslandView, UiIntent},
     settings::Settings,

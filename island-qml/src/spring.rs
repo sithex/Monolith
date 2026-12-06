@@ -20,7 +20,7 @@ pub struct SpringParams {
 
 impl SpringParams {
     /// Converts Framer Motion `(visual_duration, bounce)` into physical spring parameters,
-    /// matching `uiSpring(0.28, 0.12)` from Tauri UI v5.4.1 (removed).
+    /// matching `uiSpring(0.28, 0.12)` from the earlier web UI.
     pub fn ui_spring(visual_duration: f64, bounce: f64) -> Self {
         let dur = visual_duration.max(0.01);
         let ratio = (1.0 - bounce).clamp(0.05, 1.0);

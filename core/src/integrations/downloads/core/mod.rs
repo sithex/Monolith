@@ -3,7 +3,7 @@
 //! in the XDG download dir via directory notifications, with open/reveal.
 //!
 //! This crate decides **what the UI shows**. It takes scan results and change
-//! events — the "what happened" facts produced by the Tauri host's inotify
+//! events — the "what happened" facts produced by the host's inotify
 //! watcher and `stat` calls — and turns them into the ordered, settled list of
 //! [`DownloadItem`]s the UI renders. The host performs all filesystem work;
 //! this crate performs none of it.

@@ -91,7 +91,7 @@ pub enum NetKind {
     None,
 }
 
-/// The NetworkManager snapshot the Tauri actor feeds in (already decoded from
+/// The NetworkManager snapshot the tiles service feeds in (already decoded from
 /// D-Bus properties on the system bus).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]

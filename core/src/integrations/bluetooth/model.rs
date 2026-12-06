@@ -162,7 +162,7 @@ pub enum BtLoadError {
     NotAnObject,
 }
 
-/// A device as exposed to the Tauri side. Serde wires camelCase field names
+/// A device as exposed to the UI. Serde wires camelCase field names
 /// (`displayName`, `batteryPercent`, ...) and accepts no aliases.
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
@@ -191,7 +191,7 @@ pub struct BtDevice {
     pub adapter: Option<String>,
 }
 
-/// An adapter as exposed to the Tauri side. Serde wires camelCase field
+/// An adapter as exposed to the UI. Serde wires camelCase field
 /// names and accepts no aliases.
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]

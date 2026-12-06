@@ -819,7 +819,7 @@ pub struct ShellAnimator {
     pub content_h: Option<f64>,
     pub palette_open: bool,
     /// Docked island extensions (the colour picker): extra input/blur rects in window
-    /// coordinates, reported while the island is large (Tauri geometry.ts `data-island-extension`).
+    /// coordinates, reported while the island is large (QML `Shell.report_extension`).
     pub extensions: std::collections::BTreeMap<String, RoundedRect>,
     pub hover_size: (f64, f64),
     pub live_flags: LiveQuickFlags,

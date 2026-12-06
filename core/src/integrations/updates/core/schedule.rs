@@ -16,7 +16,7 @@ pub fn backoff_minutes(consecutive_failures: u32) -> u64 {
     (10u64 << shift).min(60)
 }
 
-/// Mutable scheduling state owned by the caller (the Tauri actor).
+/// Mutable scheduling state owned by the caller (the updates service).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Schedule {
     /// True while running on battery.

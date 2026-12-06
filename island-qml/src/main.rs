@@ -59,8 +59,7 @@ fn run() -> Result<std::process::ExitCode, String> {
         }
     }
 
-    // Tauri already shares the bounded Plasma startup discovery with this port.
-    // If it expires on a multi-output Plasma desktop, don't map a generic pill
+    // Plasma startup discovery is bounded. If it expires on a multi-output Plasma desktop, don't map a generic pill
     // on an unrelated output. The native host keeps looking and maps on recovery.
     let waiting_for_anchor = initial_anchor.is_none()
         && !cfg.test_instance

@@ -9,7 +9,7 @@ import argparse
 parser = argparse.ArgumentParser()
 parser.add_argument("--output", type=Path, default=ROOT / "evidence/companion-pack")
 OUT = parser.parse_args().output
-IDS = ["notchmimic", "companioncube", "nurgling", "hollowknight"]
+IDS = ["companioncube", "nurgling", "hollowknight"]
 STATES = ["normal", "hover", "sleep", "habit", "settled"]
 summary = {}
 for factor in (1, 4):

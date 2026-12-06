@@ -186,14 +186,13 @@ mod tests {
     }
 
     #[test]
-    fn companion_picker_includes_all_13_characters() {
+    fn companion_picker_includes_all_12_characters() {
         let picker_src =
             std::fs::read_to_string(qml_root().join("views/settings/SettingsCompanionPicker.qml"))
                 .expect("read SettingsCompanionPicker.qml");
         let expected = [
             "blob",
             "isaac",
-            "notchmimic",
             "companioncube",
             "nurgling",
             "hollowknight",
@@ -212,5 +211,12 @@ mod tests {
                 "SettingsCompanionPicker.qml missing companion character `{id}`"
             );
         }
+        let actual_count = picker_src.matches("id: \"").count();
+        assert_eq!(
+            actual_count,
+            expected.len(),
+            "SettingsCompanionPicker.qml should list exactly {} characters, found {actual_count}",
+            expected.len()
+        );
     }
 }

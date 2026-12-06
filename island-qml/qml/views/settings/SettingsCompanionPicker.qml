@@ -29,10 +29,6 @@ Column {
             layers: []
         },
         {
-            id: "notchmimic", name: "Null", group: "Originals", source: "", viewBox: 20,
-            layers: []
-        },
-        {
             id: "companioncube", name: "Companion Cube · Portal", group: "Games", source: "Portal", viewBox: 20,
             layers: [
                 ["#2c2d33", "M3 2h15v1h-15zM3 3h1v1h-1zM17 3h1v1h-1zM3 4h1v1h-1zM17 4h1v1h-1zM3 5h1v1h-1zM17 5h1v1h-1zM3 6h1v1h-1zM17 6h1v1h-1zM3 7h1v1h-1zM17 7h1v1h-1zM3 8h1v1h-1zM17 8h1v1h-1zM3 9h1v1h-1zM17 9h1v1h-1zM3 10h1v1h-1zM17 10h1v1h-1zM3 11h1v1h-1zM17 11h1v1h-1zM3 12h1v1h-1zM17 12h1v1h-1zM3 13h1v1h-1zM17 13h1v1h-1zM3 14h1v1h-1zM17 14h1v1h-1zM3 15h1v1h-1zM17 15h1v1h-1zM3 16h15v1h-15z"],
@@ -313,24 +309,6 @@ Column {
             ctx.fillRect(7, 11.5, 4, 2.9);
             ctx.fillStyle = "#ffffff";
             ctx.fillRect(7.75, 12.9, 2.5, 0.8);
-        } else if (charData.id === "notchmimic") {
-            ctx.fillStyle = "#202025";
-            ctx.strokeStyle = "#777780";
-            ctx.lineWidth = 1;
-            ctx.beginPath();
-            ctx.moveTo(2, 3);
-            ctx.quadraticCurveTo(10, 0, 18, 3);
-            ctx.lineTo(18, 16);
-            ctx.lineTo(2, 16);
-            ctx.closePath();
-            ctx.fill();
-            ctx.stroke();
-            ctx.fillStyle = "#f1ede4";
-            ctx.fillRect(6, 7, 3, 4);
-            ctx.fillRect(12, 7, 3, 4);
-            ctx.fillStyle = "#b7b2a7";
-            ctx.fillRect(0, 14, 2, 4);
-            ctx.fillRect(18, 14, 2, 4);
         } else if (charData.layers && charData.layers.length > 0) {
             let re = /M(\d+)\s+(\d+)h(\d+)v(\d+)/g;
             for (let li = 0; li < charData.layers.length; ++li) {

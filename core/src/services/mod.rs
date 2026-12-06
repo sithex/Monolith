@@ -183,10 +183,17 @@ impl Services {
                     }),
             ),
             voice: Arc::new(voice::VoiceService::isolated(&cfg.home, cfg.test_instance)),
-            ai: Arc::new(ai_usage::AiUsageService::new(
-                cfg.repo_root.clone(),
-                cfg.home.clone(),
-            )),
+            ai: Arc::new({
+                let ai = ai_usage::AiUsageService::new(cfg.repo_root.clone(), cfg.home.clone());
+                // A test instance must never open the real sign-in terminal: the routing tests
+                // invoke `ai_connect`, and a real Konsole running `hermes auth add` popped up on
+                // the desktop on every test run.
+                if cfg.test_instance {
+                    ai.with_connect_program(cfg.home.join("no-sign-in-terminal-in-tests"))
+                } else {
+                    ai
+                }
+            }),
             agent_live: Arc::new(agent_live::AgentLiveService::new(
                 if cfg.test_instance {
                     cfg.home.join(".hermes")

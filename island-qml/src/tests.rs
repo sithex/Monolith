@@ -424,6 +424,13 @@ fn every_contract_command_is_routed_through_app_host() {
             }
             let arg_str = sample.to_string();
             let res = host.invoke_json(spec.name, &arg_str).await;
+            if spec.name == "ai_connect" {
+                let out = res.as_ref().expect("ai_connect answers");
+                assert!(
+                    out.contains("\"launched\":false"),
+                    "a test instance must never launch the real sign-in terminal: {out}"
+                );
+            }
             if let Err(err) = res {
                 assert!(
                     !err.message.starts_with("Unknown command:"),

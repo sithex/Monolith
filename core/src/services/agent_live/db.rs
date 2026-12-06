@@ -1,6 +1,6 @@
 //! Read-only `state.db` queries, ported verbatim from Habby's `metrics-reader.ts` `DbReader`.
-//! Open (`mode=ro`, read-only WAL/SHM, 100 ms busy timeout) -> queries -> close; never writes,
-//! VACUUMs or checkpoints. A missing optional table/column leaves that field null/empty.
+//! Live reuses one read-only connection between polls; other readers open/query/close. Never
+//! writes, VACUUMs or checkpoints. A missing optional table/column leaves that field null/empty.
 
 use crate::contract::agent_live::{
     DbData, DbDelegation, DbSession, DbTask, DbToolCount, HistoryDay, HistoryModel, HistoryRaw,
@@ -8,7 +8,13 @@ use crate::contract::agent_live::{
 };
 use crate::services::read_only_sqlite::{self, err_str};
 use rusqlite::{params_from_iter, types::Value, Connection, Row};
-use std::{collections::HashSet, path::Path, sync::OnceLock, time::Duration};
+use std::os::unix::fs::MetadataExt;
+use std::{
+    collections::HashSet,
+    path::{Path, PathBuf},
+    sync::{Mutex, MutexGuard, OnceLock},
+    time::Duration,
+};
 
 pub const DB_TIMEOUT: Duration = Duration::from_millis(100);
 pub const MAX_CHAIN_HOPS: usize = 20;
@@ -133,6 +139,140 @@ fn with_db<T>(
     let out = f(&db, &schema).map_err(|e| err_str(&e));
     drop(db);
     out
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct FileIdentity {
+    dev: u64,
+    ino: u64,
+}
+
+struct LiveDbCache {
+    path: PathBuf,
+    identity: FileIdentity,
+    db: Connection,
+    schema: Schema,
+    /// `PRAGMA schema_version` when `schema` was read. Hermes migrates `state.db` in place
+    /// (same inode), so each poll compares it and re-reads the schema facts when it moved.
+    schema_version: i64,
+}
+
+fn schema_version(db: &Connection) -> rusqlite::Result<i64> {
+    db.query_row("PRAGMA schema_version", [], |r| r.get(0))
+}
+
+static LIVE_DB_CACHE: Mutex<Option<LiveDbCache>> = Mutex::new(None);
+
+fn live_file_identity(path: &Path) -> Result<FileIdentity, String> {
+    let metadata = std::fs::symlink_metadata(path).map_err(|e| {
+        if e.kind() == std::io::ErrorKind::NotFound {
+            "state.db not found"
+        } else {
+            "state.db unreadable"
+        }
+        .to_owned()
+    })?;
+    if !metadata.file_type().is_file() {
+        return Err("state.db unreadable".to_owned());
+    }
+    Ok(FileIdentity {
+        dev: metadata.dev(),
+        ino: metadata.ino(),
+    })
+}
+
+fn open_live(path: &Path) -> Result<(Connection, Schema, i64), String> {
+    let db = read_only_sqlite::open(path, DB_TIMEOUT)?;
+    #[cfg(test)]
+    tests::record_live_open(path);
+    db.execute_batch("PRAGMA temp_store=MEMORY; BEGIN DEFERRED;")
+        .map_err(|e| err_str(&e))?;
+    let schema = schema_version(&db)
+        .and_then(|version| Ok((Schema::read(&db)?, version)))
+        .map_err(|e| err_str(&e));
+    let rollback = db.execute_batch("ROLLBACK;").map_err(|e| err_str(&e));
+    let (schema, version) = match (schema, rollback) {
+        (Err(error), _) => return Err(error),
+        (Ok(_), Err(error)) => return Err(error),
+        (Ok(schema), Ok(())) => schema,
+    };
+    Ok((db, schema, version))
+}
+
+/// Inside the poll's read transaction: re-read the schema facts if `state.db` was migrated.
+fn refresh_schema(entry: &mut LiveDbCache) -> rusqlite::Result<()> {
+    let version = schema_version(&entry.db)?;
+    if version != entry.schema_version {
+        entry.schema = Schema::read(&entry.db)?;
+        entry.schema_version = version;
+    }
+    Ok(())
+}
+
+/// Reuse one read-only connection, but keep each poll's read transaction bounded to the call.
+fn live_cache_lock() -> MutexGuard<'static, Option<LiveDbCache>> {
+    match LIVE_DB_CACHE.lock() {
+        Ok(cache) => cache,
+        Err(poisoned) => {
+            let mut cache = poisoned.into_inner();
+            *cache = None;
+            LIVE_DB_CACHE.clear_poison();
+            cache
+        }
+    }
+}
+
+fn with_live_db<T>(
+    cache: &mut Option<LiveDbCache>,
+    path: &Path,
+    f: impl FnOnce(&Connection, &Schema) -> rusqlite::Result<T>,
+) -> Result<T, String> {
+    let identity = match live_file_identity(path) {
+        Ok(identity) => identity,
+        Err(error) => {
+            *cache = None;
+            return Err(error);
+        }
+    };
+    let reusable = cache
+        .as_ref()
+        .is_some_and(|entry| entry.path == path && entry.identity == identity);
+    if !reusable {
+        *cache = None;
+        let (db, schema, schema_version) = open_live(path)?;
+        *cache = Some(LiveDbCache {
+            path: path.to_owned(),
+            identity,
+            db,
+            schema,
+            schema_version,
+        });
+    }
+
+    let result = {
+        match cache.as_mut() {
+            Some(entry) => entry
+                .db
+                .execute_batch("BEGIN DEFERRED;")
+                .map_err(|e| err_str(&e))
+                .and_then(|()| {
+                    let query = refresh_schema(entry)
+                        .and_then(|()| f(&entry.db, &entry.schema))
+                        .map_err(|e| err_str(&e));
+                    let rollback = entry.db.execute_batch("ROLLBACK;").map_err(|e| err_str(&e));
+                    match (query, rollback) {
+                        (Err(error), _) => Err(error),
+                        (Ok(_), Err(error)) => Err(error),
+                        (Ok(value), Ok(())) => Ok(value),
+                    }
+                }),
+            None => Err("live database cache unavailable".to_owned()),
+        }
+    };
+    if result.is_err() {
+        *cache = None;
+    }
+    result
 }
 
 /// Only absent optional schema is soft. Busy, corruption, permission and I/O failures
@@ -474,10 +614,22 @@ pub fn live(
     now: f64,
     slow: &mut Option<SlowCache>,
 ) -> Result<DbData, String> {
+    let mut cache = live_cache_lock();
+    live_with_cache(path, sid, now, slow, &mut cache)
+}
+
+fn live_with_cache(
+    path: &Path,
+    sid: &str,
+    now: f64,
+    slow: &mut Option<SlowCache>,
+    cache: &mut Option<LiveDbCache>,
+) -> Result<DbData, String> {
     if sid.is_empty() || sid.len() > 4096 {
+        *cache = None;
         return Err("invalid session id".to_owned());
     }
-    with_db(path, |db, s| {
+    with_live_db(cache, path, |db, s| {
         let has_sessions = s.has("sessions") && s.session_cols.contains("id");
         let newest = if has_sessions {
             soft(newest_top_level(db, s), None)?
@@ -745,6 +897,26 @@ pub(crate) mod tests {
     use crate::services::scratch;
     use rusqlite::ffi;
 
+    static LIVE_OPEN_COUNTS: Mutex<Vec<(PathBuf, usize)>> = Mutex::new(Vec::new());
+
+    pub(super) fn record_live_open(path: &Path) {
+        let mut counts = LIVE_OPEN_COUNTS.lock().unwrap();
+        if let Some((_, count)) = counts.iter_mut().find(|(seen, _)| seen == path) {
+            *count += 1;
+        } else {
+            counts.push((path.to_owned(), 1));
+        }
+    }
+
+    fn live_open_count(path: &Path) -> usize {
+        LIVE_OPEN_COUNTS
+            .lock()
+            .unwrap()
+            .iter()
+            .find_map(|(seen, count)| (seen == path).then_some(*count))
+            .unwrap_or(0)
+    }
+
     /// Hermes schema subset (the columns Habby's queries touch).
     pub(crate) fn make_db(path: &Path) -> Connection {
         let db = Connection::open(path).unwrap();
@@ -849,6 +1021,180 @@ pub(crate) mod tests {
         assert_eq!(e, "state.db not found");
         // the reader never creates journal files next to a rollback-journal db
         assert!(!dir.join("state.db-journal").exists());
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn live_reuses_the_read_only_connection_between_polls() {
+        let dir = scratch("alive-db-reuse");
+        let path = dir.join("state.db");
+        let writer = make_db(&path);
+        writer
+            .execute("INSERT INTO sessions (id, started_at) VALUES ('s', 1)", [])
+            .unwrap();
+        drop(writer);
+
+        let mut cache = live_cache_lock();
+        let mut slow = None;
+        assert_eq!(
+            live_with_cache(&path, "s", 1.0, &mut slow, &mut cache)
+                .unwrap()
+                .live
+                .unwrap()
+                .id,
+            "s"
+        );
+        assert_eq!(
+            live_with_cache(&path, "s", 2.0, &mut slow, &mut cache)
+                .unwrap()
+                .live
+                .unwrap()
+                .id,
+            "s"
+        );
+        assert_eq!(live_open_count(&path), 1);
+        assert!(cache.as_ref().is_some_and(|entry| entry.db.is_autocommit()));
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn live_reopens_when_the_database_file_is_replaced() {
+        use std::os::unix::fs::MetadataExt;
+
+        let dir = scratch("alive-db-replaced");
+        let path = dir.join("state.db");
+        let first = make_db(&path);
+        first
+            .execute(
+                "INSERT INTO sessions (id, started_at) VALUES ('old', 1)",
+                [],
+            )
+            .unwrap();
+        drop(first);
+        let mut cache = live_cache_lock();
+        assert_eq!(
+            live_with_cache(&path, "old", 1.0, &mut None, &mut cache)
+                .unwrap()
+                .live
+                .unwrap()
+                .id,
+            "old"
+        );
+        let first_identity = std::fs::metadata(&path).unwrap();
+
+        let replacement_path = dir.join("replacement.db");
+        let replacement = make_db(&replacement_path);
+        replacement
+            .execute(
+                "INSERT INTO sessions (id, started_at) VALUES ('new', 2)",
+                [],
+            )
+            .unwrap();
+        drop(replacement);
+        let replacement_identity = std::fs::metadata(&replacement_path).unwrap();
+        assert_ne!(
+            (first_identity.dev(), first_identity.ino()),
+            (replacement_identity.dev(), replacement_identity.ino())
+        );
+        std::fs::rename(replacement_path, &path).unwrap();
+
+        assert_eq!(
+            live_with_cache(&path, "new", 3.0, &mut None, &mut cache)
+                .unwrap()
+                .live
+                .unwrap()
+                .id,
+            "new"
+        );
+        assert_eq!(live_open_count(&path), 2);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn live_deleted_database_returns_unavailable_and_clears_the_cache() {
+        let dir = scratch("alive-db-deleted");
+        let path = dir.join("state.db");
+        let writer = make_db(&path);
+        writer
+            .execute("INSERT INTO sessions (id, started_at) VALUES ('s', 1)", [])
+            .unwrap();
+        drop(writer);
+        let mut cache = live_cache_lock();
+        assert!(live_with_cache(&path, "s", 1.0, &mut None, &mut cache).is_ok());
+
+        std::fs::remove_file(&path).unwrap();
+        assert_eq!(
+            live_with_cache(&path, "s", 2.0, &mut None, &mut cache).unwrap_err(),
+            "state.db not found"
+        );
+        let replacement = make_db(&path);
+        replacement
+            .execute(
+                "INSERT INTO sessions (id, started_at) VALUES ('fresh', 3)",
+                [],
+            )
+            .unwrap();
+        drop(replacement);
+        assert_eq!(
+            live_with_cache(&path, "fresh", 4.0, &mut None, &mut cache)
+                .unwrap()
+                .live
+                .unwrap()
+                .id,
+            "fresh"
+        );
+        assert_eq!(live_open_count(&path), 2);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn live_rereads_the_schema_after_an_in_place_migration() {
+        let dir = scratch("alive-db-migrated");
+        let path = dir.join("state.db");
+        let writer = Connection::open(&path).unwrap();
+        writer
+            .execute_batch("CREATE TABLE sessions (id TEXT); INSERT INTO sessions VALUES ('s');")
+            .unwrap();
+        let mut cache = live_cache_lock();
+        assert!(live_with_cache(&path, "s", 1.0, &mut None, &mut cache).is_ok());
+        assert!(!cache.as_ref().unwrap().schema.end_reason());
+
+        // Hermes migrates state.db in place: same inode, new column.
+        writer
+            .execute_batch("ALTER TABLE sessions ADD COLUMN end_reason TEXT;")
+            .unwrap();
+        assert!(live_with_cache(&path, "s", 2.0, &mut None, &mut cache).is_ok());
+        assert!(cache.as_ref().unwrap().schema.end_reason());
+        assert_eq!(
+            live_open_count(&path),
+            1,
+            "a migration must not need a reopen"
+        );
+        drop(writer);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn live_query_error_drops_the_cached_connection() {
+        let dir = scratch("alive-db-cache-error");
+        let path = dir.join("state.db");
+        let writer = make_db(&path);
+        writer
+            .execute("INSERT INTO sessions (id, started_at) VALUES ('s', 1)", [])
+            .unwrap();
+        let mut cache = live_cache_lock();
+        assert!(live_with_cache(&path, "s", 1.0, &mut None, &mut cache).is_ok());
+        assert_eq!(live_open_count(&path), 1);
+
+        writer.execute_batch("BEGIN EXCLUSIVE;").unwrap();
+        let error = live_with_cache(&path, "s", 2.0, &mut None, &mut cache).unwrap_err();
+        assert!(is_busy_error(&error), "{error}");
+        assert_eq!(live_open_count(&path), 1);
+        writer.execute_batch("ROLLBACK;").unwrap();
+
+        assert!(live_with_cache(&path, "s", 3.0, &mut None, &mut cache).is_ok());
+        assert_eq!(live_open_count(&path), 2);
+        drop(writer);
         std::fs::remove_dir_all(dir).unwrap();
     }
 

@@ -83,7 +83,7 @@ pub enum JsonValue {
 }
 
 /// `account` and `local` are provider-specific detail objects passed through from
-/// `hermes usage --json` / `island/ai-local-usage.py` (SPEC §5.2: the only untyped part).
+/// `hermes usage --json` and the in-process Hermes session database reader (SPEC §5.2).
 /// `account.accounts` contains explicit anthropic and openai-codex usage objects.
 /// `local.dashboard` contains 91-day session-start cohorts, hourly cohorts, period
 /// shares and recency-fenced active sessions. These are cumulative session costs,

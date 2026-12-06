@@ -260,9 +260,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     let mut qml_files = vec![
         "qml/Main.qml",
+        // Covers the P3 offscreen bridge self-test that gate-p10.sh runs against the plain
+        // release binary, so it stays in every profile (see the test-screen block below).
         "qml/BridgeSelfTest.qml",
-        "qml/ShellTest.qml",
-        "qml/P12SEdge.qml",
         "qml/views/ButtonFeedback.qml",
         "qml/IslandIcon.qml",
         "qml/Topline.qml",
@@ -303,6 +303,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         "qml/views/ShelfView.qml",
         "qml/views/ControlsView.qml",
         "qml/views/AutoclickerView.qml",
+        // IslandSurface.qml references it as a type (`Component { P6Test { ... } }`), which
+        // the QML engine resolves when Main.qml loads, so leaving it out of a release build
+        // stops the island from starting at all ("P6Test is not a type"). Stays until that
+        // reference becomes a Loader.
         "qml/views/P6Test.qml",
         // P7 Views B
         "qml/views/SchemePicker.qml",
@@ -312,7 +316,6 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         "qml/views/CalendarView.qml",
         "qml/views/QuickInfoView.qml",
         "qml/views/VoiceControls.qml",
-        "qml/views/P7Test.qml",
         "qml/views/settings/SettingsIpc.qml",
         "qml/views/settings/SettingsSwitch.qml",
         "qml/views/settings/SettingsRange.qml",
@@ -341,7 +344,6 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         "qml/views/P8Search.qml",
         "qml/views/P8Card.qml",
         "qml/views/P8Gauge.qml",
-        "qml/views/P8ViewTest.qml",
         "qml/views/P8AgentHistory.qml",
         "qml/views/P8AgentLive.qml",
         "qml/views/P8ClaudeCode.qml",
@@ -366,9 +368,19 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         "qml/notices/PreviewNotice.qml",
         "qml/notices/ErrorNotice.qml",
     ];
+    // Test-only screens: never part of a deployed build. Release keeps them out unless
+    // `test-probes` is on; debug builds keep them because the phase gates (gate-p3..gate-p8)
+    // run their checks on a plain `cargo build` binary. P11SProbe/ParityCapture below are
+    // probe-only for the same reason (their Loaders in Main.qml are inactive outside a test mode).
     println!("cargo:rerun-if-env-changed=CARGO_FEATURE_TEST_PROBES");
-    if env::var_os("CARGO_FEATURE_TEST_PROBES").is_some() {
+    let test_probes = env::var_os("CARGO_FEATURE_TEST_PROBES").is_some();
+    let release = env::var("PROFILE").as_deref().unwrap_or("release") == "release";
+    if test_probes || !release {
         qml_files.extend([
+            "qml/ShellTest.qml",
+            "qml/P12SEdge.qml",
+            "qml/views/P7Test.qml",
+            "qml/views/P8ViewTest.qml",
             "qml/P11SProbe.qml",
             "qml/P12SProbe.qml",
             "qml/views/TerminalGate.qml",

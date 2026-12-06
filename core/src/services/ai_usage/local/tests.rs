@@ -1,0 +1,556 @@
+use super::*;
+use crate::services::scratch;
+use rusqlite::{named_params, params};
+use std::fs;
+
+struct Fixture {
+    home: PathBuf,
+    conn: Connection,
+    now: f64,
+}
+
+impl Fixture {
+    fn new() -> Self {
+        let home = scratch("ai-local");
+        let conn = Connection::open(home.join("state.db")).unwrap();
+        let fields = FIELDS.map(|(field, _)| format!("{field} REAL")).join(", ");
+        conn.execute_batch(&format!("CREATE TABLE sessions (id TEXT, model TEXT, billing_provider TEXT,
+            started_at REAL, ended_at REAL, last_activity_at REAL, cwd TEXT, title TEXT, {fields});
+            CREATE TABLE session_model_usage (session_id TEXT, model TEXT, billing_provider TEXT, {fields})")).unwrap();
+        Self {
+            home,
+            conn,
+            now: at("2026-11-02T15:00:00", &TimeZone::UTC),
+        }
+    }
+
+    fn add(&self, id: &str, cost: Option<f64>, changes: &str) {
+        self.conn.execute("INSERT INTO sessions (id, model, billing_provider, started_at, ended_at,
+            last_activity_at, cwd, title, input_tokens, output_tokens, cache_read_tokens, cache_write_tokens,
+            reasoning_tokens, api_call_count, estimated_cost_usd, actual_cost_usd)
+            VALUES (?1, 'gpt-6.1-sol', 'openai-codex', ?2, NULL, ?2-30, '/private/project', 'Session title',
+                    100, 20, 90, 0, 5, 1, ?3, NULL)", params![id, self.now, cost]).unwrap();
+        if !changes.is_empty() {
+            let query = format!("UPDATE sessions SET {changes} WHERE id=:id");
+            let mut stmt = self.conn.prepare(&query).unwrap();
+            if stmt.parameter_index(":now").unwrap().is_some() {
+                stmt.execute(named_params! {":id": id, ":now": self.now})
+                    .unwrap();
+            } else {
+                stmt.execute(named_params! {":id": id}).unwrap();
+            }
+        }
+    }
+
+    fn path(&self) -> PathBuf {
+        self.home.join("state.db")
+    }
+
+    fn read(&self) -> Value {
+        read(&self.path(), &TimeZone::UTC, || self.now, deadline()).unwrap()
+    }
+
+    fn dashboard(&self) -> Value {
+        self.read()["dashboard"].clone()
+    }
+
+    fn insights(&self) -> Value {
+        self.read()["insights"]["periods"].clone()
+    }
+}
+
+impl Drop for Fixture {
+    fn drop(&mut self) {
+        fs::remove_dir_all(&self.home).unwrap();
+    }
+}
+
+fn at(date: &str, tz: &TimeZone) -> f64 {
+    date.parse::<jiff::civil::DateTime>()
+        .unwrap()
+        .to_zoned(tz.clone())
+        .unwrap()
+        .timestamp()
+        .as_second() as f64
+}
+
+fn deadline() -> Instant {
+    Instant::now() + Duration::from_secs(30)
+}
+
+#[test]
+fn hours_days_and_provider_split_are_session_start_cohorts() {
+    let f = Fixture::new();
+    f.add("s", Some(10.0), "");
+    f.add(
+        "claude",
+        Some(5.0),
+        "model='claude-opus-4-6', billing_provider='anthropic'",
+    );
+    let d = f.dashboard();
+    let hours = d["hours"].as_array().unwrap();
+    assert_eq!(hours.len(), 24);
+    assert_eq!(d["days"].as_array().unwrap().len(), 91);
+    assert_eq!(d["periodBasis"], BASIS);
+    let p = &d["periods"]["today"];
+    assert_eq!(p["estimatedCostUsd"], 15.0);
+    assert_eq!(p["byProvider"]["claude"]["costUsd"], 5.0);
+    assert_eq!(p["byProvider"]["codex"]["costUsd"], 10.0);
+    assert_eq!(
+        hours
+            .iter()
+            .filter_map(|h| h["estimatedCostUsd"].as_f64())
+            .sum::<f64>(),
+        15.0
+    );
+    assert!(d["note"].as_str().unwrap().contains("not per-call"));
+}
+
+#[test]
+fn cache_read_is_a_breakdown_not_extra_tokens() {
+    let f = Fixture::new();
+    f.add("s", Some(10.0), "");
+    let d = f.dashboard();
+    let p = &d["periods"]["today"];
+    assert_eq!(p["totalTokens"], 120.0);
+    assert_eq!(p["cacheReadShare"], 90.0 / 190.0);
+}
+
+#[test]
+fn unknown_cost_remains_null_and_partial() {
+    let f = Fixture::new();
+    f.add("s", None, "");
+    let d = f.dashboard();
+    let p = &d["periods"]["today"];
+    assert!(p["estimatedCostUsd"].is_null());
+    assert_eq!(p["partialCost"], true);
+    f.add("known", Some(3.0), "");
+    let d = f.dashboard();
+    assert_eq!(d["periods"]["today"]["estimatedCostUsd"], 3.0);
+    assert_eq!(d["periods"]["today"]["partialCost"], true);
+}
+
+#[test]
+fn detailed_model_attribution_replaces_session_model_rows() {
+    let f = Fixture::new();
+    f.add("s", Some(99.0), "");
+    f.conn.execute_batch("INSERT INTO session_model_usage (session_id, model, billing_provider,
+        input_tokens, output_tokens, estimated_cost_usd) VALUES ('s','claude-sonnet','anthropic',10,5,2)").unwrap();
+    let result = f.read();
+    let p = &result["dashboard"]["periods"]["today"];
+    assert_eq!(p["estimatedCostUsd"], 2.0);
+    assert_eq!(p["models"][0]["name"], "claude-sonnet");
+    assert_eq!(p["byProvider"]["claude"]["costUsd"], 2.0);
+    assert_eq!(result["models"][0]["estimatedCostUsd"], 2.0);
+    assert_eq!(result["totals"]["estimatedCostUsd"], 99.0);
+    assert_eq!(result["insights"]["periods"]["today"]["costUsd"], 99.0);
+}
+
+#[test]
+fn recency_fences_orphans_ended_and_future_sessions() {
+    let f = Fixture::new();
+    f.add("active", Some(10.0), "");
+    f.add("orphan", Some(10.0), "last_activity_at=:now-181");
+    f.add("ended", Some(10.0), "ended_at=:now-1");
+    f.add("future", Some(10.0), "last_activity_at=:now+1");
+    let d = f.dashboard();
+    let ids: Vec<_> = d["active"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|s| s["sessionId"].as_str().unwrap())
+        .collect();
+    assert_eq!(ids, ["active"]);
+}
+
+#[test]
+fn long_lived_recent_session_is_active_but_outside_spend_cohort() {
+    let f = Fixture::new();
+    f.add("s", Some(10.0), "started_at=started_at-120*86400");
+    let d = f.dashboard();
+    assert_eq!(d["active"].as_array().unwrap().len(), 1);
+    assert!(d["activity"]["estimatedCostUsd"].is_null());
+}
+
+#[test]
+fn project_is_cwd_basename_then_title_never_full_path() {
+    let f = Fixture::new();
+    f.add("s", Some(10.0), "");
+    f.add("title", Some(10.0), "cwd=NULL");
+    let d = f.dashboard();
+    let projects: Vec<_> = d["periods"]["today"]["projects"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|p| p["name"].as_str().unwrap())
+        .collect();
+    assert_eq!(projects, ["Session title", "project"]);
+    assert!(!d.to_string().contains("/private"));
+    assert_eq!(d["projectBasis"], "cwd_basename_then_title");
+}
+
+#[test]
+fn periods_streak_busiest_and_91_day_cutoff() {
+    let f = Fixture::new();
+    f.add("today", Some(2.0), "");
+    f.add("yesterday", Some(9.0), "started_at=started_at-86400");
+    f.add("week", Some(4.0), "started_at=started_at-6*86400");
+    f.add("month", Some(5.0), "started_at=started_at-29*86400");
+    f.add("old", Some(1.0), "started_at=started_at-90*86400");
+    f.add("outside", Some(100.0), "started_at=started_at-91*86400");
+    let d = f.dashboard();
+    assert_eq!(d["activity"]["streak"], 2);
+    assert_eq!(d["activity"]["activeDays"], 5);
+    assert_eq!(d["activity"]["estimatedCostUsd"], 21.0);
+    assert_eq!(d["activity"]["busiestDay"]["costUsd"], 9.0);
+    assert_eq!(d["periods"]["week"]["estimatedCostUsd"], 15.0);
+    assert_eq!(d["periods"]["month"]["estimatedCostUsd"], 20.0);
+}
+
+#[test]
+fn empty_database_never_invents_a_price() {
+    let d = Fixture::new().dashboard();
+    assert!(d["periods"]["today"]["estimatedCostUsd"].is_null());
+    assert_eq!(d["activity"]["activeDays"], 0);
+    assert!(d["activity"]["busiestDay"].is_null());
+    assert_eq!(d["active"], json!([]));
+}
+
+#[test]
+fn read_only_full_projection_preserves_legacy_totals() {
+    let f = Fixture::new();
+    f.add("s", Some(10.0), "");
+    let before = fs::read(f.path()).unwrap();
+    let result = f.read();
+    assert_eq!(result["available"], true);
+    assert_eq!(result["totals"]["estimatedCostUsd"], 10.0);
+    assert_eq!(result["models"][0]["estimatedCostUsd"], 10.0);
+    assert_eq!(
+        result["dashboard"]["periods"]["today"]["estimatedCostUsd"],
+        10.0
+    );
+    assert_eq!(before, fs::read(f.path()).unwrap());
+    assert_eq!(result["insights"]["periods"]["today"]["costUsd"], 10.0);
+    assert!(!f.home.join("state.db-wal").exists());
+    assert!(!f.home.join("state.db-shm").exists());
+}
+
+#[test]
+fn insights_per_session_cost_ignores_empty_and_included_sessions() {
+    let f = Fixture::new();
+    f.add("a", Some(2.0), "");
+    f.add("b", Some(6.0), "title='Big one'");
+    f.add("c", Some(4.0), "");
+    f.add("empty", Some(0.0), "api_call_count=0");
+    f.add("codex", Some(0.0), "");
+    let insights = f.insights();
+    let p = &insights["today"];
+    assert_eq!(p["sessions"], 5);
+    assert_eq!(p["usedSessions"], 4);
+    assert_eq!(p["emptySessions"], 1);
+    assert_eq!(p["pricedSessions"], 3);
+    assert_eq!(p["unpricedSessions"], 1);
+    assert_eq!(p["avgCostUsd"], 4.0);
+    assert_eq!(p["medianCostUsd"], 4.0);
+    assert_eq!(p["maxCostUsd"], 6.0);
+    assert_eq!(p["topSessions"][0]["title"], "Big one");
+    assert_eq!(p["costPerCallUsd"], 4.0);
+}
+
+#[test]
+fn insights_cache_rate_uses_whole_prompt() {
+    let f = Fixture::new();
+    f.add("s", Some(10.0), "cache_write_tokens=10");
+    let insights = f.insights();
+    let p = &insights["today"];
+    assert_eq!(p["promptTokens"], 200.0);
+    assert_eq!(p["cacheHitRate"], 90.0 / 200.0);
+}
+
+#[test]
+fn insights_duration_uses_last_activity_and_periods_nest() {
+    let f = Fixture::new();
+    f.add("now", Some(10.0), "last_activity_at=:now");
+    f.add(
+        "old",
+        Some(10.0),
+        "started_at=:now-5*86400, last_activity_at=:now-5*86400+600",
+    );
+    let p = f.insights();
+    assert_eq!(p["today"]["sessions"], 1);
+    assert_eq!(p["week"]["sessions"], 2);
+    assert_eq!(p["week"]["totalDurationS"], 600.0);
+}
+
+#[test]
+fn insights_empty_database_has_no_invented_numbers() {
+    let insights = Fixture::new().insights();
+    let p = &insights["month"];
+    assert_eq!(p["sessions"], 0);
+    for key in [
+        "costUsd",
+        "avgCostUsd",
+        "medianCostUsd",
+        "cacheHitRate",
+        "avgDurationS",
+        "costPerCallUsd",
+    ] {
+        assert!(p[key].is_null(), "{key}");
+    }
+    assert_eq!(p["topSessions"], json!([]));
+}
+
+#[test]
+fn missing_database_is_unavailable_without_creating_it() {
+    let f = Fixture::new();
+    let missing = f.home.join("missing/state.db");
+    let err = read(&missing, &TimeZone::UTC, || f.now, deadline()).unwrap_err();
+    assert_eq!(
+        unavailable(err),
+        json!({"available":false,"periodDays":30,"periodBasis":BASIS,
+        "totals":null,"models":[],"unavailableReason":"Local usage database is missing, busy, unreadable, or has an unsupported schema."})
+    );
+    assert!(!missing.parent().unwrap().exists());
+}
+
+#[test]
+fn dst_days_have_real_23_and_25_hour_buckets() {
+    let f = Fixture::new();
+    let tz = TimeZone::get("America/New_York").unwrap();
+    for (date, count) in [("2026-03-08T15:00:00", 23), ("2026-11-01T15:00:00", 25)] {
+        let result = read(&f.path(), &tz, || at(date, &tz), deadline()).unwrap();
+        assert_eq!(
+            result["dashboard"]["hours"].as_array().unwrap().len(),
+            count
+        );
+    }
+}
+
+#[test]
+fn missing_optional_columns_and_model_table_keep_legacy_rows() {
+    let f = Fixture::new();
+    f.add(
+        "s",
+        Some(10.0),
+        "cwd=NULL, title=NULL, last_activity_at=NULL, ended_at=NULL",
+    );
+    f.conn
+        .execute_batch(
+            "DROP TABLE session_model_usage; ALTER TABLE sessions DROP COLUMN cwd;
+        ALTER TABLE sessions DROP COLUMN title; ALTER TABLE sessions DROP COLUMN last_activity_at;
+        ALTER TABLE sessions DROP COLUMN ended_at",
+        )
+        .unwrap();
+    let result = f.read();
+    assert_eq!(result["models"][0]["model"], "gpt-6.1-sol");
+    assert_eq!(
+        result["dashboard"]["periods"]["today"]["projects"][0]["name"],
+        "Unknown project"
+    );
+    assert_eq!(
+        result["insights"]["periods"]["today"]["topSessions"][0]["source"],
+        "unknown"
+    );
+}
+
+#[test]
+fn profile_override_and_tilde_follow_the_hermes_profile() {
+    let f = Fixture::new();
+    let default = f.home.join(".hermes");
+    fs::create_dir(&default).unwrap();
+    std::os::unix::fs::symlink(&f.home, default.join("linked profile")).unwrap();
+    assert_eq!(
+        database_path(Some(OsStr::new("")), &f.home).unwrap(),
+        default.join("state.db")
+    );
+    assert_eq!(
+        database_path(Some(OsStr::new("~/.hermes/linked profile")), &f.home).unwrap(),
+        f.path()
+    );
+    assert_eq!(
+        database_path(Some(f.home.as_os_str()), &default).unwrap(),
+        f.path()
+    );
+}
+
+#[test]
+fn insights_include_optional_status_counts_and_keep_source_ties_stable() {
+    let f = Fixture::new();
+    f.conn
+        .execute_batch(
+            "ALTER TABLE sessions ADD COLUMN source TEXT;
+        ALTER TABLE sessions ADD COLUMN cost_status TEXT;
+        ALTER TABLE sessions ADD COLUMN parent_session_id TEXT;
+        ALTER TABLE sessions ADD COLUMN message_count INTEGER;
+        ALTER TABLE sessions ADD COLUMN tool_call_count INTEGER",
+        )
+        .unwrap();
+    f.add(
+        "included",
+        Some(0.0),
+        "cost_status='included', source='zeta', message_count=3, tool_call_count=2",
+    );
+    f.add(
+        "unpriced",
+        None,
+        "source='alpha', parent_session_id='', message_count=4",
+    );
+    let insights = f.insights();
+    let p = &insights["today"];
+    assert_eq!(p["includedSessions"], 1);
+    assert_eq!(p["unpricedSessions"], 1);
+    assert_eq!(p["subagentSessions"], 1);
+    assert_eq!(p["messages"], 7);
+    assert_eq!(p["toolCalls"], 2);
+    assert_eq!(
+        p["sources"],
+        json!([
+            {"name": "zeta", "sessions": 1, "costUsd": null},
+            {"name": "alpha", "sessions": 1, "costUsd": null},
+        ])
+    );
+}
+
+#[test]
+fn expired_poll_and_oversized_payload_keep_the_generic_fallback() {
+    let f = Fixture::new();
+    let expected = json!({"available":false,"periodDays":30,"periodBasis":BASIS,"totals":null,
+        "models":[],"unavailableReason":"Local usage could not be read."});
+    assert_eq!(read_bounded(f.home.clone(), None, Duration::ZERO), expected);
+    f.add(
+        "big",
+        Some(1.0),
+        "model=replace(hex(zeroblob(70000)), '00', '🎛')",
+    );
+    let err = read(&f.path(), &TimeZone::UTC, || f.now, deadline()).unwrap_err();
+    assert_eq!(unavailable(err), expected);
+}
+
+#[test]
+fn unsupported_schema_returns_database_fallback() {
+    let f = Fixture::new();
+    f.conn
+        .execute_batch("ALTER TABLE sessions DROP COLUMN input_tokens")
+        .unwrap();
+    assert!(matches!(
+        read(&f.path(), &TimeZone::UTC, || f.now, deadline()),
+        Err(Unavailable::Database)
+    ));
+}
+
+#[test]
+#[ignore = "manual read-only JSON comparison; requires an explicit database path"]
+fn print_local_usage_json() {
+    let path = PathBuf::from(std::env::var_os("MONOLITH_AI_USAGE_DB").unwrap());
+    let fixed_now = std::env::var("MONOLITH_AI_USAGE_NOW")
+        .ok()
+        .map(|s| s.parse::<f64>().unwrap());
+    let value = read(
+        &path,
+        &TimeZone::system(),
+        || fixed_now.unwrap_or_else(unix_now),
+        deadline(),
+    )
+    .unwrap_or_else(unavailable);
+    println!("LOCAL_JSON={value}");
+}
+
+#[test]
+fn mixed_numeric_sums_match_python_transition_to_float() {
+    let nums = [
+        Some(Number::Int(1_i128 << 44)),
+        Some(Number::Real(0.001)),
+        Some(Number::Real(0.001)),
+    ];
+    assert_eq!(total(nums).unwrap().real(), (1_u64 << 44) as f64);
+    let nums = [
+        Some(Number::Real((1_u64 << 44) as f64)),
+        Some(Number::Real(0.001)),
+        Some(Number::Real(0.001)),
+    ];
+    assert_eq!(total(nums).unwrap().real(), (1_u64 << 44) as f64 + 0.004);
+}
+
+#[test]
+fn nonfinite_projection_preserves_the_generic_fallback() {
+    let f = Fixture::new();
+    for id in ["a", "b"] {
+        f.add(id, Some(1e308), "started_at=started_at-45*86400");
+    }
+    assert!(matches!(
+        read(&f.path(), &TimeZone::UTC, || f.now, deadline()),
+        Err(Unavailable::Read)
+    ));
+}
+
+#[test]
+fn rolling_totals_include_the_exact_thirty_day_boundary() {
+    let f = Fixture::new();
+    f.add("inside", Some(2.0), "started_at=:now-30*86400+1");
+    f.add("boundary", Some(3.0), "started_at=:now-30*86400");
+    f.add("outside", Some(100.0), "started_at=:now-30*86400-1");
+
+    let result = f.read();
+    for totals in [&result["totals"], &result["models"][0]] {
+        assert_eq!(totals["sessions"], 2);
+        assert_eq!(totals["estimatedCostUsd"], 5.0);
+    }
+}
+
+#[test]
+fn insight_sources_with_equal_cost_sort_by_descending_session_count() {
+    let f = Fixture::new();
+    f.conn
+        .execute_batch("ALTER TABLE sessions ADD COLUMN source TEXT")
+        .unwrap();
+    f.add("fewer", Some(6.0), "source='fewer'");
+    f.add("more-a", Some(2.0), "source='more'");
+    f.add("more-b", Some(4.0), "source='more'");
+
+    assert_eq!(
+        f.insights()["today"]["sources"],
+        json!([
+            {"name": "more", "sessions": 2, "costUsd": 6.0},
+            {"name": "fewer", "sessions": 1, "costUsd": 6.0},
+        ])
+    );
+}
+
+#[test]
+fn insight_sources_keep_the_highest_eight_by_cost() {
+    let f = Fixture::new();
+    f.conn
+        .execute_batch("ALTER TABLE sessions ADD COLUMN source TEXT")
+        .unwrap();
+    for rank in 1..=9 {
+        let name = format!("source-{rank}");
+        f.add(&name, Some(f64::from(rank)), &format!("source='{name}'"));
+    }
+
+    let insights = f.insights();
+    let sources = insights["today"]["sources"].as_array().unwrap();
+    let names: Vec<_> = sources
+        .iter()
+        .map(|source| source["name"].as_str().unwrap())
+        .collect();
+    assert_eq!(
+        names,
+        [
+            "source-9", "source-8", "source-7", "source-6", "source-5", "source-4", "source-3",
+            "source-2"
+        ]
+    );
+}
+
+#[test]
+fn dashboard_rounds_submicrosecond_session_start_into_the_next_day() {
+    let f = Fixture::new();
+    // Python datetime rounds this final fractional microsecond up to midnight.
+    f.add(
+        "near midnight",
+        Some(2.0),
+        "started_at=:now-15*3600-0.00000025",
+    );
+
+    assert_eq!(f.dashboard()["periods"]["today"]["sessions"], 1);
+}

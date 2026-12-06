@@ -1120,7 +1120,7 @@ Item {
             visible: false
             width: lyricsStage.width
             height: scroller.height
-            layer.enabled: true
+            layer.enabled: lyricsStage.visible
             Rectangle {
                 anchors.fill: parent
                 gradient: Gradient {

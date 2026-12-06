@@ -303,11 +303,6 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         "qml/views/ShelfView.qml",
         "qml/views/ControlsView.qml",
         "qml/views/AutoclickerView.qml",
-        // IslandSurface.qml references it as a type (`Component { P6Test { ... } }`), which
-        // the QML engine resolves when Main.qml loads, so leaving it out of a release build
-        // stops the island from starting at all ("P6Test is not a type"). Stays until that
-        // reference becomes a Loader.
-        "qml/views/P6Test.qml",
         // P7 Views B
         "qml/views/SchemePicker.qml",
         "qml/views/LayoutEditor.qml",
@@ -325,6 +320,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         "qml/views/settings/SettingsButton.qml",
         "qml/views/settings/SettingsSectionIcon.qml",
         "qml/views/settings/SettingsModel.qml",
+        "qml/views/settings/SettingsRowItem.qml",
+        "qml/views/settings/SettingsContentPane.qml",
         "qml/views/settings/SettingsColorField.qml",
         "qml/views/settings/SettingsFontPicker.qml",
         "qml/views/settings/SettingsSoundPicker.qml",
@@ -376,9 +373,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let test_probes = env::var_os("CARGO_FEATURE_TEST_PROBES").is_some();
     let release = env::var("PROFILE").as_deref().unwrap_or("release") == "release";
     if test_probes || !release {
+        // P6Test is loaded by URL from IslandSurface.qml (never named as a type), so it can sit
+        // here: in a release build the Loader is inactive and the file is not in the module.
         qml_files.extend([
             "qml/ShellTest.qml",
             "qml/P12SEdge.qml",
+            "qml/views/P6Test.qml",
             "qml/views/P7Test.qml",
             "qml/views/P8ViewTest.qml",
             "qml/P11SProbe.qml",

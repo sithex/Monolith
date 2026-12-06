@@ -117,6 +117,9 @@ mod tests {
                 .expect("read SettingsModel.qml");
         let view_src = std::fs::read_to_string(qml_root().join("views/SettingsView.qml"))
             .expect("read SettingsView.qml");
+        let row_src =
+            std::fs::read_to_string(qml_root().join("views/settings/SettingsRowItem.qml"))
+                .expect("read SettingsRowItem.qml");
         let notch_src =
             std::fs::read_to_string(qml_root().join("views/settings/SettingsNotchControls.qml"))
                 .expect("read SettingsNotchControls.qml");
@@ -128,7 +131,7 @@ mod tests {
 
         let ranges_end = model_src.find("readonly property var cards:").unwrap();
         let model_ranges = &model_src[..ranges_end];
-        let combined = format!("{view_src}\n{notch_src}\n{layout_src}\n{model_ranges}");
+        let combined = format!("{view_src}\n{row_src}\n{notch_src}\n{layout_src}\n{model_ranges}");
         for id in &row_ids {
             // Backup rows and LayoutEditor cards implement their dedicated sections directly.
             if id == "exportSettings" || id == "importSettings" {

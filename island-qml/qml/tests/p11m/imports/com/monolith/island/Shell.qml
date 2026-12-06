@@ -50,6 +50,7 @@ QtObject {
     function report_hover_size(w, h) {}
     function report_content_size(w, h, valid) {}
     function report_palette_open(open) {}
+    function report_extension(id, shown, x, y, width, height) {}
     function begin_drag() {}
     function update_drag(dx) {}
     function end_drag() {}

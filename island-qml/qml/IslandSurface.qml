@@ -63,13 +63,19 @@ Item {
     }
     Loader {
         id: p6TestLoader
+        // P6Test is a test-only screen: a release build without `test-probes` does not contain
+        // it, so it must not be named as a type here (that made IslandSurface fail to load).
+        // Resolve the URL only in the p6-render test mode, passing the required `viewData` as
+        // an initial property.
         active: Backend.test_mode === "p6-render"
-        sourceComponent: Component {
-            P6Test {
-                viewData: p6Data
-                commandPalette: p6PaletteLoader.item
-            }
-        }
+        Component.onCompleted: if (active) setSource("views/P6Test.qml", { viewData: p6Data })
+    }
+    // The palette loads on demand and can arrive after the driver: keep following its item.
+    Binding {
+        target: p6TestLoader.item
+        property: "commandPalette"
+        value: p6PaletteLoader.item
+        when: !!p6TestLoader.item
     }
 
     readonly property alias viewData: p6Data

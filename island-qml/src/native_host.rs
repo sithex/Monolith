@@ -1,4 +1,4 @@
-//! Plasma panel socket & `status.json` lifecycle for the Qt/QML host.
+//! Plasma anchor dispatch and `status.json` lifecycle for the Qt/QML host.
 
 use crate::{
     core::{
@@ -10,7 +10,10 @@ use crate::{
             anchor::{self, Anchor, Rect},
             game_effects::GameEffects,
             notch_live::{timer_live, NotchLive},
-            panel_socket::{PanelCommand, PanelSocket},
+            panel_socket::{
+                anchor_bus::{AnchorDispatch, AnchorRegistration},
+                PanelCommand, PanelSocket,
+            },
         },
         services::palette::{scheme_palette, NotchScheme, PaletteService},
         singleton::InstanceGuard,
@@ -46,6 +49,7 @@ pub enum StatusMsg {
 }
 
 pub struct NativeHost {
+    anchor: Mutex<Option<AnchorRegistration>>,
     panel: Mutex<Option<PanelSocket>>,
     stop: mpsc::SyncSender<StatusMsg>,
     stop_flag: Arc<AtomicBool>,
@@ -336,54 +340,56 @@ impl NativeHost {
         let (tx, rx) = mpsc::sync_channel::<StatusMsg>(16);
         let stop_flag = Arc::new(AtomicBool::new(false));
         let stop_flag_worker = Arc::clone(&stop_flag);
-        let host_for_sock = Arc::clone(&host);
-        let tx_for_sock = tx.clone();
+        let dispatch_host = Arc::clone(&host);
+        let dispatch_tx = tx.clone();
         let cached = Arc::new(Mutex::new(initial_snap));
-        let cached_for_sock = Arc::clone(&cached);
+        let dispatch_cache = Arc::clone(&cached);
 
-        let panel = PanelSocket::start(&mut guard, move |cmd| {
+        let dispatch: Arc<AnchorDispatch> = Arc::new(move |cmd| {
             let mut mutated = false;
             match cmd {
                 PanelCommand::Status => {}
                 PanelCommand::Enter => {
                     mutated = true;
-                    let actor = host_for_sock.actor.handle.clone();
+                    let actor = dispatch_host.actor.handle.clone();
                     crate::core::runtime::spawn(async move {
                         let _ = actor.dispatch(Intent::PanelEnter).await;
                     });
                 }
                 PanelCommand::Leave => {
                     mutated = true;
-                    let actor = host_for_sock.actor.handle.clone();
+                    let actor = dispatch_host.actor.handle.clone();
                     crate::core::runtime::spawn(async move {
                         let _ = actor.dispatch(Intent::PanelLeave).await;
                     });
                 }
                 // This host has one attached notch. Dispatch every press here rather than coalescing it with status writes.
                 PanelCommand::Pin | PanelCommand::PinAt(_) => {
-                    host_for_sock.actor.handle.try_dispatch(Intent::PanelPin)?;
+                    dispatch_host.actor.handle.try_dispatch(Intent::PanelPin)?;
                     mutated = true;
                 }
                 PanelCommand::Moved => {
-                    let _ = tx_for_sock.try_send(StatusMsg::Moved);
+                    let _ = dispatch_tx.try_send(StatusMsg::Moved);
                 }
                 PanelCommand::ReloadUi => {
-                    host_for_sock.publish_visual();
+                    dispatch_host.publish_visual();
                     return Ok(json!({"ok": true}));
                 }
             }
-            let mut response = cached_for_sock
+            let mut response = dispatch_cache
                 .lock()
                 .ok()
                 .map(|v| v.clone())
                 .unwrap_or_else(|| json!({}));
-            response["mode"] = json!(legacy_mode_name(host_for_sock.actor.handle.state().mode));
+            response["mode"] = json!(legacy_mode_name(dispatch_host.actor.handle.state().mode));
             if mutated {
                 response["ok"] = json!(true);
             }
             Ok(response)
-        })
-        .map_err(|e| format!("Failed to start panel.sock: {e:#}"))?;
+        });
+        let socket_dispatch = Arc::clone(&dispatch);
+        let panel = PanelSocket::start(&mut guard, move |cmd| socket_dispatch(cmd))
+            .map_err(|e| format!("Failed to start panel.sock: {e:#}"))?;
 
         host.set_native_nudge(tx.clone());
 
@@ -496,7 +502,19 @@ impl NativeHost {
             })
             .map_err(|e| format!("Failed to spawn native status thread: {e}"))?;
 
+        let anchor = if host.services.overlay && !is_test {
+            match AnchorRegistration::attach(dispatch) {
+                Ok(registration) => Some(registration),
+                Err(error) => {
+                    tracing::warn!(%error, "Failed to attach anchor D-Bus dispatch");
+                    None
+                }
+            }
+        } else {
+            None
+        };
         Ok(Self {
+            anchor: Mutex::new(anchor),
             panel: Mutex::new(Some(panel)),
             stop: tx,
             stop_flag,
@@ -505,6 +523,9 @@ impl NativeHost {
     }
 
     pub fn shutdown(&self) {
+        if let Ok(mut anchor) = self.anchor.lock() {
+            anchor.take();
+        }
         self.stop_flag.store(true, Ordering::Release);
         let _ = self.stop.try_send(StatusMsg::Stop);
         if let Ok(mut panel) = self.panel.lock() {

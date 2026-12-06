@@ -10,7 +10,6 @@ function create(send) {
     }
     return {
         enqueue: function(command) {
-            if (command === "status" && pending.indexOf(command) !== -1) return;
             pending.push(command);
             next();
         },

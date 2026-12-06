@@ -21,6 +21,8 @@ mod pipewire_fixture;
 #[path = "../helpers/private_bus.rs"]
 mod private_bus;
 
+mod anchor_bus;
+mod anchor_discovery;
 mod apps6b1_services;
 mod autoclicker_service;
 mod bluetooth_service;
@@ -29,6 +31,7 @@ mod carried6b2;
 mod companion_reactions;
 mod equalizer_service;
 mod gamemode_service;
+mod kwin_script;
 mod lyrics_service;
 mod media_service;
 mod mixer6b2;

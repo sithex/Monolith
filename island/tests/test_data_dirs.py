@@ -40,7 +40,7 @@ class DataDirectoryTests(unittest.TestCase):
             (old / '.xdg-migration-failed').write_text('failure')
             self.assertEqual(resolve(env, str(home / 'repo'))[1], str(old))
 
-    def test_click_path_keeps_same_lean_top_level_imports(self):
+    def test_cold_start_helper_keeps_lean_top_level_imports(self):
         imports = [n.names[0].name for n in ast.parse(CLIENT.read_text()).body if isinstance(n, ast.Import)]
         self.assertEqual(imports, ['os', 'sys', 'time', 'socket'])
 
@@ -55,9 +55,9 @@ class DataDirectoryTests(unittest.TestCase):
             for base, label in [(home / '.local/state', 'default'), (home / 'override', 'override')]:
                 script = base / 'monolith/anchor-client.py'
                 script.parent.mkdir(parents=True)
-                script.write_text('import sys; print(' + repr(label) + ' + " " + sys.argv[1])')
+                script.write_text('import sys; print(' + repr(label) + ' + " " + " ".join(sys.argv[1:]))')
             for value, expected in [('relative', 'default'), ('', 'default'), (str(home / 'override'), 'override')]:
                 env = dict(PATH='/usr/bin:/bin', HOME=tmp, XDG_STATE_HOME=value)
-                result = subprocess.run(['/bin/sh', '-c', command + ' status'], env=env,
+                result = subprocess.run(['/bin/sh', '-c', command + ' launch 4294967295'], env=env,
                                         text=True, capture_output=True, check=True)
-                self.assertEqual(result.stdout.strip(), expected + ' status')
+                self.assertEqual(result.stdout.strip(), expected + ' launch 4294967295')

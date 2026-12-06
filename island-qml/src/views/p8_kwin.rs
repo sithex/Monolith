@@ -4,7 +4,7 @@ use monolith_qml_island::{
     core::{
         contract::settings::Settings,
         integrations::plasma::{
-            companion::{self, CompanionBus},
+            companion::CompanionBus,
             gamemode::{self, Desired, Event, GameModeHost},
         },
         runtime,
@@ -151,7 +151,7 @@ async fn run_companion(host: Arc<AppHost>, initial: Settings, mut stopped: watch
             .map_or(initial.companion_enabled, |s| s.companion_enabled);
         if attempted != Some(enabled) {
             attempted = Some(enabled);
-            reconcile_companion(enabled).await;
+            reconcile_companion(&companion, enabled).await;
         }
         tokio::select! {
             biased;
@@ -160,23 +160,19 @@ async fn run_companion(host: Arc<AppHost>, initial: Settings, mut stopped: watch
         }
     }
     if attempted == Some(true) {
-        reconcile_companion(false).await;
+        reconcile_companion(&companion, false).await;
     }
     drop(companion);
 }
 
-async fn reconcile_companion(enabled: bool) {
-    let action = if enabled {
-        companion::load_script
+async fn reconcile_companion(companion: &CompanionBus, enabled: bool) {
+    let result = if enabled {
+        companion.load_script().await
     } else {
-        companion::unload_script
+        companion.unload_script().await
     };
-    match runtime::spawn_blocking(action).await {
-        Ok(Ok(())) => {}
-        Ok(Err(error)) => {
-            tracing::warn!(%error, enabled, "Notch companion pointer script unavailable")
-        }
-        Err(error) => tracing::warn!(%error, enabled, "Notch companion script worker failed"),
+    if let Err(error) = result {
+        tracing::warn!(%error, enabled, "Notch companion pointer script unavailable");
     }
 }
 

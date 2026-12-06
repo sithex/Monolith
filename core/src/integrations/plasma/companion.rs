@@ -25,15 +25,11 @@
 //! URIs over D-Bus so no shell command ever carries a file name. Rust validates every URI
 //! (`shelf::core::parse_uri`).
 use crate::contract::island::{HoverCause, IslandMode, IslandState};
-use crate::services::process::run_bounded;
 use anyhow::{Context, Result};
 use std::{
-    fs,
-    os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt, PermissionsExt},
     path::PathBuf,
-    process::Command,
     sync::{
-        atomic::{AtomicI32, AtomicU64, Ordering},
+        atomic::{AtomicI32, Ordering},
         Arc, Mutex,
     },
     time::{Duration, Instant},
@@ -364,7 +360,11 @@ impl CompanionBus {
                     current: clicking.clone(),
                 },
             )
-            .serve_at(OBJECT_PATH, ReactionsBus);
+            .serve_at(OBJECT_PATH, ReactionsBus)
+            .serve_at(
+                super::panel_socket::anchor_bus::OBJECT_PATH,
+                super::panel_socket::anchor_bus::AnchorBus,
+            );
         if let Some(store) = shelf {
             builder = builder.serve_at(SHELF_PATH, ShelfBus { store });
         }
@@ -432,6 +432,28 @@ impl CompanionBus {
             }
         }
     }
+
+    /// (Re)loads and starts the pointer script over this endpoint's bus connection.
+    pub async fn load_script(&self) -> Result<()> {
+        self.load_script_in(script_dir()?).await
+    }
+
+    /// [`load_script`](Self::load_script) with an explicit script directory (private-bus tests).
+    pub async fn load_script_in(&self, dir: PathBuf) -> Result<()> {
+        super::kwin_script::load_script(
+            &self.connection,
+            &dir,
+            "companion-gaze.qml",
+            SCRIPT_NAME,
+            SCRIPT,
+        )
+        .await
+    }
+
+    /// Unloads only the island's own KWin script (`SCRIPT_NAME`); harmless when absent.
+    pub async fn unload_script(&self) -> Result<()> {
+        super::kwin_script::unload_script(&self.connection, SCRIPT_NAME).await
+    }
 }
 
 impl Drop for CompanionBus {
@@ -449,85 +471,10 @@ impl Drop for CompanionBus {
     }
 }
 
-fn kwin(arguments: &[&str]) -> Result<String> {
-    let mut command = Command::new(super::qdbus::program());
-    command.arg("org.kde.KWin").args(arguments);
-    let out = run_bounded(command, Duration::from_secs(3), 4096, false)?;
-    Ok(String::from_utf8_lossy(&out).trim().to_owned())
-}
-
-/// A private per-user copy of the script (KWin loads scripts from a file path).
-fn script_file() -> Result<PathBuf> {
+/// `$XDG_RUNTIME_DIR/monolith`, the private directory KWin reads the companion script from.
+fn script_dir() -> Result<PathBuf> {
     let base = std::env::var_os("XDG_RUNTIME_DIR").context("XDG_RUNTIME_DIR is not set")?;
-    let dir = PathBuf::from(base).join("monolith");
-    if !dir.exists() {
-        fs::DirBuilder::new().mode(0o700).create(&dir)?;
-    }
-    let meta = fs::symlink_metadata(&dir)?;
-    // SAFETY: geteuid has no preconditions.
-    if !meta.is_dir()
-        || meta.uid() != unsafe { libc::geteuid() }
-        || meta.permissions().mode() & 0o077 != 0
-    {
-        anyhow::bail!("Companion script directory must be private");
-    }
-    static SCRIPT_SERIAL: AtomicU64 = AtomicU64::new(0);
-    let path = dir.join("companion-gaze.qml");
-    let temp = dir.join(format!(
-        ".companion-gaze-{}-{}.qml",
-        std::process::id(),
-        SCRIPT_SERIAL.fetch_add(1, Ordering::Relaxed)
-    ));
-    let result = (|| -> std::io::Result<()> {
-        use std::io::Write;
-        let mut file = fs::OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .mode(0o600)
-            .custom_flags(libc::O_NOFOLLOW | libc::O_CLOEXEC)
-            .open(&temp)?;
-        file.write_all(SCRIPT.as_bytes())?;
-        file.sync_all()?;
-        drop(file);
-        fs::rename(&temp, &path)?;
-        Ok(())
-    })();
-    if result.is_err() {
-        let _ = fs::remove_file(&temp);
-    }
-    result?;
-    Ok(path)
-}
-
-/// Unloads the island's own KWin script (only `SCRIPT_NAME`); harmless when absent.
-pub fn unload_script() -> Result<()> {
-    kwin(&[
-        "/Scripting",
-        "org.kde.kwin.Scripting.unloadScript",
-        SCRIPT_NAME,
-    ])?;
-    Ok(())
-}
-
-/// (Re)loads and starts the pointer script. A copy left by a crashed island is replaced.
-pub fn load_script() -> Result<()> {
-    let path = script_file()?;
-    let path = path
-        .to_str()
-        .context("Companion script path must be UTF-8")?;
-    unload_script()?;
-    let id = kwin(&[
-        "/Scripting",
-        "org.kde.kwin.Scripting.loadDeclarativeScript",
-        path,
-        SCRIPT_NAME,
-    ])?;
-    let id: i64 = id.parse().context("KWin returned an invalid script id")?;
-    if id < 0 {
-        anyhow::bail!("KWin refused the companion script");
-    }
-    kwin(&[&format!("/Scripting/Script{id}"), "org.kde.kwin.Script.run"])?;
-    Ok(())
+    Ok(PathBuf::from(base).join("monolith"))
 }
 
 #[cfg(test)]

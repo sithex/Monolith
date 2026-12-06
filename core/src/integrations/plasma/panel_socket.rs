@@ -3,7 +3,7 @@
 //! queue sends, never wait on the GUI or call a helper process.
 use crate::singleton::InstanceGuard;
 use anyhow::{ensure, Context, Result};
-use serde_json::{json, Value};
+use serde_json::Value;
 use std::{
     io::{ErrorKind, Read, Write},
     os::{
@@ -13,6 +13,9 @@ use std::{
     thread::{self, JoinHandle},
     time::{Duration, Instant},
 };
+
+#[path = "anchor_bus.rs"]
+pub mod anchor_bus;
 
 pub const MAX_COMMAND_BYTES: usize = 64;
 pub const MAX_CLIENTS: usize = 16;
@@ -46,15 +49,19 @@ pub fn parse_command(bytes: &[u8]) -> Option<PanelCommand> {
         _ => {
             let text = std::str::from_utf8(bytes).ok()?;
             let id = text.strip_prefix("pin ")?.strip_suffix('\n')?;
-            if id.is_empty() || !id.bytes().all(|b| b.is_ascii_digit()) {
-                return None;
-            }
-            id.parse::<u32>()
-                .ok()
-                .filter(|id| *id > 0)
-                .map(PanelCommand::PinAt)
+            parse_pin_id(id)
         }
     }
+}
+
+fn parse_pin_id(id: &str) -> Option<PanelCommand> {
+    if id.len() > MAX_COMMAND_BYTES - "pin \n".len() || !id.bytes().all(|b| b.is_ascii_digit()) {
+        return None;
+    }
+    id.parse::<u32>()
+        .ok()
+        .filter(|id| *id > 0)
+        .map(PanelCommand::PinAt)
 }
 
 struct Client {
@@ -77,6 +84,29 @@ impl Write for LimitedReply {
         Ok(())
     }
 }
+
+fn panel_reply(
+    command: Option<PanelCommand>,
+    dispatch: impl FnOnce(PanelCommand) -> Result<Value>,
+) -> String {
+    const REFUSED: &str = r#"{"ok":false}"#;
+    let Some(command) = command else {
+        return REFUSED.into();
+    };
+    let response = match dispatch(command) {
+        Ok(value) => value,
+        Err(error) => {
+            tracing::warn!(%error, "Panel callback refused request");
+            return REFUSED.into();
+        }
+    };
+    let mut bounded = LimitedReply(Vec::new());
+    if serde_json::to_writer(&mut bounded, &response).is_err() {
+        return REFUSED.into();
+    }
+    String::from_utf8(bounded.0).unwrap_or_else(|_| REFUSED.into())
+}
+
 impl Client {
     fn receive(
         &mut self,
@@ -108,21 +138,7 @@ impl Client {
             }
         }
         if self.input.len() > MAX_COMMAND_BYTES || self.input.contains(&b'\n') || closed {
-            let response = match parse_command(&self.input) {
-                Some(command) => match callback(command) {
-                    Ok(value) => value,
-                    Err(error) => {
-                        tracing::warn!(%error, "Panel callback refused request");
-                        json!({"ok":false})
-                    }
-                },
-                None => json!({"ok":false}),
-            };
-            let mut bounded = LimitedReply(Vec::new());
-            if serde_json::to_writer(&mut bounded, &response).is_err() {
-                bounded.0 = b"{\"ok\":false}".to_vec();
-            }
-            let mut bytes = bounded.0;
+            let mut bytes = panel_reply(parse_command(&self.input), callback).into_bytes();
             bytes.push(b'\n');
             self.reply = Some(bytes);
         }
@@ -344,6 +360,7 @@ mod tests {
 
     use super::*;
     use crate::singleton::{acquire, tests::Fixture};
+    use serde_json::json;
     use std::{net::Shutdown, sync::mpsc};
     fn request(instance: &InstanceGuard, bytes: &[u8], eof: bool) -> Value {
         let mut stream = UnixStream::connect(instance.socket_path()).unwrap();

@@ -15,19 +15,11 @@
 //! fullscreen flag is cleared (game mode falls back to manual only) and the script is reloaded
 //! ONCE when KWin is back; a failed load is logged once and not retried until KWin or the
 //! setting changes again, so a crashing KWin can never make the island spin.
+use super::kwin_script;
 use crate::integrations::dbus_util;
 use crate::keyseq;
 use anyhow::{Context, Result};
-use std::{
-    fs,
-    os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt, PermissionsExt},
-    path::{Path, PathBuf},
-    sync::{
-        atomic::{AtomicU64, Ordering},
-        Arc,
-    },
-    time::Duration,
-};
+use std::{path::PathBuf, sync::Arc, time::Duration};
 use tokio::sync::watch;
 use zbus::Connection;
 
@@ -251,94 +243,6 @@ impl Endpoint {
 
 // ---------------------------------------------------------------------------------------------
 // I/O helpers (all bounded).
-
-/// A private per-user copy of the script (KWin loads scripts from a file path).
-fn write_script(dir: &Path) -> Result<PathBuf> {
-    if !dir.exists() {
-        fs::DirBuilder::new().mode(0o700).create(dir)?;
-    }
-    let meta = fs::symlink_metadata(dir)?;
-    // SAFETY: geteuid has no preconditions.
-    if !meta.is_dir()
-        || meta.uid() != unsafe { libc::geteuid() }
-        || meta.permissions().mode() & 0o077 != 0
-    {
-        anyhow::bail!("Game mode script directory must be private");
-    }
-    static SCRIPT_SERIAL: AtomicU64 = AtomicU64::new(0);
-    let path = dir.join("gamemode-focus.qml");
-    let temp = dir.join(format!(
-        ".gamemode-focus-{}-{}.qml",
-        std::process::id(),
-        SCRIPT_SERIAL.fetch_add(1, Ordering::Relaxed)
-    ));
-    let result = (|| -> std::io::Result<()> {
-        use std::io::Write;
-        let mut file = fs::OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .mode(0o600)
-            .custom_flags(libc::O_NOFOLLOW | libc::O_CLOEXEC)
-            .open(&temp)?;
-        file.write_all(SCRIPT.as_bytes())?;
-        file.sync_all()?;
-        drop(file);
-        fs::rename(&temp, &path)?;
-        Ok(())
-    })();
-    if result.is_err() {
-        let _ = fs::remove_file(&temp);
-    }
-    result?;
-    Ok(path)
-}
-
-async fn unload_script(conn: &Connection) -> Result<()> {
-    let _: bool = dbus_util::call(
-        conn,
-        KWIN,
-        "/Scripting",
-        "org.kde.kwin.Scripting",
-        "unloadScript",
-        &(SCRIPT_NAME,),
-    )
-    .await?;
-    Ok(())
-}
-
-/// (Re)loads and starts the focus script. A copy left by a crashed island is replaced.
-async fn load_script(conn: &Connection, dir: &Path) -> Result<()> {
-    // Own subdirectory: KWin's QML loader caches directory listings, so a file added to a
-    // directory it already listed (the companion script's) fails with "File name case
-    // mismatch". This directory is only ever seen by KWin with the script already in it.
-    let path = write_script(&dir.join("gamemode"))?;
-    let path = path
-        .to_str()
-        .context("Game mode script path must be UTF-8")?;
-    unload_script(conn).await?;
-    let id: i32 = dbus_util::call(
-        conn,
-        KWIN,
-        "/Scripting",
-        "org.kde.kwin.Scripting",
-        "loadDeclarativeScript",
-        &(path, SCRIPT_NAME),
-    )
-    .await?;
-    if id < 0 {
-        anyhow::bail!("KWin refused the game mode script");
-    }
-    let () = dbus_util::call(
-        conn,
-        KWIN,
-        &format!("/Scripting/Script{id}"),
-        "org.kde.kwin.Script",
-        "run",
-        &(),
-    )
-    .await?;
-    Ok(())
-}
 
 fn action_id(action: &'static str) -> Vec<&'static str> {
     vec![
@@ -618,7 +522,7 @@ impl Worker {
         }
         // Best-effort cleanup; both calls are bounded and harmless when the peer is gone.
         if plan.script_loaded() {
-            let _ = unload_script(&self.conn).await;
+            let _ = kwin_script::unload_script(&self.conn, SCRIPT_NAME).await;
         }
         for (action, text) in [
             (ACTION, &plan.want.shortcut),
@@ -662,12 +566,21 @@ impl Worker {
                 match action {
                     Action::ClearFullscreen => (self.sink)(Event::Fullscreen(false)),
                     Action::UnloadScript => {
-                        if let Err(error) = unload_script(&self.conn).await {
+                        if let Err(error) =
+                            kwin_script::unload_script(&self.conn, SCRIPT_NAME).await
+                        {
                             tracing::debug!(%error, "Game mode script unload failed");
                         }
                     }
                     Action::LoadScript => {
-                        let result = load_script(&self.conn, &self.dir).await;
+                        let result = kwin_script::load_script(
+                            &self.conn,
+                            &self.dir.join("gamemode"),
+                            "gamemode-focus.qml",
+                            SCRIPT_NAME,
+                            SCRIPT,
+                        )
+                        .await;
                         match &result {
                             Ok(()) => {
                                 self.warned_script = false;

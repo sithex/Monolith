@@ -2,8 +2,12 @@
 //! performed by parsing or placement; discover() explicitly runs bounded helpers
 //! on a blocking worker, never on the GTK main thread.
 use crate::error::IslandError;
+#[cfg(target_os = "linux")]
+use crate::integrations::dbus_util;
 use serde::Serialize;
 use serde_json::Value;
+#[cfg(target_os = "linux")]
+use std::time::Duration;
 
 #[derive(Clone, Copy, Debug, PartialEq, Serialize)]
 pub struct Rect {
@@ -189,6 +193,13 @@ pub fn anchor_from_data(outputs: &Value, panels: &Value) -> Result<Anchor, Islan
         "No valid clock or native anchor on primary top panel",
     ))
 }
+#[cfg(target_os = "linux")]
+pub const PLASMASHELL: &str = "org.kde.plasmashell";
+#[cfg(target_os = "linux")]
+const PLASMASHELL_PATH: &str = "/PlasmaShell";
+#[cfg(target_os = "linux")]
+const PLASMASHELL_INTERFACE: &str = "org.kde.PlasmaShell";
+
 /// Enumerate each enabled output independently, preserving logical (including negative)
 /// origins. Missing panels remain explicit failures rather than selecting another display.
 pub fn anchors_from_data(outputs: &Value, panels: &Value) -> (Vec<Anchor>, Vec<String>) {
@@ -211,21 +222,10 @@ pub fn anchors_from_data(outputs: &Value, panels: &Value) -> (Vec<Anchor>, Vec<S
 }
 
 #[cfg(target_os = "linux")]
-pub fn discover_all() -> Result<(Vec<Anchor>, Vec<String>), IslandError> {
-    let [outputs, panels] = discovery_commands();
-    let run = |cmd| {
-        crate::services::process::run_bounded(
-            cmd,
-            std::time::Duration::from_secs(3),
-            1024 * 1024,
-            false,
-        )
-    };
-    let outputs: Value = serde_json::from_slice(&run(outputs)?)
-        .map_err(|_| IslandError::invalid("Invalid outputs"))?;
-    let panels: Value = serde_json::from_slice(&run(panels)?)
-        .map_err(|_| IslandError::invalid("Invalid panels"))?;
-    Ok(anchors_from_data(&outputs, &panels))
+pub async fn discover_all() -> Result<(Vec<Anchor>, Vec<String>), IslandError> {
+    let connection = session_connection().await?;
+    let (outputs, panels) = tokio::join!(outputs_json(), query_panels(&connection));
+    Ok(anchors_from_data(&outputs?, &panels?))
 }
 
 /// SPEC §2.3: popup starts BELOW the panel. Small screens shrink the viewport
@@ -265,17 +265,53 @@ pub fn below_panel(anchor: &Anchor, width: u32, height: u32) -> Result<Placement
 #[cfg(target_os = "linux")]
 pub const DISCOVERY_SCRIPT: &str = "print(JSON.stringify(panels().map(p=>{var g=screenGeometry(p.screen);return {id:p.id,location:p.location,height:p.height,floating:p.floating,x:g.x+(p.alignment==='center'?(g.width-p.length)/2+(p.offset||0):p.alignment==='right'?g.width-p.length-(p.offset||0):(p.offset||0)),y:g.y,screenX:g.x,screenY:g.y,widgets:p.widgets().map(w=>{var r=w.geometry;return {id:w.id,type:w.type,x:r.x,y:r.y,width:r.width,height:r.height}})}})))";
 #[cfg(target_os = "linux")]
-pub fn discovery_commands() -> [std::process::Command; 2] {
+pub fn outputs_command() -> std::process::Command {
     let mut outputs = std::process::Command::new("kscreen-doctor");
     outputs.arg("-j");
-    let mut panels = std::process::Command::new(super::qdbus::panel_program());
-    panels.args([
-        "org.kde.plasmashell",
-        "/PlasmaShell",
-        "org.kde.PlasmaShell.evaluateScript",
-        DISCOVERY_SCRIPT,
-    ]);
-    [outputs, panels]
+    outputs
+}
+
+/// A session-bus connection for PlasmaShell, bounded like every other call.
+#[cfg(target_os = "linux")]
+async fn session_connection() -> Result<zbus::Connection, IslandError> {
+    tokio::time::timeout(dbus_util::CALL_TIMEOUT, zbus::Connection::session())
+        .await
+        .map_err(|_| IslandError::timeout("D-Bus connect"))?
+        .map_err(dbus_util::transport)
+}
+
+/// `kscreen-doctor -j`, bounded and off the async worker.
+#[cfg(target_os = "linux")]
+async fn outputs_json() -> Result<Value, IslandError> {
+    tokio::task::spawn_blocking(|| {
+        let out = crate::services::process::run_bounded(
+            outputs_command(),
+            Duration::from_secs(3),
+            1024 * 1024,
+            false,
+        )?;
+        serde_json::from_slice(&out).map_err(|_| IslandError::invalid("Invalid outputs"))
+    })
+    .await
+    .map_err(|_| IslandError::internal("Anchor discovery worker failed"))?
+}
+
+/// The panels JSON from PlasmaShell's `evaluateScript` over zbus (no `qdbus` spawn).
+///
+/// Same script text as always; the reply is the script's printed JSON string, parsed
+/// exactly like the old helper's stdout.
+#[cfg(target_os = "linux")]
+pub async fn query_panels(connection: &zbus::Connection) -> Result<Value, IslandError> {
+    let reply: String = dbus_util::call(
+        connection,
+        PLASMASHELL,
+        PLASMASHELL_PATH,
+        PLASMASHELL_INTERFACE,
+        "evaluateScript",
+        &(DISCOVERY_SCRIPT,),
+    )
+    .await?;
+    serde_json::from_str(&reply).map_err(|_| IslandError::invalid("Invalid panels"))
 }
 /// How long startup waits for a plasmashell that is still loading (login races it).
 pub const STARTUP_WAIT: std::time::Duration = std::time::Duration::from_secs(25);
@@ -319,34 +355,11 @@ pub async fn discover_at_startup(wait: std::time::Duration) -> Result<Anchor, Is
 
 #[cfg(target_os = "linux")]
 pub async fn discover() -> Result<Anchor, IslandError> {
-    tokio::task::spawn_blocking(|| {
-        let [outputs, panels] = discovery_commands();
-        let run = |command| {
-            crate::services::process::run_bounded(
-                command,
-                std::time::Duration::from_secs(3),
-                1024 * 1024,
-                false,
-            )
-        };
-        // The two helpers are independent: run them side by side, so a slow start costs
-        // the slower one (at most 3 s), not both in a row (up to 6 s before the window).
-        let (outputs, panels) = std::thread::scope(|scope| {
-            let panels = scope.spawn(|| run(panels));
-            let outputs = run(outputs);
-            let panels = panels
-                .join()
-                .unwrap_or_else(|_| Err(IslandError::internal("Plasma helper thread panicked")));
-            (outputs, panels)
-        });
-        let outputs: Value = serde_json::from_slice(&outputs?)
-            .map_err(|_| IslandError::invalid("Invalid display helper JSON"))?;
-        let panels: Value = serde_json::from_slice(&panels?)
-            .map_err(|_| IslandError::invalid("Invalid Plasma helper JSON"))?;
-        anchor_from_data(&outputs, &panels)
-    })
-    .await
-    .map_err(|_| IslandError::internal("Anchor discovery worker failed"))?
+    let connection = session_connection().await?;
+    // The two helpers are independent: run them side by side, so a slow start costs the
+    // slower one (at most its own bound), not both in a row.
+    let (outputs, panels) = tokio::join!(outputs_json(), query_panels(&connection));
+    anchor_from_data(&outputs?, &panels?)
 }
 #[cfg(not(target_os = "linux"))]
 pub async fn discover_at_startup(_wait: std::time::Duration) -> Result<Anchor, IslandError> {
@@ -519,11 +532,10 @@ mod tests {
     #[cfg(target_os = "linux")]
     #[test]
     fn discovery_argv_is_bounded_helper_ready_without_live_queries() {
-        let [outputs, panels] = discovery_commands();
+        let outputs = outputs_command();
         assert_eq!(outputs.get_program(), "kscreen-doctor");
         assert_eq!(outputs.get_args().collect::<Vec<_>>(), ["-j"]);
-        assert_eq!(panels.get_program(), super::super::qdbus::panel_program());
-        assert_eq!(panels.get_args().count(), 4);
         assert!(DISCOVERY_SCRIPT.contains("width:r.width,height:r.height"));
+        assert!(DISCOVERY_SCRIPT.contains("floating:p.floating"));
     }
 }

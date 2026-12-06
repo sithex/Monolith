@@ -17,6 +17,103 @@ TestCase {
         Panel.PanelPill { x: 100; y: 50; width: 144; height: 26; clockText: "11:59 PM"; dateText: "Sun, Nov 1" }
     }
     SignalSpy { id: clickSpy; signalName: "activated" }
+    Component { id: anchorFactory; Panel.AnchorClient {} }
+
+    function makeAnchor() {
+        const calls = [];
+        const launches = [];
+        const appearances = [];
+        const client = createTemporaryObject(anchorFactory, testCase, {
+            callAnchor: (message, success, failure) => calls.push({message, success, failure}),
+            sendLaunch: operation => launches.push(operation)
+        });
+        client.appearanceReceived.connect(reply => appearances.push(reply));
+        return {client, calls, launches, appearances};
+    }
+
+    function test_anchor_applies_single_string_reply() {
+        const anchor = makeAnchor();
+        anchor.client.pin("4294967295");
+        compare(anchor.calls[0].message, {
+            service: "local.hermes.Monolith", path: "/Anchor",
+            iface: "local.hermes.Monolith.Anchor", member: "Pin", arguments: ["4294967295"]
+        });
+        const reply = {online: true, background: "#123456"};
+        anchor.calls[0].success({isError: false, values: [{value: JSON.stringify(reply)}]});
+        compare(anchor.client.online, true);
+        compare(anchor.appearances, [reply]);
+        compare(anchor.launches, []);
+    }
+
+    function test_anchor_launches_once_per_unowned_pin_in_order() {
+        const anchor = makeAnchor();
+        anchor.client.pin("42");
+        anchor.calls[0].failure({error: {name: "org.freedesktop.DBus.Error.ServiceUnknown"}});
+        compare(anchor.launches, ["launch 42"]);
+        compare(anchor.client.online, false);
+
+        anchor.client.pin("42");
+        anchor.calls[1].failure({error: {name: "org.freedesktop.DBus.Error.NameHasNoOwner"}});
+        compare(anchor.launches, ["launch 42"]);
+        anchor.client.launchFinished('{"online":true}');
+        compare(anchor.launches, ["launch 42", "launch 42"]);
+        compare(anchor.client.online, true);
+        anchor.client.launchFinished('{"ok":false}');
+        compare(anchor.client.online, false);
+        compare(anchor.launches, ["launch 42", "launch 42"]);
+    }
+
+    function test_anchor_owned_pin_errors_do_not_launch_data() {
+        return [
+            {tag: "timeout", name: "org.freedesktop.DBus.Error.Timeout"},
+            {tag: "no reply", name: "org.freedesktop.DBus.Error.NoReply"},
+            {tag: "unknown method", name: "org.freedesktop.DBus.Error.UnknownMethod"},
+            {tag: "missing name", name: undefined}
+        ];
+    }
+
+    function test_anchor_owned_pin_errors_do_not_launch(row) {
+        const anchor = makeAnchor();
+        anchor.client.online = true;
+        anchor.client.pin("42");
+        anchor.calls[0].failure({error: {name: row.name, message: "org.freedesktop.DBus.Error.ServiceUnknown"}});
+        compare(anchor.client.online, false);
+        compare(anchor.launches, []);
+    }
+
+    function test_anchor_bad_pin_replies_do_not_launch_data() {
+        return [
+            {tag: "bad JSON", value: "{"},
+            {tag: "missing online", value: '{"ok":false}'},
+            {tag: "online is a string", value: '{"online":"false"}'},
+            {tag: "null", value: "null"}
+        ];
+    }
+
+    function test_anchor_bad_pin_replies_do_not_launch(row) {
+        const anchor = makeAnchor();
+        anchor.client.online = true;
+        anchor.client.pin("42");
+        anchor.calls[0].success({value: row.value});
+        compare(anchor.client.online, false);
+        compare(anchor.appearances, []);
+        compare(anchor.launches, []);
+    }
+
+    function test_anchor_status_and_moved_errors_do_not_launch() {
+        const anchor = makeAnchor();
+        for (const member of ["Status", "Moved"]) {
+            anchor.client.online = true;
+            anchor.client[member.toLowerCase()]();
+            const call = anchor.calls.pop();
+            compare(call.message.member, member);
+            compare(call.message.arguments, []);
+            call.failure({error: {name: "org.freedesktop.DBus.Error.ServiceUnknown"}});
+            compare(anchor.client.online, false);
+            compare(anchor.launches, []);
+        }
+    }
+
     function test_border_controls_respect_disabled_zero_and_thickness() {
         const notch = createTemporaryObject(factory, testCase);
         compare(notch.borderEnabled, true);

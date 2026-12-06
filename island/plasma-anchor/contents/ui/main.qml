@@ -1,6 +1,5 @@
 import QtQuick
 import QtQuick.Layouts
-import "RequestQueue.js" as Requests
 import org.kde.plasma.plasmoid
 import org.kde.plasma.core as PlasmaCore
 import org.kde.plasma.plasma5support as Plasma5Support
@@ -8,7 +7,7 @@ import org.kde.plasma.private.mpris as Mpris
 import org.kde.plasma.workspace.dbus as DBus
 PlasmoidItem {
     id: root
-    property bool online: false
+    property alias online: anchorClient.online
     property date now: new Date()
     property alias appearance: appearanceState.value
     NotchAppearance { id: appearanceState }
@@ -19,7 +18,6 @@ PlasmoidItem {
             try { appearanceState.accept(JSON.parse(pushedAppearance)); } catch (error) { console.warn("Invalid notch appearance update"); }
         }
     }
-    property var requests: Requests.create(function(operation) {backend.connectSource(root.command + " " + operation);})
     property string clockText: Qt.formatTime(now, root.appearance.hourFormat === "h24" ? "hh:mm" : "hh:mm AP")
     property string dateText: Qt.formatDate(now, "ddd, MMM d")
     // Stable per-user link to the checkout's client (kept current by the island; created
@@ -34,18 +32,21 @@ PlasmoidItem {
     // Index zero is Plasma's automatic multiplexer: playing players take precedence.
     // Native D-Bus state, independent of the island's status/style protocol.
     Mpris.Mpris2Model { id: mediaPlayers; currentIndex: 0 }
+    AnchorClient {
+        id: anchorClient
+        callAnchor: function(message, success, failure) {
+            DBus.SessionBus.asyncCall(message, success, failure);
+        }
+        sendLaunch: function(operation) { backend.connectSource(root.command + " " + operation); }
+        onAppearanceReceived: reply => appearanceState.accept(reply)
+    }
     Plasma5Support.DataSource {
         id: backend
         engine: "executable"
         onNewData: function(source, data) {
             if (data["exit code"] === undefined) return;
-            try {
-                var reply = JSON.parse(data.stdout);
-                if (reply.online !== undefined) root.online = reply.online;
-                if (reply.online) appearanceState.accept(reply);
-            } catch (error) { root.online = false; }
             disconnectSource(source);
-            root.requests.complete();
+            anchorClient.launchFinished(data.stdout);
         }
     }
     // Plasma docks a floating panel against the screen edge while a window is maximized (and
@@ -55,27 +56,22 @@ PlasmoidItem {
     onDisplayHintsChanged: if (root.online) panelSettled.restart()
     // Resolution and scale changes can move the notch even without a floatingness change.
     onScreenGeometryChanged: if (root.online) panelSettled.restart()
-    Timer { id: panelSettled; interval: 450; onTriggered: root.requests.enqueue("moved") }
-    // Online/offline used to be polled: `anchor-client.py status` every 15 s per notch, i.e. a
-    // python start (~13 ms) three times per 15 s on a three-monitor desktop, forever. The island
-    // owns the D-Bus name below for as long as it runs, so its appearance and disappearance are
-    // events; one status read follows each (late enough for status.json to be fresh or stale),
-    // plus a slow safety net for an island that runs without the name.
+    Timer { id: panelSettled; interval: 450; onTriggered: anchorClient.moved() }
+    // The bus name tracks whether the island is running. Read status as its appearance
+    // becomes ready after startup, and periodically as a safety net.
     DBus.DBusServiceWatcher {
         id: islandName
         busType: DBus.BusType.Session
         watchedService: "local.hermes.Monolith"
         onRegisteredChanged: {
             if (registered) { islandUp.restart(); islandUpLate.restart(); copySource.ask(); clickSource.ask(); }
-            else { islandUp.stop(); islandUpLate.stop(); islandGone.restart(); copySource.percent = -1; clickSource.clicking = false; }
+            else { islandUp.stop(); islandUpLate.stop(); root.online = false; copySource.percent = -1; clickSource.clicking = false; }
         }
     }
     // Just launched: its first status write lands within a second or two.
-    Timer { id: islandUp; interval: 1500; onTriggered: root.requests.enqueue("status") }
-    Timer { id: islandUpLate; interval: 6000; onTriggered: root.requests.enqueue("status") }
-    // Gone: status.json counts as stale after 8 s; ask once it has.
-    Timer { id: islandGone; interval: 9000; onTriggered: root.requests.enqueue("status") }
-    Timer { id: statusSafetyNet; objectName: "statusSafetyNet"; interval: 120000; running: true; repeat: true; triggeredOnStart: true; onTriggered: root.requests.enqueue("status") }
+    Timer { id: islandUp; interval: 1500; onTriggered: anchorClient.status() }
+    Timer { id: islandUpLate; interval: 6000; onTriggered: anchorClient.status() }
+    Timer { id: statusSafetyNet; objectName: "statusSafetyNet"; interval: 120000; running: true; repeat: true; triggeredOnStart: true; onTriggered: anchorClient.status() }
     Timer { interval: Math.max(100, 60000 - Date.now() % 60000); running: true; onTriggered: { root.now = new Date(); interval = Math.max(100, 60000 - Date.now() % 60000); restart(); } }
     // Settings → Notch → Width (pushed as notchWidth; 144 = the original slot).
     readonly property real notchWidth: Math.max(110, Math.min(320, Number(root.appearance.notchWidth) || 144))
@@ -158,7 +154,7 @@ PlasmoidItem {
         timerEndsAt: (root.live.timer && !root.live.timer.paused) ? Number(root.live.timer.endsAt) || 0 : 0
         timerPausedMs: (root.live.timer && root.live.timer.paused) ? Number(root.live.timer.remainingMs) || 0 : -1
         // Pointer enter/leave animate the native notch only; click remains authoritative.
-        onActivated: root.requests.enqueue((root.online ? "pin" : "launch") + " " + Plasmoid.id)
+        onActivated: anchorClient.pin(Plasmoid.id)
         Connections {
             target: reactionSource
             function onArrived() { notchPill.notifyArrived(); }

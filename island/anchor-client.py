@@ -1,7 +1,6 @@
-"""Narrow user-local hover/click bridge for this repository's Plasma pill."""
-# Every notch click starts this script, so it imports only what a click needs (no pathlib,
-# subprocess only for launch, json only where a reply must be inspected); the widget also
-# runs it with `python3 -I -S`. The island's reply is already one JSON line and is passed through.
+"""Cold-start helper for the Plasma notch and CLI for the island's panel socket."""
+# The widget runs the launch fallback with `python3 -I -S`. Import subprocess only
+# for a cold start, and pass through the island's one-line JSON reply.
 import os
 import sys
 import time

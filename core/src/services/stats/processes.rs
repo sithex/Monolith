@@ -12,6 +12,11 @@ use std::{
     time::Instant,
 };
 
+/// Test-only count of `readlink` calls on `/proc/<pid>/fd/*`, used by the `#[ignore]`d live
+/// measurement test to prove the fd-table rescan got cheaper.
+#[cfg(test)]
+static READLINK_CALLS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
 /// Fields of `/proc/<pid>/stat` the table needs.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Stat {
@@ -110,6 +115,114 @@ pub struct Sampler {
     last: Option<Instant>,
     cpu: HashMap<(u32, u64), u64>,
     gpu: HashMap<String, u64>,
+    /// Known DRM fds per process, so the `/proc/<pid>/fd` table is not re-read every tick.
+    drm_fds: DrmFdCache,
+    /// Number of `sample()` calls, driving the periodic fd-table rescan.
+    tick: u64,
+}
+
+/// A process's fd table is re-listed (and every link re-read) at least this often, so a GPU
+/// fd opened since the last scan is picked up even when the process is otherwise unchanged.
+const DRM_RESCAN_INTERVAL: u64 = 5;
+
+/// Read-only access to the pieces of `/proc` the DRM scan needs. A trait so tests can drive the
+/// fd cache with a fake fd table instead of the live system.
+trait ProcFs {
+    /// File descriptors of `pid` whose link target is under `/dev/dri/`.
+    fn drm_fds(&self, pid: u32) -> Vec<u32>;
+    /// Contents of `/proc/<pid>/fdinfo/<fd>`, or `None` if it cannot be read (closed fd, EACCES).
+    fn fdinfo(&self, pid: u32, fd: u32) -> Option<String>;
+}
+
+struct RealProcFs;
+
+impl ProcFs for RealProcFs {
+    fn drm_fds(&self, pid: u32) -> Vec<u32> {
+        let mut out = Vec::new();
+        let Ok(fds) = fs::read_dir(format!("/proc/{pid}/fd")) else {
+            return out;
+        };
+        for fd in fds.flatten() {
+            #[cfg(test)]
+            READLINK_CALLS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            let Ok(target) = fs::read_link(fd.path()) else {
+                continue;
+            };
+            if !target.starts_with("/dev/dri/") {
+                continue;
+            }
+            if let Ok(n) = fd.file_name().to_string_lossy().parse::<u32>() {
+                out.push(n);
+            }
+        }
+        out
+    }
+
+    fn fdinfo(&self, pid: u32, fd: u32) -> Option<String> {
+        fs::read_to_string(format!("/proc/{pid}/fdinfo/{fd}")).ok()
+    }
+}
+
+/// Per-process cache of fd numbers that point at `/dev/dri/`. Keyed by `(pid, start_ticks)` so a
+/// reused pid cannot inherit a stale entry. The fdinfo of every cached fd is still read each
+/// tick (GPU usage changes tick to tick); only the fd-table listing and link reads are skipped.
+#[derive(Default)]
+pub struct DrmFdCache {
+    fds: HashMap<(u32, u64), Vec<u32>>,
+}
+
+impl DrmFdCache {
+    /// DRM clients of one process, deduplicated into `seen_clients` (a client shared by fork/dup
+    /// is counted once, at the first pid). Rescans the fd table for a new pid, every
+    /// `DRM_RESCAN_INTERVAL` ticks, or immediately if a cached fd no longer reads as DRM.
+    fn clients(
+        &mut self,
+        pid: u32,
+        start_ticks: u64,
+        tick: u64,
+        procfs: &dyn ProcFs,
+        seen_clients: &mut HashSet<String>,
+    ) -> Vec<DrmClient> {
+        let key = (pid, start_ticks);
+        let fds = match self.fds.get(&key) {
+            Some(fds) if tick % DRM_RESCAN_INTERVAL != 0 => fds.clone(),
+            _ => {
+                let fds = procfs.drm_fds(pid);
+                self.fds.insert(key, fds.clone());
+                fds
+            }
+        };
+        let (mut clients, all_drm) = read_clients(pid, &fds, procfs);
+        if !all_drm {
+            // A cached fd closed or was reused by a non-DRM file: the table changed under us.
+            let fds = procfs.drm_fds(pid);
+            self.fds.insert(key, fds.clone());
+            clients = read_clients(pid, &fds, procfs).0;
+        }
+        clients
+            .into_iter()
+            .filter(|c| seen_clients.insert(c.key.clone()))
+            .collect()
+    }
+
+    /// Drop entries for processes that are no longer in the table.
+    fn retain_seen(&mut self, seen: &HashSet<(u32, u64)>) {
+        self.fds.retain(|k, _| seen.contains(k));
+    }
+}
+
+/// Read the fdinfo of `fds` and parse each as a DRM client. `all_drm` is false when any fd could
+/// not be read as DRM (closed fd or a reused fd number), signalling that a rescan is needed.
+fn read_clients(pid: u32, fds: &[u32], procfs: &dyn ProcFs) -> (Vec<DrmClient>, bool) {
+    let mut out = Vec::new();
+    let mut all_drm = true;
+    for &fd in fds {
+        match procfs.fdinfo(pid, fd).as_deref().and_then(parse_drm_fdinfo) {
+            Some(client) => out.push(client),
+            None => all_drm = false,
+        }
+    }
+    (out, all_drm)
 }
 
 struct Raw {
@@ -127,10 +240,14 @@ impl Sampler {
         let now = Instant::now();
         let elapsed = self.last.map(|t| now.duration_since(t).as_secs_f64());
         self.last = Some(now);
+        self.tick = self.tick.wrapping_add(1);
+        let tick = self.tick;
         let uid = unsafe { libc::getuid() };
         let me = std::process::id();
         let mut raws = Vec::new();
         let mut seen_clients = HashSet::new();
+        let mut seen_keys = HashSet::new();
+        let procfs = RealProcFs;
         if let Ok(dir) = fs::read_dir("/proc") {
             for entry in dir.flatten() {
                 let Some(pid) = entry
@@ -140,11 +257,21 @@ impl Sampler {
                 else {
                     continue;
                 };
-                if let Some(raw) = read_process(pid, uid, me, &mut seen_clients) {
+                if let Some(raw) = read_process(
+                    pid,
+                    uid,
+                    me,
+                    &mut seen_clients,
+                    &mut self.drm_fds,
+                    tick,
+                    &procfs,
+                ) {
+                    seen_keys.insert((raw.pid, raw.stat.start_ticks));
                     raws.push(raw);
                 }
             }
         }
+        self.drm_fds.retain_seen(&seen_keys);
         raws.sort_by_key(|r| r.pid);
         let ticks = super::self_cost::ticks_per_second();
         let cpus = std::thread::available_parallelism()
@@ -239,7 +366,15 @@ pub fn display_name(comm: &str, argv0: &str) -> String {
     }
 }
 
-fn read_process(pid: u32, uid: u32, me: u32, seen_clients: &mut HashSet<String>) -> Option<Raw> {
+fn read_process(
+    pid: u32,
+    uid: u32,
+    me: u32,
+    seen_clients: &mut HashSet<String>,
+    drm_fds: &mut DrmFdCache,
+    tick: u64,
+    procfs: &dyn ProcFs,
+) -> Option<Raw> {
     let stat = parse_stat(&fs::read_to_string(format!("/proc/{pid}/stat")).ok()?)?;
     let cmdline = fs::read(format!("/proc/{pid}/cmdline")).unwrap_or_default();
     // Kernel threads have no command line; they are not something to manage from here.
@@ -266,29 +401,8 @@ fn read_process(pid: u32, uid: u32, me: u32, seen_clients: &mut HashSet<String>)
         .and_then(|t| parse_statm_private(&t))
         .unwrap_or(0);
     let own = owner(pid) == Some(uid) && pid != me;
-    let mut drm = Vec::new();
     // Other users' fd tables are unreadable (EACCES), so their GPU use stays unknown.
-    if let Ok(fds) = fs::read_dir(format!("/proc/{pid}/fd")) {
-        for fd in fds.flatten() {
-            let Ok(target) = fs::read_link(fd.path()) else {
-                continue;
-            };
-            if !target.starts_with("/dev/dri/") {
-                continue;
-            }
-            let info = format!("/proc/{pid}/fdinfo/{}", fd.file_name().to_string_lossy());
-            let Some(client) = fs::read_to_string(info)
-                .ok()
-                .and_then(|t| parse_drm_fdinfo(&t))
-            else {
-                continue;
-            };
-            // A client shared by fork/dup is counted once, at the first (lowest) pid.
-            if seen_clients.insert(client.key.clone()) {
-                drm.push(client);
-            }
-        }
-    }
+    let drm = drm_fds.clients(pid, stat.start_ticks, tick, procfs, seen_clients);
     Some(Raw {
         pid,
         stat,
@@ -428,6 +542,230 @@ drm-engine-compute:\t892 ns\ndrm-engine-gfx:\t1000 ns\ndrm-engine-dma:\t5000 ns\
             .unwrap()
             .cpu
             .is_some());
+    }
+
+    /// Samples the live process table twice and reports the fd-table `readlink` count for each
+    /// tick, proving the DRM fd cache cuts the second tick's syscalls. `--ignored`, `--nocapture`.
+    #[test]
+    #[ignore]
+    fn live_two_samples_for_syscall_measurement() {
+        use std::sync::atomic::Ordering;
+        let mut s = Sampler::default();
+        READLINK_CALLS.store(0, Ordering::Relaxed);
+        let _ = s.sample();
+        let first = READLINK_CALLS.load(Ordering::Relaxed);
+        let _ = s.sample();
+        let second = READLINK_CALLS.load(Ordering::Relaxed) - first;
+        println!("MEASURE readlink calls: tick1={first} tick2={second}");
+    }
+
+    /// Live A/B: for every readable pid, compare the cache's DRM client set (key + VRAM) against
+    /// the old direct `/proc/<pid>/fd` scan run back to back. Proves the cache finds the same fds
+    /// and clients. `--ignored`, `--nocapture`.
+    #[test]
+    #[ignore]
+    fn live_cache_enumeration_matches_direct_scan() {
+        let procfs = RealProcFs;
+        let mut cache = DrmFdCache::default();
+        let pids: Vec<u32> = fs::read_dir("/proc")
+            .unwrap()
+            .flatten()
+            .filter_map(|e| e.file_name().to_str()?.parse().ok())
+            .collect();
+        let mut compared = 0;
+        let mut mismatches = 0;
+        for pid in pids {
+            let Some(start) = fs::read_to_string(format!("/proc/{pid}/stat"))
+                .ok()
+                .and_then(|t| parse_stat(&t))
+                .map(|s| s.start_ticks)
+            else {
+                continue;
+            };
+            let mut seen_c = HashSet::new();
+            let cached = cache.clients(pid, start, 1, &procfs, &mut seen_c);
+            // The pre-cache algorithm, verbatim.
+            let mut seen_o = HashSet::new();
+            let mut direct = Vec::new();
+            if let Ok(fds) = fs::read_dir(format!("/proc/{pid}/fd")) {
+                for fd in fds.flatten() {
+                    let Ok(target) = fs::read_link(fd.path()) else {
+                        continue;
+                    };
+                    if !target.starts_with("/dev/dri/") {
+                        continue;
+                    }
+                    let info = format!("/proc/{pid}/fdinfo/{}", fd.file_name().to_string_lossy());
+                    let Some(client) = fs::read_to_string(info)
+                        .ok()
+                        .and_then(|t| parse_drm_fdinfo(&t))
+                    else {
+                        continue;
+                    };
+                    if seen_o.insert(client.key.clone()) {
+                        direct.push(client);
+                    }
+                }
+            }
+            let ck: HashSet<String> = cached
+                .iter()
+                .map(|c| format!("{}@{}", c.key, c.vram_bytes))
+                .collect();
+            let dk: HashSet<String> = direct
+                .iter()
+                .map(|c| format!("{}@{}", c.key, c.vram_bytes))
+                .collect();
+            compared += 1;
+            if ck != dk {
+                mismatches += 1;
+                eprintln!("pid {pid}: cached {ck:?} direct {dk:?}");
+            }
+        }
+        println!("MEASURE compared {compared} pids, {mismatches} mismatches");
+        assert_eq!(
+            mismatches, 0,
+            "cached enumeration differs from the direct scan"
+        );
+    }
+
+    /// A fake `/proc` for the DRM fd cache: per-pid DRM fd lists and fdinfo text, with call
+    /// counters so tests can prove when the fd table was (not) rescanned.
+    #[derive(Default)]
+    struct FakeProcFs {
+        fds: std::cell::RefCell<HashMap<u32, Vec<u32>>>,
+        fdinfo: std::cell::RefCell<HashMap<(u32, u32), String>>,
+        fd_scans: std::cell::Cell<usize>,
+        fdinfo_reads: std::cell::Cell<usize>,
+    }
+
+    impl FakeProcFs {
+        fn with_drm(pid: u32, fds: Vec<u32>, client_id: u64) -> Self {
+            let fs = Self::default();
+            fs.fds.borrow_mut().insert(pid, fds.clone());
+            for &fd in &fds {
+                fs.fdinfo.borrow_mut().insert(
+                    (pid, fd),
+                    format!(
+                        "drm-driver:\tamdgpu\ndrm-client-id:\t{client_id}\n\
+                         drm-pdev:\t0000:07:00.0\ndrm-engine-gfx:\t10 ns\n"
+                    ),
+                );
+            }
+            fs
+        }
+
+        fn scans(&self) -> usize {
+            self.fd_scans.get()
+        }
+
+        fn fdinfo_reads(&self) -> usize {
+            self.fdinfo_reads.get()
+        }
+    }
+
+    impl ProcFs for FakeProcFs {
+        fn drm_fds(&self, pid: u32) -> Vec<u32> {
+            self.fd_scans.set(self.fd_scans.get() + 1);
+            self.fds.borrow().get(&pid).cloned().unwrap_or_default()
+        }
+
+        fn fdinfo(&self, pid: u32, fd: u32) -> Option<String> {
+            self.fdinfo_reads.set(self.fdinfo_reads.get() + 1);
+            self.fdinfo.borrow().get(&(pid, fd)).cloned()
+        }
+    }
+
+    #[test]
+    fn drm_cache_skips_rescan_on_hit_but_reads_fdinfo_every_tick() {
+        let fs = FakeProcFs::with_drm(42, vec![3, 7], 100);
+        let mut cache = DrmFdCache::default();
+        let mut seen = HashSet::new();
+        // Two fds share one client id, so the client is reported once.
+        assert_eq!(cache.clients(42, 1000, 1, &fs, &mut seen).len(), 1);
+        assert_eq!(fs.scans(), 1);
+        assert_eq!(fs.fdinfo_reads(), 2);
+        seen.clear();
+        assert_eq!(cache.clients(42, 1000, 2, &fs, &mut seen).len(), 1);
+        assert_eq!(fs.scans(), 1, "cached pid must not re-list its fd table");
+        assert_eq!(
+            fs.fdinfo_reads(),
+            4,
+            "fdinfo is still read for known DRM fds"
+        );
+    }
+
+    #[test]
+    fn drm_cache_scans_new_pid() {
+        let fs = FakeProcFs::with_drm(42, vec![3], 100);
+        let mut cache = DrmFdCache::default();
+        let mut seen = HashSet::new();
+        cache.clients(42, 1000, 1, &fs, &mut seen);
+        seen.clear();
+        cache.clients(43, 2000, 2, &fs, &mut seen);
+        assert_eq!(fs.scans(), 2, "a new pid's fd table is listed");
+    }
+
+    #[test]
+    fn drm_cache_rescans_on_pid_reuse() {
+        let fs = FakeProcFs::with_drm(42, vec![3], 100);
+        let mut cache = DrmFdCache::default();
+        let mut seen = HashSet::new();
+        cache.clients(42, 1000, 1, &fs, &mut seen);
+        seen.clear();
+        // Same pid, new start time: the old process exited and the number was reused.
+        cache.clients(42, 9999, 2, &fs, &mut seen);
+        assert_eq!(fs.scans(), 2, "a reused pid must be rescanned");
+    }
+
+    #[test]
+    fn drm_cache_evicts_vanished_pid() {
+        let fs = FakeProcFs::with_drm(42, vec![3], 100);
+        let mut cache = DrmFdCache::default();
+        let mut seen = HashSet::new();
+        cache.clients(42, 1000, 1, &fs, &mut seen);
+        assert!(cache.fds.contains_key(&(42, 1000)));
+        let mut live = HashSet::new();
+        live.insert((99, 1));
+        cache.retain_seen(&live);
+        assert!(
+            !cache.fds.contains_key(&(42, 1000)),
+            "vanished pid is evicted"
+        );
+        seen.clear();
+        cache.clients(42, 1000, 2, &fs, &mut seen);
+        assert_eq!(fs.scans(), 2, "a re-appearing pid is rescanned");
+    }
+
+    #[test]
+    fn drm_cache_rescans_every_nth_tick() {
+        let fs = FakeProcFs::with_drm(42, vec![3], 100);
+        let mut cache = DrmFdCache::default();
+        let mut seen = HashSet::new();
+        cache.clients(42, 1000, 1, &fs, &mut seen);
+        assert_eq!(fs.scans(), 1);
+        for tick in 2..DRM_RESCAN_INTERVAL {
+            seen.clear();
+            cache.clients(42, 1000, tick, &fs, &mut seen);
+        }
+        assert_eq!(fs.scans(), 1, "no rescan before tick N");
+        seen.clear();
+        cache.clients(42, 1000, DRM_RESCAN_INTERVAL, &fs, &mut seen);
+        assert_eq!(fs.scans(), 2, "rescan on tick N");
+    }
+
+    #[test]
+    fn drm_cache_rescans_when_a_cached_fd_no_longer_reads_as_drm() {
+        let fs = FakeProcFs::with_drm(42, vec![3], 100);
+        let mut cache = DrmFdCache::default();
+        let mut seen = HashSet::new();
+        cache.clients(42, 1000, 1, &fs, &mut seen);
+        assert_eq!(fs.scans(), 1);
+        // fd 3 was closed and its number reused by a non-DRM file.
+        fs.fdinfo.borrow_mut().remove(&(42, 3));
+        seen.clear();
+        let out = cache.clients(42, 1000, 2, &fs, &mut seen);
+        assert_eq!(fs.scans(), 2, "a stale cached fd must force a rescan");
+        assert!(out.is_empty());
     }
 
     #[test]

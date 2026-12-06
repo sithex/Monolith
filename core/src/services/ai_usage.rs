@@ -1,5 +1,7 @@
 //! AI usage + account connection adapters (port of island-rust `ai_usage` / `ai_connect`).
 
+mod local;
+
 use super::{hermes_launcher, process::run_bounded};
 use crate::{
     contract::ai::{AiConnectResult, AiProvider, AiUsage, ProviderInfo},
@@ -7,6 +9,7 @@ use crate::{
 };
 use serde_json::{json, Value};
 use std::{
+    ffi::OsString,
     os::unix::process::CommandExt,
     path::PathBuf,
     process::{Command, Stdio},
@@ -15,11 +18,11 @@ use std::{
 };
 
 const CACHE_TTL: Duration = Duration::from_secs(60);
+const POLL_TIMEOUT: Duration = Duration::from_secs(30);
 
 pub struct AiUsageService {
-    root: PathBuf,
     home: PathBuf,
-    python: PathBuf,
+    local_profile: Option<OsString>,
     connect_program: PathBuf,
     /// Used when the launcher file does not exist (`hermes` from PATH).
     fallback_hermes: PathBuf,
@@ -61,12 +64,17 @@ pub fn iso_now() -> String {
     )
 }
 
+fn account_or_unavailable(account: std::thread::Result<Value>) -> Value {
+    account.unwrap_or_else(|_| {
+        json!({"provider":null,"source":null,"title":"Account limits","plan":null,"windows":[],"details":[],"unavailable_reason":"Hermes account usage is unavailable. Check sign-in and refresh."})
+    })
+}
+
 impl AiUsageService {
-    pub fn new(root: PathBuf, home: PathBuf) -> Self {
+    pub fn new(_root: PathBuf, home: PathBuf) -> Self {
         Self {
-            root,
             home,
-            python: PathBuf::from("/usr/bin/python3"),
+            local_profile: std::env::var_os("HERMES_HOME"),
             connect_program: PathBuf::from("konsole"),
             fallback_hermes: PathBuf::from("hermes"),
             refresh: Mutex::new(()),
@@ -121,14 +129,13 @@ impl AiUsageService {
                     std::thread::spawn(move || {
                         let mut command = Command::new(executable);
                         command.args(["usage", "--provider", provider, "--json"]);
-                        let mut value =
-                            run_bounded(command, Duration::from_secs(30), 256 * 1024, true)
-                                .ok()
-                                .and_then(|bytes| json_object(&bytes))
-                                .unwrap_or_else(|| {
-                                    json!({"windows":[], "plan":null,
+                        let mut value = run_bounded(command, POLL_TIMEOUT, 256 * 1024, true)
+                            .ok()
+                            .and_then(|bytes| json_object(&bytes))
+                            .unwrap_or_else(|| {
+                                json!({"windows":[], "plan":null,
                                 "unavailable_reason":"Not connected"})
-                                });
+                            });
                         value["provider"] = json!(provider);
                         value
                     })
@@ -143,19 +150,9 @@ impl AiUsageService {
             primary["accounts"] = json!(accounts);
             primary
         });
-        let mut command = Command::new(&self.python);
-        command
-            .args(["-I", "-B"])
-            .arg(self.root.join("island/ai-local-usage.py"));
-        let local = run_bounded(command, Duration::from_secs(30), 1024 * 1024, false)
-            .ok()
-            .and_then(|bytes| json_object(&bytes))
-            .unwrap_or_else(|| {
-                json!({"available":false,"periodDays":30,"periodBasis":"session_started_at","totals":null,"models":[],"unavailableReason":"Local usage could not be read."})
-            });
-        let account = account.join().unwrap_or_else(|_| {
-            json!({"provider":null,"source":null,"title":"Account limits","plan":null,"windows":[],"details":[],"unavailable_reason":"Hermes account usage is unavailable. Check sign-in and refresh."})
-        });
+        let local =
+            local::read_bounded(self.home.clone(), self.local_profile.clone(), POLL_TIMEOUT);
+        let account = account_or_unavailable(account.join());
         let usage = AiUsage {
             account,
             local,
@@ -232,41 +229,36 @@ mod tests {
     use crate::services::scratch;
     use std::{fs, os::unix::fs::PermissionsExt};
 
-    fn fixture() -> (PathBuf, PathBuf) {
-        let dir = scratch("usage");
-        let root = dir.join("app with spaces");
-        fs::create_dir_all(root.join("island")).unwrap();
-        let launcher = dir.join(".hermes/hermes-agent/.hermes/bin/hermes");
+    fn fixture() -> PathBuf {
+        let home = scratch("usage");
+        let launcher = home.join(".hermes/hermes-agent/.hermes/bin/hermes");
         fs::create_dir_all(launcher.parent().unwrap()).unwrap();
-        let account = dir.join("account.py");
-        fs::write(
-            &account,
-            "print('{\"provider\":\"openai-codex\",\"windows\":[],\"details\":[]}'); raise SystemExit(1)",
-        )
-        .unwrap();
         fs::write(
             &launcher,
-            format!(
-                "#!/bin/sh\nexec /usr/bin/python3 {} \"$@\"\n",
-                account.display()
-            ),
+            r#"#!/bin/sh
+printf '%s\n' '{"provider":"openai-codex","windows":[],"details":[]}'
+exit 1
+"#,
         )
         .unwrap();
         fs::set_permissions(&launcher, fs::Permissions::from_mode(0o700)).unwrap();
-        fs::write(
-            root.join("island/ai-local-usage.py"),
-            "print('{\"available\":false,\"periodDays\":30,\"periodBasis\":\"session_started_at\",\"totals\":null,\"models\":[],\"unavailableReason\":\"fixture\"}')",
-        )
-        .unwrap();
-        (dir, root)
+        home
+    }
+
+    fn service(home: &std::path::Path) -> AiUsageService {
+        AiUsageService {
+            local_profile: None,
+            ..AiUsageService::new(home.to_owned(), home.to_owned())
+        }
     }
 
     #[test]
     fn usage_payload_shape_and_sixty_second_cache() {
-        let (dir, root) = fixture();
-        let svc = AiUsageService::new(root.clone(), dir.clone());
+        let dir = fixture();
+        let svc = service(&dir);
         let usage = svc.usage().unwrap();
         assert_eq!(usage.account["provider"], "openai-codex");
+        assert_eq!(usage.account["details"], json!([]));
         assert_eq!(usage.account["accounts"][0]["provider"], "anthropic");
         assert_eq!(usage.account["accounts"][1]["provider"], "openai-codex");
         assert_eq!(usage.local["periodBasis"], "session_started_at");
@@ -275,8 +267,8 @@ mod tests {
         assert_eq!(usage.providers[0].label, "OpenAI Codex");
         assert!(usage.fetched_at.ends_with('Z'));
         assert_eq!(usage.fetched_at.len(), 24);
-        // Cache: removing the local script must not change the answer within 60 s.
-        fs::remove_file(root.join("island/ai-local-usage.py")).unwrap();
+        // A refresh would lose the provider details after the launcher disappears.
+        fs::remove_file(hermes_launcher(&dir)).unwrap();
         assert_eq!(svc.usage().unwrap(), usage);
         // The wire shape is camelCase with exactly these four keys.
         let wire = serde_json::to_value(&usage).unwrap();
@@ -290,23 +282,31 @@ mod tests {
     fn unavailable_sources_degrade_to_documented_placeholders() {
         let dir = scratch("usage-missing");
         // The PATH fallback is pointed at a missing file: the real `hermes` must never run here.
-        let svc = AiUsageService::new(dir.join("none"), dir.clone())
-            .with_fallback_hermes(dir.join("no-such-hermes"));
+        let svc = service(&dir).with_fallback_hermes(dir.join("no-such-hermes"));
         let usage = svc.usage().unwrap();
         assert_eq!(usage.local["available"], false);
         assert_eq!(
             usage.local["unavailableReason"],
-            "Local usage could not be read."
+            "Local usage database is missing, busy, unreadable, or has an unsupported schema."
         );
         assert_eq!(
-            usage.account["accounts"][0]["unavailable_reason"],
-            "Not connected"
-        );
-        assert_eq!(
-            usage.account["accounts"][1]["unavailable_reason"],
-            "Not connected"
+            usage.account["accounts"],
+            json!([
+                {"provider": "anthropic", "windows": [], "plan": null, "unavailable_reason": "Not connected"},
+                {"provider": "openai-codex", "windows": [], "plan": null, "unavailable_reason": "Not connected"}
+            ])
         );
         fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn account_worker_failure_retains_the_account_placeholder() {
+        assert_eq!(
+            account_or_unavailable(Err(Box::new("account worker failed"))),
+            json!({"provider": null, "source": null, "title": "Account limits", "plan": null,
+                   "windows": [], "details": [],
+                   "unavailable_reason": "Hermes account usage is unavailable. Check sign-in and refresh."})
+        );
     }
 
     #[test]

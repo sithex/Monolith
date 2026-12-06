@@ -229,16 +229,19 @@ Window {
             Component.onCompleted: if (active) setSource("P12SEdge.qml", { win: root })
         }
 
+        // ShellTest.qml / views/P7Test.qml are test screens: a release build without the
+        // `test-probes` feature does not contain them, so only resolve the source when the
+        // test mode asks for it (same pattern as P11SProbe/ParityCapture below).
         Loader {
             id: shellTestLoader
             active: String(Backend.test_mode).indexOf("p4-") === 0
-            source: "ShellTest.qml"
+            source: active ? "ShellTest.qml" : ""
         }
 
         Loader {
             id: p7TestLoader
             active: String(Backend.test_mode).indexOf("p7-") === 0
-            source: "views/P7Test.qml"
+            source: active ? "views/P7Test.qml" : ""
         }
     }
 }

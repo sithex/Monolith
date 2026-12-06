@@ -193,12 +193,12 @@ mod tests {
         let expected = [
             "blob",
             "isaac",
-            "notchmimic",
             "companioncube",
             "nurgling",
             "hollowknight",
             "frog",
             "necronwarrior",
+            "necronwarriorhooded",
             "necronoverlord",
             "canoptekscarab",
             "eyeofsauron",
@@ -212,5 +212,12 @@ mod tests {
                 "SettingsCompanionPicker.qml missing companion character `{id}`"
             );
         }
+        let actual_count = picker_src.matches("id: \"").count();
+        assert_eq!(
+            actual_count,
+            expected.len(),
+            "SettingsCompanionPicker.qml should list exactly {} characters, found {actual_count}",
+            expected.len()
+        );
     }
 }

@@ -34,7 +34,7 @@ SCENARIOS = {
     "frozen-moving-playing": {"pointer": "moving", "playing": True, "working": True, "frozen": True},
     "frozen-parked-waiting": {"pointer": "parked", "waiting": True, "frozen": True},
 }
-for ch in ("blob", "notchmimic", "companioncube", "nurgling", "hollowknight", "frog"):
+for ch in ("blob", "companioncube", "nurgling", "hollowknight", "frog"):
     SCENARIOS[f"{ch}-parked"] = {"pointer": "parked", "character": ch}
     SCENARIOS[f"{ch}-moving"] = {"pointer": "moving", "character": ch}
 

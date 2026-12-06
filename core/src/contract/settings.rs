@@ -50,13 +50,13 @@ pub enum CompanionCharacter {
     Blob,
     /// A crying boy in a basement, after The Binding of Isaac.
     Isaac,
-    Notchmimic,
     Companioncube,
     Nurgling,
     Hollowknight,
     /// A little frog that snaps flies out of the air.
     Frog,
     Necronwarrior,
+    Necronwarriorhooded,
     Necronoverlord,
     Canoptekscarab,
     Eyeofsauron,
@@ -65,21 +65,22 @@ pub enum CompanionCharacter {
     Sonichu,
 }
 
-// Deserialize removed IDs ("obelisk", "salamander") at the boundary only, as Blob. A serde
-// alias on Blob makes specta include them in the public TS union, incorrectly advertising
-// them as supported selectable values. Serialization and generated types stay canonical.
+// Deserialize removed IDs ("obelisk", "salamander", "notchmimic") at the boundary only, as
+// Blob. A serde alias on Blob makes specta include them in the public TS union, incorrectly
+// advertising them as supported selectable values. Serialization and generated types stay
+// canonical.
 impl<'de> Deserialize<'de> for CompanionCharacter {
     fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
         let id = String::deserialize(deserializer)?;
         match id.as_str() {
-            "blob" | "obelisk" | "salamander" => Ok(Self::Blob),
+            "blob" | "obelisk" | "salamander" | "notchmimic" => Ok(Self::Blob),
             "isaac" => Ok(Self::Isaac),
-            "notchmimic" => Ok(Self::Notchmimic),
             "companioncube" => Ok(Self::Companioncube),
             "nurgling" => Ok(Self::Nurgling),
             "hollowknight" => Ok(Self::Hollowknight),
             "frog" => Ok(Self::Frog),
             "necronwarrior" => Ok(Self::Necronwarrior),
+            "necronwarriorhooded" => Ok(Self::Necronwarriorhooded),
             "necronoverlord" => Ok(Self::Necronoverlord),
             "canoptekscarab" => Ok(Self::Canoptekscarab),
             "eyeofsauron" => Ok(Self::Eyeofsauron),
@@ -90,12 +91,12 @@ impl<'de> Deserialize<'de> for CompanionCharacter {
                 &[
                     "blob",
                     "isaac",
-                    "notchmimic",
                     "companioncube",
                     "nurgling",
                     "hollowknight",
                     "frog",
                     "necronwarrior",
+                    "necronwarriorhooded",
                     "necronoverlord",
                     "canoptekscarab",
                     "eyeofsauron",

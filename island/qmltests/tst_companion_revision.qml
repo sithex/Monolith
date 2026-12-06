@@ -9,7 +9,7 @@ TestCase {
     id: suite
     name: "CompanionPixel"
     width: 220; height: 220; visible: true; when: windowShown
-    readonly property var ids: ["companioncube", "nurgling", "hollowknight", "frog", "necronwarrior", "necronoverlord", "canoptekscarab", "eyeofsauron", "mushroom", "sonichu"]
+    readonly property var ids: ["isaac", "companioncube", "nurgling", "hollowknight", "frog", "necronwarrior", "necronwarriorhooded", "necronoverlord", "canoptekscarab", "eyeofsauron", "mushroom", "sonichu"]
 
     Component {
         id: factory
@@ -117,19 +117,32 @@ TestCase {
     function test_nurgling_giggle_and_doze() {
         const f = createTemporaryObject(factory, suite, { character: "nurgling" }), a = f.art;
         compare(f.preferredSize, 26);
-        point(f, 0, -900);
-        const up = picture(f);
-        point(f, 0, 900);
-        verify(picture(f) !== up, "Nurgling up and down gaze differ");
+        const body = findChild(a, "nurglingBody");
+        const poses = new Set();
+        for (const p of [[0, 0], [-900, 0], [900, 0], [0, -900], [0, 900]]) {
+            point(f, p[0], p[1]);
+            poses.add(picture(f));
+            if (p[0] < 0) compare(body.x, -1, "Nurgling leans 1 px left");
+            else if (p[0] > 0) compare(body.x, 1, "Nurgling leans 1 px right");
+            else compare(body.x, 0, "Nurgling centered");
+        }
+        compare(poses.size, 5, "Nurgling center and L/R/U/D poses all differ");
+        point(f, 0, 0);
+        const rest = picture(f);
 
         const pupil = findChild(a, "companionEye0");
-        const body = findChild(a, "nurglingBody");
         const fly = findChild(a, "nurglingFly");
+        const mouth = findChild(a, "nurglingMouth");
         verify(pupil.visible);
         verify(!fly.visible);
         f.blink = 0.08;
         verify(!pupil.visible, "blink closes the eye");
         f.blink = 1;
+
+        f.happy = true;
+        verify(findChild(a, "hoverMark").visible, "hover sticks tongue out");
+        verify(!pupil.visible, "hover squints happily");
+        f.happy = false;
 
         a.habitFrame = 1;
         compare(body.x, -1);
@@ -142,16 +155,20 @@ TestCase {
         a.resetHabit();
         compare(body.x, 0);
         verify(!fly.visible);
+        compare(picture(f), rest, "giggle settles back to exact rest picture");
 
         f.sleepy = true;
         verify(!pupil.visible, "doze closes the eye");
+        verify(mouth.visible, "doze shows sleeping mouth with snot bubble");
         verify(fly.visible, "the fly lands while dozing");
         compare(fly.y, 0);
+        f.sleepy = false;
+        compare(picture(f), rest, "waking from doze restores exact rest picture");
     }
 
     function test_directional_habits() {
         // Mushroom's reference bob is vertical, not the old pointer-directed spore puff.
-        for (const id of ["hollowknight", "frog", "necronwarrior", "eyeofsauron", "sonichu"]) {
+        for (const id of ["isaac", "hollowknight", "frog", "necronwarrior", "necronwarriorhooded", "eyeofsauron", "sonichu"]) {
             const f = createTemporaryObject(factory, suite, { character: id }), a = f.art;
             point(f, 900, 200);
             a.lastHabitAt = 0; a.startHabit();
@@ -167,22 +184,39 @@ TestCase {
     function test_hollowknight_mask_and_nail() {
         const f = createTemporaryObject(factory, suite, { character: "hollowknight" }), a = f.art;
         compare(f.preferredSize, 26);
-        const eye = findChild(a, "companionEye0"), head = findChild(a, "knightHead");
+        const eye = findChild(a, "companionEye0"), head = findChild(a, "knightHead"), cloak = findChild(a, "knightCloak");
         const poses = new Set();
         for (const p of [[0, 0], [0, -900], [0, 900], [-900, 0], [900, 0]]) {
             point(f, p[0], p[1]);
             poses.add(picture(f));
+            if (p[0] < 0) compare(head.x, -1, "Knight leans 1 px left");
+            else if (p[0] > 0) compare(head.x, 1, "Knight leans 1 px right");
+            else compare(head.x, 0, "Knight centered");
         }
         compare(poses.size, 5, "each gaze direction has its own picture");
-        verify(eye.rows.join("").includes("H"));
+        point(f, 0, 0);
+        const rest = picture(f);
+        verify(eye.rows.join("").includes("G"));
         f.blink = 0.08;
         compare(eye.rows.length, 1, "blink closes the socket to a slit");
         f.blink = 1;
+
+        // Hover tilts head, brightens glints, and shows soul-wisp.
+        f.happy = true;
+        verify(findChild(a, "hoverMark").visible, "hover shows soul-wisp");
+        compare(head.x, -1, "hover tilts head left 1 px");
+        compare(head.y, 2, "hover tilts head down 1 px");
+        f.happy = false;
+
+        // Doze huddles into cloak and narrows sockets to thin lines.
         const raisedY = head.y;
+        const restCloakRows = JSON.stringify(cloak.rows);
         f.sleepy = true;
-        compare(head.y, raisedY + 1, "the Knight bows while dozing");
-        verify(!eye.rows.join("").includes("H"));
+        compare(head.y, raisedY + 2, "the Knight huddles into the cloak while dozing");
+        verify(JSON.stringify(cloak.rows) !== restCloakRows, "doze swaps to tucked sitting cloak");
+        verify(!eye.rows.join("").includes("G"));
         f.sleepy = false;
+        compare(picture(f), rest, "waking from doze settles to exact rest picture");
 
         const slash = findChild(a, "knightSlash");
         a.habitDirection = 1;
@@ -194,6 +228,73 @@ TestCase {
         compare(JSON.stringify(slash.rows), JSON.stringify(right.map(
             row => row.padEnd(slash.width, ".").split("").reverse().join(""))));
         a.resetHabit();
+        compare(picture(f), rest, "nail slash settles to exact rest picture");
+    }
+
+    function test_necronwarriorhooded_skull_and_flayer() {
+        const f = createTemporaryObject(factory, suite, { character: "necronwarriorhooded" }), a = f.art;
+        compare(f.preferredSize, 26);
+        const head = findChild(a, "warriorHead");
+        const skull = findChild(a, "warriorSkull");
+        const eye = findChild(a, "companionEye0");
+        const osl = findChild(a, "warriorOsl");
+        const habitGun = findChild(a, "warriorGauss");
+        verify(head.height >= 18, "head-dominant skull fills >=70% height of 26 px slot");
+        verify(!findChild(a, "warriorGaussRest"), "no gun at rest");
+        verify(!habitGun.visible, "gauss flayer hidden at rest");
+        const poses = new Set();
+        for (const p of [[0, 0], [-900, 0], [900, 0], [0, -900], [0, 900]]) {
+            point(f, p[0], p[1]);
+            poses.add(picture(f));
+            if (p[0] < 0) compare(head.x, -1, "Necron Warrior (Hooded) turns head 1 px left");
+            else if (p[0] > 0) compare(head.x, 1, "Necron Warrior (Hooded) turns head 1 px right");
+            else compare(head.x, 0, "Necron Warrior (Hooded) head centered");
+        }
+        compare(poses.size, 5, "Necron Warrior (Hooded) center and L/R/U/D poses all differ");
+        point(f, 0, 0);
+        const rest = picture(f);
+        compare(skull.rows.length, 20);
+        compare(skull.rows[0].indexOf("O"), 8, "flat-topped carapace crest at top");
+        compare(skull.rows[0].lastIndexOf("O"), 17);
+        verify(skull.rows[16].indexOf("O") < skull.rows[9].indexOf("O"), "nemes hood plates flare outward at bottom");
+        compare(skull.rows[18].slice(10, 16), "OMSSMO", "narrow chin inside hood");
+        verify(findChild(a, "warriorBrow").rows[0].includes("SD"), "angry angled brow overhang");
+        verify(eye.rows.length >= 2 && eye.rows[0].length >= 3, "eyes at least 3x2");
+
+        // Blink: glow narrows to a 1 px slit.
+        f.blink = 0.08;
+        compare(eye.rows.length, 1, "blink narrows eye glow to a thin slit");
+        verify(!osl.visible, "blink dims cheek OSL glow");
+        f.blink = 1;
+
+        // Hover: eyes flare and fill the sockets (`hoverMark`).
+        f.happy = true;
+        verify(findChild(a, "hoverMark").visible, "hover flare visible");
+        verify(!eye.visible, "normal eyes hidden during hover flare");
+        f.happy = false;
+        compare(picture(f), rest, "unhover restores exact rest picture");
+
+        // Doze (stasis): glow dims to a low ember at the bottom of each socket.
+        f.sleepy = true;
+        compare(eye.y, 11, "stasis ember sits at bottom of socket");
+        compare(JSON.stringify(eye.rows), JSON.stringify(["ee"]), "stasis ember eye glow");
+        verify(!osl.visible, "stasis turns off cheek OSL glow");
+        f.sleepy = false;
+        compare(picture(f), rest, "waking from stasis restores exact rest picture");
+
+        // Idle habit: raises gauss flayer toward gaze side, charges, fires beam, mirrors cleanly.
+        verify(!habitGun.visible);
+        a.habitDirection = 1;
+        a.habitFrame = 2;
+        verify(habitGun.visible, "habit raises gauss flayer");
+        compare(habitGun.x, 12);
+        a.habitFrame = 3;
+        const rightRows = habitGun.rows;
+        a.habitDirection = -1;
+        compare(habitGun.x, 0);
+        compare(JSON.stringify(habitGun.rows), JSON.stringify(rightRows.map(r => r.split("").reverse().join(""))));
+        a.resetHabit();
+        compare(picture(f), rest, "gauss flayer habit settles to exact rest picture");
     }
 
     function test_mushroom_reference_bob() {
@@ -234,6 +335,58 @@ TestCase {
     }
 
 
+
+    function test_companioncube_turn_and_states() {
+        const f = createTemporaryObject(factory, suite, { character: "companioncube" }), a = f.art;
+        compare(f.preferredSize, 26);
+        const cube = findChild(a, "cubePose");
+        const heart = findChild(a, "cubeHeart");
+        const mark = findChild(a, "hoverMark");
+
+        const poses = new Set();
+        for (const p of [[0, 0], [-900, 0], [900, 0], [0, -900], [0, 900]]) {
+            point(f, p[0], p[1]);
+            poses.add(picture(f));
+        }
+        compare(poses.size, 5, "Companion Cube L/R/U/D and center poses all differ");
+        point(f, 0, 0);
+        const rest = picture(f);
+        const restHeartRows = heart.rows.length;
+        const restHeartColor = String(a.heartColors.K);
+
+        // Blink narrows heart slightly.
+        f.blink = 0.08;
+        verify(heart.rows.length < restHeartRows, "blink softens heart");
+        f.blink = 1;
+
+        // Hover brightens heart and floats tiny heart above.
+        f.happy = true;
+        verify(mark.visible);
+        verify(String(a.heartColors.K) !== restHeartColor);
+        f.happy = false;
+
+        // Doze dims heart; waiting turns heart to face.alertColor.
+        f.sleepy = true;
+        verify(String(a.heartColors.K) !== restHeartColor);
+        f.sleepy = false;
+        f.waiting = true;
+        compare(String(a.heartColors.H), String(f.alertColor));
+        f.waiting = false;
+
+        // Idle habit: thump-thump (frames 1 & 3 grow heart) + tiny heart drifts up (3..5).
+        a.habitFrame = 1;
+        compare(cube.y, -1);
+        verify(heart.rows.length > restHeartRows, "beat 1 grows heart");
+        a.habitFrame = 3;
+        compare(cube.y, 0);
+        verify(heart.rows.length > restHeartRows, "beat 2 grows heart");
+        verify(mark.visible);
+        const startY = mark.y;
+        a.habitFrame = 5;
+        verify(mark.y < startY, "tiny heart drifts up");
+        a.resetHabit();
+        compare(picture(f), rest, "heartbeat settles to exact rest picture");
+    }
 
     // A gaze target reversed mid-glide must end at the new target (it used to compare
     // with the half-animated value, skip the update and finish the stale glide).

@@ -3190,10 +3190,6 @@
           },
           {
             "fields": "unit",
-            "name": "Notchmimic"
-          },
-          {
-            "fields": "unit",
             "name": "Companioncube"
           },
           {
@@ -3211,6 +3207,10 @@
           {
             "fields": "unit",
             "name": "Necronwarrior"
+          },
+          {
+            "fields": "unit",
+            "name": "Necronwarriorhooded"
           },
           {
             "fields": "unit",

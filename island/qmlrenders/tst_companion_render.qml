@@ -14,7 +14,7 @@ TestCase {
             grabImage(stage).save(outputDirectory + "/renders/" + id + "-" + factor + "x-" + name + ".png");
         }
 
-        for (const id of ["notchmimic", "companioncube", "nurgling", "hollowknight"]) {
+        for (const id of ["companioncube", "nurgling", "hollowknight"]) {
             for (const factor of [1, 4]) {
                 const stage = createTemporaryObject(factory, testCase, {
                     "factor": factor

@@ -16,10 +16,15 @@
 //! (`local.hermes.Monolith.Autoclicker`): `ClickingChanged(b)` on start and stop only, never
 //! per click, and `Clicking() → b` for a notch that starts late.
 //!
+//! It also emits payload-free reaction cues (`local.hermes.Monolith.Reactions`): `Arrived()`
+//! (at most once per 2 s, never carrying notification text/app names) when a new notification
+//! is ingested, and `Opened()` when the island transitions closed→open.
+//!
 //! The same connection also serves the drop shelf at `/Shelf`
 //! (`local.hermes.Monolith.Shelf.Add(as uris) → u parked`): the notch hands dropped file
 //! URIs over D-Bus so no shell command ever carries a file name. Rust validates every URI
 //! (`shelf::core::parse_uri`).
+use crate::contract::island::{HoverCause, IslandMode, IslandState};
 use crate::services::process::run_bounded;
 use anyhow::{Context, Result};
 use std::{
@@ -40,6 +45,7 @@ pub const BUS_NAME: &str = "local.hermes.Monolith";
 pub const OBJECT_PATH: &str = "/Companion";
 pub const INTERFACE: &str = "local.hermes.Monolith.Companion";
 pub const TRANSFERS_INTERFACE: &str = "local.hermes.Monolith.Transfers";
+pub const REACTIONS_INTERFACE: &str = "local.hermes.Monolith.Reactions";
 pub const SHELF_PATH: &str = "/Shelf";
 pub const SHELF_INTERFACE: &str = "local.hermes.Monolith.Shelf";
 /// The KWin plugin name the island owns; only this name is ever unloaded.
@@ -47,6 +53,8 @@ pub const SCRIPT_NAME: &str = "monolith-companion-gaze";
 const SCRIPT: &str = include_str!("companion-gaze.qml");
 /// Faster calls than this are dropped (KWin sends at most one per 50 ms).
 const MIN_INTERVAL: Duration = Duration::from_millis(12);
+/// At most one notification-arrived reaction signal per 2 s.
+const NOTIFY_COALESCE: Duration = Duration::from_secs(2);
 /// Screen coordinates beyond this are nonsense, not a pointer.
 const MAX_COORDINATE: f64 = 1_000_000.0;
 
@@ -126,6 +134,98 @@ impl ClickerBus {
 
     #[zbus(signal)]
     async fn clicking_changed(emitter: &SignalEmitter<'_>, clicking: bool) -> zbus::Result<()>;
+}
+
+/// Coalesces notification arrivals to at most one signal per 2 s.
+#[derive(Default)]
+pub struct NotifyCoalescer {
+    last: Option<Instant>,
+}
+
+impl NotifyCoalescer {
+    pub fn admit(&mut self, now: Instant) -> bool {
+        if self
+            .last
+            .is_some_and(|t| now.saturating_duration_since(t) < NOTIFY_COALESCE)
+        {
+            return false;
+        }
+        self.last = Some(now);
+        true
+    }
+}
+
+/// True only on a closed (`Still`) → open (`Hover` / `Large`) edge not caused by a notification toast.
+pub fn is_closed_to_open(prev: &IslandState, next: &IslandState) -> bool {
+    prev.mode == IslandMode::Still
+        && next.mode != IslandMode::Still
+        && !matches!(next.hover_cause, Some(HoverCause::Notification { .. }))
+}
+
+/// Payload-free companion reaction cues on `/Companion`.
+struct ReactionsBus;
+
+#[zbus::interface(name = "local.hermes.Monolith.Reactions")]
+impl ReactionsBus {
+    #[zbus(signal)]
+    async fn arrived(emitter: &SignalEmitter<'_>) -> zbus::Result<()>;
+
+    #[zbus(signal)]
+    async fn opened(emitter: &SignalEmitter<'_>) -> zbus::Result<()>;
+}
+
+async fn relay_notifications(connection: zbus::Connection, mut arrived: watch::Receiver<u64>) {
+    // Skip any backlog present before the relay attached.
+    let mut seen = *arrived.borrow_and_update();
+    let mut coalescer = NotifyCoalescer::default();
+    loop {
+        if arrived.changed().await.is_err() {
+            break;
+        }
+        let next = *arrived.borrow_and_update();
+        if next == seen {
+            continue;
+        }
+        seen = next;
+        if !coalescer.admit(Instant::now()) {
+            continue;
+        }
+        let sent = async {
+            let iface = connection
+                .object_server()
+                .interface::<_, ReactionsBus>(OBJECT_PATH)
+                .await?;
+            ReactionsBus::arrived(iface.signal_emitter()).await
+        };
+        if let Err(error) = sent.await {
+            tracing::debug!(%error, "Notification arrived signal not sent");
+        }
+    }
+}
+
+async fn relay_opened(connection: zbus::Connection, mut state: watch::Receiver<IslandState>) {
+    let mut prev = state.borrow_and_update().clone();
+    loop {
+        if state.changed().await.is_err() {
+            break;
+        }
+        let next = state.borrow_and_update().clone();
+        let opened = is_closed_to_open(&prev, &next);
+        prev = next;
+        if !opened {
+            continue;
+        }
+        let sent = async {
+            let iface = connection
+                .object_server()
+                .interface::<_, ReactionsBus>(OBJECT_PATH)
+                .await?;
+            ReactionsBus::opened(iface.signal_emitter()).await
+        };
+        if let Err(error) = sent.await {
+            tracing::debug!(%error, "Island opened signal not sent");
+        }
+    }
 }
 
 async fn relay_clicking(
@@ -220,6 +320,8 @@ pub struct CompanionBus {
     clicking: Arc<std::sync::atomic::AtomicBool>,
     relay: Mutex<Option<crate::runtime::JoinHandle<()>>>,
     clicker_relay: Mutex<Option<crate::runtime::JoinHandle<()>>>,
+    notify_relay: Mutex<Option<crate::runtime::JoinHandle<()>>>,
+    open_relay: Mutex<Option<crate::runtime::JoinHandle<()>>>,
 }
 
 impl CompanionBus {
@@ -261,7 +363,8 @@ impl CompanionBus {
                 ClickerBus {
                     current: clicking.clone(),
                 },
-            );
+            )
+            .serve_at(OBJECT_PATH, ReactionsBus);
         if let Some(store) = shelf {
             builder = builder.serve_at(SHELF_PATH, ShelfBus { store });
         }
@@ -275,6 +378,8 @@ impl CompanionBus {
             clicking,
             relay: Mutex::new(None),
             clicker_relay: Mutex::new(None),
+            notify_relay: Mutex::new(None),
+            open_relay: Mutex::new(None),
         })
     }
 
@@ -307,11 +412,36 @@ impl CompanionBus {
             }
         }
     }
+
+    /// Starts relaying new notification arrivals as payload-free `Arrived` signals (≤1 per 2 s).
+    pub fn relay_notifications(&self, arrived: watch::Receiver<u64>) {
+        let task = crate::runtime::spawn(relay_notifications(self.connection.clone(), arrived));
+        if let Ok(mut slot) = self.notify_relay.lock() {
+            if let Some(old) = slot.replace(task) {
+                old.abort();
+            }
+        }
+    }
+
+    /// Starts relaying closed→open state transitions as `Opened` signals.
+    pub fn relay_opened(&self, state: watch::Receiver<IslandState>) {
+        let task = crate::runtime::spawn(relay_opened(self.connection.clone(), state));
+        if let Ok(mut slot) = self.open_relay.lock() {
+            if let Some(old) = slot.replace(task) {
+                old.abort();
+            }
+        }
+    }
 }
 
 impl Drop for CompanionBus {
     fn drop(&mut self) {
-        for slot in [&self.relay, &self.clicker_relay] {
+        for slot in [
+            &self.relay,
+            &self.clicker_relay,
+            &self.notify_relay,
+            &self.open_relay,
+        ] {
             if let Some(task) = slot.lock().ok().and_then(|mut t| t.take()) {
                 task.abort();
             }
@@ -443,5 +573,51 @@ mod tests {
         for name in [BUS_NAME, OBJECT_PATH, INTERFACE, "\"Pointer\""] {
             assert!(SCRIPT.contains(name), "script must call {name}");
         }
+    }
+
+    #[test]
+    fn notification_coalescer_admits_at_most_once_per_two_seconds() {
+        let mut coalescer = NotifyCoalescer::default();
+        let t0 = Instant::now();
+        assert!(coalescer.admit(t0));
+        assert!(!coalescer.admit(t0 + Duration::from_millis(500)));
+        assert!(!coalescer.admit(t0 + Duration::from_millis(1999)));
+        assert!(coalescer.admit(t0 + Duration::from_secs(2)));
+        assert!(!coalescer.admit(t0 + Duration::from_millis(2100)));
+    }
+
+    #[test]
+    fn closed_to_open_edge_fires_only_on_transition_out_of_still() {
+        use crate::contract::island::{IslandMode, IslandState, IslandView};
+        let base = IslandState {
+            rev: 1,
+            mode: IslandMode::Still,
+            view: IslandView::Terminal,
+            hover_cause: None,
+            dnd: false,
+            unread: 0,
+            terminal_started: false,
+            game_mode: false,
+        };
+        let large = IslandState {
+            mode: IslandMode::Large,
+            ..base.clone()
+        };
+        let hover_pointer = IslandState {
+            mode: IslandMode::Hover,
+            hover_cause: Some(HoverCause::Pointer),
+            ..base.clone()
+        };
+        let hover_notify = IslandState {
+            mode: IslandMode::Hover,
+            hover_cause: Some(HoverCause::Notification { id: "n1".into() }),
+            ..base.clone()
+        };
+        assert!(is_closed_to_open(&base, &large));
+        assert!(is_closed_to_open(&base, &hover_pointer));
+        assert!(!is_closed_to_open(&base, &hover_notify));
+        assert!(!is_closed_to_open(&hover_pointer, &large));
+        assert!(!is_closed_to_open(&large, &large));
+        assert!(!is_closed_to_open(&large, &base));
     }
 }

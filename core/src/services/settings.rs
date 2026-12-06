@@ -310,6 +310,77 @@ mod tests {
     }
 
     #[test]
+    fn legacy_notchmimic_migrates_to_blob_and_is_absent_from_contract() {
+        let dir = scratch("legacy-notchmimic");
+        let legacy = json!({"companionCharacter":"notchmimic", "notchWidth":200,
+                            "companionEnabled":false, "accent":"#abcdef"});
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(
+            dir.join("settings.json"),
+            serde_json::to_vec(&legacy).unwrap(),
+        )
+        .unwrap();
+        let svc = service(&dir, "", false);
+        let restored = svc.get().unwrap();
+        assert_eq!(restored.companion_character, CompanionCharacter::Blob);
+        assert_eq!(restored.notch_width, 200.0);
+        assert!(!restored.companion_enabled);
+        assert_eq!(restored.accent, "#abcdef");
+
+        let direct: CompanionCharacter = serde_json::from_value(json!("notchmimic")).unwrap();
+        assert_eq!(direct, CompanionCharacter::Blob);
+        assert_eq!(serde_json::to_value(direct).unwrap(), "blob");
+        assert_eq!(
+            Settings::from_file_value(&json!({"companionCharacter": "notchmimic"}))
+                .companion_character,
+            CompanionCharacter::Blob
+        );
+
+        svc.patch(&patch(json!({"notchWidth":201}))).unwrap();
+        let saved: serde_json::Value =
+            serde_json::from_slice(&fs::read(dir.join("settings.json")).unwrap()).unwrap();
+        assert_eq!(saved["companionCharacter"], "blob");
+
+        let contract_raw = crate::contract::registry::export_contract_json();
+        assert!(
+            !contract_raw.to_ascii_lowercase().contains("notchmimic"),
+            "retired companion leaked into exported contract"
+        );
+        let contract: serde_json::Value = serde_json::from_str(&contract_raw).unwrap();
+        let companion_enum = contract["types"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|t| t["name"] == "CompanionCharacter")
+            .expect("CompanionCharacter type missing");
+        let variants: Vec<&str> = companion_enum["ty"]["enum"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|v| v["name"].as_str().unwrap())
+            .collect();
+        assert_eq!(
+            variants,
+            vec![
+                "Blob",
+                "Isaac",
+                "Companioncube",
+                "Nurgling",
+                "Hollowknight",
+                "Frog",
+                "Necronwarrior",
+                "Necronwarriorhooded",
+                "Necronoverlord",
+                "Canoptekscarab",
+                "Eyeofsauron",
+                "Mushroom",
+                "Sonichu",
+            ]
+        );
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
     fn notch_companion_is_on_by_default_persisted_and_strict() {
         let dir = scratch("companion-option");
         let svc = service(&dir, "", false);
@@ -343,12 +414,12 @@ mod tests {
             CompanionCharacter::Isaac
         );
         for id in [
-            "notchmimic",
             "companioncube",
             "nurgling",
             "hollowknight",
             "frog",
             "necronwarrior",
+            "necronwarriorhooded",
             "necronoverlord",
             "canoptekscarab",
             "eyeofsauron",
@@ -375,6 +446,58 @@ mod tests {
             Settings::from_file_value(&json!({"companionCharacter":"ghost","notchWidth":200}));
         assert_eq!(odd.companion_character, CompanionCharacter::Blob);
         assert_eq!(odd.notch_width, 200.0);
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn necronwarriorhooded_round_trips_serde_and_appears_in_contract() {
+        let dir = scratch("necronwarriorhooded");
+        let svc = service(&dir, "", false);
+
+        let parsed: CompanionCharacter =
+            serde_json::from_value(json!("necronwarriorhooded")).unwrap();
+        assert_eq!(parsed, CompanionCharacter::Necronwarriorhooded);
+        assert_eq!(
+            serde_json::to_value(parsed).unwrap(),
+            json!("necronwarriorhooded")
+        );
+
+        svc.patch(&patch(json!({"companionCharacter": "necronwarriorhooded"})))
+            .unwrap();
+        assert_eq!(
+            svc.get().unwrap().companion_character,
+            CompanionCharacter::Necronwarriorhooded
+        );
+        let saved: serde_json::Value =
+            serde_json::from_slice(&fs::read(dir.join("settings.json")).unwrap()).unwrap();
+        assert_eq!(saved["companionCharacter"], "necronwarriorhooded");
+        assert_eq!(
+            Settings::from_file_value(&saved).companion_character,
+            CompanionCharacter::Necronwarriorhooded
+        );
+
+        let contract: serde_json::Value =
+            serde_json::from_str(&crate::contract::registry::export_contract_json()).unwrap();
+        let companion_enum = contract["types"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|t| t["name"] == "CompanionCharacter")
+            .expect("CompanionCharacter type missing");
+        let variants: Vec<&str> = companion_enum["ty"]["enum"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|v| v["name"].as_str().unwrap())
+            .collect();
+        assert!(
+            variants.contains(&"Necronwarriorhooded"),
+            "CompanionCharacter contract missing Necronwarriorhooded: {variants:?}"
+        );
+        assert!(
+            variants.contains(&"Necronwarrior"),
+            "CompanionCharacter contract missing Necronwarrior: {variants:?}"
+        );
         fs::remove_dir_all(dir).unwrap();
     }
 

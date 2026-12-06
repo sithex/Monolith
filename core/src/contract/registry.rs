@@ -1112,24 +1112,30 @@ pub fn check_contract_types_clean() -> Result<(), String> {
                         .filter(|(_, v)| !v.skip)
                         .map(|(k, _)| k.to_ascii_lowercase())
                         .collect();
-                    for id in [
+                    let expected = [
                         "blob",
                         "isaac",
-                        "notchmimic",
                         "companioncube",
                         "nurgling",
                         "hollowknight",
                         "frog",
                         "necronwarrior",
+                        "necronwarriorhooded",
                         "necronoverlord",
                         "canoptekscarab",
                         "eyeofsauron",
                         "mushroom",
                         "sonichu",
-                    ] {
+                    ];
+                    for id in expected {
                         if !names.iter().any(|n| n == id) {
                             return Err(format!("CompanionCharacter missing `{id}`"));
                         }
+                    }
+                    if names.len() != expected.len() {
+                        return Err(format!(
+                            "CompanionCharacter has unexpected variants: {names:?}"
+                        ));
                     }
                     saw_companion = true;
                 }

@@ -113,6 +113,11 @@ PlasmoidItem {
     // never through the helper's shell command line. See ShelfSink.qml.
     readonly property bool shelf: root.appearance.shelf !== false
     ShelfSink { id: shelfSink }
+    // Companion reaction cues (new notification arrival, closed->open edge); payload-free.
+    NotificationSource {
+        id: reactionSource
+        active: root.companion && root.appearance.companionReactive !== false && !root.frozen
+    }
     compactRepresentation: PanelPill {
         id: notchPill
         Layout.minimumWidth: root.notchWidth
@@ -154,6 +159,11 @@ PlasmoidItem {
         timerPausedMs: (root.live.timer && root.live.timer.paused) ? Number(root.live.timer.remainingMs) || 0 : -1
         // Pointer enter/leave animate the native notch only; click remains authoritative.
         onActivated: root.requests.enqueue((root.online ? "pin" : "launch") + " " + Plasmoid.id)
+        Connections {
+            target: reactionSource
+            function onArrived() { notchPill.notifyArrived(); }
+            function onIslandOpened() { notchPill.islandOpened(); }
+        }
     }
     fullRepresentation: compactRepresentation
 }

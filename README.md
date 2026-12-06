@@ -36,7 +36,7 @@ with WebKitGTK), and the notch is a native Plasma widget.
   mic mute, power profile, keep-awake, screenshot, colour picker, open a desktop app, or jump straight to an
   app. A layout editor sets where they go.
 - **Notch companions.** A small animated character sits in the notch and watches your pointer. There are
-  thirteen companions to choose from (plus Null): Blob, Isaac, Companion Cube, Nurgling, Hollow Knight, Frog,
+  twelve companions to choose from: Blob, Isaac, Companion Cube, Nurgling, Hollow Knight, Frog,
   Necron Warrior, Necron Overlord, Canoptek Scarab, Eye of Sauron, Mushroom and Sonichu.
   [docs/notch-companion-characters.md](docs/notch-companion-characters.md) explains how to add your own.
 - **Settings.** Eight sections in a labelled rail on the left: General, Appearance, Notch, Companion,

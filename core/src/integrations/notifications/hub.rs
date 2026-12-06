@@ -53,6 +53,7 @@ pub struct Hub {
     mirror_enabled: watch::Sender<bool>,
     pub takeover_enabled: watch::Sender<bool>,
     pub inhibited: std::sync::atomic::AtomicBool,
+    arrived_tx: watch::Sender<u64>,
     #[cfg(target_os = "linux")]
     sound: effects::Sound,
 }
@@ -110,6 +111,45 @@ mod tests {
         task.await.unwrap().unwrap();
         std::fs::remove_dir_all(root).unwrap();
     }
+
+    #[tokio::test]
+    async fn arrived_watch_ignores_replacements_and_policy_updates() {
+        let root = scratch("hub-arrived");
+        let settings = Arc::new(SettingsService::new(
+            root.clone(),
+            Autostart::with_default_launcher(root.clone(), root.join("app"), true),
+        ));
+        let (handle, task) = actor::spawn(
+            Settings::default(),
+            Arc::new(actor::MonotonicClock::default()),
+            NoEffects,
+        );
+        let hub = Hub::new(handle.clone(), settings);
+        let rx = hub.arrived();
+        assert_eq!(*rx.borrow(), 0);
+
+        let mut first = NotificationInput::hermes("First");
+        first.dedupe_key = Some("k1".into());
+        hub.insert(first.clone()).unwrap();
+        assert_eq!(*rx.borrow(), 1);
+
+        // Replacement via dedupe_key does not increment arrived.
+        hub.insert(first).unwrap();
+        assert_eq!(*rx.borrow(), 1);
+
+        // Policy refresh / dismiss does not increment arrived.
+        hub.refresh_policy().unwrap();
+        hub.clear().unwrap();
+        assert_eq!(*rx.borrow(), 1);
+
+        // New notification increments arrived again.
+        hub.insert(NotificationInput::hermes("Second")).unwrap();
+        assert_eq!(*rx.borrow(), 2);
+
+        handle.shutdown();
+        task.await.unwrap().unwrap();
+        std::fs::remove_dir_all(root).unwrap();
+    }
 }
 
 impl Hub {
@@ -135,9 +175,14 @@ impl Hub {
             mirror_enabled: watch::channel(false).0,
             takeover_enabled: watch::channel(false).0,
             inhibited: std::sync::atomic::AtomicBool::new(false),
+            arrived_tx: watch::channel(0).0,
             #[cfg(target_os = "linux")]
             sound: effects::Sound::default(),
         })
+    }
+    /// Watch counter incremented when a genuinely new (non-replacement) notification is ingested.
+    pub fn arrived(&self) -> watch::Receiver<u64> {
+        self.arrived_tx.subscribe()
     }
     fn now(&self) -> f64 {
         self.epoch + self.origin.elapsed().as_secs_f64() * 1000.
@@ -175,9 +220,13 @@ impl Hub {
         let privacy = inner.store.set_policy(policy).map_err(core_error)?;
         self.queue(&mut inner, privacy);
         let (value, changes) = work(&mut inner.store, self.now())?;
+        let arrived = changes.arrived;
         inner.store.retain_history();
         self.queue(&mut inner, changes);
         drop(inner);
+        if arrived {
+            self.arrived_tx.send_modify(|n| *n = n.wrapping_add(1));
+        }
         self.wake.notify_one();
         Ok(value)
     }
@@ -231,6 +280,7 @@ impl Hub {
                     events: vec![event],
                     id: changes.id.clone(),
                     toast: changes.toast && received,
+                    arrived: changes.arrived && received,
                     close_server_ids: std::mem::take(&mut close_server_ids),
                 },
                 self.monitor.current_owner(),

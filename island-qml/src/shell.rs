@@ -1790,7 +1790,7 @@ fn clip_rect_to_viewport(r: RoundedRect, vw: f64, vh: f64) -> Option<RoundedRect
 pub fn companion_notch_slot(character: crate::core::contract::settings::CompanionCharacter) -> f64 {
     use crate::core::contract::settings::CompanionCharacter;
     match character {
-        CompanionCharacter::Isaac => 26.0,
+        CompanionCharacter::Isaac | CompanionCharacter::Companioncube => 26.0,
         _ => 20.0,
     }
 }

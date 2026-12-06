@@ -235,6 +235,58 @@ TestCase {
 
 
 
+    function test_companioncube_turn_and_states() {
+        const f = createTemporaryObject(factory, suite, { character: "companioncube" }), a = f.art;
+        compare(f.preferredSize, 26);
+        const cube = findChild(a, "cubePose");
+        const heart = findChild(a, "cubeHeart");
+        const mark = findChild(a, "hoverMark");
+
+        const poses = new Set();
+        for (const p of [[0, 0], [-900, 0], [900, 0], [0, -900], [0, 900]]) {
+            point(f, p[0], p[1]);
+            poses.add(picture(f));
+        }
+        compare(poses.size, 5, "Companion Cube L/R/U/D and center poses all differ");
+        point(f, 0, 0);
+        const rest = picture(f);
+        const restHeartRows = heart.rows.length;
+        const restHeartColor = String(a.heartColors.K);
+
+        // Blink narrows heart slightly.
+        f.blink = 0.08;
+        verify(heart.rows.length < restHeartRows, "blink softens heart");
+        f.blink = 1;
+
+        // Hover brightens heart and floats tiny heart above.
+        f.happy = true;
+        verify(mark.visible);
+        verify(String(a.heartColors.K) !== restHeartColor);
+        f.happy = false;
+
+        // Doze dims heart; waiting turns heart to face.alertColor.
+        f.sleepy = true;
+        verify(String(a.heartColors.K) !== restHeartColor);
+        f.sleepy = false;
+        f.waiting = true;
+        compare(String(a.heartColors.H), String(f.alertColor));
+        f.waiting = false;
+
+        // Idle habit: thump-thump (frames 1 & 3 grow heart) + tiny heart drifts up (3..5).
+        a.habitFrame = 1;
+        compare(cube.y, -1);
+        verify(heart.rows.length > restHeartRows, "beat 1 grows heart");
+        a.habitFrame = 3;
+        compare(cube.y, 0);
+        verify(heart.rows.length > restHeartRows, "beat 2 grows heart");
+        verify(mark.visible);
+        const startY = mark.y;
+        a.habitFrame = 5;
+        verify(mark.y < startY, "tiny heart drifts up");
+        a.resetHabit();
+        compare(picture(f), rest, "heartbeat settles to exact rest picture");
+    }
+
     // A gaze target reversed mid-glide must end at the new target (it used to compare
     // with the half-animated value, skip the update and finish the stale glide).
     function test_reversed_glide_settles() {

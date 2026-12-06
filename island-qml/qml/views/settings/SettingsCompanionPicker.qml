@@ -39,18 +39,29 @@ Column {
             ]
         },
         {
-            id: "companioncube", name: "Companion Cube · Portal", group: "Games", source: "Portal", viewBox: 20,
+            id: "companioncube", name: "Companion Cube · Portal", group: "Games", source: "Portal", viewBox: 26,
             layers: [
-                ["#2c2d33", "M3 2h15v1h-15zM3 3h1v1h-1zM17 3h1v1h-1zM3 4h1v1h-1zM17 4h1v1h-1zM3 5h1v1h-1zM17 5h1v1h-1zM3 6h1v1h-1zM17 6h1v1h-1zM3 7h1v1h-1zM17 7h1v1h-1zM3 8h1v1h-1zM17 8h1v1h-1zM3 9h1v1h-1zM17 9h1v1h-1zM3 10h1v1h-1zM17 10h1v1h-1zM3 11h1v1h-1zM17 11h1v1h-1zM3 12h1v1h-1zM17 12h1v1h-1zM3 13h1v1h-1zM17 13h1v1h-1zM3 14h1v1h-1zM17 14h1v1h-1zM3 15h1v1h-1zM17 15h1v1h-1zM3 16h15v1h-15z"],
-                ["#e6e6ea", "M4 3h4v1h-4zM13 3h4v1h-4zM4 4h4v1h-4zM13 4h4v1h-4zM4 5h3v1h-3zM14 5h3v1h-3zM4 6h2v1h-2zM15 6h2v1h-2zM4 12h2v1h-2zM15 12h2v1h-2zM4 13h3v1h-3zM14 13h3v1h-3zM4 14h4v1h-4zM13 14h4v1h-4zM4 15h4v1h-4zM13 15h4v1h-4z"],
-                ["#b9bac1", "M8 3h1v1h-1zM12 3h1v1h-1zM8 4h1v1h-1zM12 4h1v1h-1zM7 5h1v1h-1zM13 5h1v1h-1zM6 6h1v1h-1zM14 6h1v1h-1zM4 7h2v1h-2zM15 7h2v1h-2zM4 11h2v1h-2zM15 11h2v1h-2zM6 12h1v1h-1zM14 12h1v1h-1zM7 13h1v1h-1zM13 13h1v1h-1zM8 14h1v1h-1zM12 14h1v1h-1zM8 15h1v1h-1zM12 15h1v1h-1z"],
-                ["#6b6d76", "M9 3h1v1h-1zM11 3h1v1h-1zM9 4h1v1h-1zM11 4h1v1h-1zM4 8h2v1h-2zM15 8h2v1h-2zM4 10h2v1h-2zM15 10h2v1h-2zM9 14h1v1h-1zM11 14h1v1h-1zM9 15h1v1h-1zM11 15h1v1h-1z"],
-                ["#e58cb6", "M10 3h1v1h-1zM10 4h1v1h-1zM4 9h2v1h-2zM15 9h2v1h-2zM10 14h1v1h-1zM10 15h1v1h-1z"],
-                ["#8a8c95", "M8 5h1v1h-1zM12 5h1v1h-1zM8 13h1v1h-1zM12 13h1v1h-1z"],
-                ["#5a5c66", "M9 5h3v1h-3zM7 6h2v1h-2zM12 6h2v1h-2zM6 7h1v1h-1zM14 7h1v1h-1zM6 8h1v1h-1zM14 8h1v1h-1zM6 9h1v1h-1zM14 9h1v1h-1zM6 10h1v1h-1zM14 10h1v1h-1zM6 11h1v1h-1zM14 11h1v1h-1zM7 12h2v1h-2zM12 12h2v1h-2zM9 13h3v1h-3z"],
-                ["#f3f1f3", "M9 6h3v1h-3zM7 7h1v1h-1zM10 7h1v1h-1zM13 7h1v1h-1zM7 8h1v1h-1zM13 8h1v1h-1zM7 9h1v1h-1zM13 9h1v1h-1zM7 10h2v1h-2zM12 10h2v1h-2zM7 11h3v1h-3zM11 11h3v1h-3zM9 12h3v1h-3z"],
-                ["#ec6aa6", "M8 7h2v1h-2zM11 7h2v1h-2zM9 8h4v1h-4zM8 9h5v1h-5zM9 10h3v1h-3zM10 11h1v1h-1z"],
-                ["#ffb5d6", "M8 8h1v1h-1z"]
+                ["#1a1b20", "M4 4h17v1h-17zM3 5h1v1h-1zM21 5h1v1h-1zM3 6h1v1h-1zM21 6h1v1h-1zM3 8h1v1h-1zM21 8h1v1h-1zM3 9h1v1h-1zM21 9h1v1h-1zM3 10h1v1h-1zM21 10h1v1h-1zM3 11h1v1h-1zM21 11h1v1h-1zM3 12h1v1h-1zM21 12h1v1h-1zM4 13h1v1h-1zM20 13h1v1h-1zM4 14h1v1h-1zM20 14h1v1h-1zM4 15h1v1h-1zM20 15h1v1h-1zM4 16h1v1h-1zM20 16h1v1h-1zM4 17h1v1h-1zM20 17h1v1h-1zM3 18h1v1h-1zM21 18h1v1h-1zM3 19h1v1h-1zM21 19h1v1h-1zM3 20h1v1h-1zM21 20h1v1h-1zM3 21h1v1h-1zM21 21h1v1h-1zM3 22h1v1h-1zM9 22h7v1h-7zM21 22h1v1h-1zM4 23h5v1h-5zM16 23h5v1h-5z"],
+                ["#e6e8ec", "M4 5h5v1h-5zM16 5h5v1h-5z"],
+                ["#9da0aa", "M9 5h1v1h-1zM15 5h1v1h-1zM9 6h1v1h-1zM15 6h1v1h-1zM9 7h1v1h-1zM15 7h1v1h-1z"],
+                ["#6c6f79", "M10 5h2v1h-2zM13 5h2v1h-2zM10 7h2v1h-2zM13 7h2v1h-2z"],
+                ["#ef96c0", "M12 5h1v1h-1zM12 6h1v1h-1zM12 7h1v1h-1z"],
+                ["#cacdd5", "M4 6h5v1h-5zM16 6h5v1h-5z"],
+                ["#4b4e57", "M10 6h2v1h-2zM13 6h2v1h-2z"],
+                ["#f7f8fa", "M4 7h5v1h-5zM16 7h5v1h-5z"],
+                ["#f3f4f7", "M4 8h5v1h-5zM4 9h1v1h-1zM4 10h1v1h-1z"],
+                ["#b2b5be", "M9 8h1v1h-1zM15 8h1v1h-1zM20 8h1v1h-1zM9 9h1v1h-1zM15 9h1v1h-1zM8 10h1v1h-1zM5 11h2v1h-2zM18 11h2v1h-2zM4 12h2v1h-2zM19 12h1v1h-1zM4 18h2v1h-2zM19 18h1v1h-1zM5 19h2v1h-2zM18 19h2v1h-2zM7 20h1v1h-1zM4 21h2v1h-2zM9 21h1v1h-1zM15 21h1v1h-1z"],
+                ["#666972", "M10 8h2v1h-2zM13 8h2v1h-2zM10 9h2v1h-2zM13 9h2v1h-2zM9 10h1v1h-1zM15 10h2v1h-2zM7 11h1v1h-1zM17 11h1v1h-1zM6 12h1v1h-1zM18 12h1v1h-1zM5 13h1v1h-1zM19 13h1v1h-1zM5 14h1v1h-1zM19 14h1v1h-1zM5 16h1v1h-1zM19 16h1v1h-1zM5 17h1v1h-1zM19 17h1v1h-1zM6 18h1v1h-1zM18 18h1v1h-1zM7 19h1v1h-1zM17 19h1v1h-1zM8 20h2v1h-2zM15 20h2v1h-2zM10 21h2v1h-2zM13 21h2v1h-2z"],
+                ["#e27eb0", "M12 8h1v1h-1zM12 9h1v1h-1zM12 10h1v1h-1zM5 15h2v1h-2zM18 15h2v1h-2zM12 20h1v1h-1zM12 21h1v1h-1z"],
+                ["#dadce0", "M16 8h4v1h-4zM5 9h4v1h-4zM16 9h4v1h-4zM5 10h3v1h-3zM17 10h3v1h-3zM4 11h1v1h-1zM4 19h1v1h-1zM4 20h3v1h-3zM17 20h3v1h-3zM6 21h3v1h-3zM16 21h3v1h-3z"],
+                ["#858892", "M20 9h1v1h-1zM20 10h1v1h-1zM20 11h1v1h-1zM20 12h1v1h-1zM20 18h1v1h-1zM20 19h1v1h-1zM20 20h1v1h-1zM19 21h2v1h-2zM4 22h5v1h-5zM16 22h5v1h-5z"],
+                ["#292b32", "M10 10h2v1h-2zM13 10h2v1h-2zM9 11h1v1h-1zM15 11h1v1h-1zM8 12h1v1h-1zM16 12h1v1h-1zM7 13h1v1h-1zM17 13h1v1h-1zM7 14h1v1h-1zM17 14h1v1h-1zM7 15h1v1h-1zM17 15h1v1h-1zM7 16h1v1h-1zM7 17h1v1h-1zM8 18h1v1h-1zM9 19h1v1h-1zM10 20h2v1h-2zM13 20h2v1h-2z"],
+                ["#43464e", "M8 11h1v1h-1zM16 11h1v1h-1zM7 12h1v1h-1zM17 12h1v1h-1zM6 13h1v1h-1zM18 13h1v1h-1zM6 14h1v1h-1zM18 14h1v1h-1zM6 16h1v1h-1zM18 16h1v1h-1zM6 17h1v1h-1zM18 17h1v1h-1zM7 18h1v1h-1zM17 18h1v1h-1zM8 19h1v1h-1zM16 19h1v1h-1z"],
+                ["#f5f4f6", "M10 11h5v1h-5zM9 12h1v1h-1zM12 12h1v1h-1zM15 12h1v1h-1zM8 13h1v1h-1zM16 13h1v1h-1zM8 14h1v1h-1zM16 14h1v1h-1zM8 15h2v1h-2zM15 15h2v1h-2zM8 16h3v1h-3zM14 16h3v1h-3zM8 17h4v1h-4zM13 17h3v1h-3zM9 18h6v1h-6zM10 19h5v1h-5z"],
+                ["#eb4e98", "M10 12h2v1h-2zM13 12h2v1h-2zM9 13h1v1h-1zM11 13h4v1h-4zM9 14h6v1h-6zM10 15h3v1h-3zM11 16h1v1h-1z"],
+                ["#ffbadb", "M10 13h1v1h-1z"],
+                ["#b63472", "M15 13h1v1h-1zM15 14h1v1h-1zM13 15h2v1h-2zM12 16h2v1h-2zM12 17h1v1h-1z"],
+                ["#d4d5dd", "M17 16h1v1h-1zM16 17h2v1h-2zM15 18h2v1h-2zM15 19h1v1h-1z"]
             ]
         },
         {

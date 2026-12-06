@@ -424,4 +424,47 @@ TestCase {
         verify(eye.rows.length > 4, "waiting widens eyes");
         pill.waiting = false;
     }
+
+    function test_companioncube_reactions_and_moods() {
+        const s = setupPill("companioncube");
+        const pill = s.pill, face = s.face, art = face.art;
+        findChild(face, "companionBlinker").stop();
+        tryCompare(face, "blink", 1, 500);
+        tryCompare(face, "glance", 0, 500);
+        const heart = findChild(art, "cubeHeart");
+        const spark = findChild(art, "cubeStartleSpark");
+        const jh0 = findChild(art, "cubeJumpHeart0");
+        const jh1 = findChild(art, "cubeJumpHeart1");
+        const restHeartRows = heart.rows.length;
+        const restSig = signature(face);
+
+        // Music: heart pulses big on the up-beat, then snaps back to rest on pause.
+        pill.playing = true;
+        tryVerify(() => face.bobbing && face.bobPx === 1, 1400);
+        verify(heart.rows.length > restHeartRows, "music up-beat pulses heart big");
+        pill.playing = false;
+        compare(signature(face), restSig);
+
+        // Notification startle: heart flashes white with a tiny "!" spark, then settles back.
+        pill.notifyArrived();
+        compare(face.startled, true);
+        compare(String(art.heartColors.K), "#ffffff");
+        verify(spark.visible, "startle spark visible");
+        tryCompare(face, "reaction", "", 1500);
+        tryCompare(face, "shownY", 0, 400);
+        compare(signature(face), restSig);
+
+        // Jump: heart turns bright pink/big and two tiny hearts pop out sideways while airborne.
+        pill.islandOpened();
+        compare(face.reaction, "jump");
+        verify(heart.rows.length > restHeartRows, "jump grows heart");
+        verify(jh0.visible && jh1.visible, "jump pops two sideways tiny hearts");
+        tryCompare(face, "reaction", "", 1000);
+        compare(signature(face), restSig);
+
+        // Waiting: heart turns amber (alertColor).
+        pill.waiting = true;
+        compare(String(art.heartColors.H), String(pill.alertColor));
+        pill.waiting = false;
+    }
 }

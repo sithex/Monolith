@@ -25,8 +25,18 @@ Column {
             layers: []
         },
         {
-            id: "isaac", name: "Isaac", group: "Games", source: "The Binding of Isaac", viewBox: 18,
-            layers: []
+            id: "isaac", name: "Isaac", group: "Games", source: "The Binding of Isaac", viewBox: 26,
+            layers: [
+                ["#140606", "M8 0h10v1h-10zM6 1h2v1h-2zM18 1h2v1h-2zM4 2h2v1h-2zM20 2h2v1h-2zM3 3h1v1h-1zM22 3h1v1h-1zM2 4h1v1h-1zM23 4h1v1h-1zM2 5h1v1h-1zM6 5h2v1h-2zM18 5h2v1h-2zM23 5h1v1h-1zM1 6h1v1h-1zM4 6h2v1h-2zM20 6h2v1h-2zM24 6h1v1h-1zM1 7h1v1h-1zM24 7h1v1h-1zM1 8h1v1h-1zM5 8h2v1h-2zM19 8h2v1h-2zM24 8h1v1h-1zM1 9h1v1h-1zM4 9h1v1h-1zM7 9h1v1h-1zM18 9h1v1h-1zM21 9h1v1h-1zM24 9h1v1h-1zM1 10h1v1h-1zM4 10h1v1h-1zM6 10h2v1h-2zM18 10h1v1h-1zM20 10h2v1h-2zM24 10h1v1h-1zM1 11h1v1h-1zM4 11h4v1h-4zM12 11h2v1h-2zM18 11h4v1h-4zM24 11h1v1h-1zM1 12h1v1h-1zM11 12h1v1h-1zM14 12h1v1h-1zM24 12h1v1h-1zM2 13h1v1h-1zM11 13h4v1h-4zM23 13h1v1h-1zM2 14h1v1h-1zM23 14h1v1h-1zM3 15h1v1h-1zM22 15h1v1h-1zM4 16h2v1h-2zM20 16h2v1h-2zM6 17h14v1h-14zM7 18h2v1h-2zM17 18h2v1h-2zM6 19h1v1h-1zM19 19h1v1h-1zM5 20h1v1h-1zM8 20h1v1h-1zM17 20h1v1h-1zM20 20h1v1h-1zM5 21h1v1h-1zM8 21h1v1h-1zM17 21h1v1h-1zM20 21h1v1h-1zM5 22h3v1h-3zM9 22h1v1h-1zM16 22h1v1h-1zM18 22h3v1h-3zM9 23h1v1h-1zM12 23h2v1h-2zM16 23h1v1h-1zM9 24h1v1h-1zM12 24h2v1h-2zM16 24h1v1h-1zM9 25h3v1h-3zM14 25h3v1h-3z"],
+                ["#cf9c9b", "M8 1h10v1h-10zM6 2h2v1h-2zM18 2h2v1h-2zM4 3h2v1h-2zM20 3h2v1h-2zM3 4h1v1h-1zM22 4h1v1h-1zM3 5h1v1h-1zM22 5h1v1h-1zM2 6h1v1h-1zM23 6h1v1h-1zM2 7h1v1h-1zM2 11h1v1h-1zM2 12h1v1h-1zM23 12h1v1h-1zM3 13h1v1h-1zM22 13h1v1h-1zM7 16h12v1h-12zM10 18h6v1h-6zM7 19h1v1h-1zM10 19h6v1h-6zM18 19h1v1h-1zM6 20h1v1h-1zM19 20h1v1h-1zM6 21h1v1h-1zM19 21h1v1h-1zM10 24h2v1h-2zM14 24h2v1h-2z"],
+                ["#f2dcdb", "M8 2h8v1h-8zM6 3h4v1h-4zM4 4h4v1h-4zM4 5h2v1h-2z"],
+                ["#e3c6c5", "M16 2h2v1h-2zM10 3h10v1h-10zM8 4h14v1h-14zM8 5h10v1h-10zM20 5h2v1h-2zM3 6h1v1h-1zM6 6h14v1h-14zM22 6h1v1h-1zM3 7h21v1h-21zM2 8h3v1h-3zM7 8h12v1h-12zM21 8h3v1h-3zM2 9h2v1h-2zM8 9h10v1h-10zM22 9h2v1h-2zM2 10h2v1h-2zM8 10h10v1h-10zM22 10h2v1h-2zM3 11h1v1h-1zM8 11h4v1h-4zM14 11h4v1h-4zM22 11h2v1h-2zM3 12h1v1h-1zM7 12h4v1h-4zM15 12h4v1h-4zM22 12h1v1h-1zM7 13h4v1h-4zM15 13h4v1h-4zM7 14h12v1h-12zM7 15h12v1h-12zM8 19h2v1h-2zM16 19h2v1h-2zM7 20h1v1h-1zM9 20h8v1h-8zM18 20h1v1h-1zM7 21h1v1h-1zM9 21h8v1h-8zM18 21h1v1h-1zM10 22h6v1h-6zM10 23h2v1h-2zM14 23h2v1h-2z"],
+                ["#ffffff", "M5 9h2v1h-2zM19 9h2v1h-2zM5 10h1v1h-1zM19 10h1v1h-1zM12 12h2v1h-2z"],
+                ["#68989c", "M4 12h1v1h-1zM21 12h1v1h-1zM4 13h1v1h-1zM21 13h1v1h-1zM4 14h1v1h-1zM21 14h1v1h-1zM5 15h1v1h-1zM20 15h1v1h-1z"],
+                ["#f2fbfc", "M5 12h2v1h-2zM19 12h2v1h-2zM5 13h1v1h-1zM20 13h1v1h-1z"],
+                ["#9cc8cc", "M6 13h1v1h-1zM19 13h1v1h-1zM5 14h2v1h-2zM19 14h2v1h-2zM6 15h1v1h-1zM19 15h1v1h-1z"],
+                ["#b97371", "M3 14h1v1h-1zM22 14h1v1h-1zM4 15h1v1h-1zM21 15h1v1h-1zM6 16h1v1h-1zM19 16h1v1h-1zM9 18h1v1h-1zM16 18h1v1h-1z"]
+            ]
         },
         {
             id: "companioncube", name: "Companion Cube · Portal", group: "Games", source: "Portal", viewBox: 20,
@@ -283,32 +293,6 @@ Column {
             ctx.fillStyle = "#171717";
             ctx.fillRect(5.1, 6.5, 1.9, 3.8);
             ctx.fillRect(9.0, 6.5, 1.9, 3.8);
-        } else if (charData.id === "isaac") {
-            ctx.fillStyle = "#140606";
-            ctx.beginPath();
-            ctx.ellipse(0.7, 1.2, 16.6, 15.2);
-            ctx.fill();
-            ctx.fillStyle = "#cf9c9b";
-            ctx.beginPath();
-            ctx.ellipse(1.4, 1.8, 15.2, 13.8);
-            ctx.fill();
-            ctx.fillStyle = "#e3c6c5";
-            ctx.beginPath();
-            ctx.ellipse(2.0, 2.1, 14.0, 13.0);
-            ctx.fill();
-            ctx.fillStyle = "#9cc8cc";
-            ctx.fillRect(3.6, 11, 2.7, 4.5);
-            ctx.fillRect(11.7, 11, 2.7, 4.5);
-            ctx.fillStyle = "#140606";
-            ctx.fillRect(2.25, 6.9, 4.5, 4.9);
-            ctx.fillRect(11.25, 6.9, 4.5, 4.9);
-            ctx.fillStyle = "#ffffff";
-            ctx.fillRect(3.2, 7.8, 1.5, 1.5);
-            ctx.fillRect(12.2, 7.8, 1.5, 1.5);
-            ctx.fillStyle = "#140606";
-            ctx.fillRect(7, 11.5, 4, 2.9);
-            ctx.fillStyle = "#ffffff";
-            ctx.fillRect(7.75, 12.9, 2.5, 0.8);
         } else if (charData.layers && charData.layers.length > 0) {
             let re = /M(\d+)\s+(\d+)h(\d+)v(\d+)/g;
             for (let li = 0; li < charData.layers.length; ++li) {

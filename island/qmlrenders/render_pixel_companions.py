@@ -12,21 +12,21 @@ import qt6_tools
 ROOT = Path(__file__).resolve().parents[2]
 ap = argparse.ArgumentParser()
 ap.add_argument("--output", type=Path, required=True)
-ap.add_argument("--ids", default="companioncube,nurgling,hollowknight,frog")
+ap.add_argument("--ids", default="companioncube,nurgling,hollowknight,frog,isaac")
 a = ap.parse_args()
 out = a.output.resolve(); frames = out / "frames"; frames.mkdir(parents=True, exist_ok=True)
 ids = a.ids.split(",")
 src = (ROOT / "island/qmlrenders/tst_companion_pixel.qml").read_text()
 src = src.replace('"../plasma-anchor/contents/ui"', json.dumps((ROOT / "island/plasma-anchor/contents/ui").as_uri()))
 src = src.replace('outputDirectory: "/tmp/companion-pixel"', "outputDirectory: " + json.dumps(str(frames)))
-src = src.replace('characterIds: ["companioncube", "nurgling", "hollowknight", "frog"]', "characterIds: " + json.dumps(ids))
+src = src.replace('characterIds: ["companioncube", "nurgling", "hollowknight", "frog", "isaac"]', "characterIds: " + json.dumps(ids))
 with tempfile.TemporaryDirectory(prefix="companion-pixel-", dir=os.environ.get("TMPDIR")) as tmp:
     h = Path(tmp) / "tst_companion_pixel.qml"; h.write_text(src)
     r = subprocess.run([qt6_tools.require("qmltestrunner"), "-input", str(h)], capture_output=True, text=True,
                        env={**os.environ, "QT_QPA_PLATFORM": "offscreen", "QT_QUICK_BACKEND": "software"})
     (out / "render-log.txt").write_text(r.stdout + r.stderr)
     if r.returncode: print(r.stdout[-3000:], r.stderr[-3000:]); raise SystemExit(r.returncode)
-looks = ["look-center", "look-left", "look-right", "look-up", "look-down", "look-near-left", "look-near-right", "look-downright", "blink", "hover", "sleep"]
+looks = ["look-center", "look-left", "look-right", "look-up", "look-down", "look-near-left", "look-near-right", "look-downright", "blink", "hover", "sleep", "waiting", "bob", "startled", "jump"]
 for scale in (1, 8):
     rows = []
     for id_ in ids:

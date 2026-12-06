@@ -1788,9 +1788,11 @@ fn clip_rect_to_viewport(r: RoundedRect, vw: f64, vh: f64) -> Option<RoundedRect
 
 /// Companion pixel width reservation matching `companionCharacters.ts`.
 pub fn companion_notch_slot(character: crate::core::contract::settings::CompanionCharacter) -> f64 {
-    let _ = character;
-    // Matches PanelPill.qml default character slot = 20 px unless wider character selected.
-    20.0
+    use crate::core::contract::settings::CompanionCharacter;
+    match character {
+        CompanionCharacter::Isaac => 26.0,
+        _ => 20.0,
+    }
 }
 
 pub fn swipe_velocity_spring(velocity: f64, duration_s: f64) -> (Spring1D, f64) {

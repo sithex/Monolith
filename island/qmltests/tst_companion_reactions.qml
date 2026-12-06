@@ -374,4 +374,54 @@ TestCase {
         tryCompare(face, "reaction", "", 1000);
         compare(timer.running, false);
     }
+
+    function test_isaac_reactions_and_moods() {
+        const s = setupPill("isaac");
+        const pill = s.pill, face = s.face, art = face.art;
+        findChild(face, "companionBlinker").stop();
+        tryCompare(face, "blink", 1, 500);
+        const eye = findChild(art, "companionEye0");
+        const stream = findChild(art, "isaacStream");
+        const mouth = findChild(art, "isaacMouth");
+        const restEyeRows = JSON.stringify(eye.rows);
+        const restMouthRows = JSON.stringify(mouth.rows);
+        const restStreamY = stream.y;
+
+        // Music: up-beat squeezes eyes shut happily and pauses tears.
+        pill.playing = true;
+        tryVerify(() => face.bobbing && face.bobPx === 1, 1400);
+        verify(JSON.stringify(eye.rows) !== restEyeRows, "music up-beat squeezes eyes shut");
+        const heldFlow = art.shownFlow;
+        wait(160);
+        if (face.bobPx === 1)
+            compare(art.shownFlow, heldFlow, "tears pause on music up-beat");
+        pill.playing = false;
+
+        // Freeze tear flow so reaction settle-back checks exact pixel identity.
+        face.settled = true;
+        const restSig = signature(face);
+
+        // Notification startle: eyes go taller and tears jump, then settles back.
+        pill.notifyArrived();
+        compare(face.startled, true);
+        verify(eye.rows.length > 4, "startled eyes go wide (taller)");
+        verify(stream.y < restStreamY, "startled tears jump up");
+        verify(findChild(art, "isaacStartleStream").visible);
+        tryCompare(face, "reaction", "", 1500);
+        tryCompare(face, "shownY", 0, 400);
+        compare(signature(face), restSig);
+
+        // Jump: big open smile and tears fly up, then settles back.
+        pill.islandOpened();
+        compare(face.reaction, "jump");
+        verify(mouth.rows.length > 3 && JSON.stringify(mouth.rows) !== restMouthRows, "jump big open smile");
+        verify(stream.y < restStreamY, "jump tears fly up");
+        tryCompare(face, "reaction", "", 1000);
+        compare(signature(face), restSig);
+
+        // Waiting: wide taller eyes on you.
+        pill.waiting = true;
+        verify(eye.rows.length > 4, "waiting widens eyes");
+        pill.waiting = false;
+    }
 }

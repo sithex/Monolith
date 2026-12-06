@@ -9,7 +9,7 @@ TestCase {
     id: suite
     name: "CompanionPixel"
     width: 220; height: 220; visible: true; when: windowShown
-    readonly property var ids: ["companioncube", "nurgling", "hollowknight", "frog", "necronwarrior", "necronoverlord", "canoptekscarab", "eyeofsauron", "mushroom", "sonichu"]
+    readonly property var ids: ["isaac", "companioncube", "nurgling", "hollowknight", "frog", "necronwarrior", "necronoverlord", "canoptekscarab", "eyeofsauron", "mushroom", "sonichu"]
 
     Component {
         id: factory
@@ -151,7 +151,7 @@ TestCase {
 
     function test_directional_habits() {
         // Mushroom's reference bob is vertical, not the old pointer-directed spore puff.
-        for (const id of ["hollowknight", "frog", "necronwarrior", "eyeofsauron", "sonichu"]) {
+        for (const id of ["isaac", "hollowknight", "frog", "necronwarrior", "eyeofsauron", "sonichu"]) {
             const f = createTemporaryObject(factory, suite, { character: id }), a = f.art;
             point(f, 900, 200);
             a.lastHabitAt = 0; a.startHabit();

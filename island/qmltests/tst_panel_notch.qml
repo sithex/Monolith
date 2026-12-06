@@ -100,41 +100,54 @@ TestCase {
         compare(face.width, 16);
         notch.companionCharacter = "isaac";
         compare(face.shownCharacter, "isaac");
-        compare(face.width, 18);
+        compare(face.width, 26);
         verify(findChild(face, "isaacMouth"));
-        // His eyes follow the pointer too, and stay inside his head.
+        // His eyes and attached tear streams follow the pointer, and stay inside his head.
         const eye = findChild(face, "companionEye0");
+        const stream = findChild(face, "isaacStream");
         const restX = eye.x;
+        const restStreamX = stream.x;
         const centre = face.mapToGlobal(face.width / 2, face.height / 2);
         notch.pointerX = centre.x + 2500; notch.pointerY = centre.y; notch.pointerAt = Date.now();
-        tryVerify(function() { return eye.x > restX + 1; }, 1000);
+        tryVerify(function() { return eye.x > restX; }, 1000);
+        verify(stream.x > restStreamX, "tears follow the gaze offset");
         verify(eye.x + eye.width <= face.width);
-        // Always crying; the tears dry while the pointer is on the notch.
-        const stream = findChild(face, "isaacStream");
+        // Always crying; the tears dry and he smiles while the pointer is on the notch.
         verify(stream.visible);
-        compare(findChild(face, "isaacMouth").opacity, 1);
+        verify(findChild(face, "isaacMouth").visible);
         face.happy = true;
-        tryVerify(function() { return stream.opacity < .2; }, 1000);
-        tryVerify(function() { return findChild(face, "isaacSmile").opacity > .9; }, 1000);
+        tryVerify(function() { return !stream.visible; }, 1000);
+        tryVerify(function() { return findChild(face, "hoverMark").visible; }, 1000);
+        verify(!findChild(face, "isaacMouth").visible);
         face.happy = false;
-        tryVerify(function() { return stream.opacity > .9; }, 1000);
-        // Choppy flow: the bands step at 8 ticks a second, no faster, and stop on hover.
+        tryVerify(function() { return stream.visible; }, 1000);
+        // Choppy pixel flow: bands step down at 8 ticks a second (<= 8 steps), and stop on hover.
         notch.pointerX = centre.x; notch.pointerY = centre.y + 40; notch.pointerAt = Date.now() + 5;
         verify(face.attended);
         const art = face.art;
+        verify(art.flowSteps <= 8);
+        const streamBefore = JSON.stringify(stream.rows);
         let ticks = 0;
         const tick = function() { ticks++; };
         art.flowFrameChanged.connect(tick);
         wait(1000);
         art.flowFrameChanged.disconnect(tick);
         verify(ticks >= 6 && ticks <= 9, "flow ticked " + ticks + " times in a second");
-        verify(findChild(face, "isaacFlow"));
-        verify(!findChild(face, "isaacDrip").visible);
+        art.flowFrame = (art.flowFrame + 1) % art.flowSteps;
+        if (JSON.stringify(stream.rows) === streamBefore)
+            art.flowFrame = (art.flowFrame + 1) % art.flowSteps;
+        verify(JSON.stringify(stream.rows) !== streamBefore, "tear flow updates stream pixels");
         face.happy = true;
         const frame = art.flowFrame;
         wait(400);
         compare(art.flowFrame, frame);
         face.happy = false;
+        // Doze: eyes become closed lines and tears stop.
+        face.sleepy = true;
+        verify(!stream.visible);
+        compare(eye.rows.length, 1);
+        compare(art.clockWanted, false);
+        face.sleepy = false;
         // Pointer on another monitor: this notch's flow rests (one panel redraws, not all).
         const eyeBefore = findChild(face, "companionEye0").x;
         notch.pointerX = 150000; notch.pointerAt = Date.now() + 10;

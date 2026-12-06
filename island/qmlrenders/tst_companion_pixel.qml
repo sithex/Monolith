@@ -8,7 +8,7 @@ import "../plasma-anchor/contents/ui" as Panel
 TestCase {
     id: testCase
     readonly property string outputDirectory: "/tmp/companion-pixel"
-    readonly property var characterIds: ["companioncube", "nurgling", "hollowknight", "frog"]
+    readonly property var characterIds: ["companioncube", "nurgling", "hollowknight", "frog", "isaac"]
     name: "CompanionPixelRender"
     width: 200
     height: 200
@@ -69,6 +69,24 @@ TestCase {
             grab("sleep");
             face.sleepy = false;
             face.lid = 1;
+            face.waiting = true;
+            wait(60);
+            grab("waiting");
+            face.waiting = false;
+            face.playing = true;
+            face.frame = 4;
+            wait(60);
+            grab("bob");
+            face.playing = false;
+            face.frame = 0;
+            face.notifyArrived();
+            grab("startled");
+            face.stopReaction();
+            wait(180);
+            face.triggerJump("open");
+            grab("jump");
+            face.stopReaction();
+            wait(60);
             for (const side of [["r", 900], ["l", -900]]) {
                 point(face, side[1], 300);
                 art.lastHabitAt = 0;

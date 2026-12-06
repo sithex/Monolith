@@ -8,7 +8,7 @@ import "../plasma-anchor/contents/ui" as Panel
 TestCase {
     id: testCase
     readonly property string outputDirectory: "/tmp/companion-pixel"
-    readonly property var characterIds: ["companioncube", "nurgling", "hollowknight", "frog", "isaac"]
+    readonly property var characterIds: ["companioncube", "nurgling", "hollowknight", "frog", "isaac", "necronwarriorhooded"]
     name: "CompanionPixelRender"
     width: 200
     height: 200

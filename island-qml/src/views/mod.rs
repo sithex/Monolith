@@ -186,7 +186,7 @@ mod tests {
     }
 
     #[test]
-    fn companion_picker_includes_all_12_characters() {
+    fn companion_picker_includes_all_13_characters() {
         let picker_src =
             std::fs::read_to_string(qml_root().join("views/settings/SettingsCompanionPicker.qml"))
                 .expect("read SettingsCompanionPicker.qml");
@@ -198,6 +198,7 @@ mod tests {
             "hollowknight",
             "frog",
             "necronwarrior",
+            "necronwarriorhooded",
             "necronoverlord",
             "canoptekscarab",
             "eyeofsauron",

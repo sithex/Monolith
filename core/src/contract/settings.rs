@@ -56,6 +56,7 @@ pub enum CompanionCharacter {
     /// A little frog that snaps flies out of the air.
     Frog,
     Necronwarrior,
+    Necronwarriorhooded,
     Necronoverlord,
     Canoptekscarab,
     Eyeofsauron,
@@ -79,6 +80,7 @@ impl<'de> Deserialize<'de> for CompanionCharacter {
             "hollowknight" => Ok(Self::Hollowknight),
             "frog" => Ok(Self::Frog),
             "necronwarrior" => Ok(Self::Necronwarrior),
+            "necronwarriorhooded" => Ok(Self::Necronwarriorhooded),
             "necronoverlord" => Ok(Self::Necronoverlord),
             "canoptekscarab" => Ok(Self::Canoptekscarab),
             "eyeofsauron" => Ok(Self::Eyeofsauron),
@@ -94,6 +96,7 @@ impl<'de> Deserialize<'de> for CompanionCharacter {
                     "hollowknight",
                     "frog",
                     "necronwarrior",
+                    "necronwarriorhooded",
                     "necronoverlord",
                     "canoptekscarab",
                     "eyeofsauron",

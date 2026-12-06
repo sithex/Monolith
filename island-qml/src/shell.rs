@@ -1793,7 +1793,8 @@ pub fn companion_notch_slot(character: crate::core::contract::settings::Companio
         CompanionCharacter::Isaac
         | CompanionCharacter::Companioncube
         | CompanionCharacter::Nurgling
-        | CompanionCharacter::Hollowknight => 26.0,
+        | CompanionCharacter::Hollowknight
+        | CompanionCharacter::Necronwarriorhooded => 26.0,
         _ => 20.0,
     }
 }

@@ -3210,6 +3210,10 @@
           },
           {
             "fields": "unit",
+            "name": "Necronwarriorhooded"
+          },
+          {
+            "fields": "unit",
             "name": "Necronoverlord"
           },
           {

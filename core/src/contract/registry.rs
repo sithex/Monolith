@@ -1120,6 +1120,7 @@ pub fn check_contract_types_clean() -> Result<(), String> {
                         "hollowknight",
                         "frog",
                         "necronwarrior",
+                        "necronwarriorhooded",
                         "necronoverlord",
                         "canoptekscarab",
                         "eyeofsauron",

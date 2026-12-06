@@ -369,6 +369,7 @@ mod tests {
                 "Hollowknight",
                 "Frog",
                 "Necronwarrior",
+                "Necronwarriorhooded",
                 "Necronoverlord",
                 "Canoptekscarab",
                 "Eyeofsauron",
@@ -418,6 +419,7 @@ mod tests {
             "hollowknight",
             "frog",
             "necronwarrior",
+            "necronwarriorhooded",
             "necronoverlord",
             "canoptekscarab",
             "eyeofsauron",
@@ -444,6 +446,58 @@ mod tests {
             Settings::from_file_value(&json!({"companionCharacter":"ghost","notchWidth":200}));
         assert_eq!(odd.companion_character, CompanionCharacter::Blob);
         assert_eq!(odd.notch_width, 200.0);
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn necronwarriorhooded_round_trips_serde_and_appears_in_contract() {
+        let dir = scratch("necronwarriorhooded");
+        let svc = service(&dir, "", false);
+
+        let parsed: CompanionCharacter =
+            serde_json::from_value(json!("necronwarriorhooded")).unwrap();
+        assert_eq!(parsed, CompanionCharacter::Necronwarriorhooded);
+        assert_eq!(
+            serde_json::to_value(parsed).unwrap(),
+            json!("necronwarriorhooded")
+        );
+
+        svc.patch(&patch(json!({"companionCharacter": "necronwarriorhooded"})))
+            .unwrap();
+        assert_eq!(
+            svc.get().unwrap().companion_character,
+            CompanionCharacter::Necronwarriorhooded
+        );
+        let saved: serde_json::Value =
+            serde_json::from_slice(&fs::read(dir.join("settings.json")).unwrap()).unwrap();
+        assert_eq!(saved["companionCharacter"], "necronwarriorhooded");
+        assert_eq!(
+            Settings::from_file_value(&saved).companion_character,
+            CompanionCharacter::Necronwarriorhooded
+        );
+
+        let contract: serde_json::Value =
+            serde_json::from_str(&crate::contract::registry::export_contract_json()).unwrap();
+        let companion_enum = contract["types"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|t| t["name"] == "CompanionCharacter")
+            .expect("CompanionCharacter type missing");
+        let variants: Vec<&str> = companion_enum["ty"]["enum"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|v| v["name"].as_str().unwrap())
+            .collect();
+        assert!(
+            variants.contains(&"Necronwarriorhooded"),
+            "CompanionCharacter contract missing Necronwarriorhooded: {variants:?}"
+        );
+        assert!(
+            variants.contains(&"Necronwarrior"),
+            "CompanionCharacter contract missing Necronwarrior: {variants:?}"
+        );
         fs::remove_dir_all(dir).unwrap();
     }
 

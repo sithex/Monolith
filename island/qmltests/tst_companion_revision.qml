@@ -9,7 +9,7 @@ TestCase {
     id: suite
     name: "CompanionPixel"
     width: 220; height: 220; visible: true; when: windowShown
-    readonly property var ids: ["isaac", "companioncube", "nurgling", "hollowknight", "frog", "necronwarrior", "necronoverlord", "canoptekscarab", "eyeofsauron", "mushroom", "sonichu"]
+    readonly property var ids: ["isaac", "companioncube", "nurgling", "hollowknight", "frog", "necronwarrior", "necronwarriorhooded", "necronoverlord", "canoptekscarab", "eyeofsauron", "mushroom", "sonichu"]
 
     Component {
         id: factory
@@ -168,7 +168,7 @@ TestCase {
 
     function test_directional_habits() {
         // Mushroom's reference bob is vertical, not the old pointer-directed spore puff.
-        for (const id of ["isaac", "hollowknight", "frog", "necronwarrior", "eyeofsauron", "sonichu"]) {
+        for (const id of ["isaac", "hollowknight", "frog", "necronwarrior", "necronwarriorhooded", "eyeofsauron", "sonichu"]) {
             const f = createTemporaryObject(factory, suite, { character: id }), a = f.art;
             point(f, 900, 200);
             a.lastHabitAt = 0; a.startHabit();
@@ -229,6 +229,72 @@ TestCase {
             row => row.padEnd(slash.width, ".").split("").reverse().join(""))));
         a.resetHabit();
         compare(picture(f), rest, "nail slash settles to exact rest picture");
+    }
+
+    function test_necronwarriorhooded_skull_and_flayer() {
+        const f = createTemporaryObject(factory, suite, { character: "necronwarriorhooded" }), a = f.art;
+        compare(f.preferredSize, 26);
+        const head = findChild(a, "warriorHead");
+        const skull = findChild(a, "warriorSkull");
+        const eye = findChild(a, "companionEye0");
+        const osl = findChild(a, "warriorOsl");
+        const habitGun = findChild(a, "warriorGauss");
+        verify(head.height >= 18, "head-dominant skull fills >=70% height of 26 px slot");
+        verify(!findChild(a, "warriorGaussRest"), "no gun at rest");
+        verify(!habitGun.visible, "gauss flayer hidden at rest");
+        const poses = new Set();
+        for (const p of [[0, 0], [-900, 0], [900, 0], [0, -900], [0, 900]]) {
+            point(f, p[0], p[1]);
+            poses.add(picture(f));
+            if (p[0] < 0) compare(head.x, -1, "Necron Warrior (Hooded) turns head 1 px left");
+            else if (p[0] > 0) compare(head.x, 1, "Necron Warrior (Hooded) turns head 1 px right");
+            else compare(head.x, 0, "Necron Warrior (Hooded) head centered");
+        }
+        compare(poses.size, 5, "Necron Warrior (Hooded) center and L/R/U/D poses all differ");
+        point(f, 0, 0);
+        const rest = picture(f);
+        compare(skull.rows.length, 20);
+        compare(skull.rows[0].indexOf("O"), 8, "flat-topped carapace crest at top");
+        compare(skull.rows[0].lastIndexOf("O"), 17);
+        verify(skull.rows[16].indexOf("O") < skull.rows[9].indexOf("O"), "nemes hood plates flare outward at bottom");
+        compare(skull.rows[18].slice(10, 16), "OMSSMO", "narrow chin inside hood");
+        verify(findChild(a, "warriorBrow").rows[0].includes("SD"), "angry angled brow overhang");
+        verify(eye.rows.length >= 2 && eye.rows[0].length >= 3, "eyes at least 3x2");
+
+        // Blink: glow narrows to a 1 px slit.
+        f.blink = 0.08;
+        compare(eye.rows.length, 1, "blink narrows eye glow to a thin slit");
+        verify(!osl.visible, "blink dims cheek OSL glow");
+        f.blink = 1;
+
+        // Hover: eyes flare and fill the sockets (`hoverMark`).
+        f.happy = true;
+        verify(findChild(a, "hoverMark").visible, "hover flare visible");
+        verify(!eye.visible, "normal eyes hidden during hover flare");
+        f.happy = false;
+        compare(picture(f), rest, "unhover restores exact rest picture");
+
+        // Doze (stasis): glow dims to a low ember at the bottom of each socket.
+        f.sleepy = true;
+        compare(eye.y, 11, "stasis ember sits at bottom of socket");
+        compare(JSON.stringify(eye.rows), JSON.stringify(["ee"]), "stasis ember eye glow");
+        verify(!osl.visible, "stasis turns off cheek OSL glow");
+        f.sleepy = false;
+        compare(picture(f), rest, "waking from stasis restores exact rest picture");
+
+        // Idle habit: raises gauss flayer toward gaze side, charges, fires beam, mirrors cleanly.
+        verify(!habitGun.visible);
+        a.habitDirection = 1;
+        a.habitFrame = 2;
+        verify(habitGun.visible, "habit raises gauss flayer");
+        compare(habitGun.x, 12);
+        a.habitFrame = 3;
+        const rightRows = habitGun.rows;
+        a.habitDirection = -1;
+        compare(habitGun.x, 0);
+        compare(JSON.stringify(habitGun.rows), JSON.stringify(rightRows.map(r => r.split("").reverse().join(""))));
+        a.resetHabit();
+        compare(picture(f), rest, "gauss flayer habit settles to exact rest picture");
     }
 
     function test_mushroom_reference_bob() {

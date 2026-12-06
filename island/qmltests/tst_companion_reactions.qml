@@ -12,7 +12,7 @@ TestCase {
 
     readonly property var allCharacters: [
         "blob", "isaac", "companioncube", "nurgling", "hollowknight", "frog",
-        "necronwarrior", "necronoverlord", "canoptekscarab", "eyeofsauron", "mushroom", "sonichu"
+        "necronwarrior", "necronwarriorhooded", "necronoverlord", "canoptekscarab", "eyeofsauron", "mushroom", "sonichu"
     ]
 
     Component {
@@ -558,6 +558,54 @@ TestCase {
         // Waiting: big tall sockets fixed straight on you.
         pill.waiting = true;
         verify(eye.rows.length > 5, "waiting enlarges eye sockets");
+        pill.waiting = false;
+        compare(signature(face), restSig);
+    }
+
+    function test_necronwarriorhooded_reactions_and_moods() {
+        const s = setupPill("necronwarriorhooded");
+        const pill = s.pill, face = s.face, art = face.art;
+        findChild(face, "companionBlinker").stop();
+        tryCompare(face, "blink", 1, 500);
+        tryCompare(face, "glance", 0, 500);
+        const eye = findChild(art, "companionEye0");
+        const osl = findChild(art, "warriorOsl");
+        const jumpGlow = findChild(art, "warriorJumpGlow");
+        const scan = findChild(art, "warriorScanLine");
+        const restEyeRows = JSON.stringify(eye.rows);
+        const restOslRows = JSON.stringify(osl.rows);
+        const restSig = signature(face);
+
+        // Music: eye glow and cheek OSL brighten on the up-beat, then snap back on pause.
+        pill.playing = true;
+        tryVerify(() => face.bobbing && face.bobPx === 1, 1400);
+        verify(JSON.stringify(eye.rows) !== restEyeRows, "music up-beat brightens eye glow");
+        verify(JSON.stringify(osl.rows) !== restOslRows, "music up-beat brightens cheek OSL glow");
+        pill.playing = false;
+        compare(signature(face), restSig);
+
+        // Notification startle: eyes flare white-green and a 1 px green scan line crosses the face.
+        pill.notifyArrived();
+        compare(face.startled, true);
+        verify(eye.rows.join("").includes("W"), "startle flares eyes white-green");
+        verify(scan.visible && scan.height === 1, "startle shows 1 px green scan line across face");
+        tryCompare(face, "reaction", "", 1500);
+        tryCompare(face, "shownY", 0, 400);
+        compare(signature(face), restSig);
+
+        // Jump: eyes go full bright and green glow appears under the jaw while airborne, then settle back.
+        verify(!jumpGlow.visible);
+        pill.islandOpened();
+        compare(face.reaction, "jump");
+        verify(jumpGlow.visible && jumpGlow.y === 20, "jump shows green glow under the jaw while airborne");
+        verify(eye.rows.join("").includes("W"), "jump drives eyes full bright");
+        tryCompare(face, "reaction", "", 1000);
+        verify(!jumpGlow.visible);
+        compare(signature(face), restSig);
+
+        // Waiting: eyes pulse bright straight at you.
+        pill.waiting = true;
+        verify(JSON.stringify(eye.rows) !== restEyeRows && eye.rows[0].includes("C"), "waiting pulses eyes bright");
         pill.waiting = false;
         compare(signature(face), restSig);
     }

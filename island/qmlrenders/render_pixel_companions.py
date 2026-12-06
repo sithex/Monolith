@@ -4,7 +4,7 @@
 Usage: render_pixel_companions.py --output DIR [--ids a,b]
 Writes DIR/frames/*.png (true-size captures: each character's own 20-26 px square slot), DIR/sheet-1x.png and DIR/sheet-8x.png.
 """
-import argparse, json, os, subprocess, tempfile
+import argparse, json, os, re, subprocess, tempfile
 from pathlib import Path
 from PIL import Image, ImageDraw
 import qt6_tools
@@ -12,14 +12,14 @@ import qt6_tools
 ROOT = Path(__file__).resolve().parents[2]
 ap = argparse.ArgumentParser()
 ap.add_argument("--output", type=Path, required=True)
-ap.add_argument("--ids", default="companioncube,nurgling,hollowknight,frog,isaac")
+ap.add_argument("--ids", default="companioncube,nurgling,hollowknight,frog,isaac,necronwarriorhooded")
 a = ap.parse_args()
 out = a.output.resolve(); frames = out / "frames"; frames.mkdir(parents=True, exist_ok=True)
 ids = a.ids.split(",")
 src = (ROOT / "island/qmlrenders/tst_companion_pixel.qml").read_text()
 src = src.replace('"../plasma-anchor/contents/ui"', json.dumps((ROOT / "island/plasma-anchor/contents/ui").as_uri()))
 src = src.replace('outputDirectory: "/tmp/companion-pixel"', "outputDirectory: " + json.dumps(str(frames)))
-src = src.replace('characterIds: ["companioncube", "nurgling", "hollowknight", "frog", "isaac"]', "characterIds: " + json.dumps(ids))
+src = re.sub(r'characterIds:\s*\[[^\]]*\]', "characterIds: " + json.dumps(ids), src, count=1)
 with tempfile.TemporaryDirectory(prefix="companion-pixel-", dir=os.environ.get("TMPDIR")) as tmp:
     h = Path(tmp) / "tst_companion_pixel.qml"; h.write_text(src)
     r = subprocess.run([qt6_tools.require("qmltestrunner"), "-input", str(h)], capture_output=True, text=True,

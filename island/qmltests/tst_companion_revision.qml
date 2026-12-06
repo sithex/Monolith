@@ -184,22 +184,39 @@ TestCase {
     function test_hollowknight_mask_and_nail() {
         const f = createTemporaryObject(factory, suite, { character: "hollowknight" }), a = f.art;
         compare(f.preferredSize, 26);
-        const eye = findChild(a, "companionEye0"), head = findChild(a, "knightHead");
+        const eye = findChild(a, "companionEye0"), head = findChild(a, "knightHead"), cloak = findChild(a, "knightCloak");
         const poses = new Set();
         for (const p of [[0, 0], [0, -900], [0, 900], [-900, 0], [900, 0]]) {
             point(f, p[0], p[1]);
             poses.add(picture(f));
+            if (p[0] < 0) compare(head.x, -1, "Knight leans 1 px left");
+            else if (p[0] > 0) compare(head.x, 1, "Knight leans 1 px right");
+            else compare(head.x, 0, "Knight centered");
         }
         compare(poses.size, 5, "each gaze direction has its own picture");
-        verify(eye.rows.join("").includes("H"));
+        point(f, 0, 0);
+        const rest = picture(f);
+        verify(eye.rows.join("").includes("G"));
         f.blink = 0.08;
         compare(eye.rows.length, 1, "blink closes the socket to a slit");
         f.blink = 1;
+
+        // Hover tilts head, brightens glints, and shows soul-wisp.
+        f.happy = true;
+        verify(findChild(a, "hoverMark").visible, "hover shows soul-wisp");
+        compare(head.x, -1, "hover tilts head left 1 px");
+        compare(head.y, 2, "hover tilts head down 1 px");
+        f.happy = false;
+
+        // Doze huddles into cloak and narrows sockets to thin lines.
         const raisedY = head.y;
+        const restCloakRows = JSON.stringify(cloak.rows);
         f.sleepy = true;
-        compare(head.y, raisedY + 1, "the Knight bows while dozing");
-        verify(!eye.rows.join("").includes("H"));
+        compare(head.y, raisedY + 2, "the Knight huddles into the cloak while dozing");
+        verify(JSON.stringify(cloak.rows) !== restCloakRows, "doze swaps to tucked sitting cloak");
+        verify(!eye.rows.join("").includes("G"));
         f.sleepy = false;
+        compare(picture(f), rest, "waking from doze settles to exact rest picture");
 
         const slash = findChild(a, "knightSlash");
         a.habitDirection = 1;
@@ -211,6 +228,7 @@ TestCase {
         compare(JSON.stringify(slash.rows), JSON.stringify(right.map(
             row => row.padEnd(slash.width, ".").split("").reverse().join(""))));
         a.resetHabit();
+        compare(picture(f), rest, "nail slash settles to exact rest picture");
     }
 
     function test_mushroom_reference_bob() {

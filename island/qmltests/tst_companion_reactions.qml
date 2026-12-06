@@ -512,4 +512,53 @@ TestCase {
         pill.waiting = false;
         compare(signature(face), restSig);
     }
+
+    function test_hollowknight_reactions_and_moods() {
+        const s = setupPill("hollowknight");
+        const pill = s.pill, face = s.face, art = face.art;
+        findChild(face, "companionBlinker").stop();
+        tryCompare(face, "blink", 1, 500);
+        tryCompare(face, "glance", 0, 500);
+        const head = findChild(art, "knightHead");
+        const mask = findChild(art, "knightMask");
+        const cloak = findChild(art, "knightCloak");
+        const eye = findChild(art, "companionEye0");
+        const spark = findChild(art, "knightStartleSpark");
+        const restMaskRows = JSON.stringify(mask.rows);
+        const restCloakRows = JSON.stringify(cloak.rows);
+        const restEyeRows = JSON.stringify(eye.rows);
+        const restHeadY = head.y;
+        const restSig = signature(face);
+
+        // Music: cloak hem swishes on the up-beat, then snaps back on pause.
+        pill.playing = true;
+        tryVerify(() => face.bobbing && face.bobPx === 1, 1400);
+        verify(JSON.stringify(cloak.rows) !== restCloakRows, "music up-beat swishes cloak hem");
+        pill.playing = false;
+        compare(signature(face), restSig);
+
+        // Notification startle: sockets go round/wide, horns jolt up 1 px, white "!" spark appears, then settles back.
+        pill.notifyArrived();
+        compare(face.startled, true);
+        verify(head.y < restHeadY, "startle jolts horns up 1 px");
+        verify(JSON.stringify(mask.rows) !== restMaskRows, "startle stretches brow with raised horns");
+        verify(JSON.stringify(eye.rows) !== restEyeRows && eye.rows[0].length === 5, "startle widens sockets");
+        verify(spark.visible, "startle shows white '!' spark");
+        tryCompare(face, "reaction", "", 1500);
+        tryCompare(face, "shownY", 0, 400);
+        compare(signature(face), restSig);
+
+        // Jump: cloak flares wide at both sides while airborne, then settles back.
+        pill.islandOpened();
+        compare(face.reaction, "jump");
+        verify(JSON.stringify(cloak.rows) !== restCloakRows && cloak.rows[3].length === 26, "jump flares cloak wide");
+        tryCompare(face, "reaction", "", 1000);
+        compare(signature(face), restSig);
+
+        // Waiting: big tall sockets fixed straight on you.
+        pill.waiting = true;
+        verify(eye.rows.length > 5, "waiting enlarges eye sockets");
+        pill.waiting = false;
+        compare(signature(face), restSig);
+    }
 }

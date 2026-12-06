@@ -255,7 +255,13 @@ fn media_position_is_extrapolated_in_milliseconds_at_the_players_rate() {
     // Paused: frozen. Rate 2.0: twice as fast.
     alpha.send(json!({"op":"set","props":{"PlaybackStatus":"Paused"}}));
     wait_until("paused", T, || r.now().filter(|n| !n.playing));
-    let (frozen, _, _) = r.svc.position_now().unwrap();
+    // The pause can land before the player's final Position re-sync (seen on slow CI runners), so
+    // wait for one settled reading; after that it must stay frozen.
+    let frozen = wait_until("paused position settled", T, || {
+        let a = r.svc.position_now().unwrap().0;
+        std::thread::sleep(Duration::from_millis(100));
+        (r.svc.position_now().unwrap().0 == a).then_some(a)
+    });
     std::thread::sleep(Duration::from_millis(200));
     assert_eq!(r.svc.position_now().unwrap().0, frozen);
     alpha.send(json!({"op":"set","props":{"PlaybackStatus":"Playing","Rate":2.0}}));

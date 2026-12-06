@@ -9,7 +9,7 @@
 #   scripts/precheck.sh --full-speed   do not lower priority
 #   scripts/precheck.sh --keep-logs    keep the log directory even when everything passes
 #
-# Steps: core-test (lib+units+services), core-clippy, qml-test, qml-clippy, qmllint,
+# Steps: fmt (cargo fmt --check, all three crates), core-test (lib+units+services), core-clippy, qml-test, qml-clippy, qmllint,
 # node-models (P8 JS models), qml (offscreen Qt 6 qmltestrunner; QT6_BIN=<dir> overrides),
 # cutover (fake-HOME install/rollback/status tests), py-tests (island/tests), secrets (staged content; --all is informational).
 set -uo pipefail
@@ -69,6 +69,13 @@ in_dir() { local d="$1"; shift; (cd -- "$d" && "$@"); }
 
 # TMPDIR=/tmp: test scratch dirs hold Unix sockets, and a long caller TMPDIR pushes their
 # paths past the 108-byte sun_path limit (notification-pump tests then fail to bind).
+fmt_check() {
+  local d
+  for d in "$CORE" "$QML" "$QML/probe"; do
+    (cd -- "$d" && cargo fmt --check) || return 1
+  done
+}
+step fmt "cargo fmt --check (core, island-qml, probe)" fmt_check
 step core-test "core: cargo test --lib --test units --test services" \
   in_dir "$CORE" run env TMPDIR=/tmp cargo test --locked --features test-probes --no-fail-fast --lib --test units --test services
 step core-clippy "core: cargo clippy --all-targets -D warnings" \

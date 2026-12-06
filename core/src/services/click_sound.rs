@@ -30,8 +30,8 @@ pub fn wav() -> Vec<u8> {
     for i in 0..count {
         let t = i as f64 / f64::from(RATE);
         let gain = START_GAIN * (END_GAIN / START_GAIN).powf((t / RAMP_SECS).min(1.0));
-        let sample = (gain * (std::f64::consts::TAU * FREQ * t).sin() * f64::from(i16::MAX))
-            .round() as i16;
+        let sample =
+            (gain * (std::f64::consts::TAU * FREQ * t).sin() * f64::from(i16::MAX)).round() as i16;
         data.extend_from_slice(&sample.to_le_bytes());
     }
     let data_len = u32::try_from(data.len()).unwrap_or(u32::MAX);
@@ -151,9 +151,15 @@ mod tests {
         let s = samples(&wav());
         let peak = |r: std::ops::Range<usize>| s[r].iter().map(|v| v.unsigned_abs()).max();
         let limit = (START_GAIN * f64::from(i16::MAX)).ceil() as u16;
-        assert!(peak(0..s.len()).unwrap_or(0) <= limit, "never louder than gain 0.07");
+        assert!(
+            peak(0..s.len()).unwrap_or(0) <= limit,
+            "never louder than gain 0.07"
+        );
         assert!(peak(0..480).unwrap_or(0) > 1000, "audible at the start");
-        assert!(peak(3000..3360).unwrap_or(u16::MAX) < 20, "silent by the end");
+        assert!(
+            peak(3000..3360).unwrap_or(u16::MAX) < 20,
+            "silent by the end"
+        );
     }
 
     #[test]

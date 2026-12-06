@@ -1,0 +1,62 @@
+name: CI
+
+# Runs the checks that need no KDE session: formatting, the core crate (build, clippy, unit and
+# private-bus service tests) and the secrets scan. island-qml (Qt 6 / cxx-qt), QML, KWin and
+# Plasma checks need the desktop stack and stay in scripts/precheck.sh, run locally before push.
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  fmt:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt
+      - name: cargo fmt --check
+        run: |
+          for d in core island-qml island-qml/probe; do
+            (cd "$d" && cargo fmt --check)
+          done
+
+  core:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: core
+      - name: System packages
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends dbus pkg-config libwayland-dev
+      - name: clippy
+        working-directory: core
+        run: cargo clippy --locked --features test-probes --all-targets -- -D warnings
+      - name: tests
+        working-directory: core
+        env:
+          TMPDIR: /tmp
+        run: cargo test --locked --features test-probes --no-fail-fast --lib --test units --test services
+
+  secrets:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: secrets scan (whole tree)
+        run: bash scripts/check-secrets.sh --all

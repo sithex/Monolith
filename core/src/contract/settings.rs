@@ -1260,9 +1260,7 @@ mod tests {
             .apply(&Settings::default())
             .unwrap();
         assert!(skipped.calendar_setup_skipped);
-        assert!(
-            Settings::from_file_value(&json!(skipped.to_file_map())).calendar_setup_skipped
-        );
+        assert!(Settings::from_file_value(&json!(skipped.to_file_map())).calendar_setup_skipped);
         let restored = patch(json!({"calendarSetupSkipped": false}))
             .unwrap()
             .apply(&skipped)

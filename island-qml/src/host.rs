@@ -21,9 +21,9 @@ use crate::core::{
     paths::Paths,
     services::{
         approvals::ApprovalSink,
+        click_sound::ClickSound,
         degraded,
         frontend::VisualService,
-        click_sound::ClickSound,
         shutdown::{run as run_shutdown, Step},
         terminal::Terminal,
         workspace::WorkspaceService,

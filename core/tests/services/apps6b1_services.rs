@@ -591,6 +591,9 @@ async fn calendar_skip_settings_preserves_existing_subscription_and_local_events
     let connected = agenda(&s, 2000.);
     assert!(connected.configured);
     assert_eq!(connected.agenda.len(), 2);
-    assert!(connected.agenda.iter().any(|e| e.summary == "Local dentist"));
+    assert!(connected
+        .agenda
+        .iter()
+        .any(|e| e.summary == "Local dentist"));
     assert!(connected.agenda.iter().any(|e| e.summary == "Team sync"));
 }

@@ -2278,7 +2278,10 @@ mod tests {
             open_hover.mode = IslandMode::Hover;
             anim.set_state(open_hover);
             let first = anim.step(0.0);
-            assert_eq!(first.glass_open, 1.0, "hover opening frame must not hold opaque");
+            assert_eq!(
+                first.glass_open, 1.0,
+                "hover opening frame must not hold opaque"
+            );
             let second = anim.step(1.0 / 60.0);
             assert_eq!(second.glass_open, 1.0);
 
@@ -2287,7 +2290,10 @@ mod tests {
             open_large.mode = IslandMode::Large;
             anim.set_state(open_large);
             let large_first = anim.step(0.0);
-            assert_eq!(large_first.glass_open, 1.0, "large opening frame must not hold opaque");
+            assert_eq!(
+                large_first.glass_open, 1.0,
+                "large opening frame must not hold opaque"
+            );
 
             // Closing back to Still still holds blur during BLUR_RELEASE_MS.
             let mut close = anim.state.clone();

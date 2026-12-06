@@ -777,30 +777,36 @@ fn quick_info_module_defaults_hide_restore_and_preserves_unrelated_surfaces() {
             },
         )
         .unwrap();
-    assert!(!after_disable
-        .items
-        .iter()
-        .find(|i| i.id == "quick-info")
-        .unwrap()
-        .enabled);
+    assert!(
+        !after_disable
+            .items
+            .iter()
+            .find(|i| i.id == "quick-info")
+            .unwrap()
+            .enabled
+    );
     let patch_hide = workspace.prepare_commit(&registry).unwrap().unwrap();
     let saved_after_hide = settings_svc.patch(&patch_hide).unwrap();
     let hidden_view = workspace
         .committed(&saved_after_hide.module_registry)
         .unwrap();
-    assert!(!hidden_view
-        .items
-        .iter()
-        .find(|i| i.id == "quick-info")
-        .unwrap()
-        .enabled);
-    assert!(!saved_after_hide
-        .module_registry
-        .modules()
-        .iter()
-        .find(|m| m.id.as_str() == "quick-info")
-        .unwrap()
-        .enabled);
+    assert!(
+        !hidden_view
+            .items
+            .iter()
+            .find(|i| i.id == "quick-info")
+            .unwrap()
+            .enabled
+    );
+    assert!(
+        !saved_after_hide
+            .module_registry
+            .modules()
+            .iter()
+            .find(|m| m.id.as_str() == "quick-info")
+            .unwrap()
+            .enabled
+    );
     // Unrelated info settings surfaces (weather) remain untouched.
     assert_eq!(saved_after_hide.weather_enabled, baseline.weather_enabled);
     assert_eq!(saved_after_hide.weather_unit, baseline.weather_unit);
@@ -821,17 +827,21 @@ fn quick_info_module_defaults_hide_restore_and_preserves_unrelated_surfaces() {
     let restored_view = workspace
         .committed(&saved_after_restore.module_registry)
         .unwrap();
-    assert!(restored_view
-        .items
-        .iter()
-        .find(|i| i.id == "quick-info")
-        .unwrap()
-        .enabled);
-    assert!(saved_after_restore
-        .module_registry
-        .modules()
-        .iter()
-        .find(|m| m.id.as_str() == "quick-info")
-        .unwrap()
-        .enabled);
+    assert!(
+        restored_view
+            .items
+            .iter()
+            .find(|i| i.id == "quick-info")
+            .unwrap()
+            .enabled
+    );
+    assert!(
+        saved_after_restore
+            .module_registry
+            .modules()
+            .iter()
+            .find(|m| m.id.as_str() == "quick-info")
+            .unwrap()
+            .enabled
+    );
 }

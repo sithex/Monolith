@@ -531,7 +531,12 @@ Item {
                         SettingsSwitch {
                             checked: rowItem.isFlag ? (root.settings[root.flagKeys[rowItem.rId]] === true) : false
                             controlEnabled: !rowItem.rowDisabled
+                            // The Click sounds switch previews the tick when turned on and stays
+                            // silent when turned off.
+                            clickSound: rowItem.rId !== "clickSounds"
                             onToggled: function(val) {
+                                if (rowItem.rId === "clickSounds" && val)
+                                    Shell.play_click(true);
                                 let p = {};
                                 p[root.flagKeys[rowItem.rId]] = val;
                                 root.patchSetting(p);

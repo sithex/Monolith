@@ -9,6 +9,7 @@ Item {
     property bool checked: false
     property bool small: false
     property bool controlEnabled: true
+    property bool clickSound: true
     signal toggled(bool nextChecked)
 
     implicitWidth: small ? 34 : 44
@@ -51,6 +52,7 @@ Item {
         anchors.fill: parent
         enabled: root.controlEnabled
         cursorShape: root.controlEnabled ? Qt.PointingHandCursor : Qt.ArrowCursor
+        onPressed: if (root.clickSound) Shell.play_click(false)
         onClicked: root.toggled(!root.checked)
     }
 }

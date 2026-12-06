@@ -529,7 +529,7 @@ pub mod qobject {
         #[qinvokable]
         fn report_hover_size(self: Pin<&mut Shell>, w: f64, h: f64);
 
-        /// P6: command palette visibility (grows the fit floor like the Tauri app).
+        /// P6: command palette visibility (grows the fit floor while open).
         #[qinvokable]
         fn report_palette_open(self: Pin<&mut Shell>, open: bool);
 
@@ -551,6 +551,11 @@ pub mod qobject {
 
         #[qinvokable]
         fn pin_island(self: Pin<&mut Shell>);
+
+        /// Click feedback for a pressed control. Plays only while the `clickSounds` setting
+        /// is on, unless `force` (the preview when that setting is switched on).
+        #[qinvokable]
+        fn play_click(self: Pin<&mut Shell>, force: bool);
 
         #[qinvokable]
         fn collapse(self: Pin<&mut Shell>);
@@ -1701,6 +1706,18 @@ impl qobject::Shell {
 
     pub fn pin_island(self: Pin<&mut Self>) {
         dispatch_actor_intent(UiIntent::Pin);
+    }
+
+    pub fn play_click(self: Pin<&mut Self>, force: bool) {
+        let Some(host) = INSTALLED_HOST.get().cloned() else {
+            return;
+        };
+        // The settings read takes a lock; keep it off the GUI thread.
+        crate::core::runtime::spawn_blocking(move || {
+            if force || host.services.settings.get().is_ok_and(|s| s.click_sounds) {
+                host.click.play();
+            }
+        });
     }
 
     pub fn collapse(self: Pin<&mut Self>) {

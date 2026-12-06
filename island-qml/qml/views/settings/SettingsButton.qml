@@ -69,6 +69,7 @@ Rectangle {
         enabled: root.controlEnabled
         hoverEnabled: true
         cursorShape: root.controlEnabled ? Qt.PointingHandCursor : Qt.ArrowCursor
+        onPressed: Shell.play_click(false)
         onClicked: root.clicked()
     }
 }

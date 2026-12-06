@@ -6,6 +6,7 @@ pub mod ai_usage;
 pub mod approvals;
 pub mod autostart;
 pub mod claude_code;
+pub mod click_sound;
 pub mod degraded;
 pub mod desktop_apps;
 pub mod frontend;
@@ -115,7 +116,7 @@ impl ServiceConfig {
     }
 }
 
-/// Everything the IPC commands need, managed as Tauri state.
+/// Everything the IPC commands need, owned by the host and shared by reference.
 pub struct Services {
     pub runtime: RuntimeInfo,
     pub settings: Arc<settings::SettingsService>,
@@ -252,7 +253,7 @@ impl Services {
         }
     }
 
-    /// Stop watchers/hooks and kill the PTY's owned process tree (RunEvent::Exit).
+    /// Stop watchers/hooks and kill the PTY's owned process tree (called when the app quits).
     pub fn shutdown(&self) {
         if let Ok(mut slot) = self.palette_watcher.lock() {
             if let Some(mut watcher) = slot.take() {

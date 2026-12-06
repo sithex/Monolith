@@ -8,6 +8,9 @@ Item {
     property bool down: false
     property bool keyboardFocus: false
     property real corner: 6
+    // Click sounds: one tick per press (the setting is checked in Rust).
+    property bool clickSound: true
+    onDownChanged: if (down && clickSound && enabled) Shell.play_click(false)
     readonly property real speed: Math.max(.5, Math.min(2, Theme.animation_speed / 100))
     property real pressScale: !Theme.reduce_motion && down ? .97 : 1
     Behavior on pressScale {

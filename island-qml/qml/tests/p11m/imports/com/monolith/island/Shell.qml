@@ -43,6 +43,8 @@ QtObject {
     function open_home() {}
     function go_back() {}
     function pin_island() {}
+    property int clickCount: 0
+    function play_click(force) { clickCount++; }
     function release_caches() {}
     function set_pointer_inside(inside) {}
     function report_hover_size(w, h) {}

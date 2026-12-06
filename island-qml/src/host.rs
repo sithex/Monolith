@@ -23,6 +23,7 @@ use crate::core::{
         approvals::ApprovalSink,
         degraded,
         frontend::VisualService,
+        click_sound::ClickSound,
         shutdown::{run as run_shutdown, Step},
         terminal::Terminal,
         workspace::WorkspaceService,
@@ -54,6 +55,7 @@ struct QmlActorSink {
     terminal: Arc<Terminal>,
     clipboard: Arc<Mutex<Option<Arc<Clipboard>>>>,
     quit_cb: QuitCallback,
+    click: ClickSound,
     focus_active: bool,
 }
 
@@ -82,6 +84,7 @@ impl Sink for QmlActorSink {
                 }
                 Effect::EmitState => {}
                 Effect::PlayClick => {
+                    self.click.play();
                     self.events.emit(&IslandCue {
                         kind: CueKind::Click,
                     })?;
@@ -265,6 +268,7 @@ pub struct AppHost {
     pub system: Option<Arc<SystemServices>>,
     pub events: Arc<EventBus>,
     pub region: Arc<Mutex<QtRegionController<QtRegionBackend>>>,
+    pub click: ClickSound,
     clipboard_setter: ClipboardSetter,
     native_nudge: Mutex<Option<mpsc::SyncSender<crate::native_host::StatusMsg>>>,
     native_host: Mutex<Option<crate::native_host::NativeHost>>,
@@ -322,6 +326,9 @@ impl AppHost {
             );
         }
 
+        // The real desktop plays click feedback; test instances stay silent.
+        let click = ClickSound::new(paths.runtime_dir.clone(), !cfg.test_instance);
+
         // Start StateActor before optional subsystems.
         let clipboard_slot: Arc<Mutex<Option<Arc<Clipboard>>>> = Arc::new(Mutex::new(None));
         let sink = QmlActorSink {
@@ -329,6 +336,7 @@ impl AppHost {
             terminal: Arc::clone(&services.terminal),
             clipboard: Arc::clone(&clipboard_slot),
             quit_cb,
+            click: click.clone(),
             focus_active: false,
         };
         let (handle, task) = crate::core::runtime::block_on({
@@ -456,6 +464,7 @@ impl AppHost {
                 false,
                 None,
             ))),
+            click,
             clipboard_setter,
             native_nudge: Mutex::new(None),
             native_host: Mutex::new(None),
@@ -500,7 +509,7 @@ impl AppHost {
     }
     pub fn terminal_sink(&self) -> Arc<dyn crate::core::services::terminal::TerminalSink> {
         let events = self.events.clone();
-        // Qt terminal output is an event signal rather than Tauri's per-invoke channel.
+        // Terminal output goes out as a Qt event signal.
         Arc::new(move |event| match serde_json::to_string(&event) {
             Ok(json) => {
                 events.emit_raw(crate::events::TERMINAL_EVENT_NAME, json);

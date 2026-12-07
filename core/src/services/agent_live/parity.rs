@@ -51,21 +51,30 @@ fn replay(input_mode: &str) -> Vec<Tick<AgentLiveView>> {
 }
 
 fn run_replay(mode: &str) {
-    let mut node = fixture(mode).stdin(Stdio::piped()).spawn().unwrap();
-    let mut stdin = node.stdin.take().unwrap();
     let replies = replay("inputs");
-    if mode == "benchmark-compact" {
+    let input = if mode == "benchmark-compact" {
         let stress = replay("inputs-stress");
-        serde_json::to_writer(
-            &mut stdin,
-            &json!({ "replies": replies, "stress": stress[0].2[0] }),
-        )
-        .unwrap();
+        json!({ "replies": replies, "stress": stress[0].2[0] })
     } else {
-        serde_json::to_writer(&mut stdin, &replies).unwrap();
-    }
-    drop(stdin);
-    assert!(node.wait().unwrap().success(), "Node {mode} failed");
+        serde_json::to_value(&replies).unwrap()
+    };
+    let mut node = fixture(mode)
+        .stdin(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut stdin = node.stdin.take().unwrap();
+    // Write from a thread so a Node failure surfaces as its exit status and stderr, not a broken pipe.
+    let writer = std::thread::spawn(move || serde_json::to_writer(&mut stdin, &input));
+    let out = node.wait_with_output().unwrap();
+    let written = writer.join().unwrap();
+    assert!(
+        out.status.success() && written.is_ok(),
+        "Node {mode} failed: {:?}, stdin write {:?}\n{}",
+        out.status,
+        written.err(),
+        String::from_utf8_lossy(&out.stderr)
+    );
 }
 
 #[test]

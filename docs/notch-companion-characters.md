@@ -232,8 +232,8 @@ cd ../island && QT_QPA_PLATFORM=offscreen /usr/lib/qt6/bin/qmltestrunner -input 
 - **QML-only change** (a character's drawing or habits): copy
   `island/plasma-anchor/.` to `~/.local/share/plasma/plasmoids/local.hermes.island.notch3/`,
   then `systemctl --user restart plasma-plasmashell.service`. No build needed. Then
-  check that `qdbus6 org.kde.KWin /Scripting org.kde.kwin.Scripting.isScriptLoaded
-  monolith-companion-gaze` is still `true` (`qdbus-qt6` instead of `qdbus6` on Fedora).
+  check that `busctl --user call org.kde.KWin /Scripting org.kde.kwin.Scripting
+  isScriptLoaded s monolith-companion-gaze` still reports `b true`.
 - **Setting, contract or Rust change:** rebuild (`cd island-qml && cargo build --release --locked`), then restart the island (stop
   the pid in `~/.local/state/monolith/status.json` (or the absolute `XDG_STATE_HOME` equivalent), relaunch with `systemd-run --user
   --unit=monolith-companion-$(date +%s) --collect island-qml/scripts/run-qml.sh --overlay --ui

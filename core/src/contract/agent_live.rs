@@ -1,6 +1,5 @@
-//! AI Agents "Live" page bridge (docs/agent-live.md). Rust only reads; the TS model
-//! (`ui/views/agent-live-model.ts`, ported from Habby) interprets everything. `DbData` /
-//! `HistoryRaw` field names and units are exactly Habby's `metrics-model.ts` (epoch ms).
+//! AI Agents "Live" page bridge. The compact poll feeds the QML view builder; the
+//! original raw request and reply remain available. Database times are epoch ms.
 
 use super::ai::JsonValue;
 use serde::{Deserialize, Serialize};
@@ -16,7 +15,22 @@ pub struct AgentLiveRequest {
     pub history: bool,
 }
 
-#[derive(Serialize, Clone, Debug, PartialEq, Eq, specta::Type)]
+/// The existing command accepts a wrapped request for the compact poll. A bare
+/// request keeps the original raw command's wire format.
+#[derive(Deserialize, Debug)]
+#[serde(untagged)]
+pub enum AgentLivePollRequest {
+    View(AgentLiveViewRequest),
+    Raw(AgentLiveRequest),
+}
+
+#[derive(Deserialize, Debug)]
+#[serde(deny_unknown_fields)]
+pub struct AgentLiveViewRequest {
+    pub view: AgentLiveRequest,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct AgentLiveProc {
     pub pid: u32,
@@ -25,7 +39,7 @@ pub struct AgentLiveProc {
     pub exe: String,
 }
 
-#[derive(Serialize, Clone, Debug, PartialEq, specta::Type)]
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct AgentLiveSnapshot {
     pub pid: u32,
@@ -36,7 +50,7 @@ pub struct AgentLiveSnapshot {
     pub data: serde_json::Value,
 }
 
-#[derive(Serialize, Clone, Debug, PartialEq, Eq, specta::Type)]
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct AgentLiveLog {
     pub cursor: String,
@@ -46,7 +60,7 @@ pub struct AgentLiveLog {
     pub error: Option<String>,
 }
 
-#[derive(Serialize, Clone, Debug, PartialEq, specta::Type)]
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct DbSession {
     pub id: String,
@@ -65,7 +79,7 @@ pub struct DbSession {
     pub last_seen: Option<f64>,
 }
 
-#[derive(Serialize, Clone, Debug, PartialEq, specta::Type)]
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct DbTask {
     pub task: String,
@@ -74,7 +88,7 @@ pub struct DbTask {
     pub cost: Option<f64>,
 }
 
-#[derive(Serialize, Clone, Debug, PartialEq, specta::Type)]
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct DbDelegation {
     pub id: String,
@@ -84,7 +98,7 @@ pub struct DbDelegation {
     pub goals: Vec<String>,
 }
 
-#[derive(Serialize, Clone, Debug, PartialEq, specta::Type)]
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct DbToolCount {
     pub name: String,
@@ -92,7 +106,7 @@ pub struct DbToolCount {
 }
 
 /// Habby `DbData` (metrics-model.ts).
-#[derive(Serialize, Clone, Debug, PartialEq, specta::Type)]
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct DbData {
     /// The live session; with compaction continuations the chain SUM (id = newest segment).
@@ -108,7 +122,7 @@ pub struct DbData {
     pub turns: Option<f64>,
 }
 
-#[derive(Serialize, Clone, Debug, PartialEq, specta::Type)]
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct HistoryDay {
     pub d: String,
@@ -118,7 +132,7 @@ pub struct HistoryDay {
     pub sub_cost: f64,
 }
 
-#[derive(Serialize, Clone, Debug, PartialEq, specta::Type)]
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct HistoryModel {
     pub d: String,
@@ -127,7 +141,7 @@ pub struct HistoryModel {
     pub tokens: f64,
 }
 
-#[derive(Serialize, Clone, Debug, PartialEq, specta::Type)]
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct HistoryTop {
     pub id: String,
@@ -137,7 +151,7 @@ pub struct HistoryTop {
 }
 
 /// Habby `HistoryRaw` (metrics-model.ts); the optional VS Code (X4) fields are never set here.
-#[derive(Serialize, Clone, Debug, PartialEq, specta::Type)]
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct HistoryRaw {
     pub days: Vec<HistoryDay>,
@@ -146,7 +160,7 @@ pub struct HistoryRaw {
     pub savings: Option<f64>,
 }
 
-#[derive(Serialize, Clone, Debug, PartialEq, specta::Type)]
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct AgentLiveRaw {
     /// Epoch ms.
@@ -177,6 +191,40 @@ pub struct AgentLiveRaw {
     pub history_error: Option<String>,
 }
 
+/// Sources selected for the Live tab's view builder.
+#[derive(Serialize, Debug)]
+#[serde(rename_all = "camelCase")]
+pub struct AgentLiveView {
+    pub now: f64,
+    pub session_id: Option<String>,
+    pub matched_by: &'static str,
+    pub hermes_pid: Option<f64>,
+    pub active_sessions_error: Option<String>,
+    pub snapshot: serde_json::Value,
+    pub snapshot_pid: Option<u32>,
+    pub snapshot_error: Option<String>,
+    pub snapshot_pid_alive: Option<bool>,
+    pub plan: serde_json::Value,
+    pub plan_error: Option<String>,
+    pub log_cursor: String,
+    pub log_error: Option<String>,
+    pub log_sessions: serde_json::Value,
+    pub db: Option<DbData>,
+    pub db_error: Option<String>,
+    pub db_busy: bool,
+    pub history: Option<HistoryRaw>,
+    pub history_error: Option<String>,
+    pub processes: serde_json::Value,
+    pub process_pids: Option<Vec<u32>>,
+}
+
+#[derive(Serialize, Debug)]
+#[serde(untagged)]
+pub enum AgentLivePollResponse {
+    Raw(Box<AgentLiveRaw>),
+    View(Box<AgentLiveView>),
+}
+
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, specta::Type)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct AgentLiveBlock {
@@ -202,6 +250,23 @@ pub struct AgentLiveBlocks {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn raw_and_view_polls_share_an_outer_command() {
+        let raw = json!({"sessionId": "fixture", "logCursor": "c", "history": true});
+        assert!(matches!(
+            serde_json::from_value::<AgentLivePollRequest>(raw.clone()).unwrap(),
+            AgentLivePollRequest::Raw(req) if req.session_id.as_deref() == Some("fixture")
+        ));
+        assert!(matches!(
+            serde_json::from_value::<AgentLivePollRequest>(json!({"view": raw})).unwrap(),
+            AgentLivePollRequest::View(req) if req.view.log_cursor.as_deref() == Some("c")
+        ));
+        assert!(serde_json::from_value::<AgentLivePollRequest>(
+            json!({"view": {"history": true}, "history": false})
+        )
+        .is_err());
+    }
 
     #[test]
     fn wire_names_follow_the_contract() {

@@ -81,7 +81,8 @@ install the equivalents of these by hand:
   build:   Rust + cargo, C/C++ compiler, make, cmake, pkg-config, woff2_decompress,
            Qt 6 Base/Declarative/Wayland, LayerShellQt, KF6 KWindowSystem (with headers)
   runtime: Qt 6 Core/Gui/Quick/QuickControls2/Wayland, LayerShellQt, KF6 KWindowSystem,
-           python3, kpackagetool6 (KF6 KPackage), Qt 6 qdbus (Qt 6 tools)
+           python3, kpackagetool6 (KF6 KPackage); Qt 6 tools for development only
+           (qmltestrunner, qmllint, qmlcachegen)
   extras:  pactl, pw-record/pw-play (PipeWire), canberra-gtk-play, freedesktop sound theme,
            kscreen-doctor, spectacle, bluez, fontconfig, xdg-utils, power profiles daemon
 EOF

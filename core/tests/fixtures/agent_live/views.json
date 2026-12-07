@@ -1,0 +1,4507 @@
+[
+  {
+    "name": "cold",
+    "view": {
+      "v": 1,
+      "at": 1793793600001,
+      "page": "live",
+      "who": {
+        "id": "fixture-main",
+        "short": "e-main",
+        "matchedBy": "habby-child"
+      },
+      "sources": {
+        "plugin": "ok",
+        "plan": "Claude ok / Codex ok",
+        "db": "ok",
+        "log": "ok",
+        "sessions": "ok"
+      },
+      "header": {
+        "model": "Opus 5.5",
+        "family": "opus",
+        "team": false,
+        "title": "Fixture 東京 summary",
+        "status": "tool",
+        "statusProv": "exact",
+        "turnStartedAt": 1793793570000
+      },
+      "activity": {
+        "text": "Running fixture.read: fixture ééééééééééééééééééééééééééééééééééééééééééééééééé🚀…",
+        "since": 1793793595000,
+        "prov": "exact",
+        "steps": [
+          {
+            "tool": "read",
+            "status": "ok",
+            "ms": 40
+          },
+          {
+            "tool": "review",
+            "status": "running",
+            "ms": null
+          }
+        ]
+      },
+      "context": {
+        "used": 85100,
+        "max": 1000000,
+        "pct": 8.51,
+        "prov": "exact",
+        "compressions": null,
+        "callsLeft": 70,
+        "breakdown": [
+          {
+            "label": "system",
+            "tokens": 100
+          },
+          {
+            "label": "tool results",
+            "tokens": 85000
+          }
+        ]
+      },
+      "cache": {
+        "lastCallAt": 1793793598000,
+        "ttlSec": 300,
+        "expiresAt": 1793793898000,
+        "hitSession": 88.22100722200506,
+        "hitLast": 97,
+        "recost": 0.40848
+      },
+      "plan": {
+        "fetchedAt": 1793793600000,
+        "unavailable": null,
+        "stale": false,
+        "details": [],
+        "windows": [
+          {
+            "label": "Current session",
+            "pct": 83,
+            "resetAt": 1793795400000,
+            "expired": false,
+            "pace": {
+              "onPace": true,
+              "hitAt": null
+            },
+            "marker": 0.9000000555555555
+          }
+        ]
+      },
+      "turn": {
+        "calls": 3,
+        "input": 85100,
+        "output": 2000,
+        "cacheRead": 80000,
+        "cacheWrite": 5000,
+        "cost": 0.5,
+        "prov": "exact",
+        "tps": 96.77419354838709,
+        "tpsGen": true,
+        "latencies": [
+          1.5,
+          1.5,
+          1.5,
+          1.5,
+          1.5,
+          1.5,
+          1.5,
+          1.5,
+          1.5,
+          1.5,
+          1.5,
+          1.5,
+          1.5,
+          1.5,
+          1.5,
+          1.5,
+          1.5,
+          1.5,
+          1.5,
+          1.5
+        ],
+        "ttfbMs": 900
+      },
+      "session": {
+        "cost": 1.03,
+        "subCost": 1.03,
+        "tokens": {
+          "uncached": 44,
+          "cacheWrite": 117175,
+          "cacheRead": 877934,
+          "output": 13641
+        },
+        "total": 1008794,
+        "savings": 3.3361492,
+        "tools": 17,
+        "calls": 20,
+        "background": {
+          "cost": 0.18,
+          "tasks": [
+            {
+              "task": "background_review",
+              "cost": 0.18,
+              "calls": 4
+            }
+          ]
+        },
+        "continuations": 0
+      },
+      "agents": {
+        "main": {
+          "id": "fixture-main",
+          "kind": "main",
+          "role": "main agent",
+          "goal": "Fixture 東京 summary",
+          "model": "Opus 5.5",
+          "family": "opus",
+          "status": "tool",
+          "prov": "exact",
+          "tool": {
+            "name": "fixture.read",
+            "preview": "fixture ééééééééééééééééééééééééééééééééééééééééééééééééé🚀…",
+            "since": 1793793595000
+          },
+          "waiting": null,
+          "steps": [
+            {
+              "tool": "read",
+              "status": "ok",
+              "ms": 40
+            },
+            {
+              "tool": "review",
+              "status": "running",
+              "ms": null
+            }
+          ],
+          "turn": {
+            "input": 85100,
+            "output": 2000,
+            "cacheRead": 80000,
+            "cacheWrite": 5000,
+            "cost": 0.5,
+            "prov": "exact"
+          },
+          "tokens": {
+            "input": 44,
+            "output": 13641,
+            "cacheRead": 877934,
+            "cacheWrite": 117175
+          },
+          "cost": 1.03,
+          "calls": 20,
+          "tools": 17,
+          "ms": 3600001,
+          "ctxPct": 8.51,
+          "spark": [
+            500,
+            500,
+            500,
+            500,
+            500,
+            500,
+            500,
+            500,
+            500,
+            500,
+            500,
+            500,
+            500,
+            500,
+            500,
+            500,
+            500,
+            500,
+            500,
+            500
+          ],
+          "procs": [
+            {
+              "name": "my worker",
+              "startedAt": 1793793594000,
+              "alive": true
+            }
+          ],
+          "background": null
+        },
+        "subs": [
+          {
+            "id": "fixture-child",
+            "kind": "sub",
+            "role": "reviewer",
+            "goal": "Review output",
+            "model": "Opus 5.5",
+            "family": "opus",
+            "status": "idle",
+            "prov": "exact",
+            "active": false,
+            "fading": true,
+            "tool": {
+              "name": "fixture.read",
+              "preview": "fixture ééééééééééééééééééééééééééééééééééééééééééééééééé🚀…",
+              "since": 1793793595000
+            },
+            "waiting": null,
+            "procs": [],
+            "steps": [
+              {
+                "tool": "read",
+                "status": "ok",
+                "ms": 40
+              },
+              {
+                "tool": "review",
+                "status": "running",
+                "ms": null
+              }
+            ],
+            "tokens": {
+              "input": 10,
+              "output": 900,
+              "cacheRead": 40000,
+              "cacheWrite": 3000
+            },
+            "cost": 0.04,
+            "calls": 5,
+            "tools": 4,
+            "toolsByName": [
+              {
+                "name": "read",
+                "n": 9
+              },
+              {
+                "name": "review",
+                "n": 4
+              }
+            ],
+            "ms": 4995000,
+            "ctxPct": 8.51,
+            "spark": []
+          }
+        ],
+        "earlier": 0
+      },
+      "totals": {
+        "tokens": 2017588,
+        "cost": 2.06,
+        "calls": 40,
+        "active": 1,
+        "agents": 2
+      },
+      "stats": {
+        "calls": 20,
+        "avgLatencyS": 1.5,
+        "ttfbMs": 900,
+        "tps": 96.77419354838709,
+        "hitPct": 88.22100722200506,
+        "compressions": null,
+        "toolsByName": [
+          {
+            "name": "read",
+            "n": 9
+          },
+          {
+            "name": "review",
+            "n": 4
+          }
+        ],
+        "toolsProv": "exact",
+        "background": {
+          "cost": 0.18,
+          "tasks": [
+            {
+              "task": "background_review",
+              "cost": 0.18,
+              "calls": 4
+            }
+          ]
+        },
+        "turns": 6,
+        "elapsedMs": 3600001
+      },
+      "alerts": [
+        {
+          "level": "warn",
+          "text": "Claude plan · Current session: 83 % of plan used (≥ 80 %)",
+          "validUntil": 1793794500000
+        },
+        {
+          "level": "warn",
+          "text": "Codex plan · Weekly: 80 % of plan used (≥ 80 %)",
+          "validUntil": 1793794500000
+        },
+        {
+          "level": "warn",
+          "text": "Cost spike: this turn ≈ $0.50 (> 5× median $0.07)"
+        }
+      ],
+      "history": null,
+      "hermesPid": 101
+    },
+    "active": true,
+    "requests": 2,
+    "blocks": [
+      {
+        "resetAt": 1793795400000,
+        "peak": 83
+      }
+    ]
+  },
+  {
+    "name": "incremental",
+    "view": {
+      "v": 1,
+      "at": 1793793601000,
+      "page": "live",
+      "who": {
+        "id": "fixture-main",
+        "short": "e-main",
+        "matchedBy": "habby-child"
+      },
+      "sources": {
+        "plugin": "ok",
+        "plan": "Claude ok / Codex ok",
+        "db": "ok",
+        "log": "ok",
+        "sessions": "ok"
+      },
+      "header": {
+        "model": "Opus 5.5",
+        "family": "opus",
+        "team": false,
+        "title": "Fixture 東京 summary",
+        "status": "tool",
+        "statusProv": "exact",
+        "turnStartedAt": 1793793570000
+      },
+      "activity": {
+        "text": "Running fixture.read: fixture ééééééééééééééééééééééééééééééééééééééééééééééééé🚀…",
+        "since": 1793793595000,
+        "prov": "exact",
+        "steps": [
+          {
+            "tool": "read",
+            "status": "ok",
+            "ms": 40
+          },
+          {
+            "tool": "review",
+            "status": "running",
+            "ms": null
+          }
+        ]
+      },
+      "context": {
+        "used": 85100,
+        "max": 1000000,
+        "pct": 8.51,
+        "prov": "exact",
+        "compressions": null,
+        "callsLeft": 70,
+        "breakdown": [
+          {
+            "label": "system",
+            "tokens": 100
+          },
+          {
+            "label": "tool results",
+            "tokens": 85000
+          }
+        ]
+      },
+      "cache": {
+        "lastCallAt": 1793793598000,
+        "ttlSec": 300,
+        "expiresAt": 1793793898000,
+        "hitSession": 88.22100722200506,
+        "hitLast": 97,
+        "recost": 0.40848
+      },
+      "plan": {
+        "fetchedAt": 1793793600000,
+        "unavailable": null,
+        "stale": false,
+        "details": [],
+        "windows": [
+          {
+            "label": "Current session",
+            "pct": 83,
+            "resetAt": 1793795400000,
+            "expired": false,
+            "pace": {
+              "onPace": true,
+              "hitAt": null
+            },
+            "marker": 0.9000555555555556
+          }
+        ]
+      },
+      "turn": {
+        "calls": 3,
+        "input": 85100,
+        "output": 2000,
+        "cacheRead": 80000,
+        "cacheWrite": 5000,
+        "cost": 0.5,
+        "prov": "exact",
+        "tps": 96.77419354838709,
+        "tpsGen": true,
+        "latencies": [
+          1.5,
+          1.5,
+          1.5,
+          1.5,
+          1.5,
+          1.5,
+          1.5,
+          1.5,
+          1.5,
+          1.5,
+          1.5,
+          1.5,
+          1.5,
+          1.5,
+          1.5,
+          1.5,
+          1.5,
+          1.5,
+          1.5,
+          1.5
+        ],
+        "ttfbMs": 900
+      },
+      "session": {
+        "cost": 1.03,
+        "subCost": 1.03,
+        "tokens": {
+          "uncached": 44,
+          "cacheWrite": 117175,
+          "cacheRead": 877934,
+          "output": 13641
+        },
+        "total": 1008794,
+        "savings": 3.3361492,
+        "tools": 17,
+        "calls": 20,
+        "background": {
+          "cost": 0.18,
+          "tasks": [
+            {
+              "task": "background_review",
+              "cost": 0.18,
+              "calls": 4
+            }
+          ]
+        },
+        "continuations": 0
+      },
+      "agents": {
+        "main": {
+          "id": "fixture-main",
+          "kind": "main",
+          "role": "main agent",
+          "goal": "Fixture 東京 summary",
+          "model": "Opus 5.5",
+          "family": "opus",
+          "status": "tool",
+          "prov": "exact",
+          "tool": {
+            "name": "fixture.read",
+            "preview": "fixture ééééééééééééééééééééééééééééééééééééééééééééééééé🚀…",
+            "since": 1793793595000
+          },
+          "waiting": null,
+          "steps": [
+            {
+              "tool": "read",
+              "status": "ok",
+              "ms": 40
+            },
+            {
+              "tool": "review",
+              "status": "running",
+              "ms": null
+            }
+          ],
+          "turn": {
+            "input": 85100,
+            "output": 2000,
+            "cacheRead": 80000,
+            "cacheWrite": 5000,
+            "cost": 0.5,
+            "prov": "exact"
+          },
+          "tokens": {
+            "input": 44,
+            "output": 13641,
+            "cacheRead": 877934,
+            "cacheWrite": 117175
+          },
+          "cost": 1.03,
+          "calls": 20,
+          "tools": 17,
+          "ms": 3601000,
+          "ctxPct": 8.51,
+          "spark": [
+            500,
+            500,
+            500,
+            500,
+            500,
+            500,
+            500,
+            500,
+            500,
+            500,
+            500,
+            500,
+            500,
+            500,
+            500,
+            500,
+            500,
+            500,
+            500,
+            500
+          ],
+          "procs": [
+            {
+              "name": "my worker",
+              "startedAt": 1793793594000,
+              "alive": true
+            }
+          ],
+          "background": null
+        },
+        "subs": [
+          {
+            "id": "fixture-child",
+            "kind": "sub",
+            "role": "reviewer",
+            "goal": "Review output",
+            "model": "Opus 5.5",
+            "family": "opus",
+            "status": "idle",
+            "prov": "exact",
+            "active": false,
+            "fading": true,
+            "tool": {
+              "name": "fixture.read",
+              "preview": "fixture ééééééééééééééééééééééééééééééééééééééééééééééééé🚀…",
+              "since": 1793793595000
+            },
+            "waiting": null,
+            "procs": [],
+            "steps": [
+              {
+                "tool": "read",
+                "status": "ok",
+                "ms": 40
+              },
+              {
+                "tool": "review",
+                "status": "running",
+                "ms": null
+              }
+            ],
+            "tokens": {
+              "input": 10,
+              "output": 900,
+              "cacheRead": 40000,
+              "cacheWrite": 3000
+            },
+            "cost": 0.04,
+            "calls": 5,
+            "tools": 4,
+            "toolsByName": [
+              {
+                "name": "read",
+                "n": 9
+              },
+              {
+                "name": "review",
+                "n": 4
+              }
+            ],
+            "ms": 4995000,
+            "ctxPct": 8.51,
+            "spark": []
+          }
+        ],
+        "earlier": 0
+      },
+      "totals": {
+        "tokens": 2017588,
+        "cost": 2.06,
+        "calls": 40,
+        "active": 1,
+        "agents": 2
+      },
+      "stats": {
+        "calls": 20,
+        "avgLatencyS": 1.5,
+        "ttfbMs": 900,
+        "tps": 96.77419354838709,
+        "hitPct": 88.22100722200506,
+        "compressions": null,
+        "toolsByName": [
+          {
+            "name": "read",
+            "n": 9
+          },
+          {
+            "name": "review",
+            "n": 4
+          }
+        ],
+        "toolsProv": "exact",
+        "background": {
+          "cost": 0.18,
+          "tasks": [
+            {
+              "task": "background_review",
+              "cost": 0.18,
+              "calls": 4
+            }
+          ]
+        },
+        "turns": 6,
+        "elapsedMs": 3601000
+      },
+      "alerts": [
+        {
+          "level": "warn",
+          "text": "Claude plan · Current session: 83 % of plan used (≥ 80 %)",
+          "validUntil": 1793794500000
+        },
+        {
+          "level": "warn",
+          "text": "Codex plan · Weekly: 80 % of plan used (≥ 80 %)",
+          "validUntil": 1793794500000
+        },
+        {
+          "level": "warn",
+          "text": "Cost spike: this turn ≈ $0.50 (> 5× median $0.07)"
+        }
+      ],
+      "history": null,
+      "hermesPid": 101
+    },
+    "active": true,
+    "requests": 1,
+    "blocks": [
+      {
+        "resetAt": 1793795400000,
+        "peak": 83
+      }
+    ]
+  },
+  {
+    "name": "busy-last-good",
+    "view": {
+      "v": 1,
+      "at": 1793793602000,
+      "page": "live",
+      "who": {
+        "id": "fixture-main",
+        "short": "e-main",
+        "matchedBy": "habby-child"
+      },
+      "sources": {
+        "plugin": "ok",
+        "plan": "Claude ok / Codex ok",
+        "db": "db busy",
+        "log": "ok",
+        "sessions": "ok"
+      },
+      "header": {
+        "model": "Opus 5.5",
+        "family": "opus",
+        "team": false,
+        "title": "Fixture 東京 summary",
+        "status": "tool",
+        "statusProv": "exact",
+        "turnStartedAt": 1793793570000
+      },
+      "activity": {
+        "text": "Running fixture.read: fixture ééééééééééééééééééééééééééééééééééééééééééééééééé🚀…",
+        "since": 1793793595000,
+        "prov": "exact",
+        "steps": [
+          {
+            "tool": "read",
+            "status": "ok",
+            "ms": 40
+          },
+          {
+            "tool": "review",
+            "status": "running",
+            "ms": null
+          }
+        ]
+      },
+      "context": {
+        "used": 85100,
+        "max": 1000000,
+        "pct": 8.51,
+        "prov": "exact",
+        "compressions": null,
+        "callsLeft": 70,
+        "breakdown": [
+          {
+            "label": "system",
+            "tokens": 100
+          },
+          {
+            "label": "tool results",
+            "tokens": 85000
+          }
+        ]
+      },
+      "cache": {
+        "lastCallAt": 1793793598000,
+        "ttlSec": 300,
+        "expiresAt": 1793793898000,
+        "hitSession": 88.22100722200506,
+        "hitLast": 97,
+        "recost": 0.40848
+      },
+      "plan": {
+        "fetchedAt": 1793793600000,
+        "unavailable": null,
+        "stale": false,
+        "details": [],
+        "windows": [
+          {
+            "label": "Current session",
+            "pct": 83,
+            "resetAt": 1793795400000,
+            "expired": false,
+            "pace": {
+              "onPace": true,
+              "hitAt": null
+            },
+            "marker": 0.9001111111111111
+          }
+        ]
+      },
+      "turn": {
+        "calls": 3,
+        "input": 85100,
+        "output": 2000,
+        "cacheRead": 80000,
+        "cacheWrite": 5000,
+        "cost": 0.5,
+        "prov": "exact",
+        "tps": 96.77419354838709,
+        "tpsGen": true,
+        "latencies": [
+          1.5,
+          1.5,
+          1.5,
+          1.5,
+          1.5,
+          1.5,
+          1.5,
+          1.5,
+          1.5,
+          1.5,
+          1.5,
+          1.5,
+          1.5,
+          1.5,
+          1.5,
+          1.5,
+          1.5,
+          1.5,
+          1.5,
+          1.5
+        ],
+        "ttfbMs": 900
+      },
+      "session": {
+        "cost": 1.03,
+        "subCost": 1.03,
+        "tokens": {
+          "uncached": 44,
+          "cacheWrite": 117175,
+          "cacheRead": 877934,
+          "output": 13641
+        },
+        "total": 1008794,
+        "savings": 3.3361492,
+        "tools": 17,
+        "calls": 20,
+        "background": {
+          "cost": 0.18,
+          "tasks": [
+            {
+              "task": "background_review",
+              "cost": 0.18,
+              "calls": 4
+            }
+          ]
+        },
+        "continuations": 0
+      },
+      "agents": {
+        "main": {
+          "id": "fixture-main",
+          "kind": "main",
+          "role": "main agent",
+          "goal": "Fixture 東京 summary",
+          "model": "Opus 5.5",
+          "family": "opus",
+          "status": "tool",
+          "prov": "exact",
+          "tool": {
+            "name": "fixture.read",
+            "preview": "fixture ééééééééééééééééééééééééééééééééééééééééééééééééé🚀…",
+            "since": 1793793595000
+          },
+          "waiting": null,
+          "steps": [
+            {
+              "tool": "read",
+              "status": "ok",
+              "ms": 40
+            },
+            {
+              "tool": "review",
+              "status": "running",
+              "ms": null
+            }
+          ],
+          "turn": {
+            "input": 85100,
+            "output": 2000,
+            "cacheRead": 80000,
+            "cacheWrite": 5000,
+            "cost": 0.5,
+            "prov": "exact"
+          },
+          "tokens": {
+            "input": 44,
+            "output": 13641,
+            "cacheRead": 877934,
+            "cacheWrite": 117175
+          },
+          "cost": 1.03,
+          "calls": 20,
+          "tools": 17,
+          "ms": 3602000,
+          "ctxPct": 8.51,
+          "spark": [
+            500,
+            500,
+            500,
+            500,
+            500,
+            500,
+            500,
+            500,
+            500,
+            500,
+            500,
+            500,
+            500,
+            500,
+            500,
+            500,
+            500,
+            500,
+            500,
+            500
+          ],
+          "procs": [
+            {
+              "name": "my worker",
+              "startedAt": 1793793594000,
+              "alive": true
+            }
+          ],
+          "background": null
+        },
+        "subs": [
+          {
+            "id": "fixture-child",
+            "kind": "sub",
+            "role": "reviewer",
+            "goal": "Review output",
+            "model": "Opus 5.5",
+            "family": "opus",
+            "status": "idle",
+            "prov": "exact",
+            "active": false,
+            "fading": true,
+            "tool": {
+              "name": "fixture.read",
+              "preview": "fixture ééééééééééééééééééééééééééééééééééééééééééééééééé🚀…",
+              "since": 1793793595000
+            },
+            "waiting": null,
+            "procs": [],
+            "steps": [
+              {
+                "tool": "read",
+                "status": "ok",
+                "ms": 40
+              },
+              {
+                "tool": "review",
+                "status": "running",
+                "ms": null
+              }
+            ],
+            "tokens": {
+              "input": 10,
+              "output": 900,
+              "cacheRead": 40000,
+              "cacheWrite": 3000
+            },
+            "cost": 0.04,
+            "calls": 5,
+            "tools": 4,
+            "toolsByName": [
+              {
+                "name": "read",
+                "n": 9
+              },
+              {
+                "name": "review",
+                "n": 4
+              }
+            ],
+            "ms": 4995000,
+            "ctxPct": 8.51,
+            "spark": []
+          }
+        ],
+        "earlier": 0
+      },
+      "totals": {
+        "tokens": 2017588,
+        "cost": 2.06,
+        "calls": 40,
+        "active": 1,
+        "agents": 2
+      },
+      "stats": {
+        "calls": 20,
+        "avgLatencyS": 1.5,
+        "ttfbMs": 900,
+        "tps": 96.77419354838709,
+        "hitPct": 88.22100722200506,
+        "compressions": null,
+        "toolsByName": [
+          {
+            "name": "read",
+            "n": 9
+          },
+          {
+            "name": "review",
+            "n": 4
+          }
+        ],
+        "toolsProv": "exact",
+        "background": {
+          "cost": 0.18,
+          "tasks": [
+            {
+              "task": "background_review",
+              "cost": 0.18,
+              "calls": 4
+            }
+          ]
+        },
+        "turns": 6,
+        "elapsedMs": 3602000
+      },
+      "alerts": [
+        {
+          "level": "warn",
+          "text": "Claude plan · Current session: 83 % of plan used (≥ 80 %)",
+          "validUntil": 1793794500000
+        },
+        {
+          "level": "warn",
+          "text": "Codex plan · Weekly: 80 % of plan used (≥ 80 %)",
+          "validUntil": 1793794500000
+        },
+        {
+          "level": "warn",
+          "text": "Cost spike: this turn ≈ $0.50 (> 5× median $0.07)"
+        }
+      ],
+      "history": null,
+      "hermesPid": 101
+    },
+    "active": true,
+    "requests": 1,
+    "blocks": [
+      {
+        "resetAt": 1793795400000,
+        "peak": 83
+      }
+    ]
+  },
+  {
+    "name": "switch-and-re-request",
+    "view": {
+      "v": 1,
+      "at": 1793793603001,
+      "page": "live",
+      "who": {
+        "id": "fixture-1-0",
+        "short": "re-1-0",
+        "matchedBy": "habby-child"
+      },
+      "sources": {
+        "plugin": "ok",
+        "plan": "Claude ok / Codex ok",
+        "db": "ok",
+        "log": "ok",
+        "sessions": "ok"
+      },
+      "header": {
+        "model": "Opus 5.5",
+        "family": "opus",
+        "team": false,
+        "title": "Fixture 東京 summary",
+        "status": "idle",
+        "statusProv": "exact",
+        "turnStartedAt": null
+      },
+      "activity": {
+        "text": "Running fixture.read: fixture ééééééééééééééééééééééééééééééééééééééééééééééééé🚀…",
+        "since": 1793793595000,
+        "prov": "exact",
+        "steps": [
+          {
+            "tool": "read",
+            "status": "ok",
+            "ms": 40
+          },
+          {
+            "tool": "review",
+            "status": "running",
+            "ms": null
+          }
+        ]
+      },
+      "context": {
+        "used": 85100,
+        "max": 1000000,
+        "pct": 8.51,
+        "prov": "exact",
+        "compressions": null,
+        "callsLeft": 70,
+        "breakdown": [
+          {
+            "label": "system",
+            "tokens": 100
+          },
+          {
+            "label": "tool results",
+            "tokens": 85000
+          }
+        ]
+      },
+      "cache": {
+        "lastCallAt": 1793793598000,
+        "ttlSec": 300,
+        "expiresAt": 1793793898000,
+        "hitSession": 88.22100722200506,
+        "hitLast": 94.00705052878966,
+        "recost": 0.40848
+      },
+      "plan": {
+        "fetchedAt": 1793793600000,
+        "unavailable": null,
+        "stale": false,
+        "details": [],
+        "windows": [
+          {
+            "label": "Current session",
+            "pct": 83,
+            "resetAt": 1793795400000,
+            "expired": false,
+            "pace": {
+              "onPace": true,
+              "hitAt": null
+            },
+            "marker": 0.9001667222222223
+          }
+        ]
+      },
+      "turn": {
+        "calls": 3,
+        "input": 85100,
+        "output": 2000,
+        "cacheRead": 80000,
+        "cacheWrite": 5000,
+        "cost": 0.5,
+        "prov": "exact",
+        "tps": 96.77419354838709,
+        "tpsGen": true,
+        "latencies": [],
+        "ttfbMs": 900
+      },
+      "session": {
+        "cost": 1.03,
+        "subCost": 1.03,
+        "tokens": {
+          "uncached": 44,
+          "cacheWrite": 117175,
+          "cacheRead": 877934,
+          "output": 13641
+        },
+        "total": 1008794,
+        "savings": 3.3361492,
+        "tools": 17,
+        "calls": 20,
+        "background": {
+          "cost": 0.18,
+          "tasks": [
+            {
+              "task": "background_review",
+              "cost": 0.18,
+              "calls": 4
+            }
+          ]
+        },
+        "continuations": 0
+      },
+      "agents": {
+        "main": {
+          "id": "fixture-1-0",
+          "kind": "main",
+          "role": "main agent",
+          "goal": "Fixture 東京 summary",
+          "model": "Opus 5.5",
+          "family": "opus",
+          "status": "idle",
+          "prov": "exact",
+          "tool": {
+            "name": "fixture.read",
+            "preview": "fixture ééééééééééééééééééééééééééééééééééééééééééééééééé🚀…",
+            "since": 1793793595000
+          },
+          "waiting": null,
+          "steps": [
+            {
+              "tool": "read",
+              "status": "ok",
+              "ms": 40
+            },
+            {
+              "tool": "review",
+              "status": "running",
+              "ms": null
+            }
+          ],
+          "turn": {
+            "input": 85100,
+            "output": 2000,
+            "cacheRead": 80000,
+            "cacheWrite": 5000,
+            "cost": 0.5,
+            "prov": "exact"
+          },
+          "tokens": {
+            "input": 44,
+            "output": 13641,
+            "cacheRead": 877934,
+            "cacheWrite": 117175
+          },
+          "cost": 1.03,
+          "calls": 20,
+          "tools": 17,
+          "ms": 3603001,
+          "ctxPct": 8.51,
+          "spark": [],
+          "procs": [],
+          "background": null
+        },
+        "subs": [
+          {
+            "id": "fixture-child",
+            "kind": "sub",
+            "role": "reviewer",
+            "goal": "Review 仮Review 仮Review 仮Review 仮Review 仮Review 仮Review 仮Review 仮Review 仮Review …",
+            "model": "Opus 5.5",
+            "family": "opus",
+            "status": "running",
+            "prov": "exact",
+            "active": true,
+            "fading": false,
+            "tool": null,
+            "waiting": null,
+            "procs": [],
+            "steps": [],
+            "tokens": {
+              "input": 44,
+              "output": 13641,
+              "cacheRead": 877934,
+              "cacheWrite": 117175
+            },
+            "cost": 1.03,
+            "calls": 20,
+            "tools": 17,
+            "toolsByName": [],
+            "ms": 63001,
+            "ctxPct": null,
+            "spark": []
+          }
+        ],
+        "earlier": 0
+      },
+      "totals": {
+        "tokens": 2017588,
+        "cost": 2.06,
+        "calls": 40,
+        "active": 1,
+        "agents": 2
+      },
+      "stats": {
+        "calls": 20,
+        "avgLatencyS": null,
+        "ttfbMs": 900,
+        "tps": 96.77419354838709,
+        "hitPct": 88.22100722200506,
+        "compressions": null,
+        "toolsByName": [
+          {
+            "name": "read",
+            "n": 9
+          },
+          {
+            "name": "review",
+            "n": 4
+          }
+        ],
+        "toolsProv": "exact",
+        "background": {
+          "cost": 0.18,
+          "tasks": [
+            {
+              "task": "background_review",
+              "cost": 0.18,
+              "calls": 4
+            }
+          ]
+        },
+        "turns": 6,
+        "elapsedMs": 3603001
+      },
+      "alerts": [
+        {
+          "level": "warn",
+          "text": "Claude plan · Current session: 83 % of plan used (≥ 80 %)",
+          "validUntil": 1793794500000
+        },
+        {
+          "level": "warn",
+          "text": "Codex plan · Weekly: 80 % of plan used (≥ 80 %)",
+          "validUntil": 1793794500000
+        }
+      ],
+      "history": null,
+      "hermesPid": 102
+    },
+    "active": true,
+    "requests": 2,
+    "blocks": [
+      {
+        "resetAt": 1793795400000,
+        "peak": 83
+      }
+    ]
+  },
+  {
+    "name": "history-and-peak",
+    "view": {
+      "v": 1,
+      "at": 1793793604000,
+      "page": "history",
+      "who": {
+        "id": "fixture-1-0",
+        "short": "re-1-0",
+        "matchedBy": "habby-child"
+      },
+      "sources": {
+        "plugin": "ok",
+        "plan": "Claude ok / Codex ok",
+        "db": "ok",
+        "log": "ok",
+        "sessions": "ok"
+      },
+      "header": {
+        "model": "Opus 5.5",
+        "family": "opus",
+        "team": false,
+        "title": "Fixture 東京 summary",
+        "status": "idle",
+        "statusProv": "exact",
+        "turnStartedAt": null
+      },
+      "activity": {
+        "text": "Running fixture.read: fixture ééééééééééééééééééééééééééééééééééééééééééééééééé🚀…",
+        "since": 1793793595000,
+        "prov": "exact",
+        "steps": [
+          {
+            "tool": "read",
+            "status": "ok",
+            "ms": 40
+          },
+          {
+            "tool": "review",
+            "status": "running",
+            "ms": null
+          }
+        ]
+      },
+      "context": {
+        "used": 85100,
+        "max": 1000000,
+        "pct": 8.51,
+        "prov": "exact",
+        "compressions": null,
+        "callsLeft": 70,
+        "breakdown": [
+          {
+            "label": "system",
+            "tokens": 100
+          },
+          {
+            "label": "tool results",
+            "tokens": 85000
+          }
+        ]
+      },
+      "cache": {
+        "lastCallAt": 1793793598000,
+        "ttlSec": 300,
+        "expiresAt": 1793793898000,
+        "hitSession": 88.22100722200506,
+        "hitLast": 94.00705052878966,
+        "recost": 0.40848
+      },
+      "plan": {
+        "fetchedAt": 1793793600000,
+        "unavailable": null,
+        "stale": false,
+        "details": [],
+        "windows": [
+          {
+            "label": "Current session",
+            "pct": 95,
+            "resetAt": 1793795400000,
+            "expired": false,
+            "pace": {
+              "onPace": false,
+              "hitAt": 1793794452632
+            },
+            "marker": 0.9002222222222223
+          }
+        ]
+      },
+      "turn": {
+        "calls": 3,
+        "input": 85100,
+        "output": 2000,
+        "cacheRead": 80000,
+        "cacheWrite": 5000,
+        "cost": 0.5,
+        "prov": "exact",
+        "tps": 96.77419354838709,
+        "tpsGen": true,
+        "latencies": [],
+        "ttfbMs": 900
+      },
+      "session": {
+        "cost": 1.03,
+        "subCost": 1.03,
+        "tokens": {
+          "uncached": 44,
+          "cacheWrite": 117175,
+          "cacheRead": 877934,
+          "output": 13641
+        },
+        "total": 1008794,
+        "savings": 3.3361492,
+        "tools": 17,
+        "calls": 20,
+        "background": {
+          "cost": 0.18,
+          "tasks": [
+            {
+              "task": "background_review",
+              "cost": 0.18,
+              "calls": 4
+            }
+          ]
+        },
+        "continuations": 0
+      },
+      "agents": {
+        "main": {
+          "id": "fixture-1-0",
+          "kind": "main",
+          "role": "main agent",
+          "goal": "Fixture 東京 summary",
+          "model": "Opus 5.5",
+          "family": "opus",
+          "status": "idle",
+          "prov": "exact",
+          "tool": {
+            "name": "fixture.read",
+            "preview": "fixture ééééééééééééééééééééééééééééééééééééééééééééééééé🚀…",
+            "since": 1793793595000
+          },
+          "waiting": null,
+          "steps": [
+            {
+              "tool": "read",
+              "status": "ok",
+              "ms": 40
+            },
+            {
+              "tool": "review",
+              "status": "running",
+              "ms": null
+            }
+          ],
+          "turn": {
+            "input": 85100,
+            "output": 2000,
+            "cacheRead": 80000,
+            "cacheWrite": 5000,
+            "cost": 0.5,
+            "prov": "exact"
+          },
+          "tokens": {
+            "input": 44,
+            "output": 13641,
+            "cacheRead": 877934,
+            "cacheWrite": 117175
+          },
+          "cost": 1.03,
+          "calls": 20,
+          "tools": 17,
+          "ms": 3604000,
+          "ctxPct": 8.51,
+          "spark": [],
+          "procs": [],
+          "background": null
+        },
+        "subs": [
+          {
+            "id": "fixture-child",
+            "kind": "sub",
+            "role": "reviewer",
+            "goal": "Review 仮Review 仮Review 仮Review 仮Review 仮Review 仮Review 仮Review 仮Review 仮Review …",
+            "model": "Opus 5.5",
+            "family": "opus",
+            "status": "running",
+            "prov": "exact",
+            "active": true,
+            "fading": false,
+            "tool": null,
+            "waiting": null,
+            "procs": [],
+            "steps": [],
+            "tokens": {
+              "input": 44,
+              "output": 13641,
+              "cacheRead": 877934,
+              "cacheWrite": 117175
+            },
+            "cost": 1.03,
+            "calls": 20,
+            "tools": 17,
+            "toolsByName": [],
+            "ms": 64000,
+            "ctxPct": null,
+            "spark": []
+          }
+        ],
+        "earlier": 0
+      },
+      "totals": {
+        "tokens": 2017588,
+        "cost": 2.06,
+        "calls": 40,
+        "active": 1,
+        "agents": 2
+      },
+      "stats": {
+        "calls": 20,
+        "avgLatencyS": null,
+        "ttfbMs": 900,
+        "tps": 96.77419354838709,
+        "hitPct": 88.22100722200506,
+        "compressions": null,
+        "toolsByName": [
+          {
+            "name": "read",
+            "n": 9
+          },
+          {
+            "name": "review",
+            "n": 4
+          }
+        ],
+        "toolsProv": "exact",
+        "background": {
+          "cost": 0.18,
+          "tasks": [
+            {
+              "task": "background_review",
+              "cost": 0.18,
+              "calls": 4
+            }
+          ]
+        },
+        "turns": 6,
+        "elapsedMs": 3604000
+      },
+      "alerts": [
+        {
+          "level": "crit",
+          "text": "Claude plan · Current session: 95 % of plan used (≥ 95 %)",
+          "validUntil": 1793794500000
+        },
+        {
+          "level": "warn",
+          "text": "Codex plan · Weekly: 80 % of plan used (≥ 80 %)",
+          "validUntil": 1793794500000
+        }
+      ],
+      "history": {
+        "today": {
+          "cost": 2,
+          "tokens": 1000,
+          "sessions": 3,
+          "calls": 0,
+          "unpriced": 0,
+          "estOut": 0,
+          "d": "2026-11-04"
+        },
+        "yesterday": {
+          "cost": 0,
+          "tokens": 0,
+          "sessions": 0,
+          "calls": 0,
+          "unpriced": 0,
+          "estOut": 0,
+          "d": "2026-11-03"
+        },
+        "week": {
+          "cost": 2,
+          "tokens": 1000,
+          "sessions": 3,
+          "calls": 0,
+          "unpriced": 0,
+          "estOut": 0
+        },
+        "lastWeek": {
+          "cost": 0,
+          "tokens": 0,
+          "sessions": 0,
+          "calls": 0,
+          "unpriced": 0,
+          "estOut": 0
+        },
+        "heat": [
+          {
+            "d": "2026-08-17",
+            "cost": 0,
+            "col": 0,
+            "row": 0
+          },
+          {
+            "d": "2026-08-18",
+            "cost": 0,
+            "col": 0,
+            "row": 1
+          },
+          {
+            "d": "2026-08-19",
+            "cost": 0,
+            "col": 0,
+            "row": 2
+          },
+          {
+            "d": "2026-08-20",
+            "cost": 0,
+            "col": 0,
+            "row": 3
+          },
+          {
+            "d": "2026-08-21",
+            "cost": 0,
+            "col": 0,
+            "row": 4
+          },
+          {
+            "d": "2026-08-22",
+            "cost": 0,
+            "col": 0,
+            "row": 5
+          },
+          {
+            "d": "2026-08-23",
+            "cost": 0,
+            "col": 0,
+            "row": 6
+          },
+          {
+            "d": "2026-08-24",
+            "cost": 0,
+            "col": 1,
+            "row": 0
+          },
+          {
+            "d": "2026-08-25",
+            "cost": 0,
+            "col": 1,
+            "row": 1
+          },
+          {
+            "d": "2026-08-26",
+            "cost": 0,
+            "col": 1,
+            "row": 2
+          },
+          {
+            "d": "2026-08-27",
+            "cost": 0,
+            "col": 1,
+            "row": 3
+          },
+          {
+            "d": "2026-08-28",
+            "cost": 0,
+            "col": 1,
+            "row": 4
+          },
+          {
+            "d": "2026-08-29",
+            "cost": 0,
+            "col": 1,
+            "row": 5
+          },
+          {
+            "d": "2026-08-30",
+            "cost": 0,
+            "col": 1,
+            "row": 6
+          },
+          {
+            "d": "2026-08-31",
+            "cost": 0,
+            "col": 2,
+            "row": 0
+          },
+          {
+            "d": "2026-09-01",
+            "cost": 0,
+            "col": 2,
+            "row": 1
+          },
+          {
+            "d": "2026-09-02",
+            "cost": 0,
+            "col": 2,
+            "row": 2
+          },
+          {
+            "d": "2026-09-03",
+            "cost": 0,
+            "col": 2,
+            "row": 3
+          },
+          {
+            "d": "2026-09-04",
+            "cost": 0,
+            "col": 2,
+            "row": 4
+          },
+          {
+            "d": "2026-09-05",
+            "cost": 0,
+            "col": 2,
+            "row": 5
+          },
+          {
+            "d": "2026-09-06",
+            "cost": 0,
+            "col": 2,
+            "row": 6
+          },
+          {
+            "d": "2026-09-07",
+            "cost": 0,
+            "col": 3,
+            "row": 0
+          },
+          {
+            "d": "2026-09-08",
+            "cost": 0,
+            "col": 3,
+            "row": 1
+          },
+          {
+            "d": "2026-09-09",
+            "cost": 0,
+            "col": 3,
+            "row": 2
+          },
+          {
+            "d": "2026-09-10",
+            "cost": 0,
+            "col": 3,
+            "row": 3
+          },
+          {
+            "d": "2026-09-11",
+            "cost": 0,
+            "col": 3,
+            "row": 4
+          },
+          {
+            "d": "2026-09-12",
+            "cost": 0,
+            "col": 3,
+            "row": 5
+          },
+          {
+            "d": "2026-09-13",
+            "cost": 0,
+            "col": 3,
+            "row": 6
+          },
+          {
+            "d": "2026-09-14",
+            "cost": 0,
+            "col": 4,
+            "row": 0
+          },
+          {
+            "d": "2026-09-15",
+            "cost": 0,
+            "col": 4,
+            "row": 1
+          },
+          {
+            "d": "2026-09-16",
+            "cost": 0,
+            "col": 4,
+            "row": 2
+          },
+          {
+            "d": "2026-09-17",
+            "cost": 0,
+            "col": 4,
+            "row": 3
+          },
+          {
+            "d": "2026-09-18",
+            "cost": 0,
+            "col": 4,
+            "row": 4
+          },
+          {
+            "d": "2026-09-19",
+            "cost": 0,
+            "col": 4,
+            "row": 5
+          },
+          {
+            "d": "2026-09-20",
+            "cost": 0,
+            "col": 4,
+            "row": 6
+          },
+          {
+            "d": "2026-09-21",
+            "cost": 0,
+            "col": 5,
+            "row": 0
+          },
+          {
+            "d": "2026-09-22",
+            "cost": 0,
+            "col": 5,
+            "row": 1
+          },
+          {
+            "d": "2026-09-23",
+            "cost": 0,
+            "col": 5,
+            "row": 2
+          },
+          {
+            "d": "2026-09-24",
+            "cost": 0,
+            "col": 5,
+            "row": 3
+          },
+          {
+            "d": "2026-09-25",
+            "cost": 0,
+            "col": 5,
+            "row": 4
+          },
+          {
+            "d": "2026-09-26",
+            "cost": 0,
+            "col": 5,
+            "row": 5
+          },
+          {
+            "d": "2026-09-27",
+            "cost": 0,
+            "col": 5,
+            "row": 6
+          },
+          {
+            "d": "2026-09-28",
+            "cost": 0,
+            "col": 6,
+            "row": 0
+          },
+          {
+            "d": "2026-09-29",
+            "cost": 0,
+            "col": 6,
+            "row": 1
+          },
+          {
+            "d": "2026-09-30",
+            "cost": 0,
+            "col": 6,
+            "row": 2
+          },
+          {
+            "d": "2026-10-01",
+            "cost": 0,
+            "col": 6,
+            "row": 3
+          },
+          {
+            "d": "2026-10-02",
+            "cost": 0,
+            "col": 6,
+            "row": 4
+          },
+          {
+            "d": "2026-10-03",
+            "cost": 0,
+            "col": 6,
+            "row": 5
+          },
+          {
+            "d": "2026-10-04",
+            "cost": 0,
+            "col": 6,
+            "row": 6
+          },
+          {
+            "d": "2026-10-05",
+            "cost": 0,
+            "col": 7,
+            "row": 0
+          },
+          {
+            "d": "2026-10-06",
+            "cost": 0,
+            "col": 7,
+            "row": 1
+          },
+          {
+            "d": "2026-10-07",
+            "cost": 0,
+            "col": 7,
+            "row": 2
+          },
+          {
+            "d": "2026-10-08",
+            "cost": 0,
+            "col": 7,
+            "row": 3
+          },
+          {
+            "d": "2026-10-09",
+            "cost": 0,
+            "col": 7,
+            "row": 4
+          },
+          {
+            "d": "2026-10-10",
+            "cost": 0,
+            "col": 7,
+            "row": 5
+          },
+          {
+            "d": "2026-10-11",
+            "cost": 0,
+            "col": 7,
+            "row": 6
+          },
+          {
+            "d": "2026-10-12",
+            "cost": 0,
+            "col": 8,
+            "row": 0
+          },
+          {
+            "d": "2026-10-13",
+            "cost": 0,
+            "col": 8,
+            "row": 1
+          },
+          {
+            "d": "2026-10-14",
+            "cost": 0,
+            "col": 8,
+            "row": 2
+          },
+          {
+            "d": "2026-10-15",
+            "cost": 0,
+            "col": 8,
+            "row": 3
+          },
+          {
+            "d": "2026-10-16",
+            "cost": 0,
+            "col": 8,
+            "row": 4
+          },
+          {
+            "d": "2026-10-17",
+            "cost": 0,
+            "col": 8,
+            "row": 5
+          },
+          {
+            "d": "2026-10-18",
+            "cost": 0,
+            "col": 8,
+            "row": 6
+          },
+          {
+            "d": "2026-10-19",
+            "cost": 0,
+            "col": 9,
+            "row": 0
+          },
+          {
+            "d": "2026-10-20",
+            "cost": 0,
+            "col": 9,
+            "row": 1
+          },
+          {
+            "d": "2026-10-21",
+            "cost": 0,
+            "col": 9,
+            "row": 2
+          },
+          {
+            "d": "2026-10-22",
+            "cost": 0,
+            "col": 9,
+            "row": 3
+          },
+          {
+            "d": "2026-10-23",
+            "cost": 0,
+            "col": 9,
+            "row": 4
+          },
+          {
+            "d": "2026-10-24",
+            "cost": 0,
+            "col": 9,
+            "row": 5
+          },
+          {
+            "d": "2026-10-25",
+            "cost": 0,
+            "col": 9,
+            "row": 6
+          },
+          {
+            "d": "2026-10-26",
+            "cost": 0,
+            "col": 10,
+            "row": 0
+          },
+          {
+            "d": "2026-10-27",
+            "cost": 0,
+            "col": 10,
+            "row": 1
+          },
+          {
+            "d": "2026-10-28",
+            "cost": 0,
+            "col": 10,
+            "row": 2
+          },
+          {
+            "d": "2026-10-29",
+            "cost": 0,
+            "col": 10,
+            "row": 3
+          },
+          {
+            "d": "2026-10-30",
+            "cost": 0,
+            "col": 10,
+            "row": 4
+          },
+          {
+            "d": "2026-10-31",
+            "cost": 0,
+            "col": 10,
+            "row": 5
+          },
+          {
+            "d": "2026-11-01",
+            "cost": 0,
+            "col": 10,
+            "row": 6
+          },
+          {
+            "d": "2026-11-02",
+            "cost": 0,
+            "col": 11,
+            "row": 0
+          },
+          {
+            "d": "2026-11-03",
+            "cost": 0,
+            "col": 11,
+            "row": 1
+          },
+          {
+            "d": "2026-11-04",
+            "cost": 2,
+            "col": 11,
+            "row": 2
+          }
+        ],
+        "models": [
+          {
+            "d": "2026-10-22",
+            "by": {
+              "opus": 0,
+              "fable": 0,
+              "sonnet": 0,
+              "haiku": 0,
+              "other": 0
+            }
+          },
+          {
+            "d": "2026-10-23",
+            "by": {
+              "opus": 0,
+              "fable": 0,
+              "sonnet": 0,
+              "haiku": 0,
+              "other": 0
+            }
+          },
+          {
+            "d": "2026-10-24",
+            "by": {
+              "opus": 0,
+              "fable": 0,
+              "sonnet": 0,
+              "haiku": 0,
+              "other": 0
+            }
+          },
+          {
+            "d": "2026-10-25",
+            "by": {
+              "opus": 0,
+              "fable": 0,
+              "sonnet": 0,
+              "haiku": 0,
+              "other": 0
+            }
+          },
+          {
+            "d": "2026-10-26",
+            "by": {
+              "opus": 0,
+              "fable": 0,
+              "sonnet": 0,
+              "haiku": 0,
+              "other": 0
+            }
+          },
+          {
+            "d": "2026-10-27",
+            "by": {
+              "opus": 0,
+              "fable": 0,
+              "sonnet": 0,
+              "haiku": 0,
+              "other": 0
+            }
+          },
+          {
+            "d": "2026-10-28",
+            "by": {
+              "opus": 0,
+              "fable": 0,
+              "sonnet": 0,
+              "haiku": 0,
+              "other": 0
+            }
+          },
+          {
+            "d": "2026-10-29",
+            "by": {
+              "opus": 0,
+              "fable": 0,
+              "sonnet": 0,
+              "haiku": 0,
+              "other": 0
+            }
+          },
+          {
+            "d": "2026-10-30",
+            "by": {
+              "opus": 0,
+              "fable": 0,
+              "sonnet": 0,
+              "haiku": 0,
+              "other": 0
+            }
+          },
+          {
+            "d": "2026-10-31",
+            "by": {
+              "opus": 0,
+              "fable": 0,
+              "sonnet": 0,
+              "haiku": 0,
+              "other": 0
+            }
+          },
+          {
+            "d": "2026-11-01",
+            "by": {
+              "opus": 0,
+              "fable": 0,
+              "sonnet": 0,
+              "haiku": 0,
+              "other": 0
+            }
+          },
+          {
+            "d": "2026-11-02",
+            "by": {
+              "opus": 0,
+              "fable": 0,
+              "sonnet": 0,
+              "haiku": 0,
+              "other": 0
+            }
+          },
+          {
+            "d": "2026-11-03",
+            "by": {
+              "opus": 0,
+              "fable": 0,
+              "sonnet": 0,
+              "haiku": 0,
+              "other": 0
+            }
+          },
+          {
+            "d": "2026-11-04",
+            "by": {
+              "opus": 2,
+              "fable": 0,
+              "sonnet": 0,
+              "haiku": 0,
+              "other": 0
+            }
+          }
+        ],
+        "blocks": [
+          {
+            "resetAt": 1793795400000,
+            "peak": 95
+          }
+        ],
+        "top": [
+          {
+            "title": "Fixture 東京",
+            "cost": 2,
+            "segments": 2,
+            "src": null,
+            "copy": 0,
+            "calls": 0,
+            "unpriced": 0,
+            "estOut": 0
+          }
+        ],
+        "savings": 12,
+        "subShare": 25
+      },
+      "hermesPid": 102
+    },
+    "active": true,
+    "requests": 1,
+    "blocks": [
+      {
+        "resetAt": 1793795400000,
+        "peak": 95
+      }
+    ]
+  },
+  {
+    "name": "history-busy",
+    "view": {
+      "v": 1,
+      "at": 1793793605000,
+      "page": "history",
+      "who": {
+        "id": "fixture-1-0",
+        "short": "re-1-0",
+        "matchedBy": "habby-child"
+      },
+      "sources": {
+        "plugin": "ok",
+        "plan": "Claude ok / Codex ok",
+        "db": "db busy",
+        "log": "ok",
+        "sessions": "ok"
+      },
+      "header": {
+        "model": "Opus 5.5",
+        "family": "opus",
+        "team": false,
+        "title": "Fixture 東京 summary",
+        "status": "idle",
+        "statusProv": "exact",
+        "turnStartedAt": null
+      },
+      "activity": {
+        "text": "Running fixture.read: fixture ééééééééééééééééééééééééééééééééééééééééééééééééé🚀…",
+        "since": 1793793595000,
+        "prov": "exact",
+        "steps": [
+          {
+            "tool": "read",
+            "status": "ok",
+            "ms": 40
+          },
+          {
+            "tool": "review",
+            "status": "running",
+            "ms": null
+          }
+        ]
+      },
+      "context": {
+        "used": 85100,
+        "max": 1000000,
+        "pct": 8.51,
+        "prov": "exact",
+        "compressions": null,
+        "callsLeft": 70,
+        "breakdown": [
+          {
+            "label": "system",
+            "tokens": 100
+          },
+          {
+            "label": "tool results",
+            "tokens": 85000
+          }
+        ]
+      },
+      "cache": {
+        "lastCallAt": 1793793598000,
+        "ttlSec": 300,
+        "expiresAt": 1793793898000,
+        "hitSession": 88.22100722200506,
+        "hitLast": 94.00705052878966,
+        "recost": 0.40848
+      },
+      "plan": {
+        "fetchedAt": 1793793600000,
+        "unavailable": null,
+        "stale": false,
+        "details": [],
+        "windows": [
+          {
+            "label": "Current session",
+            "pct": 95,
+            "resetAt": 1793795400000,
+            "expired": false,
+            "pace": {
+              "onPace": false,
+              "hitAt": 1793794452632
+            },
+            "marker": 0.9002777777777777
+          }
+        ]
+      },
+      "turn": {
+        "calls": 3,
+        "input": 85100,
+        "output": 2000,
+        "cacheRead": 80000,
+        "cacheWrite": 5000,
+        "cost": 0.5,
+        "prov": "exact",
+        "tps": 96.77419354838709,
+        "tpsGen": true,
+        "latencies": [],
+        "ttfbMs": 900
+      },
+      "session": {
+        "cost": 1.03,
+        "subCost": 1.03,
+        "tokens": {
+          "uncached": 44,
+          "cacheWrite": 117175,
+          "cacheRead": 877934,
+          "output": 13641
+        },
+        "total": 1008794,
+        "savings": 3.3361492,
+        "tools": 17,
+        "calls": 20,
+        "background": {
+          "cost": 0.18,
+          "tasks": [
+            {
+              "task": "background_review",
+              "cost": 0.18,
+              "calls": 4
+            }
+          ]
+        },
+        "continuations": 0
+      },
+      "agents": {
+        "main": {
+          "id": "fixture-1-0",
+          "kind": "main",
+          "role": "main agent",
+          "goal": "Fixture 東京 summary",
+          "model": "Opus 5.5",
+          "family": "opus",
+          "status": "idle",
+          "prov": "exact",
+          "tool": {
+            "name": "fixture.read",
+            "preview": "fixture ééééééééééééééééééééééééééééééééééééééééééééééééé🚀…",
+            "since": 1793793595000
+          },
+          "waiting": null,
+          "steps": [
+            {
+              "tool": "read",
+              "status": "ok",
+              "ms": 40
+            },
+            {
+              "tool": "review",
+              "status": "running",
+              "ms": null
+            }
+          ],
+          "turn": {
+            "input": 85100,
+            "output": 2000,
+            "cacheRead": 80000,
+            "cacheWrite": 5000,
+            "cost": 0.5,
+            "prov": "exact"
+          },
+          "tokens": {
+            "input": 44,
+            "output": 13641,
+            "cacheRead": 877934,
+            "cacheWrite": 117175
+          },
+          "cost": 1.03,
+          "calls": 20,
+          "tools": 17,
+          "ms": 3605000,
+          "ctxPct": 8.51,
+          "spark": [],
+          "procs": [],
+          "background": null
+        },
+        "subs": [
+          {
+            "id": "fixture-child",
+            "kind": "sub",
+            "role": "reviewer",
+            "goal": "Review 仮Review 仮Review 仮Review 仮Review 仮Review 仮Review 仮Review 仮Review 仮Review …",
+            "model": "Opus 5.5",
+            "family": "opus",
+            "status": "running",
+            "prov": "exact",
+            "active": true,
+            "fading": false,
+            "tool": null,
+            "waiting": null,
+            "procs": [],
+            "steps": [],
+            "tokens": {
+              "input": 44,
+              "output": 13641,
+              "cacheRead": 877934,
+              "cacheWrite": 117175
+            },
+            "cost": 1.03,
+            "calls": 20,
+            "tools": 17,
+            "toolsByName": [],
+            "ms": 65000,
+            "ctxPct": null,
+            "spark": []
+          }
+        ],
+        "earlier": 0
+      },
+      "totals": {
+        "tokens": 2017588,
+        "cost": 2.06,
+        "calls": 40,
+        "active": 1,
+        "agents": 2
+      },
+      "stats": {
+        "calls": 20,
+        "avgLatencyS": null,
+        "ttfbMs": 900,
+        "tps": 96.77419354838709,
+        "hitPct": 88.22100722200506,
+        "compressions": null,
+        "toolsByName": [
+          {
+            "name": "read",
+            "n": 9
+          },
+          {
+            "name": "review",
+            "n": 4
+          }
+        ],
+        "toolsProv": "exact",
+        "background": {
+          "cost": 0.18,
+          "tasks": [
+            {
+              "task": "background_review",
+              "cost": 0.18,
+              "calls": 4
+            }
+          ]
+        },
+        "turns": 6,
+        "elapsedMs": 3605000
+      },
+      "alerts": [
+        {
+          "level": "crit",
+          "text": "Claude plan · Current session: 95 % of plan used (≥ 95 %)",
+          "validUntil": 1793794500000
+        },
+        {
+          "level": "warn",
+          "text": "Codex plan · Weekly: 80 % of plan used (≥ 80 %)",
+          "validUntil": 1793794500000
+        }
+      ],
+      "history": {
+        "today": {
+          "cost": 2,
+          "tokens": 1000,
+          "sessions": 3,
+          "calls": 0,
+          "unpriced": 0,
+          "estOut": 0,
+          "d": "2026-11-04"
+        },
+        "yesterday": {
+          "cost": 0,
+          "tokens": 0,
+          "sessions": 0,
+          "calls": 0,
+          "unpriced": 0,
+          "estOut": 0,
+          "d": "2026-11-03"
+        },
+        "week": {
+          "cost": 2,
+          "tokens": 1000,
+          "sessions": 3,
+          "calls": 0,
+          "unpriced": 0,
+          "estOut": 0
+        },
+        "lastWeek": {
+          "cost": 0,
+          "tokens": 0,
+          "sessions": 0,
+          "calls": 0,
+          "unpriced": 0,
+          "estOut": 0
+        },
+        "heat": [
+          {
+            "d": "2026-08-17",
+            "cost": 0,
+            "col": 0,
+            "row": 0
+          },
+          {
+            "d": "2026-08-18",
+            "cost": 0,
+            "col": 0,
+            "row": 1
+          },
+          {
+            "d": "2026-08-19",
+            "cost": 0,
+            "col": 0,
+            "row": 2
+          },
+          {
+            "d": "2026-08-20",
+            "cost": 0,
+            "col": 0,
+            "row": 3
+          },
+          {
+            "d": "2026-08-21",
+            "cost": 0,
+            "col": 0,
+            "row": 4
+          },
+          {
+            "d": "2026-08-22",
+            "cost": 0,
+            "col": 0,
+            "row": 5
+          },
+          {
+            "d": "2026-08-23",
+            "cost": 0,
+            "col": 0,
+            "row": 6
+          },
+          {
+            "d": "2026-08-24",
+            "cost": 0,
+            "col": 1,
+            "row": 0
+          },
+          {
+            "d": "2026-08-25",
+            "cost": 0,
+            "col": 1,
+            "row": 1
+          },
+          {
+            "d": "2026-08-26",
+            "cost": 0,
+            "col": 1,
+            "row": 2
+          },
+          {
+            "d": "2026-08-27",
+            "cost": 0,
+            "col": 1,
+            "row": 3
+          },
+          {
+            "d": "2026-08-28",
+            "cost": 0,
+            "col": 1,
+            "row": 4
+          },
+          {
+            "d": "2026-08-29",
+            "cost": 0,
+            "col": 1,
+            "row": 5
+          },
+          {
+            "d": "2026-08-30",
+            "cost": 0,
+            "col": 1,
+            "row": 6
+          },
+          {
+            "d": "2026-08-31",
+            "cost": 0,
+            "col": 2,
+            "row": 0
+          },
+          {
+            "d": "2026-09-01",
+            "cost": 0,
+            "col": 2,
+            "row": 1
+          },
+          {
+            "d": "2026-09-02",
+            "cost": 0,
+            "col": 2,
+            "row": 2
+          },
+          {
+            "d": "2026-09-03",
+            "cost": 0,
+            "col": 2,
+            "row": 3
+          },
+          {
+            "d": "2026-09-04",
+            "cost": 0,
+            "col": 2,
+            "row": 4
+          },
+          {
+            "d": "2026-09-05",
+            "cost": 0,
+            "col": 2,
+            "row": 5
+          },
+          {
+            "d": "2026-09-06",
+            "cost": 0,
+            "col": 2,
+            "row": 6
+          },
+          {
+            "d": "2026-09-07",
+            "cost": 0,
+            "col": 3,
+            "row": 0
+          },
+          {
+            "d": "2026-09-08",
+            "cost": 0,
+            "col": 3,
+            "row": 1
+          },
+          {
+            "d": "2026-09-09",
+            "cost": 0,
+            "col": 3,
+            "row": 2
+          },
+          {
+            "d": "2026-09-10",
+            "cost": 0,
+            "col": 3,
+            "row": 3
+          },
+          {
+            "d": "2026-09-11",
+            "cost": 0,
+            "col": 3,
+            "row": 4
+          },
+          {
+            "d": "2026-09-12",
+            "cost": 0,
+            "col": 3,
+            "row": 5
+          },
+          {
+            "d": "2026-09-13",
+            "cost": 0,
+            "col": 3,
+            "row": 6
+          },
+          {
+            "d": "2026-09-14",
+            "cost": 0,
+            "col": 4,
+            "row": 0
+          },
+          {
+            "d": "2026-09-15",
+            "cost": 0,
+            "col": 4,
+            "row": 1
+          },
+          {
+            "d": "2026-09-16",
+            "cost": 0,
+            "col": 4,
+            "row": 2
+          },
+          {
+            "d": "2026-09-17",
+            "cost": 0,
+            "col": 4,
+            "row": 3
+          },
+          {
+            "d": "2026-09-18",
+            "cost": 0,
+            "col": 4,
+            "row": 4
+          },
+          {
+            "d": "2026-09-19",
+            "cost": 0,
+            "col": 4,
+            "row": 5
+          },
+          {
+            "d": "2026-09-20",
+            "cost": 0,
+            "col": 4,
+            "row": 6
+          },
+          {
+            "d": "2026-09-21",
+            "cost": 0,
+            "col": 5,
+            "row": 0
+          },
+          {
+            "d": "2026-09-22",
+            "cost": 0,
+            "col": 5,
+            "row": 1
+          },
+          {
+            "d": "2026-09-23",
+            "cost": 0,
+            "col": 5,
+            "row": 2
+          },
+          {
+            "d": "2026-09-24",
+            "cost": 0,
+            "col": 5,
+            "row": 3
+          },
+          {
+            "d": "2026-09-25",
+            "cost": 0,
+            "col": 5,
+            "row": 4
+          },
+          {
+            "d": "2026-09-26",
+            "cost": 0,
+            "col": 5,
+            "row": 5
+          },
+          {
+            "d": "2026-09-27",
+            "cost": 0,
+            "col": 5,
+            "row": 6
+          },
+          {
+            "d": "2026-09-28",
+            "cost": 0,
+            "col": 6,
+            "row": 0
+          },
+          {
+            "d": "2026-09-29",
+            "cost": 0,
+            "col": 6,
+            "row": 1
+          },
+          {
+            "d": "2026-09-30",
+            "cost": 0,
+            "col": 6,
+            "row": 2
+          },
+          {
+            "d": "2026-10-01",
+            "cost": 0,
+            "col": 6,
+            "row": 3
+          },
+          {
+            "d": "2026-10-02",
+            "cost": 0,
+            "col": 6,
+            "row": 4
+          },
+          {
+            "d": "2026-10-03",
+            "cost": 0,
+            "col": 6,
+            "row": 5
+          },
+          {
+            "d": "2026-10-04",
+            "cost": 0,
+            "col": 6,
+            "row": 6
+          },
+          {
+            "d": "2026-10-05",
+            "cost": 0,
+            "col": 7,
+            "row": 0
+          },
+          {
+            "d": "2026-10-06",
+            "cost": 0,
+            "col": 7,
+            "row": 1
+          },
+          {
+            "d": "2026-10-07",
+            "cost": 0,
+            "col": 7,
+            "row": 2
+          },
+          {
+            "d": "2026-10-08",
+            "cost": 0,
+            "col": 7,
+            "row": 3
+          },
+          {
+            "d": "2026-10-09",
+            "cost": 0,
+            "col": 7,
+            "row": 4
+          },
+          {
+            "d": "2026-10-10",
+            "cost": 0,
+            "col": 7,
+            "row": 5
+          },
+          {
+            "d": "2026-10-11",
+            "cost": 0,
+            "col": 7,
+            "row": 6
+          },
+          {
+            "d": "2026-10-12",
+            "cost": 0,
+            "col": 8,
+            "row": 0
+          },
+          {
+            "d": "2026-10-13",
+            "cost": 0,
+            "col": 8,
+            "row": 1
+          },
+          {
+            "d": "2026-10-14",
+            "cost": 0,
+            "col": 8,
+            "row": 2
+          },
+          {
+            "d": "2026-10-15",
+            "cost": 0,
+            "col": 8,
+            "row": 3
+          },
+          {
+            "d": "2026-10-16",
+            "cost": 0,
+            "col": 8,
+            "row": 4
+          },
+          {
+            "d": "2026-10-17",
+            "cost": 0,
+            "col": 8,
+            "row": 5
+          },
+          {
+            "d": "2026-10-18",
+            "cost": 0,
+            "col": 8,
+            "row": 6
+          },
+          {
+            "d": "2026-10-19",
+            "cost": 0,
+            "col": 9,
+            "row": 0
+          },
+          {
+            "d": "2026-10-20",
+            "cost": 0,
+            "col": 9,
+            "row": 1
+          },
+          {
+            "d": "2026-10-21",
+            "cost": 0,
+            "col": 9,
+            "row": 2
+          },
+          {
+            "d": "2026-10-22",
+            "cost": 0,
+            "col": 9,
+            "row": 3
+          },
+          {
+            "d": "2026-10-23",
+            "cost": 0,
+            "col": 9,
+            "row": 4
+          },
+          {
+            "d": "2026-10-24",
+            "cost": 0,
+            "col": 9,
+            "row": 5
+          },
+          {
+            "d": "2026-10-25",
+            "cost": 0,
+            "col": 9,
+            "row": 6
+          },
+          {
+            "d": "2026-10-26",
+            "cost": 0,
+            "col": 10,
+            "row": 0
+          },
+          {
+            "d": "2026-10-27",
+            "cost": 0,
+            "col": 10,
+            "row": 1
+          },
+          {
+            "d": "2026-10-28",
+            "cost": 0,
+            "col": 10,
+            "row": 2
+          },
+          {
+            "d": "2026-10-29",
+            "cost": 0,
+            "col": 10,
+            "row": 3
+          },
+          {
+            "d": "2026-10-30",
+            "cost": 0,
+            "col": 10,
+            "row": 4
+          },
+          {
+            "d": "2026-10-31",
+            "cost": 0,
+            "col": 10,
+            "row": 5
+          },
+          {
+            "d": "2026-11-01",
+            "cost": 0,
+            "col": 10,
+            "row": 6
+          },
+          {
+            "d": "2026-11-02",
+            "cost": 0,
+            "col": 11,
+            "row": 0
+          },
+          {
+            "d": "2026-11-03",
+            "cost": 0,
+            "col": 11,
+            "row": 1
+          },
+          {
+            "d": "2026-11-04",
+            "cost": 2,
+            "col": 11,
+            "row": 2
+          }
+        ],
+        "models": [
+          {
+            "d": "2026-10-22",
+            "by": {
+              "opus": 0,
+              "fable": 0,
+              "sonnet": 0,
+              "haiku": 0,
+              "other": 0
+            }
+          },
+          {
+            "d": "2026-10-23",
+            "by": {
+              "opus": 0,
+              "fable": 0,
+              "sonnet": 0,
+              "haiku": 0,
+              "other": 0
+            }
+          },
+          {
+            "d": "2026-10-24",
+            "by": {
+              "opus": 0,
+              "fable": 0,
+              "sonnet": 0,
+              "haiku": 0,
+              "other": 0
+            }
+          },
+          {
+            "d": "2026-10-25",
+            "by": {
+              "opus": 0,
+              "fable": 0,
+              "sonnet": 0,
+              "haiku": 0,
+              "other": 0
+            }
+          },
+          {
+            "d": "2026-10-26",
+            "by": {
+              "opus": 0,
+              "fable": 0,
+              "sonnet": 0,
+              "haiku": 0,
+              "other": 0
+            }
+          },
+          {
+            "d": "2026-10-27",
+            "by": {
+              "opus": 0,
+              "fable": 0,
+              "sonnet": 0,
+              "haiku": 0,
+              "other": 0
+            }
+          },
+          {
+            "d": "2026-10-28",
+            "by": {
+              "opus": 0,
+              "fable": 0,
+              "sonnet": 0,
+              "haiku": 0,
+              "other": 0
+            }
+          },
+          {
+            "d": "2026-10-29",
+            "by": {
+              "opus": 0,
+              "fable": 0,
+              "sonnet": 0,
+              "haiku": 0,
+              "other": 0
+            }
+          },
+          {
+            "d": "2026-10-30",
+            "by": {
+              "opus": 0,
+              "fable": 0,
+              "sonnet": 0,
+              "haiku": 0,
+              "other": 0
+            }
+          },
+          {
+            "d": "2026-10-31",
+            "by": {
+              "opus": 0,
+              "fable": 0,
+              "sonnet": 0,
+              "haiku": 0,
+              "other": 0
+            }
+          },
+          {
+            "d": "2026-11-01",
+            "by": {
+              "opus": 0,
+              "fable": 0,
+              "sonnet": 0,
+              "haiku": 0,
+              "other": 0
+            }
+          },
+          {
+            "d": "2026-11-02",
+            "by": {
+              "opus": 0,
+              "fable": 0,
+              "sonnet": 0,
+              "haiku": 0,
+              "other": 0
+            }
+          },
+          {
+            "d": "2026-11-03",
+            "by": {
+              "opus": 0,
+              "fable": 0,
+              "sonnet": 0,
+              "haiku": 0,
+              "other": 0
+            }
+          },
+          {
+            "d": "2026-11-04",
+            "by": {
+              "opus": 2,
+              "fable": 0,
+              "sonnet": 0,
+              "haiku": 0,
+              "other": 0
+            }
+          }
+        ],
+        "blocks": [
+          {
+            "resetAt": 1793795400000,
+            "peak": 95
+          }
+        ],
+        "top": [
+          {
+            "title": "Fixture 東京",
+            "cost": 2,
+            "segments": 2,
+            "src": null,
+            "copy": 0,
+            "calls": 0,
+            "unpriced": 0,
+            "estOut": 0
+          }
+        ],
+        "savings": 12,
+        "subShare": 25
+      },
+      "hermesPid": 102
+    },
+    "active": true,
+    "requests": 1,
+    "blocks": [
+      {
+        "resetAt": 1793795400000,
+        "peak": 95
+      }
+    ]
+  },
+  {
+    "name": "stale-plan",
+    "view": {
+      "v": 1,
+      "at": 1793793606000,
+      "page": "live",
+      "who": {
+        "id": "fixture-1-0",
+        "short": "re-1-0",
+        "matchedBy": "habby-child"
+      },
+      "sources": {
+        "plugin": "ok",
+        "plan": "Claude stale / Codex stale",
+        "db": "ok",
+        "log": "ok",
+        "sessions": "ok"
+      },
+      "header": {
+        "model": "Opus 5.5",
+        "family": "opus",
+        "team": false,
+        "title": "Fixture 東京 summary",
+        "status": "idle",
+        "statusProv": "exact",
+        "turnStartedAt": null
+      },
+      "activity": {
+        "text": "Running fixture.read: fixture ééééééééééééééééééééééééééééééééééééééééééééééééé🚀…",
+        "since": 1793793595000,
+        "prov": "exact",
+        "steps": [
+          {
+            "tool": "read",
+            "status": "ok",
+            "ms": 40
+          },
+          {
+            "tool": "review",
+            "status": "running",
+            "ms": null
+          }
+        ]
+      },
+      "context": {
+        "used": 85100,
+        "max": 1000000,
+        "pct": 8.51,
+        "prov": "exact",
+        "compressions": null,
+        "callsLeft": 70,
+        "breakdown": [
+          {
+            "label": "system",
+            "tokens": 100
+          },
+          {
+            "label": "tool results",
+            "tokens": 85000
+          }
+        ]
+      },
+      "cache": {
+        "lastCallAt": 1793793598000,
+        "ttlSec": 300,
+        "expiresAt": 1793793898000,
+        "hitSession": 88.22100722200506,
+        "hitLast": 94.00705052878966,
+        "recost": 0.40848
+      },
+      "plan": {
+        "fetchedAt": 1793791800000,
+        "unavailable": null,
+        "stale": true,
+        "details": [],
+        "windows": [
+          {
+            "label": "Current session",
+            "pct": 95,
+            "resetAt": 1793795400000,
+            "expired": false,
+            "pace": null,
+            "marker": 0.9003333333333333
+          }
+        ]
+      },
+      "turn": {
+        "calls": 3,
+        "input": 85100,
+        "output": 2000,
+        "cacheRead": 80000,
+        "cacheWrite": 5000,
+        "cost": 0.5,
+        "prov": "exact",
+        "tps": 96.77419354838709,
+        "tpsGen": true,
+        "latencies": [],
+        "ttfbMs": 900
+      },
+      "session": {
+        "cost": 1.03,
+        "subCost": 1.03,
+        "tokens": {
+          "uncached": 44,
+          "cacheWrite": 117175,
+          "cacheRead": 877934,
+          "output": 13641
+        },
+        "total": 1008794,
+        "savings": 3.3361492,
+        "tools": 17,
+        "calls": 20,
+        "background": {
+          "cost": 0.18,
+          "tasks": [
+            {
+              "task": "background_review",
+              "cost": 0.18,
+              "calls": 4
+            }
+          ]
+        },
+        "continuations": 0
+      },
+      "agents": {
+        "main": {
+          "id": "fixture-1-0",
+          "kind": "main",
+          "role": "main agent",
+          "goal": "Fixture 東京 summary",
+          "model": "Opus 5.5",
+          "family": "opus",
+          "status": "idle",
+          "prov": "exact",
+          "tool": {
+            "name": "fixture.read",
+            "preview": "fixture ééééééééééééééééééééééééééééééééééééééééééééééééé🚀…",
+            "since": 1793793595000
+          },
+          "waiting": null,
+          "steps": [
+            {
+              "tool": "read",
+              "status": "ok",
+              "ms": 40
+            },
+            {
+              "tool": "review",
+              "status": "running",
+              "ms": null
+            }
+          ],
+          "turn": {
+            "input": 85100,
+            "output": 2000,
+            "cacheRead": 80000,
+            "cacheWrite": 5000,
+            "cost": 0.5,
+            "prov": "exact"
+          },
+          "tokens": {
+            "input": 44,
+            "output": 13641,
+            "cacheRead": 877934,
+            "cacheWrite": 117175
+          },
+          "cost": 1.03,
+          "calls": 20,
+          "tools": 17,
+          "ms": 3606000,
+          "ctxPct": 8.51,
+          "spark": [],
+          "procs": [],
+          "background": null
+        },
+        "subs": [
+          {
+            "id": "fixture-child",
+            "kind": "sub",
+            "role": "reviewer",
+            "goal": "Review 仮Review 仮Review 仮Review 仮Review 仮Review 仮Review 仮Review 仮Review 仮Review …",
+            "model": "Opus 5.5",
+            "family": "opus",
+            "status": "running",
+            "prov": "exact",
+            "active": true,
+            "fading": false,
+            "tool": null,
+            "waiting": null,
+            "procs": [],
+            "steps": [],
+            "tokens": {
+              "input": 44,
+              "output": 13641,
+              "cacheRead": 877934,
+              "cacheWrite": 117175
+            },
+            "cost": 1.03,
+            "calls": 20,
+            "tools": 17,
+            "toolsByName": [],
+            "ms": 66000,
+            "ctxPct": null,
+            "spark": []
+          }
+        ],
+        "earlier": 0
+      },
+      "totals": {
+        "tokens": 2017588,
+        "cost": 2.06,
+        "calls": 40,
+        "active": 1,
+        "agents": 2
+      },
+      "stats": {
+        "calls": 20,
+        "avgLatencyS": null,
+        "ttfbMs": 900,
+        "tps": 96.77419354838709,
+        "hitPct": 88.22100722200506,
+        "compressions": null,
+        "toolsByName": [
+          {
+            "name": "read",
+            "n": 9
+          },
+          {
+            "name": "review",
+            "n": 4
+          }
+        ],
+        "toolsProv": "exact",
+        "background": {
+          "cost": 0.18,
+          "tasks": [
+            {
+              "task": "background_review",
+              "cost": 0.18,
+              "calls": 4
+            }
+          ]
+        },
+        "turns": 6,
+        "elapsedMs": 3606000
+      },
+      "alerts": [],
+      "history": null,
+      "hermesPid": 102
+    },
+    "active": true,
+    "requests": 1,
+    "blocks": [
+      {
+        "resetAt": 1793795400000,
+        "peak": 95
+      }
+    ]
+  },
+  {
+    "name": "rotate",
+    "view": {
+      "v": 1,
+      "at": 1793793607000,
+      "page": "live",
+      "who": {
+        "id": "fixture-1-0",
+        "short": "re-1-0",
+        "matchedBy": "habby-child"
+      },
+      "sources": {
+        "plugin": "not installed",
+        "plan": "Claude ok / Codex ok",
+        "db": "ok",
+        "log": "ok",
+        "sessions": "ok"
+      },
+      "header": {
+        "model": "Opus 5.5",
+        "family": "opus",
+        "team": false,
+        "title": "Fixture 東京 summary",
+        "status": null,
+        "statusProv": "exact",
+        "turnStartedAt": null
+      },
+      "activity": {
+        "text": null,
+        "since": null,
+        "prov": "estimate",
+        "steps": []
+      },
+      "context": {
+        "used": null,
+        "max": null,
+        "pct": null,
+        "prov": "exact",
+        "compressions": null,
+        "callsLeft": null,
+        "breakdown": null
+      },
+      "cache": {
+        "lastCallAt": 1793793595000,
+        "ttlSec": 300,
+        "expiresAt": 1793793895000,
+        "hitSession": 88.22100722200506,
+        "hitLast": null,
+        "recost": null
+      },
+      "plan": {
+        "fetchedAt": 1793793600000,
+        "unavailable": null,
+        "stale": false,
+        "details": [],
+        "windows": [
+          {
+            "label": "Current session",
+            "pct": 83,
+            "resetAt": 1793795400000,
+            "expired": false,
+            "pace": {
+              "onPace": true,
+              "hitAt": null
+            },
+            "marker": 0.9003888888888889
+          }
+        ]
+      },
+      "turn": null,
+      "session": {
+        "cost": 1.03,
+        "subCost": 1.03,
+        "tokens": {
+          "uncached": 44,
+          "cacheWrite": 117175,
+          "cacheRead": 877934,
+          "output": 13641
+        },
+        "total": 1008794,
+        "savings": 3.3361492,
+        "tools": 17,
+        "calls": 20,
+        "background": {
+          "cost": 0.18,
+          "tasks": [
+            {
+              "task": "background_review",
+              "cost": 0.18,
+              "calls": 4
+            }
+          ]
+        },
+        "continuations": 0
+      },
+      "agents": {
+        "main": {
+          "id": "fixture-1-0",
+          "kind": "main",
+          "role": "main agent",
+          "goal": "Fixture 東京 summary",
+          "model": "Opus 5.5",
+          "family": "opus",
+          "status": null,
+          "prov": "exact",
+          "tool": null,
+          "waiting": null,
+          "steps": [],
+          "turn": null,
+          "tokens": {
+            "input": 44,
+            "output": 13641,
+            "cacheRead": 877934,
+            "cacheWrite": 117175
+          },
+          "cost": 1.03,
+          "calls": 20,
+          "tools": 17,
+          "ms": 3607000,
+          "ctxPct": null,
+          "spark": [],
+          "procs": [],
+          "background": null
+        },
+        "subs": [
+          {
+            "id": "fixture-child",
+            "kind": "sub",
+            "role": "subagent",
+            "goal": "Fixture 東京 summary",
+            "model": "Opus 5.5",
+            "family": "opus",
+            "status": "running",
+            "prov": "estimate",
+            "active": true,
+            "fading": false,
+            "tool": null,
+            "waiting": null,
+            "procs": [],
+            "steps": [],
+            "tokens": {
+              "input": 44,
+              "output": 13641,
+              "cacheRead": 877934,
+              "cacheWrite": 117175
+            },
+            "cost": 1.03,
+            "calls": 20,
+            "tools": 17,
+            "toolsByName": [],
+            "ms": 3607000,
+            "ctxPct": null,
+            "spark": []
+          }
+        ],
+        "earlier": 0
+      },
+      "totals": {
+        "tokens": 2017588,
+        "cost": 2.06,
+        "calls": 40,
+        "active": 1,
+        "agents": 2
+      },
+      "stats": {
+        "calls": 20,
+        "avgLatencyS": null,
+        "ttfbMs": null,
+        "tps": null,
+        "hitPct": 88.22100722200506,
+        "compressions": null,
+        "toolsByName": [
+          {
+            "n": 9,
+            "name": "fixture.read"
+          }
+        ],
+        "toolsProv": "exact",
+        "background": {
+          "cost": 0.18,
+          "tasks": [
+            {
+              "task": "background_review",
+              "cost": 0.18,
+              "calls": 4
+            }
+          ]
+        },
+        "turns": 6,
+        "elapsedMs": 3607000
+      },
+      "alerts": [
+        {
+          "level": "warn",
+          "text": "Claude plan · Current session: 83 % of plan used (≥ 80 %)",
+          "validUntil": 1793794500000
+        },
+        {
+          "level": "warn",
+          "text": "Codex plan · Weekly: 80 % of plan used (≥ 80 %)",
+          "validUntil": 1793794500000
+        }
+      ],
+      "history": null,
+      "hermesPid": 102
+    },
+    "active": true,
+    "requests": 1,
+    "blocks": [
+      {
+        "resetAt": 1793795400000,
+        "peak": 95
+      }
+    ]
+  },
+  {
+    "name": "missing",
+    "view": {
+      "v": 1,
+      "at": 1793793609000,
+      "page": "live",
+      "who": {
+        "id": null,
+        "short": null,
+        "matchedBy": "none"
+      },
+      "sources": {
+        "plugin": "not installed",
+        "plan": "not cached",
+        "db": "no live session",
+        "log": "agent.log not found",
+        "sessions": "not found"
+      },
+      "header": {
+        "model": null,
+        "family": "other",
+        "team": false,
+        "title": null,
+        "status": null,
+        "statusProv": "exact",
+        "turnStartedAt": null
+      },
+      "activity": {
+        "text": null,
+        "since": null,
+        "prov": "estimate",
+        "steps": []
+      },
+      "context": {
+        "used": null,
+        "max": null,
+        "pct": null,
+        "prov": "exact",
+        "compressions": null,
+        "callsLeft": null,
+        "breakdown": null
+      },
+      "cache": {
+        "lastCallAt": null,
+        "ttlSec": 300,
+        "expiresAt": null,
+        "hitSession": null,
+        "hitLast": null,
+        "recost": null
+      },
+      "plan": null,
+      "turn": null,
+      "session": null,
+      "agents": {
+        "main": null,
+        "subs": [],
+        "earlier": 0
+      },
+      "totals": {
+        "tokens": 0,
+        "cost": null,
+        "calls": 0,
+        "active": 0,
+        "agents": 1
+      },
+      "stats": {
+        "calls": null,
+        "avgLatencyS": null,
+        "ttfbMs": null,
+        "tps": null,
+        "hitPct": null,
+        "compressions": null,
+        "toolsByName": [],
+        "toolsProv": "exact",
+        "background": null,
+        "turns": null,
+        "elapsedMs": null
+      },
+      "alerts": [],
+      "history": null,
+      "hermesPid": null
+    },
+    "active": false,
+    "requests": 1,
+    "blocks": [
+      {
+        "resetAt": 1793795400000,
+        "peak": 95
+      }
+    ]
+  },
+  {
+    "name": "cursor-reset",
+    "view": {
+      "v": 1,
+      "at": 1793793610001,
+      "page": "live",
+      "who": {
+        "id": "fixture-1-0",
+        "short": "re-1-0",
+        "matchedBy": "habby-child"
+      },
+      "sources": {
+        "plugin": "not installed",
+        "plan": "Claude ok / Codex ok",
+        "db": "ok",
+        "log": "ok",
+        "sessions": "ok"
+      },
+      "header": {
+        "model": "Opus 5.5",
+        "family": "opus",
+        "team": false,
+        "title": "Fixture 東京 summary",
+        "status": null,
+        "statusProv": "exact",
+        "turnStartedAt": null
+      },
+      "activity": {
+        "text": null,
+        "since": null,
+        "prov": "estimate",
+        "steps": []
+      },
+      "context": {
+        "used": null,
+        "max": null,
+        "pct": null,
+        "prov": "exact",
+        "compressions": null,
+        "callsLeft": null,
+        "breakdown": null
+      },
+      "cache": {
+        "lastCallAt": 1793793595000,
+        "ttlSec": 300,
+        "expiresAt": 1793793895000,
+        "hitSession": 88.22100722200506,
+        "hitLast": null,
+        "recost": null
+      },
+      "plan": {
+        "fetchedAt": 1793793600000,
+        "unavailable": null,
+        "stale": false,
+        "details": [],
+        "windows": [
+          {
+            "label": "Current session",
+            "pct": 83,
+            "resetAt": 1793795400000,
+            "expired": false,
+            "pace": {
+              "onPace": true,
+              "hitAt": null
+            },
+            "marker": 0.9005556111111112
+          }
+        ]
+      },
+      "turn": null,
+      "session": {
+        "cost": 1.03,
+        "subCost": 1.03,
+        "tokens": {
+          "uncached": 44,
+          "cacheWrite": 117175,
+          "cacheRead": 877934,
+          "output": 13641
+        },
+        "total": 1008794,
+        "savings": 3.3361492,
+        "tools": 17,
+        "calls": 20,
+        "background": {
+          "cost": 0.18,
+          "tasks": [
+            {
+              "task": "background_review",
+              "cost": 0.18,
+              "calls": 4
+            }
+          ]
+        },
+        "continuations": 0
+      },
+      "agents": {
+        "main": {
+          "id": "fixture-1-0",
+          "kind": "main",
+          "role": "main agent",
+          "goal": "Fixture 東京 summary",
+          "model": "Opus 5.5",
+          "family": "opus",
+          "status": null,
+          "prov": "exact",
+          "tool": null,
+          "waiting": null,
+          "steps": [],
+          "turn": null,
+          "tokens": {
+            "input": 44,
+            "output": 13641,
+            "cacheRead": 877934,
+            "cacheWrite": 117175
+          },
+          "cost": 1.03,
+          "calls": 20,
+          "tools": 17,
+          "ms": 3610001,
+          "ctxPct": null,
+          "spark": [],
+          "procs": [],
+          "background": null
+        },
+        "subs": [
+          {
+            "id": "fixture-child",
+            "kind": "sub",
+            "role": "subagent",
+            "goal": "Fixture 東京 summary",
+            "model": "Opus 5.5",
+            "family": "opus",
+            "status": "running",
+            "prov": "estimate",
+            "active": true,
+            "fading": false,
+            "tool": null,
+            "waiting": null,
+            "procs": [],
+            "steps": [],
+            "tokens": {
+              "input": 44,
+              "output": 13641,
+              "cacheRead": 877934,
+              "cacheWrite": 117175
+            },
+            "cost": 1.03,
+            "calls": 20,
+            "tools": 17,
+            "toolsByName": [],
+            "ms": 3610001,
+            "ctxPct": null,
+            "spark": []
+          }
+        ],
+        "earlier": 0
+      },
+      "totals": {
+        "tokens": 2017588,
+        "cost": 2.06,
+        "calls": 40,
+        "active": 1,
+        "agents": 2
+      },
+      "stats": {
+        "calls": 20,
+        "avgLatencyS": null,
+        "ttfbMs": null,
+        "tps": null,
+        "hitPct": 88.22100722200506,
+        "compressions": null,
+        "toolsByName": [
+          {
+            "n": 9,
+            "name": "fixture.read"
+          }
+        ],
+        "toolsProv": "exact",
+        "background": {
+          "cost": 0.18,
+          "tasks": [
+            {
+              "task": "background_review",
+              "cost": 0.18,
+              "calls": 4
+            }
+          ]
+        },
+        "turns": 6,
+        "elapsedMs": 3610001
+      },
+      "alerts": [
+        {
+          "level": "warn",
+          "text": "Claude plan · Current session: 83 % of plan used (≥ 80 %)",
+          "validUntil": 1793794500000
+        },
+        {
+          "level": "warn",
+          "text": "Codex plan · Weekly: 80 % of plan used (≥ 80 %)",
+          "validUntil": 1793794500000
+        }
+      ],
+      "history": null,
+      "hermesPid": 102
+    },
+    "active": true,
+    "requests": 2,
+    "blocks": [
+      {
+        "resetAt": 1793795400000,
+        "peak": 95
+      }
+    ]
+  },
+  {
+    "name": "mixed-timestamps-and-priced-turns",
+    "view": {
+      "v": 1,
+      "at": 1793793612001,
+      "page": "live",
+      "who": {
+        "id": "fixture-main",
+        "short": "e-main",
+        "matchedBy": "habby-child"
+      },
+      "sources": {
+        "plugin": "not installed",
+        "plan": "Claude ok / Codex ok",
+        "db": "ok",
+        "log": "ok",
+        "sessions": "ok"
+      },
+      "header": {
+        "model": "Opus 5.5",
+        "family": "opus",
+        "team": false,
+        "title": "Fixture 東京 summary",
+        "status": "thinking",
+        "statusProv": "estimate",
+        "turnStartedAt": 1793793609500
+      },
+      "activity": {
+        "text": "Working (from agent.log)",
+        "since": null,
+        "prov": "estimate",
+        "steps": [
+          {
+            "tool": "fixture.read",
+            "status": "ok",
+            "ms": 250
+          },
+          {
+            "tool": "fixture.read",
+            "status": "ok",
+            "ms": 250
+          },
+          {
+            "tool": "fixture.read",
+            "status": "ok",
+            "ms": 250
+          },
+          {
+            "tool": "fixture.read",
+            "status": "ok",
+            "ms": 250
+          },
+          {
+            "tool": "fixture.read",
+            "status": "ok",
+            "ms": 250
+          }
+        ]
+      },
+      "context": {
+        "used": 500,
+        "max": 1000000,
+        "pct": 0.05,
+        "prov": "estimate",
+        "compressions": null,
+        "callsLeft": 22488,
+        "breakdown": null
+      },
+      "cache": {
+        "lastCallAt": 1793793611000,
+        "ttlSec": 300,
+        "expiresAt": 1793793911000,
+        "hitSession": 88.22100722200506,
+        "hitLast": null,
+        "recost": 0.0024
+      },
+      "plan": {
+        "fetchedAt": 1793793600000,
+        "unavailable": null,
+        "stale": false,
+        "details": [],
+        "windows": [
+          {
+            "label": "Current session",
+            "pct": 83,
+            "resetAt": 1793795400000,
+            "expired": false,
+            "pace": {
+              "onPace": true,
+              "hitAt": null
+            },
+            "marker": 0.9006667222222222
+          }
+        ]
+      },
+      "turn": {
+        "calls": 1,
+        "input": 500,
+        "output": 0,
+        "cacheRead": null,
+        "cacheWrite": null,
+        "cost": 0.002,
+        "prov": "estimate",
+        "tps": 0,
+        "tpsGen": false,
+        "latencies": [
+          1.5,
+          1.5,
+          1.5,
+          1.5,
+          1.5,
+          1.5,
+          1.5,
+          1.5,
+          1.5,
+          1.5,
+          1.5,
+          1.5,
+          1.5,
+          1.5,
+          1.5,
+          1.5,
+          1.5,
+          1.5,
+          1.5,
+          1.5
+        ],
+        "ttfbMs": null
+      },
+      "session": {
+        "cost": 1.03,
+        "subCost": 1.03,
+        "tokens": {
+          "uncached": 44,
+          "cacheWrite": 117175,
+          "cacheRead": 877934,
+          "output": 13641
+        },
+        "total": 1008794,
+        "savings": 3.3361492,
+        "tools": 17,
+        "calls": 20,
+        "background": {
+          "cost": 0.18,
+          "tasks": [
+            {
+              "task": "background_review",
+              "cost": 0.18,
+              "calls": 4
+            }
+          ]
+        },
+        "continuations": 0
+      },
+      "agents": {
+        "main": {
+          "id": "fixture-main",
+          "kind": "main",
+          "role": "main agent",
+          "goal": "Fixture 東京 summary",
+          "model": "Opus 5.5",
+          "family": "opus",
+          "status": "thinking",
+          "prov": "estimate",
+          "tool": null,
+          "waiting": null,
+          "steps": [
+            {
+              "tool": "fixture.read",
+              "status": "ok",
+              "ms": 250
+            },
+            {
+              "tool": "fixture.read",
+              "status": "ok",
+              "ms": 250
+            },
+            {
+              "tool": "fixture.read",
+              "status": "ok",
+              "ms": 250
+            },
+            {
+              "tool": "fixture.read",
+              "status": "ok",
+              "ms": 250
+            },
+            {
+              "tool": "fixture.read",
+              "status": "ok",
+              "ms": 250
+            }
+          ],
+          "turn": {
+            "input": 500,
+            "output": 0,
+            "cacheRead": null,
+            "cacheWrite": null,
+            "cost": 0.002,
+            "prov": "estimate"
+          },
+          "tokens": {
+            "input": 44,
+            "output": 13641,
+            "cacheRead": 877934,
+            "cacheWrite": 117175
+          },
+          "cost": 1.03,
+          "calls": 20,
+          "tools": 17,
+          "ms": 3612001,
+          "ctxPct": 0.05,
+          "spark": [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "procs": [
+            {
+              "name": "my worker",
+              "startedAt": 1793793594000,
+              "alive": true
+            }
+          ],
+          "background": null
+        },
+        "subs": [
+          {
+            "id": "fixture-child",
+            "kind": "sub",
+            "role": "subagent",
+            "goal": "Fixture 東京 summary",
+            "model": "Opus 5.5",
+            "family": "opus",
+            "status": "running",
+            "prov": "estimate",
+            "active": true,
+            "fading": false,
+            "tool": null,
+            "waiting": null,
+            "procs": [],
+            "steps": [],
+            "tokens": {
+              "input": 44,
+              "output": 13641,
+              "cacheRead": 877934,
+              "cacheWrite": 117175
+            },
+            "cost": 1.03,
+            "calls": 20,
+            "tools": 17,
+            "toolsByName": [],
+            "ms": 3612001,
+            "ctxPct": null,
+            "spark": []
+          }
+        ],
+        "earlier": 0
+      },
+      "totals": {
+        "tokens": 2017588,
+        "cost": 2.06,
+        "calls": 40,
+        "active": 2,
+        "agents": 2
+      },
+      "stats": {
+        "calls": 20,
+        "avgLatencyS": 1.5,
+        "ttfbMs": null,
+        "tps": 0,
+        "hitPct": 88.22100722200506,
+        "compressions": null,
+        "toolsByName": [
+          {
+            "n": 9,
+            "name": "fixture.read"
+          }
+        ],
+        "toolsProv": "exact",
+        "background": {
+          "cost": 0.18,
+          "tasks": [
+            {
+              "task": "background_review",
+              "cost": 0.18,
+              "calls": 4
+            }
+          ]
+        },
+        "turns": 6,
+        "elapsedMs": 3612001
+      },
+      "alerts": [
+        {
+          "level": "warn",
+          "text": "Claude plan · Current session: 83 % of plan used (≥ 80 %)",
+          "validUntil": 1793794500000
+        },
+        {
+          "level": "warn",
+          "text": "Codex plan · Weekly: 80 % of plan used (≥ 80 %)",
+          "validUntil": 1793794500000
+        }
+      ],
+      "history": null,
+      "hermesPid": 101
+    },
+    "active": true,
+    "requests": 2,
+    "blocks": [
+      {
+        "resetAt": 1793795400000,
+        "peak": 95
+      }
+    ]
+  },
+  {
+    "name": "snapshot-recency-without-active-session",
+    "view": {
+      "v": 1,
+      "at": 1793793613001,
+      "page": "live",
+      "who": {
+        "id": "fixture-newest",
+        "short": "newest",
+        "matchedBy": "snapshot-newest"
+      },
+      "sources": {
+        "plugin": "ok",
+        "plan": "Claude ok / Codex ok",
+        "db": "n/a",
+        "log": "ok",
+        "sessions": "ok"
+      },
+      "header": {
+        "model": "Opus 5.5",
+        "family": "opus",
+        "team": false,
+        "title": null,
+        "status": "thinking",
+        "statusProv": "exact",
+        "turnStartedAt": null
+      },
+      "activity": {
+        "text": "Thinking",
+        "since": null,
+        "prov": "exact",
+        "steps": []
+      },
+      "context": {
+        "used": null,
+        "max": null,
+        "pct": null,
+        "prov": "exact",
+        "compressions": null,
+        "callsLeft": null,
+        "breakdown": null
+      },
+      "cache": {
+        "lastCallAt": null,
+        "ttlSec": 300,
+        "expiresAt": null,
+        "hitSession": null,
+        "hitLast": null,
+        "recost": null
+      },
+      "plan": {
+        "fetchedAt": 1793793600000,
+        "unavailable": null,
+        "stale": false,
+        "details": [],
+        "windows": [
+          {
+            "label": "Current session",
+            "pct": 83,
+            "resetAt": 1793795400000,
+            "expired": false,
+            "pace": {
+              "onPace": true,
+              "hitAt": null
+            },
+            "marker": 0.9007222777777778
+          }
+        ]
+      },
+      "turn": null,
+      "session": null,
+      "agents": {
+        "main": {
+          "id": "fixture-newest",
+          "kind": "main",
+          "role": "main agent",
+          "goal": null,
+          "model": "Opus 5.5",
+          "family": "opus",
+          "status": "thinking",
+          "prov": "exact",
+          "tool": null,
+          "waiting": null,
+          "steps": [],
+          "turn": null,
+          "tokens": null,
+          "cost": null,
+          "calls": null,
+          "tools": null,
+          "ms": 13001,
+          "ctxPct": null,
+          "spark": [],
+          "procs": [],
+          "background": null
+        },
+        "subs": [
+          {
+            "id": "fixture-sub",
+            "kind": "sub",
+            "role": "subagent",
+            "goal": null,
+            "model": null,
+            "family": "other",
+            "status": "idle",
+            "prov": "exact",
+            "active": false,
+            "fading": true,
+            "tool": null,
+            "waiting": null,
+            "procs": [],
+            "steps": [],
+            "tokens": null,
+            "cost": null,
+            "calls": null,
+            "tools": null,
+            "toolsByName": [],
+            "ms": null,
+            "ctxPct": null,
+            "spark": []
+          }
+        ],
+        "earlier": 0
+      },
+      "totals": {
+        "tokens": 0,
+        "cost": null,
+        "calls": 0,
+        "active": 1,
+        "agents": 2
+      },
+      "stats": {
+        "calls": null,
+        "avgLatencyS": null,
+        "ttfbMs": null,
+        "tps": null,
+        "hitPct": null,
+        "compressions": null,
+        "toolsByName": [],
+        "toolsProv": "exact",
+        "background": null,
+        "turns": null,
+        "elapsedMs": 13001
+      },
+      "alerts": [
+        {
+          "level": "warn",
+          "text": "Claude plan · Current session: 83 % of plan used (≥ 80 %)",
+          "validUntil": 1793794500000
+        },
+        {
+          "level": "warn",
+          "text": "Codex plan · Weekly: 80 % of plan used (≥ 80 %)",
+          "validUntil": 1793794500000
+        }
+      ],
+      "history": null,
+      "hermesPid": null
+    },
+    "active": true,
+    "requests": 2,
+    "blocks": [
+      {
+        "resetAt": 1793795400000,
+        "peak": 95
+      }
+    ]
+  }
+]

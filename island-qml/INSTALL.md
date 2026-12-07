@@ -109,10 +109,12 @@ QT_QPA_PLATFORM=offscreen /usr/lib/qt6/bin/qmltestrunner -input island/qmltests 
 - `export_contract_json_file` in `core/src/contract/registry.rs` is `#[ignore]`d and regenerates
   `island-qml/assets/contract.json` when contracts change; `contract_json_matches_core_types` in `island-qml`
   fails if the checked-in JSON drifts from `core`.
-- **Sequential phase gates** (`island-qml/scripts/gate-p2.sh` through `gate-p10.sh`) verify core + QML builds,
-  `qmllint`, cutover/rollback in a fake `HOME` (`gate-p10.sh`), repeat-capture stability + WCAG Latte contrast
-  (`gate-p9a.sh`), and private nested `kwin_wayland --virtual` compositor checks (`gate-p3`..`gate-p8`, which
-  require `kwin`, `dbus-daemon`, and `hermes-wait` cleanly wrapped in isolated scopes).
+- **Phase gates (historical).** The sequential `gate-p2.sh`..`gate-p10.sh` harnesses, their verifiers and the
+  per-phase probes were one-off tools for the QML port. They are archived (unmaintained) under
+  `docs/history/scripts/island-qml/` and are no longer expected to run; current checks are the gates in
+  `scripts/precheck.sh` below. (The archives covered core + QML builds, `qmllint`, fake-`HOME`
+  cutover/rollback, repeat-capture stability + WCAG Latte contrast, and private nested
+  `kwin_wayland --virtual` compositor checks.)
 - `scripts/precheck.sh` runs the core, QML, JS model, notch QML, cutover, Python, and secret-scan checks in
   one pass (`--fast` skips Rust compilation steps). `scripts/fedora-container-check.sh` tests a clean
   `git archive HEAD` build inside a Fedora Docker container.

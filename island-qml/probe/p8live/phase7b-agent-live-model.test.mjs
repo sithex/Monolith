@@ -6,8 +6,7 @@
 // readSessionAndPlugin / readBgProcs run over AgentLiveRaw-shaped data instead of files.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { load } from './qml-js-loader.mjs';
-const M = load('ui/views/agent-live-model.ts');
+import { liveModelProbe as M } from './agent-live-model-probe.mjs';
 const check = (label, got, want) => test(label, () => assert.equal(JSON.stringify(got), JSON.stringify(want)));
 const ok = (label, cond, detail) => check(label + (detail !== undefined ? ` (${detail})` : ''), !!cond, true);
 
@@ -46,7 +45,31 @@ const st = new M.LogState()
 for (const l of [L.ctx, L.tool, L.toolFail, L.toolErr, L.full, L.upstream, L.turnEnd]) st.apply(M.parseLogLine(l))
 const ss = st.sessions.get('20261020_193116_fdf142')
 check('state: calls, turn closed', [ss.calls.length, ss.turnStart, ss.turns.length, ss.turns[0].calls], [2, 2, 1, 2])
-ok('state: turn cost = sum of list-price call costs', Math.abs(ss.turns[0].cost - (M.callCost(c1.call) + M.callCost(M.parseLogLine(L.upstream).call))) < 1e-12)
+// Recorded from the original LogState at cebb53b, independently of the
+// presentation model's callCost helper.
+check('state: turn cost = sum of list-price call costs', ss.turns[0].cost, 0.0696922)
+{
+    const state = new M.LogState()
+    const overPrompt = L.full.replace('in=89979 out=799 total=90778', 'in=100 out=0 total=100')
+        .replace('cache=87746/89979 (98%) write=2231', 'cache=100/100 (100%) write=100')
+    const uncached = L.full.replace('in=89979 out=799 total=90778', 'in=500 out=0 total=500')
+        .replace(' cache=87746/89979 (98%) write=2231', '')
+    for (const line of [overPrompt, L.turnEnd, uncached, L.turnEnd]) state.apply(M.parseLogLine(line))
+    const turns = state.sessions.get(c1.call.sid).turns
+    check('state: cache counts above prompt clamp the uncached input cost', turns[0].cost, 0.00052)
+    check('state: a second completed turn excludes calls from the first', [turns[1].calls, turns[1].cost], [1, 0.002])
+}
+{
+    const state = new M.LogState()
+    state.apply(c1)
+    state.apply(M.parseLogLine(L.turnEnd))
+    for (let n = 9; n <= 128; n++) {
+        state.apply({ ...c1, call: { ...c1.call, n } })
+    }
+    const bounded = state.sessions.get(c1.call.sid)
+    check('state: a 121st call evicts the oldest and shifts the turn boundary',
+        [bounded.calls.length, bounded.calls[0].n, bounded.calls.at(-1).n, bounded.turnStart], [120, 9, 128, 0])
+}
 check('state: per-session context length', ss.contextLength, 1000000)
 for (let i = 0; i < 7; i++) st.apply(M.parseLogLine(L.tool))
 check('state: last 5 steps only', ss.steps.length, 5)
@@ -73,6 +96,7 @@ const entries = M.parseActiveSessions({ entries: [
     { pid: 'bad' }, null,
 ] })
 check('active_sessions: parsed, bad entries dropped', entries.map(e => e.sessionId), ['S_MAIN', 'S_GW'])
+check('active_sessions: fractional epoch seconds become milliseconds', entries[0].startedAt, 1792536650310)
 const procs = [
     { pid: 100, ppid: 1, exe: 'Habby.exe' }, { pid: 200, ppid: 100, exe: 'OpenConsole.exe' }, { pid: 300, ppid: 200, exe: 'hermes.exe' },
     { pid: 23848, ppid: 300, exe: 'python.exe' }, { pid: 24560, ppid: 1, exe: 'python.exe' }, { pid: 0, ppid: 0, exe: '[System Process]' },
@@ -81,6 +105,14 @@ check('resolve: the session whose pid is under Habby', [M.resolveSession(entries
 check('resolve: another Habby (no child) -> newest live, tui first', [M.resolveSession(entries, procs, 999).entry.sessionId, M.resolveSession(entries, procs, 999).matchedBy], ['S_MAIN', 'newest-live'])
 check('resolve: dead pids -> none', M.resolveSession(entries, [{ pid: 1, ppid: 0, exe: 'x' }], 999).matchedBy, 'none')
 check('resolve: no process list (no koffi) -> newest tui entry', M.resolveSession(entries, null, 100).entry.sessionId, 'S_MAIN')
+{
+    const newer = M.parseActiveSessions({ entries: [
+        { pid: 333, session_id: 'S_NEW_TUI', surface: 'tui', started_at: 1792536690000 },
+    ] })
+    const live = [...procs, { pid: 333, ppid: 1, exe: 'python.exe' }]
+    check('resolve: the newer TUI wins across second and millisecond timestamps',
+        M.resolveSession([...entries, ...newer], live, 999).entry.sessionId, 'S_NEW_TUI')
+}
 
     check('resolve (island): the terminal child itself is an active_sessions pid', M.resolveIslandSession(entries, procs, 23848, 1).matchedBy, 'habby-child')
 check('resolve (island): a descendant of the terminal child', M.resolveIslandSession(entries, procs, 300, 1).entry.sessionId, 'S_MAIN')
@@ -114,6 +146,12 @@ const sm = snap.sessions.get('S_MAIN')
 check('snapshot: sessions (non-objects dropped)', [...snap.sessions.keys()], ['S_MAIN', 'S_CHILD1', 'S_CHILD2', 'S_OTHER'])
 check('snapshot: preview control chars stripped', sm.currentTool.preview, 'git status more')
 check('snapshot: bad steps dropped', sm.steps.map(x => x.status), ['ok', 'running'])
+{
+    const steps = Array.from({ length: 6 }, (_, i) => ({ tool: `tool-${i}`, status: 'ok' }))
+    const snap = M.parseSnapshot({ sessions: { S: { steps: [...steps, { status: 'ok' }] } } })
+    check('snapshot: only the newest five valid steps survive',
+        snap.sessions.get('S').steps.map(x => x.tool), ['tool-1', 'tool-2', 'tool-3', 'tool-4', 'tool-5'])
+}
 check('snapshot: goal truncated to 80', sm.subagents[0].goal.length, 80)
 check('snapshot: tools_by_name sorted', sm.toolsByName.map(x => x.name), ['terminal', 'read_file', 'patch'])
 check('snapshot: child session parent + totals', [snap.sessions.get('S_CHILD1').parentSessionId, snap.sessions.get('S_CHILD1').totals.output], ['S_MAIN', 900])
@@ -150,6 +188,14 @@ ok('pace: 91 % after 2.5 of 5 h -> hits the limit before reset', pace5 && !pace5
 check('pace: 39 % after 2 of 7 days -> projected 136 % -> not on pace', M.planPace(plan.windows[1], Date.now()).onPace, false)
 check('pace: 10 % after 2 of 7 days -> on pace', M.planPace({ ...plan.windows[1], pct: 10 }, Date.now()).onPace, true)
 check('plan: garbage -> null', [M.parsePlan(null), M.parsePlan({}).windows.length], [null, 0])
+{
+    const windows = [{ label: 'negative', used_percent: -1 },
+        ...Array.from({ length: 7 }, (_, i) => ({ label: `window-${i}`, used_percent: i }))]
+    const bounded = M.parsePlan({ windows })
+    check('plan: zero usage is a valid window', bounded.windows[0].pct, 0)
+    check('plan: the first six valid windows are kept', bounded.windows.map(x => x.label),
+        ['window-0', 'window-1', 'window-2', 'window-3', 'window-4', 'window-5'])
+}
 
 // ---- alerts (X1)
 const lv = (p) => M.planAlerts({ windows: [{ label: '5h', pct: p, resetAt: null, scope: null }] }).map(a => a.level + ':' + /≥ (\d+)/.exec(a.text)[1])
@@ -306,6 +352,9 @@ check('blocks: same window (reset jitter) keeps the peak', [b.blocks.length, b.b
     } }
     rr = M.readSessionAndPlugin({ ...base, procs: gwProcs, activeSessions: null, snapshots: [{ pid: 1176, alive: true, mtimeMs: now, data: old }] })
     check('reader: no active_sessions -> most recent top-level snapshot session (no subagents, no rotated)', [rr.sessionId, rr.matchedBy, rr.snapshotPid], ['NEWEST', 'snapshot-newest', 1176])
+    const firstSeen = { ...old, sessions: { ...old.sessions, FRESH: { first_seen: t } } }
+    rr = M.readSessionAndPlugin({ ...base, procs: gwProcs, activeSessions: null, snapshots: [{ pid: 1176, alive: true, mtimeMs: now, data: firstSeen }] })
+    check('reader: snapshot recency falls back to first_seen in seconds', rr.sessionId, 'FRESH')
     rr = M.readSessionAndPlugin({ ...base, activeSessions: null, snapshots: [{ pid: 4242, alive: false, mtimeMs: now, data: old }] })
     check('reader: snapshot of a dead process is not a fallback', [rr.sessionId, rr.matchedBy], [null, 'none'])
 }

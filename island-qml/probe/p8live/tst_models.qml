@@ -3,7 +3,7 @@ import QtTest
 import "../../qml/views/P8AgentLiveModel.js" as AL
 import "../../qml/views/P8ClaudeCodeModel.js" as CC
 
-// V4 (QML JS engine) smoke of the ported models: parsing, regexes without named groups, classes, Map/Set.
+// V4 (QML JS engine) smoke of the ported models: compact replies, classes, Map/Set.
 TestCase {
     name: "P8LiveModels"
 
@@ -13,22 +13,17 @@ TestCase {
         verify(typeof CC.TranscriptScan === "function")
     }
 
-    function test_log_regexes() {
-        const line = "2026-11-04 12:00:01,123 INFO [sess_1] agent.conversation_loop: API call #3: model=claude-opus-5-5 provider=anthropic in=100 out=50 total=150 latency=1.5s"
-        const ev = AL.parseLogLine(line)
-        verify(ev !== null)
-        compare(ev.kind, "call")
-        compare(ev.call.sid, "sess_1")
-        compare(ev.call.n, 3)
-        compare(ev.call.prompt, 100)
-        const tool = AL.parseLogLine("2026-11-04 12:00:02,000 INFO [sess_1] agent.tool_executor: Tool terminal completed (2.5s)")
-        compare(tool.kind, "tool")
-        compare(tool.ms, 2500)
-        const ctx = AL.parseLogLine("2026-11-04 12:00:00,000 INFO agent.context_compressor: Context compressor initialized: model=x context_length=200000")
-        compare(ctx.kind, "ctx")
-        compare(ctx.sid, null)
-        compare(ctx.contextLength, 200000)
-        compare(AL.parseLogLine("nope"), null)
+    function test_log_session_reply() {
+        const log = AL.decodeLogSessions({
+            sess_1: { calls: [{ n: 3, prompt: 100 }], steps: [{ ms: 2500 }], contextLength: 200000 },
+            malformed: { calls: [{ latencyS: "NaN" }], steps: [], specialNumbers: true },
+        })
+        verify(log.sessions.has("sess_1"))
+        compare(log.sessions.get("sess_1").calls[0].n, 3)
+        compare(log.sessions.get("sess_1").calls[0].prompt, 100)
+        compare(log.sessions.get("sess_1").steps[0].ms, 2500)
+        compare(log.sessions.get("sess_1").contextLength, 200000)
+        verify(isNaN(log.sessions.get("malformed").calls[0].latencyS))
     }
 
     function test_cost_and_family() {

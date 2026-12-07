@@ -115,11 +115,11 @@ step optional-names 'read -r -a cmd <<<"$(bash scripts/install-deps.sh --print -
   ((${#missing[@]} == 0)) || { echo "not in the Fedora repos: ${missing[*]}"; exit 1; }
   echo "all ${#wanted[@]} Fedora package names resolve"'
 step install-deps-checks 'bash scripts/tests/install-deps.sh'
-step qt-tools 'test -x /usr/bin/qdbus-qt6 && test ! -e /usr/bin/qdbus6 && ls -l /usr/bin/qdbus-qt6 /usr/lib64/qt6/bin/qdbus
+step qt-tools 'source <(sed -n "/^qt6_tool() {/,/^}/p" scripts/precheck.sh)
+  [[ "$(qt6_tool qmltestrunner)" == /usr/lib64/qt6/bin/qmltestrunner ]]
+  test -x "$(qt6_tool qmltestrunner)" && test -x "$(qt6_tool qmllint)"
   python3 -m unittest discover -s island/qmlrenders -p "test_*.py"
-  source <(sed -n "/^qt6_tool() {/,/^}/p" scripts/precheck.sh)
-  [[ "$(qt6_tool qdbus)" == /usr/lib64/qt6/bin/qdbus ]]
-  echo "Qt 6 qdbus: $(qt6_tool qdbus) (no /usr/bin/qdbus6); qt6_tools ok"'
+  echo "Qt 6 tools: $(qt6_tool qmltestrunner), $(qt6_tool qmllint); qt6_tools ok"'
 step build 'cd island-qml && cargo build --release --locked --bin monolith-qml-island && ls -l target/release/monolith-qml-island'
 step cargo-test-core 'cd core && TMPDIR=/tmp cargo test --locked --no-fail-fast --lib --test units --test services'
 step cargo-test-qml 'cd island-qml && cargo test --locked'

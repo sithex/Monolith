@@ -1,6 +1,6 @@
 .pragma library
 // Ported from Tauri UI v5.4.1 (removed) agent-live-model.ts.
-// This file is the QML-side source of truth; keep behavior identical to the TS model.
+// QML presentation model. Rust selects the sources and accumulates the log.
 var __awaiter = (this && this.__awaiter) || function (thisArg, _arguments, P, generator) {
     function adopt(value) { return value instanceof P ? value : new P(function (resolve) { resolve(value); }); }
     return new (P || (P = Promise))(function (resolve, reject) {
@@ -86,177 +86,6 @@ function truncate(s, n) {
     const clean = s.replace(/[\u0000-\u001f\u007f]+/g, ' ').trim();
     return clean.length > n ? clean.slice(0, n - 1) + '\u2026' : clean;
 }
-const TS_RX = /^(\d{4})-(\d{2})-(\d{2}) (\d{2}):(\d{2}):(\d{2}),(\d{3}) /;
-/** V4 lacks named capture groups: same exec() contract, `groups` rebuilt from capture order. */
-function namedRx(re, names) {
-    return { exec(text) {
-        const m = re.exec(text);
-        if (!m) return null;
-        const groups = {};
-        names.forEach((name, i) => { if (name) groups[name] = m[i + 1]; });
-        m.groups = groups;
-        return m;
-    } };
-}
-const CALL_RX = namedRx(/\[([^\]\s]+)\] agent\.conversation_loop: API call #(\d+): model=(\S+) provider=(\S+) in=(\d+) out=(\d+) total=(\d+) latency=([\d.]+)s(?: cache=(\d+)\/(\d+) \((\d+)%\))?(?: write=(\d+))?(?: id=(\S+))?(?: upstream=(\S+))?/, ["sid","n","model","prov","in","out","tot","lat","cr","pt","pct","cw","id","up"]);
-const CALL_UNAVAIL_RX = namedRx(/\[([^\]\s]+)\] agent\.conversation_loop: API call #(\d+): model=(\S+) provider=(\S+) in=\? out=\?/, ["sid","n","model","prov"]);
-const TURN_END_RX = namedRx(/\[([^\]\s]+)\] agent\.conversation_loop: Turn ended: reason=([^\s(]+)/, ["sid","reason"]);
-const TOOL_RX = namedRx(/\[([^\]\s]+)\] agent\.tool_executor: [Tt]ool ([\w.:-]+) (completed|failed|returned error) \(([\d.]+)s/, ["sid","tool","st","s"]);
-const ERR_RX = namedRx(/^\S+ \S+ (?:ERROR|WARNING) \[([^\]\s]+)\] agent\.conversation_loop: (?:API call failed|Retrying API call)/, ["sid"]);
-const CTX_RX = namedRx(/(?:\[([^\]\s]+)\] )?agent\.context_compressor: Context compressor initialized: .*?context_length=(\d+)/, ["sid","len"]);
-/** "2026-10-20 19:32:14,028" (local time) -> epoch ms */
-function parseLogTime(line) {
-    const m = TS_RX.exec(line);
-    if (!m) {
-        return null;
-    }
-    return new Date(+m[1], +m[2] - 1, +m[3], +m[4], +m[5], +m[6], +m[7]).getTime();
-}
-function parseLogLine(line) {
-    var _a, _b, _c;
-    if (line.length > 20000) {
-        return null;
-    }
-    const at = parseLogTime(line);
-    if (at === null) {
-        return null;
-    }
-    if (line.includes('API call #')) {
-        const m = CALL_RX.exec(line);
-        if (m === null || m === void 0 ? void 0 : m.groups) {
-            const g = m.groups;
-            return {
-                kind: 'call',
-                call: {
-                    sid: g.sid, n: +g.n, model: g.model, provider: g.prov,
-                    prompt: +g.in, output: +g.out, latencyS: +g.lat,
-                    cacheRead: g.cr !== undefined ? +g.cr : null,
-                    cacheWrite: g.cw !== undefined ? +g.cw : null,
-                    hitPct: g.pct !== undefined ? +g.pct : null,
-                    id: (_a = g.id) !== null && _a !== void 0 ? _a : null, upstream: (_b = g.up) !== null && _b !== void 0 ? _b : null, at,
-                },
-            };
-        }
-        const u = CALL_UNAVAIL_RX.exec(line);
-        if (u === null || u === void 0 ? void 0 : u.groups) {
-            const g = u.groups;
-            return {
-                kind: 'call',
-                call: { sid: g.sid, n: +g.n, model: g.model, provider: g.prov, prompt: null, output: null, latencyS: null, cacheRead: null, cacheWrite: null, hitPct: null, id: null, upstream: null, at },
-            };
-        }
-    }
-    if (line.includes('Turn ended:')) {
-        const m = TURN_END_RX.exec(line);
-        if (m === null || m === void 0 ? void 0 : m.groups) {
-            return { kind: 'turnEnd', sid: m.groups.sid, at, reason: m.groups.reason };
-        }
-    }
-    if (line.includes('agent.tool_executor:')) {
-        const m = TOOL_RX.exec(line);
-        if (m === null || m === void 0 ? void 0 : m.groups) {
-            return { kind: 'tool', sid: m.groups.sid, at, tool: m.groups.tool, status: m.groups.st === 'completed' ? 'ok' : 'error', ms: Math.round(parseFloat(m.groups.s) * 1000) };
-        }
-    }
-    if (line.includes('context_length=')) {
-        const m = CTX_RX.exec(line);
-        if (m === null || m === void 0 ? void 0 : m.groups) {
-            return { kind: 'ctx', sid: (_c = m.groups.sid) !== null && _c !== void 0 ? _c : null, at, contextLength: +m.groups.len };
-        }
-    }
-    const e = ERR_RX.exec(line);
-    if (e) {
-        const what = /429|rate.?limit/i.test(line) ? 'rate-limited' : /overloaded|529/i.test(line) ? 'overloaded' : 'api-error';
-        return { kind: 'error', sid: e.groups.sid, at, what };
-    }
-    return null;
-}
-/** Per-session aggregation of parsed log events (bounded memory). */
-class LogState {
-    constructor() {
-        this.sessions = new Map();
-        this.lastError = null;
-        this.lastContextLength = null;
-        this.lines = 0;
-    }
-    get(sid) {
-        let s = this.sessions.get(sid);
-        if (!s) {
-            s = { calls: [], turnStart: 0, lastTurnEndAt: null, turns: [], steps: [], lastError: null, contextLength: null, lastAt: 0 };
-            this.sessions.set(sid, s);
-            if (this.sessions.size > 200) {
-                // drop the least recently active session
-                let oldest = null;
-                let t = Infinity;
-                for (const [k, v] of this.sessions) {
-                    if (v.lastAt < t) {
-                        t = v.lastAt;
-                        oldest = k;
-                    }
-                }
-                if (oldest !== null) {
-                    this.sessions.delete(oldest);
-                }
-            }
-        }
-        return s;
-    }
-    apply(ev) {
-        this.lines++;
-        switch (ev.kind) {
-            case 'call': {
-                const s = this.get(ev.call.sid);
-                s.calls.push(ev.call);
-                s.lastAt = ev.call.at;
-                if (s.calls.length > 120) {
-                    const drop = s.calls.length - 120;
-                    s.calls.splice(0, drop);
-                    s.turnStart = Math.max(0, s.turnStart - drop);
-                }
-                break;
-            }
-            case 'turnEnd': {
-                const s = this.get(ev.sid);
-                const turnCalls = s.calls.slice(s.turnStart);
-                let cost = 0;
-                for (const c of turnCalls) {
-                    const k = callCost(c);
-                    cost = k === null || cost === null ? null : cost + k;
-                }
-                s.turns.push({ endAt: ev.at, calls: turnCalls.length, cost });
-                if (s.turns.length > 50) {
-                    s.turns.shift();
-                }
-                s.turnStart = s.calls.length;
-                s.lastTurnEndAt = ev.at;
-                s.lastAt = ev.at;
-                break;
-            }
-            case 'tool': {
-                const s = this.get(ev.sid);
-                s.steps.push({ tool: ev.tool, status: ev.status, ms: ev.ms, at: ev.at });
-                if (s.steps.length > 5) {
-                    s.steps.shift();
-                }
-                s.lastAt = ev.at;
-                break;
-            }
-            case 'error': {
-                // per session only: the dock alerts on the live session's own retry lines (review minor 14)
-                this.lastError = { at: ev.at, what: ev.what };
-                this.get(ev.sid).lastError = { at: ev.at, what: ev.what };
-                break;
-            }
-            case 'ctx': {
-                this.lastContextLength = ev.contextLength;
-                if (ev.sid) {
-                    this.get(ev.sid).contextLength = ev.contextLength;
-                }
-                break;
-            }
-        }
-    }
-}
 function callCost(c) {
     var _a, _b;
     if (c.prompt === null || c.output === null) {
@@ -266,222 +95,67 @@ function callCost(c) {
     const cw = (_b = c.cacheWrite) !== null && _b !== void 0 ? _b : 0;
     return costOf(c.model, { input: Math.max(0, c.prompt - cr - cw), output: c.output, cacheRead: cr, cacheWrite: cw });
 }
-/**
- * Centenaria replacement for Habby's LogTailer (rotation-safe agent.log tailer, SPIKE-metrics C9). The webview
- * has no fs: Rust (agent_live_raw, services/agent_live.rs) does Habby's open -> read [cursor, size) -> close,
- * the inode-change / shrink rotation check, the drain of agent.log.1, the first-read window (last 512 KiB,
- * partial first line dropped) and returns only COMPLETE lines plus an opaque cursor. This side keeps the cursor
- * for the next request and feeds each line through parseLogLine -> LogState.apply, like Habby's LogReader.
- * `rotated` lines are already in order (old file's rest first), so nothing is flushed or reset here; the
- * LogState keeps every session across a rotation (Habby: same).
- */
-class LogAccumulator {
-    constructor(onLine) {
-        this.onLine = onLine;
-        this.state = new LogState();
-        this.cursor = null;
-        this.stats = { reads: 0, rotations: 0, lines: 0, lastLines: 0, error: null };
-    }
-    /** apply one AgentLiveRaw.log; returns the log error (null = ok), the LogReader.tick() contract */
-    feed(chunk) {
-        var _a;
-        if (!isObj(chunk)) {
-            this.stats.error = 'agent.log n/a';
-            return this.stats.error;
-        }
-        this.stats.reads++;
-        this.stats.error = strOr(chunk.error);
-        if (chunk.rotated === true) {
-            this.stats.rotations++;
-        }
-        if (typeof chunk.cursor === 'string') {
-            this.cursor = chunk.cursor;
-        }
-        const lines = Array.isArray(chunk.lines) ? chunk.lines : [];
-        this.stats.lastLines = lines.length;
-        for (const raw of lines) {
-            if (typeof raw !== 'string') {
-                continue;
-            }
-            const line = raw.endsWith('\r') ? raw.slice(0, -1) : raw;
-            this.stats.lines++;
-            (_a = this.onLine) === null || _a === void 0 ? void 0 : _a.call(this, line);
-            const ev = parseLogLine(line);
-            if (ev) {
-                this.state.apply(ev);
-            }
-        }
-        return this.stats.error;
-    }
-}
-function parseActiveSessions(raw) {
-    const entries = Array.isArray(raw === null || raw === void 0 ? void 0 : raw.entries) ? raw.entries : Array.isArray(raw) ? raw : [];
-    const out = [];
-    for (const e of entries) {
-        if (!isObj(e) || typeof e.session_id !== 'string' || typeof e.pid !== 'number') {
-            continue;
-        }
-        const md = isObj(e.metadata) ? e.metadata : null;
-        const chatId = strOr(md === null || md === void 0 ? void 0 : md.chat_id);
-        out.push(Object.assign({ pid: e.pid, sessionId: e.session_id, surface: strOr(e.surface), startedAt: toMs(e.started_at) }, (chatId ? { chatId, platform: strOr(md === null || md === void 0 ? void 0 : md.platform) } : {})));
-    }
-    return out;
-}
-/** All descendant pids of rootPid (parent-pid walk; ppid reuse is harmless here: read-only matching). */
-function descendants(procs, rootPid) {
-    var _a, _b;
-    const kids = new Map();
-    for (const p of procs) {
-        if (p.pid === p.ppid) {
-            continue;
-        }
-        const list = (_a = kids.get(p.ppid)) !== null && _a !== void 0 ? _a : [];
-        list.push(p.pid);
-        kids.set(p.ppid, list);
-    }
-    const out = new Set();
-    const stack = [rootPid];
-    while (stack.length) {
-        const pid = stack.pop();
-        for (const k of (_b = kids.get(pid)) !== null && _b !== void 0 ? _b : []) {
-            if (!out.has(k)) {
-                out.add(k);
-                stack.push(k);
-            }
-        }
-    }
-    return out;
-}
-/**
- * Which Hermes session belongs to this Habby: an active_sessions entry whose pid is a descendant of the
- * Habby main process (the TUI gateway python under hermes.exe under the PTY). Fallback: the newest
- * entry whose pid still runs (surface tui preferred). procs = null (no koffi): newest entry, labelled
- * 'unverified' (its pid may be dead).
- */
-function resolveSession(entries, procs, habbyPid) {
-    const byNewest = (a, b) => { var _a, _b; return ((_a = b.startedAt) !== null && _a !== void 0 ? _a : 0) - ((_b = a.startedAt) !== null && _b !== void 0 ? _b : 0); };
-    const tuiFirst = (a, b) => (a.surface === 'tui' ? 0 : 1) - (b.surface === 'tui' ? 0 : 1) || byNewest(a, b);
-    if (procs) {
-        const mine = descendants(procs, habbyPid);
-        const own = entries.filter(e => mine.has(e.pid)).sort(tuiFirst);
-        if (own.length) {
-            return { entry: own[0], matchedBy: 'habby-child' };
-        }
-        const alive = new Set(procs.map(p => p.pid));
-        const live = entries.filter(e => alive.has(e.pid)).sort(tuiFirst);
-        return live.length ? { entry: live[0], matchedBy: 'newest-live' } : { entry: null, matchedBy: 'none' };
-    }
-    const all = [...entries].sort(tuiFirst);
-    return all.length ? { entry: all[0], matchedBy: 'unverified' } : { entry: null, matchedBy: 'none' };
-}
-const STATUSES = ['idle', 'thinking', 'tool', 'waiting', 'compacting', 'error'];
-function normBreakdown(b) {
-    var _a, _b, _c, _d;
-    const out = [];
-    if (Array.isArray(b)) {
-        for (const x of b) {
-            const label = (_b = (_a = strOr(x === null || x === void 0 ? void 0 : x.label)) !== null && _a !== void 0 ? _a : strOr(x === null || x === void 0 ? void 0 : x.name)) !== null && _b !== void 0 ? _b : strOr(x === null || x === void 0 ? void 0 : x.category);
-            const tokens = (_c = numOr(x === null || x === void 0 ? void 0 : x.tokens)) !== null && _c !== void 0 ? _c : numOr(x === null || x === void 0 ? void 0 : x.value);
-            if (label && tokens !== null) {
-                out.push({ label: truncate(label, 32), tokens });
-            }
-        }
-    }
-    else if (isObj(b)) {
-        for (const [k, v] of Object.entries(b)) {
-            const tokens = (_d = numOr(v)) !== null && _d !== void 0 ? _d : numOr(v === null || v === void 0 ? void 0 : v.tokens);
-            if (tokens !== null) {
-                out.push({ label: truncate(k.replace(/_/g, ' '), 32), tokens });
-            }
-        }
-    }
-    return out.length ? out.slice(0, 12) : null;
-}
-function normSnapSession(s) {
-    var _a, _b, _c, _d, _e, _f;
-    const t = isObj(s.turn) ? s.turn : null;
-    const ct = isObj(s.current_tool) ? s.current_tool : null;
-    const lc = isObj(s.last_call) ? s.last_call : null;
-    const cx = isObj(s.context) ? s.context : null;
-    const w = isObj(s.waiting) ? s.waiting : null;
-    return {
-        status: STATUSES.includes(s.status) ? s.status : null,
-        model: strOr(s.model),
-        turn: t ? { startedAt: toMs(t.started_at), calls: numOr(t.calls), input: numOr(t.input), output: numOr(t.output), cacheRead: numOr(t.cache_read), cacheWrite: numOr(t.cache_write), cost: numOr(t.cost_usd) } : null,
-        currentTool: ct && typeof ct.name === 'string' ? { name: truncate(ct.name, 48), preview: truncate(ct.preview, 60), startedAt: toMs(ct.started_at) } : null,
-        steps: (Array.isArray(s.steps) ? s.steps : []).filter((x) => isObj(x) && typeof x.tool === 'string').slice(-5).map((x) => ({
-            tool: truncate(x.tool, 32), status: x.status === 'error' ? 'error' : x.status === 'running' ? 'running' : 'ok', ms: numOr(x.ms),
-        })),
-        lastCall: lc ? { input: numOr(lc.in), output: numOr(lc.out), cacheRead: numOr(lc.cache_read), cacheWrite: numOr(lc.cache_write), prompt: numOr(lc.prompt), ttfbMs: numOr(lc.ttfb_ms), latencyMs: numOr(lc.latency_ms), at: toMs(lc.at) } : null,
-        context: cx ? { used: numOr(cx.used), max: numOr(cx.max), pct: numOr(cx.pct), estimated: !!cx.estimated, breakdown: normBreakdown(cx.breakdown) } : null,
-        waiting: w ? { kind: (_a = strOr(w.kind)) !== null && _a !== void 0 ? _a : 'input', since: toMs(w.since) } : null,
-        subagents: (Array.isArray(s.subagents) ? s.subagents : []).filter(isObj).slice(0, 30).map((a, i) => {
-            var _a, _b;
-            return ({
-                id: (_b = (_a = strOr(a.session_id)) !== null && _a !== void 0 ? _a : strOr(a.id)) !== null && _b !== void 0 ? _b : String(i), goal: truncate(a.goal, 80), role: truncate(a.role, 24), model: strOr(a.model), status: strOr(a.status),
-                startedAt: toMs(a.started_at), ms: numOr(a.ms), tools: numOr(a.tools), input: numOr(a.input), output: numOr(a.output),
-                cacheRead: numOr(a.cache_read), cacheWrite: numOr(a.cache_write), cost: numOr(a.cost_usd),
-            });
+// Rust validates types and bounds collections. V4 still owns date parsing and
+// text truncation, including its UTF-16 slice at a display-length boundary.
+const SNAPSHOT_DEFAULTS = {
+    status: null, model: null, turn: null, currentTool: null, steps: [], lastCall: null,
+    context: null, waiting: null, subagents: [], compressions: null, parentSessionId: null,
+    role: null, goal: null, startedAt: null, toolsByName: [], totals: null, turns: null,
+    background: null, promptHistory: [], continuedTo: null, continuedFrom: null,
+};
+function formatSnapshotSession(raw) {
+    const row = Object.assign({}, SNAPSHOT_DEFAULTS, raw);
+    return Object.assign(row, {
+        startedAt: toMs(row.startedAt),
+        role: truncate(row.role, 24),
+        goal: truncate(row.goal, 80),
+        turn: row.turn && Object.assign({}, row.turn, { startedAt: toMs(row.turn.startedAt) }),
+        currentTool: row.currentTool && {
+            name: truncate(row.currentTool.name, 48), preview: truncate(row.currentTool.preview, 60),
+            startedAt: toMs(row.currentTool.startedAt),
+        },
+        steps: row.steps.map(s => Object.assign({}, s, { tool: truncate(s.tool, 32) })),
+        lastCall: row.lastCall && Object.assign({}, row.lastCall, { at: toMs(row.lastCall.at) }),
+        context: row.context && Object.assign({}, row.context, {
+            breakdown: row.context.breakdown?.map(b => Object.assign({}, b, { label: truncate(b.label, 32) })) ?? null,
         }),
-        compressions: numOr(s.compressions),
-        parentSessionId: (_b = strOr(s.parent_session_id)) !== null && _b !== void 0 ? _b : strOr(s.parent),
-        role: truncate(strOr(s.role), 24),
-        goal: truncate(strOr(s.goal), 80),
-        startedAt: toMs((_c = s.started_at) !== null && _c !== void 0 ? _c : s.first_seen),
-        toolsByName: normToolsByName((_d = s.tools_by_name) !== null && _d !== void 0 ? _d : (_e = s.totals) === null || _e === void 0 ? void 0 : _e.tools_by_name),
-        totals: normTotals(isObj(s.session) ? s.session : isObj(s.totals) ? s.totals : null),
-        turns: (_f = numOr(s.turns)) !== null && _f !== void 0 ? _f : numOr(s.turn_count),
-        background: isObj(s.background) ? { calls: numOr(s.background.calls), cost: numOr(s.background.cost_usd), tools: numOr(s.background.tool_calls) } : null,
-        promptHistory: (Array.isArray(s.prompt_history) ? s.prompt_history : []).filter((x) => numOr(x) !== null).slice(-10),
-        continuedTo: strOr(s.continued_to),
-        continuedFrom: strOr(s.continued_from),
-    };
+        waiting: row.waiting && Object.assign({}, row.waiting, { since: toMs(row.waiting.since) }),
+        subagents: row.subagents.map(a => Object.assign({}, a, {
+            startedAt: toMs(a.startedAt), goal: truncate(a.goal, 80), role: truncate(a.role, 24),
+        })),
+        toolsByName: row.toolsByName.map(t => Object.assign({}, t, { name: truncate(t.name, 32) })),
+    });
 }
-function normToolsByName(x) {
-    var _a, _b, _c, _d;
-    const out = [];
-    if (isObj(x)) {
-        for (const [k, v] of Object.entries(x)) {
-            const n = (_b = (_a = numOr(v)) !== null && _a !== void 0 ? _a : numOr(v === null || v === void 0 ? void 0 : v.count)) !== null && _b !== void 0 ? _b : numOr(v === null || v === void 0 ? void 0 : v.n);
-            if (n !== null) {
-                out.push({ name: truncate(k, 32), n });
+// Normalize only rows the view reads. Child discovery needs just the raw
+// parent/continuation keys, and the other sessions are often unrelated.
+class SnapshotSessions {
+    constructor(raw) {
+        this.raw = new Map(Object.entries(isObj(raw) ? raw : {}).filter(([, value]) => isObj(value)));
+    }
+    get size() { return this.raw.size; }
+    keys() { return this.raw.keys(); }
+    has(id) { return this.raw.has(id); }
+    get(id) {
+        const value = this.raw.get(id);
+        return value === undefined ? undefined : formatSnapshotSession(value);
+    }
+    childrenOf(parents) {
+        const children = [];
+        for (const [id, value] of this.raw) {
+            const parent = value.parentSessionId;
+            if (parent && parents.has(parent) && !value.continuedTo) {
+                children.push(id);
             }
         }
+        return children;
     }
-    else if (Array.isArray(x)) {
-        for (const v of x) {
-            const name = (_c = strOr(v === null || v === void 0 ? void 0 : v.name)) !== null && _c !== void 0 ? _c : strOr(v === null || v === void 0 ? void 0 : v.tool);
-            const n = (_d = numOr(v === null || v === void 0 ? void 0 : v.count)) !== null && _d !== void 0 ? _d : numOr(v === null || v === void 0 ? void 0 : v.n);
-            if (name && n !== null) {
-                out.push({ name: truncate(name, 32), n });
-            }
-        }
-    }
-    return out.sort((a, b) => b.n - a.n);
 }
-function normTotals(t) {
-    var _a, _b;
-    if (!t) {
-        return null;
-    }
-    return {
-        calls: (_a = numOr(t.calls)) !== null && _a !== void 0 ? _a : numOr(t.api_calls), input: numOr(t.input), output: numOr(t.output),
-        cacheRead: numOr(t.cache_read), cacheWrite: numOr(t.cache_write), cost: numOr(t.cost_usd), tools: (_b = numOr(t.tools)) !== null && _b !== void 0 ? _b : numOr(t.tool_calls),
-    };
-}
-function parseSnapshot(raw) {
+
+function formatSnapshot(raw) {
     if (!isObj(raw)) {
         return null;
     }
-    const sessions = new Map();
-    if (isObj(raw.sessions)) {
-        for (const [id, s] of Object.entries(raw.sessions)) {
-            if (isObj(s)) {
-                sessions.set(id, normSnapSession(s));
-            }
-        }
-    }
-    return { pid: numOr(raw.pid), writtenAt: toMs(raw.written_at), sessions };
+    return { pid: numOr(raw.pid), writtenAt: toMs(raw.writtenAt), sessions: new SnapshotSessions(raw.sessions) };
 }
 /** The snapshot entry for a session id, following compression continuations (old id -> new id, bounded). */
 function followContinuation(snap, sid) {
@@ -499,25 +173,13 @@ function followContinuation(snap, sid) {
 /** plan data older than this is "stale": no alerts, badge says stale (review M5) */
 const PLAN_STALE_MS = 15 * 60e3;
 const PLAN_NAMES = { anthropic: 'Claude', 'openai-codex': 'Codex' };
-function parsePlan(raw) {
-    var _a, _b;
-    if (!isObj(raw)) {
-        return null;
-    }
-    const windows = [];
-    for (const w of Array.isArray(raw.windows) ? raw.windows : []) {
-        const pct = numOr(w === null || w === void 0 ? void 0 : w.used_percent);
-        if (!isObj(w) || pct === null || pct < 0) {
-            continue;
-        }
-        windows.push({ label: truncate((_b = (_a = strOr(w.label)) !== null && _a !== void 0 ? _a : strOr(w.scope)) !== null && _b !== void 0 ? _b : 'window', 32), pct, resetAt: toMs(w.reset_at), scope: strOr(w.scope) });
-    }
-    // Hermes's extra lines, e.g. "Extra usage: 12.40 / 50.00 USD" (QA m4)
-    const details = (Array.isArray(raw.details) ? raw.details : []).filter((x) => typeof x === 'string' && x.trim()).slice(0, 4).map((x) => truncate(x, 80));
-    const provider = raw.provider === undefined ? 'anthropic' : raw.provider;
-    if (typeof provider !== 'string' || !Object.prototype.hasOwnProperty.call(PLAN_NAMES, provider))
-        return null;
-    return { provider, fetchedAt: toMs(raw.fetched_at), windows: windows.slice(0, 6), unavailable: truncate(strOr(raw.unavailable_reason), 80), details };
+function formatPlan(raw) {
+    if (!raw) return null;
+    return {
+        provider: raw.provider, fetchedAt: toMs(raw.fetchedAt),
+        windows: raw.windows.map(w => Object.assign({}, w, { label: truncate(w.label, 32), resetAt: toMs(w.resetAt) })),
+        unavailable: truncate(raw.unavailable, 80), details: raw.details.map(d => truncate(d, 80)),
+    };
 }
 /** Window length from Hermes's label/scope: 5 h for the "session" window, 7 d for weekly ones. */
 function windowLengthMs(w) {
@@ -859,7 +521,7 @@ function buildView(inp, o) {
         if (!l) {
             return null;
         }
-        return l.calls.length > l.turnStart && now - l.lastAt < 120e3 ? 'thinking' : 'idle';
+        return (l.callCount ?? l.calls.length) > l.turnStart && now - l.lastAt < 120e3 ? 'thinking' : 'idle';
     };
     const snapTotals = (_18 = snap === null || snap === void 0 ? void 0 : snap.totals) !== null && _18 !== void 0 ? _18 : null;
     const mainTokens = live
@@ -898,10 +560,8 @@ function buildView(inp, o) {
     };
     const parentIds = new Set([sid, ...((_27 = db === null || db === void 0 ? void 0 : db.chain) !== null && _27 !== void 0 ? _27 : []), snap === null || snap === void 0 ? void 0 : snap.continuedFrom].filter(Boolean));
     if (inp.snapshot && sid) {
-        for (const [id, s] of inp.snapshot.sessions) {
-            if (s.parentSessionId && parentIds.has(s.parentSessionId) && !s.continuedTo) {
-                addId(id);
-            }
+        for (const id of inp.snapshot.sessions.childrenOf(parentIds)) {
+            addId(id);
         }
     }
     for (const a of (_28 = snap === null || snap === void 0 ? void 0 : snap.subagents) !== null && _28 !== void 0 ? _28 : []) {
@@ -946,7 +606,7 @@ function buildView(inp, o) {
         }
         const tok = (_q = (_p = sessTok((_o = sc === null || sc === void 0 ? void 0 : sc.totals) !== null && _o !== void 0 ? _o : null)) !== null && _p !== void 0 ? _p : (dc ? { input: dc.input, output: dc.output, cacheRead: dc.cacheRead, cacheWrite: dc.cacheWrite } : null)) !== null && _q !== void 0 ? _q : (sa ? { input: sa.input, output: sa.output, cacheRead: sa.cacheRead, cacheWrite: sa.cacheWrite } : null);
         const role = (_s = (_r = sc === null || sc === void 0 ? void 0 : sc.role) !== null && _r !== void 0 ? _r : sa === null || sa === void 0 ? void 0 : sa.role) !== null && _s !== void 0 ? _s : null;
-        const smodel = (_v = (_u = (_t = sc === null || sc === void 0 ? void 0 : sc.model) !== null && _t !== void 0 ? _t : sa === null || sa === void 0 ? void 0 : sa.model) !== null && _u !== void 0 ? _u : dc === null || dc === void 0 ? void 0 : dc.model) !== null && _v !== void 0 ? _v : ((lg === null || lg === void 0 ? void 0 : lg.calls.length) ? lg.calls[lg.calls.length - 1].model : null);
+        const smodel = (_v = (_u = (_t = sc === null || sc === void 0 ? void 0 : sc.model) !== null && _t !== void 0 ? _t : sa === null || sa === void 0 ? void 0 : sa.model) !== null && _u !== void 0 ? _u : dc === null || dc === void 0 ? void 0 : dc.model) !== null && _v !== void 0 ? _v : (lg?.lastModel ?? (lg?.calls.length ? lg.calls[lg.calls.length - 1].model : null));
         subRows.push({
             id, kind: 'sub',
             // Hermes's internal "leaf" role means nothing to the reader (QA nit 6); the goal says what it does.
@@ -961,7 +621,7 @@ function buildView(inp, o) {
             steps: (sc === null || sc === void 0 ? void 0 : sc.steps.length) ? sc.steps : ((_x = lg === null || lg === void 0 ? void 0 : lg.steps) !== null && _x !== void 0 ? _x : []).map(s => ({ tool: s.tool, status: s.status, ms: s.ms })),
             tokens: tok,
             cost: (_1 = (_0 = (_z = (_y = sc === null || sc === void 0 ? void 0 : sc.totals) === null || _y === void 0 ? void 0 : _y.cost) !== null && _z !== void 0 ? _z : dc === null || dc === void 0 ? void 0 : dc.cost) !== null && _0 !== void 0 ? _0 : sa === null || sa === void 0 ? void 0 : sa.cost) !== null && _1 !== void 0 ? _1 : null,
-            calls: (_4 = (_3 = (_2 = sc === null || sc === void 0 ? void 0 : sc.totals) === null || _2 === void 0 ? void 0 : _2.calls) !== null && _3 !== void 0 ? _3 : dc === null || dc === void 0 ? void 0 : dc.calls) !== null && _4 !== void 0 ? _4 : (lg ? lg.calls.length : null),
+            calls: (_4 = (_3 = (_2 = sc === null || sc === void 0 ? void 0 : sc.totals) === null || _2 === void 0 ? void 0 : _2.calls) !== null && _3 !== void 0 ? _3 : dc === null || dc === void 0 ? void 0 : dc.calls) !== null && _4 !== void 0 ? _4 : (lg ? lg.callCount ?? lg.calls.length : null),
             tools: (_8 = (_7 = (_6 = (_5 = sc === null || sc === void 0 ? void 0 : sc.totals) === null || _5 === void 0 ? void 0 : _5.tools) !== null && _6 !== void 0 ? _6 : dc === null || dc === void 0 ? void 0 : dc.tools) !== null && _7 !== void 0 ? _7 : sa === null || sa === void 0 ? void 0 : sa.tools) !== null && _8 !== void 0 ? _8 : null,
             toolsByName: ((_9 = sc === null || sc === void 0 ? void 0 : sc.toolsByName) !== null && _9 !== void 0 ? _9 : []).slice(0, 5),
             ms: (_10 = sa === null || sa === void 0 ? void 0 : sa.ms) !== null && _10 !== void 0 ? _10 : (startedAt !== null ? (endAt !== null && endAt !== void 0 ? endAt : now) - startedAt : null),
@@ -1124,143 +784,38 @@ function updateBlocks(blocks, plan) {
     out.sort((a, b) => a.resetAt - b.resetAt);
     return { blocks: out.slice(-48), changed };
 }
-/**
- * Which Hermes session belongs to this island. Habby's "Habby pid" is the island's own Hermes child here
- * (AgentLiveRaw.terminalPid): that pid itself or any descendant (the TUI gateway) is "this island's" session
- * (matchedBy 'habby-child', kept for the ported tests). Otherwise Habby's resolveSession with the island pid
- * (children of the island = other terminals it spawned), then newest live / unverified.
- */
-function resolveIslandSession(entries, procs, terminalPid, islandPid) {
-    if (terminalPid !== null) {
-        const mine = procs ? descendants(procs, terminalPid) : new Set();
-        mine.add(terminalPid);
-        const own = entries.filter(e => mine.has(e.pid))
-            .sort((a, b) => { var _a, _b; return (a.surface === 'tui' ? 0 : 1) - (b.surface === 'tui' ? 0 : 1) || ((_a = b.startedAt) !== null && _a !== void 0 ? _a : 0) - ((_b = a.startedAt) !== null && _b !== void 0 ? _b : 0); });
-        if (own[0]) {
-            return { entry: own[0], matchedBy: 'habby-child' };
-        }
-        if (procs) {
-            // The island's Hermes TUI usually runs its agent inside the Hermes gateway (no pid link to the
-            // terminal): the newest live 'gateway:local' session is the best guess for "this island's".
-            const alive = new Set(procs.map(p => p.pid));
-            const local = entries.filter(e => e.surface === 'gateway:local' && alive.has(e.pid))
-                .sort((a, b) => { var _a, _b; return ((_a = b.startedAt) !== null && _a !== void 0 ? _a : 0) - ((_b = a.startedAt) !== null && _b !== void 0 ? _b : 0); });
-            if (local[0]) {
-                return { entry: local[0], matchedBy: 'gateway-local' };
-            }
-        }
-    }
-    return resolveSession(entries, procs, islandPid);
-}
-/**
- * The id state.db and the plugin snapshot use for an active_sessions entry: session_id, unless only its
- * metadata.chat_id is known to a snapshot, or it is a local gateway session (routing key ends in chat_id).
- */
-function canonicalSessionId(entry, snaps) {
-    const chat = entry.chatId;
-    if (!chat || chat === entry.sessionId) {
-        return entry.sessionId;
-    }
-    if (snaps.some(s => s === null || s === void 0 ? void 0 : s.sessions.has(entry.sessionId))) {
-        return entry.sessionId;
-    }
-    if (snaps.some(s => s === null || s === void 0 ? void 0 : s.sessions.has(chat))) {
-        return chat;
-    }
-    return entry.platform === 'local' && entry.sessionId.endsWith(':' + chat) ? chat : entry.sessionId;
-}
-/**
- * No active_sessions match: the most recently updated top-level session (not a subagent) in the newest
- * snapshot files of live Hermes processes. Habby's db-newest, from plugin data instead of state.db.
- */
-function newestSnapshotSession(files, alive) {
-    var _a, _b;
-    let best = null;
-    const live = files.filter(f => alive ? alive.has(f.pid) : f.alive).sort((a, b) => { var _a, _b; return ((_a = b.mtimeMs) !== null && _a !== void 0 ? _a : 0) - ((_b = a.mtimeMs) !== null && _b !== void 0 ? _b : 0); }).slice(0, 32);
-    for (const f of live) {
-        const sessions = isObj(f.data) && isObj(f.data.sessions) ? f.data.sessions : null;
-        for (const [id, s] of Object.entries(sessions !== null && sessions !== void 0 ? sessions : {})) {
-            if (!isObj(s) || s.platform === 'subagent' || strOr(s.parent_session_id) || strOr(s.continued_to)) {
-                continue;
-            }
-            const at = (_b = (_a = toMs(s.updated_at)) !== null && _a !== void 0 ? _a : toMs(s.first_seen)) !== null && _b !== void 0 ? _b : 0;
-            if (!best || at > best.at) {
-                best = { sessionId: id, pid: f.pid, at };
-            }
-        }
-    }
-    return best && { sessionId: best.sessionId, pid: best.pid };
-}
-/**
- * Session resolution + plugin files (Habby metrics-reader.ts readSessionAndPlugin) over AgentLiveRaw. Rust
- * already listed and parsed every snapshot-<pid>.json (newest mtime first); the choice is made here.
- * Habby's db-newest fallback is not available (agent_live_raw returns state.db rows only for a requested
- * session id); instead, no active_sessions entry = the newest top-level session in a live snapshot
- * ('snapshot-newest'), and the feed re-requests state.db for it.
- */
-function readSessionAndPlugin(raw) {
-    var _a, _b, _c, _d;
-    const entries = parseActiveSessions(raw.activeSessions);
-    const procs = Array.isArray(raw.procs) ? raw.procs : null;
-    const resolved = resolveIslandSession(entries, procs, typeof raw.terminalPid === 'number' ? raw.terminalPid : null, raw.islandPid);
-    const entry = resolved.entry;
-    let matchedBy = resolved.matchedBy;
-    const alive = procs ? new Set(procs.map(p => p.pid)) : null;
-    const files = (Array.isArray(raw.snapshots) ? raw.snapshots : []).filter(f => isObj(f) && typeof f.pid === 'number');
-    let sessionId = null;
-    if (entry) {
-        const known = files.filter(f => !alive || alive.has(f.pid)).slice(0, 32).map(f => parseSnapshot(f.data));
-        sessionId = canonicalSessionId(entry, known);
-    }
-    else {
-        const newest = newestSnapshotSession(files, alive);
-        if (newest) {
-            sessionId = newest.sessionId;
-            matchedBy = 'snapshot-newest';
-        }
-    }
-    let snapshot = null;
-    let snapshotPid = null;
-    if (entry) {
-        const f = files.find(x => x.pid === entry.pid);
-        snapshot = f ? parseSnapshot(f.data) : null;
-        snapshotPid = snapshot && f ? f.pid : null;
-    }
-    if (!snapshot && sessionId) {
-        // fallback: the newest snapshot files (by mtime) of LIVE processes that know this session id (minor 9)
-        let best = null;
-        const live = files.filter(f => !alive || alive.has(f.pid)).sort((a, b) => { var _a, _b; return ((_a = b.mtimeMs) !== null && _a !== void 0 ? _a : 0) - ((_b = a.mtimeMs) !== null && _b !== void 0 ? _b : 0); }).slice(0, 32);
-        for (const f of live) {
-            const s = parseSnapshot(f.data);
-            if (s && s.sessions.has(sessionId) && (!best || ((_a = s.writtenAt) !== null && _a !== void 0 ? _a : 0) > ((_b = best.writtenAt) !== null && _b !== void 0 ? _b : 0))) {
-                best = s;
-                snapshotPid = f.pid;
-            }
-        }
-        snapshot = best;
-    }
-    let snapshotError = snapshot ? null : (_c = strOr(raw.snapshotError)) !== null && _c !== void 0 ? _c : (files.length ? 'n/a' : 'not installed');
-    if (snapshotError === 'not found' || snapshotError === 'plugin not installed') {
-        snapshotError = 'not installed';
-    }
-    const pid = (_d = snapshot === null || snapshot === void 0 ? void 0 : snapshot.pid) !== null && _d !== void 0 ? _d : snapshotPid;
-    const snapshotPidAlive = snapshot && alive && pid ? alive.has(pid) : null;
-    const plans = (Array.isArray(raw.plan) ? raw.plan : [raw.plan]).map(parsePlan).filter(Boolean);
-    // This existing history is keyed by reset time and contains Anthropic peaks.
+function readPlans(raw, rawError) {
+    const plans = raw.map(formatPlan);
+    // The existing block history is keyed by reset time and contains Anthropic peaks.
     const plan = plans.find(p => p.provider === 'anthropic') ?? null;
-    const pe = strOr(raw.planError);
-    return {
-        sessionId, matchedBy, entry, snapshot, snapshotPid, snapshotError, snapshotPidAlive,
-        plan, plans, planError: plans.length ? null : (pe === null || pe === 'not found' ? 'not cached' : pe),
-    };
+    const error = strOr(rawError);
+    return { plan, plans, planError: plans.length ? null : (error === null || error === 'not found' ? 'not cached' : error) };
+}
+
+function decodeLogSessions(rows) {
+    function restore(row, fields) {
+        for (const field of fields) {
+            if (typeof row[field] === 'string') row[field] = Number(row[field]);
+        }
+    }
+    const sessions = new Map(Object.entries(rows));
+    const callNumbers = ['prompt', 'output', 'latencyS', 'cacheRead', 'cacheWrite', 'hitPct'];
+    for (const session of sessions.values()) {
+        if (!session.specialNumbers) continue;
+        restore(session, ['contextLength']);
+        for (const step of session.steps) restore(step, ['ms']);
+        for (const call of session.calls) restore(call, callNumbers);
+        for (const turn of session.turns ?? []) restore(turn, ['cost']);
+    }
+    return { sessions };
 }
 /** Hermes's background-process checkpoint (processes.json): who started what, still running (QA m4). */
-function parseBgProcs(data, procs) {
+function parseBgProcs(data, pids) {
     var _a, _b, _c, _d;
     if (!Array.isArray(data)) {
         return [];
     }
-    const alive = procs ? new Set(procs.map(p => p.pid)) : null;
+    const alive = pids ? new Set(pids) : null;
     const out = [];
     for (const e of data.slice(0, 200)) {
         if (!e || typeof e !== 'object' || typeof e.parent_session_id !== 'string' || !e.parent_session_id) {
@@ -1294,16 +849,15 @@ function nextDelay(page, active) {
     return page === 'history' ? USAGE_REFRESH_MS : active ? LIVE_REFRESH_MS : IDLE_REFRESH_MS;
 }
 /**
- * Habby metrics.ts collect(), one call per poll tick: log accumulation, session resolution, M4 last-good
- * state.db rows while the db is busy, 5-hour block bookkeeping (agent_live_blocks instead of
- * habby-metrics-blocks.json), background processes, history kept between Usage polls, buildView.
+ * Coordinate poll acceptance, last-good rows and block persistence around the
+ * compact Rust reply. The buildView presentation is shared with fixture tests.
  * The caller owns the timer (only while the tab is shown) and never runs two ticks at once.
  */
 class AgentLiveFeed {
     constructor(deps, opts = VIEW_DEFAULTS) {
         this.deps = deps;
         this.opts = opts;
-        this.log = new LogAccumulator();
+        this.logCursor = null;
         this.sessionId = null;
         this.history = null;
         this.historyError = null;
@@ -1314,9 +868,9 @@ class AgentLiveFeed {
     }
     request(sessionId, page) {
         return __awaiter(this, void 0, void 0, function* () {
-            const raw = yield this.deps.raw({ sessionId, logCursor: this.log.cursor, history: page === 'history' });
-            this.log.feed(raw.log);
-            return raw;
+            const reply = yield this.deps.poll({ sessionId, logCursor: this.logCursor, history: page === 'history' });
+            this.logCursor = reply.logCursor;
+            return reply;
         });
     }
     loadBlocks() {
@@ -1334,7 +888,7 @@ class AgentLiveFeed {
     }
     tick(page_1) {
         return __awaiter(this, arguments, void 0, function* (page, current = () => true) {
-            var _a, _b, _c, _d, _e, _f, _g, _h, _j;
+            var _a, _b, _d, _e, _f, _g;
             const check = () => { if (!current())
                 throw new Error('Agent Live read cancelled'); };
             check();
@@ -1345,23 +899,21 @@ class AgentLiveFeed {
             let asked = this.sessionId;
             let raw = yield this.request(asked, page);
             check();
-            let rr = readSessionAndPlugin(raw);
             let requests = 1;
-            if (rr.sessionId !== asked && rr.sessionId !== null) {
+            if (raw.sessionId !== asked && raw.sessionId !== null) {
                 // the state.db part belongs to the session we asked for: re-request once (docs/agent-live.md)
-                asked = rr.sessionId;
+                asked = raw.sessionId;
                 raw = yield this.request(asked, page);
                 check();
-                rr = readSessionAndPlugin(raw);
                 requests++;
             }
-            if (rr.sessionId !== this.sessionId) {
+            if (raw.sessionId !== this.sessionId) {
                 this.lastDb = null;
             }
-            this.sessionId = rr.sessionId;
-            const same = rr.sessionId !== null && rr.sessionId === asked;
+            this.sessionId = raw.sessionId;
+            const same = raw.sessionId !== null && raw.sessionId === asked;
             let db = same && isObj(raw.db) ? raw.db : null;
-            let dbError = same ? (db ? null : (_a = strOr(raw.dbError)) !== null && _a !== void 0 ? _a : 'n/a') : (rr.sessionId ? 'session changed' : 'no live session');
+            let dbError = same ? (db ? null : (_a = strOr(raw.dbError)) !== null && _a !== void 0 ? _a : 'n/a') : (raw.sessionId ? 'session changed' : 'no live session');
             let dbBusy = false;
             if (same && !db && raw.dbBusy === true && this.lastDb) {
                 // M4: keep the last good view, say so in the footer
@@ -1379,9 +931,10 @@ class AgentLiveFeed {
                 this.historyError = raw.history ? null : (_b = strOr(raw.historyError)) !== null && _b !== void 0 ? _b : (raw.dbBusy ? 'db busy' : null);
             }
             if (page === 'live') {
-                this.bgProcs = parseBgProcs(raw.processes, Array.isArray(raw.procs) ? raw.procs : null);
+                this.bgProcs = parseBgProcs(raw.processes, raw.processPids);
             }
-            const ub = updateBlocks((_c = this.blocks) !== null && _c !== void 0 ? _c : [], rr.plan);
+            const { plan, plans, planError } = readPlans(raw.plan, raw.planError);
+            const ub = updateBlocks(this.blocks ?? [], plan);
             if (ub.changed) {
                 // Await persistence: no detached write may race a later poll or hide.
                 check();
@@ -1397,11 +950,11 @@ class AgentLiveFeed {
             }
             const now = (_d = numOr(raw.now)) !== null && _d !== void 0 ? _d : Date.now();
             const view = buildView({
-                sessionId: rr.sessionId, matchedBy: rr.matchedBy,
-                snapshot: rr.snapshot, snapshotError: rr.snapshotError, snapshotPidAlive: rr.snapshotPidAlive,
-                plans: rr.plans, planError: rr.planError,
+                sessionId: raw.sessionId, matchedBy: raw.matchedBy,
+                snapshot: formatSnapshot(raw.snapshot), snapshotError: raw.snapshotError, snapshotPidAlive: raw.snapshotPidAlive,
+                plans, planError,
                 db, dbError, dbBusy,
-                log: this.log.state, logError: this.log.stats.error,
+                log: decodeLogSessions(raw.logSessions), logError: raw.logError,
                 history: this.history, blocks: (_e = this.blocks) !== null && _e !== void 0 ? _e : [],
                 bgProcs: this.bgProcs,
             }, Object.assign(Object.assign({ now }, this.opts), { page }));
@@ -1409,7 +962,7 @@ class AgentLiveFeed {
                 view.historyError = (_f = this.historyError) !== null && _f !== void 0 ? _f : 'loading';
             }
             view.sources.sessions = (_g = strOr(raw.activeSessionsError)) !== null && _g !== void 0 ? _g : 'ok';
-            view.hermesPid = (_j = (_h = rr.entry) === null || _h === void 0 ? void 0 : _h.pid) !== null && _j !== void 0 ? _j : null;
+            view.hermesPid = raw.hermesPid;
             return { view, active: isActiveView(view, now), history: this.history, requests };
         });
     }

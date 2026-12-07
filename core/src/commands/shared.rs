@@ -375,6 +375,27 @@ pub async fn agent_live_raw(
     let terminal_pid = services.terminal.pid();
     blocking(move || Ok(live.raw(&req, terminal_pid))).await
 }
+pub async fn agent_live_poll(
+    services: &Services,
+    req: AgentLivePollRequest,
+) -> Result<AgentLivePollResponse, IslandError> {
+    match req {
+        AgentLivePollRequest::Raw(req) => agent_live_raw(services, req)
+            .await
+            .map(|raw| AgentLivePollResponse::Raw(Box::new(raw))),
+        AgentLivePollRequest::View(req) => {
+            let live = Arc::clone(&services.agent_live);
+            let terminal_pid = services.terminal.pid();
+            blocking(move || {
+                Ok(AgentLivePollResponse::View(Box::new(
+                    live.view(req.view, terminal_pid),
+                )))
+            })
+            .await
+        }
+    }
+}
+
 pub async fn agent_live_blocks(
     services: &Services,
     op: AgentLiveBlocksOp,

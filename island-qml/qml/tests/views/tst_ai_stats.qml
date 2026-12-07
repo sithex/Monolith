@@ -28,14 +28,17 @@ Item {
 
         function test_retained_plan_alert_expires_independently_of_claude_code() {
             const now = Date.now();
-            const { plans } = Live.readSessionAndPlugin({ plan: [{
-                provider: "anthropic", fetched_at: now - 60_000,
-                windows: [{ label: "Session", used_percent: 100, reset_at: now + 1000 }],
+            const { plans } = Live.readPlans([{
+                provider: "anthropic", fetchedAt: now - 60_000,
+                details: [], windows: [{ label: "Session", pct: 100, resetAt: now + 1000 }],
             }, {
-                provider: "openai-codex", fetched_at: now - 60_000,
-                windows: [{ label: "Session", used_percent: 0, reset_at: now + 1000 }],
-            }] });
-            const snapshot = Live.parseSnapshot({ written_at: now, sessions: { main: { model: "gpt-6.2-sol" } } });
+                provider: "openai-codex", fetchedAt: now - 60_000,
+                details: [], windows: [{ label: "Session", pct: 0, resetAt: now + 1000 }],
+            }], null);
+            const snapshot = Live.formatSnapshot({
+                writtenAt: now,
+                sessions: { main: { model: "gpt-6.2-sol", steps: [], subagents: [], toolsByName: [] } },
+            });
             const view = Live.buildView({ sessionId: "main", plans, snapshot, blocks: [] }, {
                 now, page: "live", pluginStaleSec: 120, cacheTtlSec: 300, contextMaxDefault: 1000000,
             });

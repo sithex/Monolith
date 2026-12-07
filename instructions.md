@@ -38,8 +38,10 @@ Why each piece is needed:
 - **Build-only tools**: `rust`/`cargo`, C/C++ compiler + `make` + `cmake` + `pkgconf` (CXX-Qt, `qmake6` for the
   native QML terminal module, and native crates), Qt 6 / KF6 / LayerShellQt headers, and `woff2_decompress`
   (converts the bundled Open Runde `.woff2` fonts into `.ttf` at build time).
-- **Notch & helpers**: `kpackagetool6` (`kpackage` / `kf6-kpackage`) installs the Plasma widget, and Qt 6
-  `qdbus` (`qt6-tools` / `qt6-qttools`: `qdbus6` on Arch, `qdbus-qt6` on Fedora) talks to Plasma/KWin.
+- **Notch & helpers**: `kpackagetool6` (`kpackage` / `kf6-kpackage`) installs the Plasma widget. Qt 6
+  tools (`qt6-tools` / `qt6-qttools`) are development-only: `qmltestrunner`, `qmllint` and `qmlcachegen`
+  from them run the QML tests and lint; the app itself talks to KWin and PlasmaShell over D-Bus directly,
+  with no external command-line helper.
 
 You also need [Hermes Agent](https://hermes-agent.nousresearch.com) installed and working in a normal
 terminal, since that is what the island's terminal runs.
@@ -175,8 +177,9 @@ restarts the island cleanly, and rolls back automatically if the health check fa
 ## Development
 
 See [island-qml/INSTALL.md#testing](island-qml/INSTALL.md#testing) for all unit, service, QML, and gated
-compositor test commands (`core/`, `island-qml/`, `island/qmltests/`, `island-qml/scripts/gate-p*.sh`,
-`scripts/precheck.sh`, and `scripts/fedora-container-check.sh`).
+compositor test commands (`core/`, `island-qml/`, `island/qmltests/`, `scripts/precheck.sh`, and
+`scripts/fedora-container-check.sh`). The old one-off phase gates and probes (`gate-p*.sh`, `verify-p*.py`)
+are archived, unmaintained, under `docs/history/scripts/island-qml/`.
 
 If you change commands or contract types under `core/src/contract/`, regenerate `island-qml/assets/contract.json`:
 

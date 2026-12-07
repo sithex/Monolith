@@ -6,7 +6,7 @@
 var feed = null
 var inFlight = null
 
-/** `deps` = {raw(req) -> Promise, blocks(op) -> Promise}; refreshed per tick so it never points at a destroyed page. */
+/** `deps` = {poll(req) -> Promise, blocks(op) -> Promise}; refreshed per tick so it never points at a destroyed page. */
 function liveFeed(deps) {
     if (!feed) feed = new AL.AgentLiveFeed(deps)
     else feed.deps = deps

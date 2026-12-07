@@ -38,7 +38,7 @@ ColumnLayout {
         running: root.active && !root.fixture && (Backend.test_mode === '' || Backend.test_mode === 'p8-render')
         reader: function () {
             const epoch = generation, page = root.historyPage ? 'history' : 'live';
-            const deps = {raw: req => bridge.call('agent_live_raw', {req}), blocks: op => bridge.call('agent_live_blocks', {op})};
+            const deps = {poll: view => bridge.call('agent_live_raw', {req: {view}}), blocks: op => bridge.call('agent_live_blocks', {op})};
             return Store.tickOnce(deps, page, () => running && generation === epoch);
         }
         delayFn: () => Feed.nextDelay(root.historyPage ? 'history' : 'live', root.result?.active === true)

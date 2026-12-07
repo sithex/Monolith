@@ -6,9 +6,9 @@ import vm from 'node:vm'
 const views = fileURLToPath(new URL('../../qml/views/', import.meta.url))
 const cache = new Map()
 const MAP = { 'ui/views/agent-live-model.ts': 'P8AgentLiveModel.js', 'ui/views/claude-code-model.ts': 'P8ClaudeCodeModel.js' }
-export function loadQmlJs (name) {
-  if (cache.has(name)) return cache.get(name)
-  let src = readFileSync(views + name, 'utf8')
+export function loadQmlJs (name, source) {
+  if (source === undefined && cache.has(name)) return cache.get(name)
+  let src = source ?? readFileSync(views + name, 'utf8')
   const imports = [...src.matchAll(/^\.import "([^"]+)" as (\w+)$/gm)]
   src = src.replace(/^\.(pragma|import) .*$/gm, '')
   const names = [...src.matchAll(/^(?:async function|function\*?|class|const|let|var) (\w+)/gm)].map(m => m[1])
@@ -17,7 +17,7 @@ export function loadQmlJs (name) {
   const keys = Object.keys(ctx)
   const fn = vm.runInThisContext(`(function(${keys.join(',')}){${src}\nreturn {${names.join(',')}}})`, { filename: name })
   const exp = fn(...keys.map(k => ctx[k]))
-  cache.set(name, exp)
+  if (source === undefined) cache.set(name, exp)
   return exp
 }
 export function load (path) {

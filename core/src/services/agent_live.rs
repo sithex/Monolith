@@ -1,14 +1,19 @@
-//! AI Agents "Live" page bridge (docs/agent-live.md): a dumb, read-only reader of the Hermes
-//! home (plugin JSON files, `/proc`, `logs/agent.log`, `state.db`) plus the island-owned
-//! 5-hour block history file. Interpretation stays in the TS model (Habby's logic).
+//! AI Agents "Live" page poller: bounded, read-only Hermes sources, a compact feed
+//! for the QML view builder, and the island-owned 5-hour block history file.
 
 mod db;
 mod log;
+mod model;
+mod normalize;
+mod select;
+
+#[cfg(test)]
+mod parity;
 
 use super::read_only_sqlite::open_regular;
 use crate::contract::agent_live::{
     AgentLiveBlock, AgentLiveBlocks, AgentLiveBlocksOp, AgentLiveProc, AgentLiveRaw,
-    AgentLiveRequest, AgentLiveSnapshot, HistoryRaw,
+    AgentLiveRequest, AgentLiveSnapshot, AgentLiveView, HistoryRaw,
 };
 use crate::error::IslandError;
 use std::{
@@ -40,10 +45,17 @@ struct Cache {
     history_error: Option<String>,
 }
 
+#[derive(Default)]
+struct ViewLog {
+    cursor: Option<String>,
+    state: model::LogState,
+}
+
 pub struct AgentLiveService {
     hermes_home: PathBuf,
     blocks_file: PathBuf,
     cache: Mutex<Cache>,
+    view_log: Mutex<ViewLog>,
     blocks_lock: Mutex<()>,
 }
 
@@ -55,8 +67,25 @@ impl AgentLiveService {
             hermes_home,
             blocks_file: data_dir.join("agent-live-blocks.json"),
             cache: Mutex::new(Cache::default()),
+            view_log: Mutex::new(ViewLog::default()),
             blocks_lock: Mutex::new(()),
         }
+    }
+
+    /// The Live tab has one process-wide feed. Keep its accumulator with the
+    /// last consumed cursor so concurrent or repeated requests cannot replay lines.
+    /// A null cursor opens a fresh feed. Rotation preserves per-session aggregates.
+    pub fn view(&self, mut req: AgentLiveRequest, terminal_pid: Option<u32>) -> AgentLiveView {
+        let mut log = self.view_log.lock().unwrap_or_else(|p| p.into_inner());
+        if req.log_cursor.is_none() {
+            *log = ViewLog::default();
+        } else if log.cursor.is_some() {
+            req.log_cursor.clone_from(&log.cursor);
+        }
+        let raw = self.raw(&req, terminal_pid);
+        log.state.feed(&raw.log.lines);
+        log.cursor = Some(raw.log.cursor.clone());
+        select::shape(raw, req.session_id.as_deref(), &log.state)
     }
 
     /// One poll of every source; each fails soft into its `*Error` field.

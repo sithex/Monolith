@@ -1,11 +1,8 @@
-// qmllint disable missing-property
-// (Repeater.itemAt returns a plain Item; the delegate members are read through it on purpose.)
 pragma ComponentBehavior: Bound
 import QtQuick
-import QtQuick.Effects
-import QtQuick.Shapes
 import com.monolith.island 1.0
 import "../ThemeCache.js" as ThemeCache
+import "launcher" as Launcher
 
 // Launcher tile grid (originally from Tauri UI v5.4.1 (removed)).
 // Hold a tile 450 ms: edit mode begins, every movable tile jiggles (+-1.5 deg, per-tile 220-280 ms
@@ -43,6 +40,7 @@ Item {
     // Delays are in unscaled milliseconds; speed stretches the whole wave equally.
     property real entranceMs: 560
     property bool entranceReady: false
+    readonly property bool entranceRunning: entrance.running
     NumberAnimation {
         id: entrance
         target: root
@@ -133,7 +131,7 @@ Item {
     readonly property var drawnShown: shownIds.filter(id => id !== "system-tiles" && !!byId[id])
     readonly property var drawnHidden: hiddenIds.filter(id => id !== "system-tiles" && !!byId[id])
 
-    readonly property int cols: columns(col.width)
+    readonly property int cols: columns(stage.col.width)
     readonly property int shownCount: drawnShown.length
     readonly property int shownRows: Math.ceil(shownCount / cols)
     readonly property int hiddenRows: Math.ceil(drawnHidden.length / cols)
@@ -150,12 +148,12 @@ Item {
     }
 
     // Slot origins in this item's coordinates.
-    readonly property real shownOriginX: shownArea.x + (shownArea.width - gridWidth) / 2 + col.x
-    readonly property real shownOriginY: shownArea.y + col.y
-    readonly property real hiddenOriginX: hiddenSection.x + hiddenArea.x + (hiddenArea.width - gridWidth) / 2 + col.x
-    readonly property real hiddenOriginY: hiddenSection.y + hiddenArea.y + hiddenGridTop + col.y
+    readonly property real shownOriginX: stage.shownArea.x + (stage.shownArea.width - gridWidth) / 2 + stage.col.x
+    readonly property real shownOriginY: stage.shownArea.y + stage.col.y
+    readonly property real hiddenOriginX: stage.hiddenSection.x + stage.hiddenArea.x + (stage.hiddenArea.width - gridWidth) / 2 + stage.col.x
+    readonly property real hiddenOriginY: stage.hiddenSection.y + stage.hiddenArea.y + hiddenGridTop + stage.col.y
 
-    implicitHeight: col.implicitHeight
+    implicitHeight: stage.col.implicitHeight
 
     // The Tauri look: faint tile fill, 7-8 % border, glyph tints kept (darkened on light tones).
     readonly property color tileFill: Theme.translucent ? (Theme.is_light ? Qt.alpha(Theme.text, 0.06) : Qt.rgba(1, 1, 1, 0.06)) : (Theme.is_light ? Qt.alpha(Theme.text, 0.035) : Theme.v_fill)
@@ -202,37 +200,15 @@ Item {
     signal dragSampled(string id, real x, real y, real scale)
 
     function tileById(id) {
-        for (let i = 0; i < tiles.count; ++i) {
-            const t = tiles.itemAt(i);
-            if (t && t.tid === id)
-                return t;
-        }
-        return null;
+        return stage.tileById(id);
     }
     // Pointer picks the topmost visible face during the entrance. Drag placement
     // still uses the stationary grid slots below.
     function pointerTileAt(x, y) {
-        if (!entrance.running)
-            return tileIdAt(x, y, "");
-        let hit = null;
-        for (let i = tiles.count - 1; i >= 0; --i) {
-            const t = tiles.itemAt(i);
-            if (!t || !t.visible || t.zone === "none" || t.faceItem.opacity <= 0 || (hit && hit.z >= t.z))
-                continue;
-            const card = t.cardItem;
-            const p = card.mapFromItem(stage, x, y);
-            if (card.containsCard(p))
-                hit = t;
-        }
-        return hit ? hit.tid : "";
+        return stage.pointerTileAt(x, y);
     }
     function tileIdAt(x, y, skip) {
-        for (let i = 0; i < tiles.count; ++i) {
-            const t = tiles.itemAt(i);
-            if (t && t.visible && t.zone !== "none" && t.tid !== skip && x >= t.x && x <= t.x + root.tileW && y >= t.y && y <= t.y + root.tileH)
-                return t.tid;
-        }
-        return "";
+        return stage.tileIdAt(x, y, skip);
     }
     function inside(r, x, y) {
         return x >= r.x && x <= r.x + r.width && y >= r.y && y <= r.y + r.height;
@@ -249,11 +225,11 @@ Item {
         return Math.max(lo, Math.min(index, rest.length));
     }
     function shownRect() {
-        const top = editing ? toolbar.y + col.y : shownArea.y + col.y;
-        return Qt.rect(col.x, top, col.width, shownArea.y + col.y + shownArea.height - top);
+        const top = editing ? stage.toolbar.y + stage.col.y : stage.shownArea.y + stage.col.y;
+        return Qt.rect(stage.col.x, top, stage.col.width, stage.shownArea.y + stage.col.y + stage.shownArea.height - top);
     }
     function hiddenRect() {
-        return Qt.rect(hiddenSection.x + hiddenArea.x + col.x, hiddenSection.y + hiddenArea.y + col.y, hiddenArea.width, hiddenArea.height);
+        return Qt.rect(stage.hiddenSection.x + stage.hiddenArea.x + stage.col.x, stage.hiddenSection.y + stage.hiddenArea.y + stage.col.y, stage.hiddenArea.width, stage.hiddenArea.height);
     }
 
     function pickUp(id, px, py) {
@@ -390,51 +366,13 @@ Item {
         const h = u < .5 ? easeInOut(u * 2) : 1 - easeInOut((u - .5) * 2);
         return -1.5 + 3 * h;
     }
-    FrameAnimation {
-        running: root.pageActive && (root.wiggling || root.springsBusy || root.ghostShown)
-        onTriggered: {
-            const dt = Math.min(.05, frameTime);
-            if (root.wiggling)
-                root.wiggleClock += dt;
-            let busy = false;
-            for (let i = 0; i < tiles.count; ++i) {
-                const t = tiles.itemAt(i);
-                if (!t || !t.moving)
-                    continue;
-                const rx = root.stepAxis(t.px, t.vx, t.tx, dt), ry = root.stepAxis(t.py, t.vy, t.ty, dt);
-                t.px = rx[0];
-                t.vx = rx[1];
-                t.py = ry[0];
-                t.vy = ry[1];
-                t.moving = !(rx[2] && ry[2]);
-                busy = busy || rx[2] === false || ry[2] === false;
-            }
-            if (root.dragId !== "" || root.landId !== "") {
-                const target = root.dragId !== "" && !root.quiet ? 1.08 : 1;
-                const sr = root.stepAxis(root.ghostScale * 100, root.ghostScaleV, target * 100, dt);
-                root.ghostScale = sr[0] / 100;
-                root.ghostScaleV = sr[1];
-                if (root.landId !== "") {
-                    const gx = root.stepAxis(root.ghostX, root.ghostVX, root.landX, dt), gy = root.stepAxis(root.ghostY, root.ghostVY, root.landY, dt);
-                    root.ghostX = gx[0];
-                    root.ghostVX = gx[1];
-                    root.ghostY = gy[0];
-                    root.ghostVY = gy[1];
-                    if (gx[2] && gy[2] && sr[2])
-                        root.landId = "";
-                }
-                root.dragSampled(root.dragId !== "" ? root.dragId : root.landId, root.ghostX, root.ghostY, root.ghostScale);
-            }
-            root.springsBusy = busy;
-        }
-    }
     // Leaving the page or the grid mid-gesture drops the lift (Launcher.tsx:125-129).
     onPageActiveChanged: {
         if (pageActive) {
             startEntrance();
         } else {
             entrance.stop();
-            longPress.stop();
+            stage.stopLongPress();
             pressId = "";
             dragId = "";
             landId = "";
@@ -449,456 +387,8 @@ Item {
         onActivated: root.send({ type: "cancel" })
     }
 
-    Timer {
-        id: longPress
-        interval: 450
-        repeat: false
-        onTriggered: {
-            const id = root.pressId;
-            if (id === "")
-                return;
-            const item = root.byId[id];
-            root.pressArmed = true;
-            root.suppressClick = true;
-            root.send({ type: "begin" });
-            if (!root.fixed(item))
-                root.pickUp(id, root.pressX, root.pressY);
-        }
-    }
-
-    Item {
+    Launcher.LauncherStage {
         id: stage
-        anchors.left: parent.left
-        anchors.right: parent.right
-        anchors.top: parent.top
-        height: col.implicitHeight
-
-        MouseArea {
-            id: pointer
-            anchors.fill: parent
-            z: -1
-            hoverEnabled: true
-            preventStealing: true
-            acceptedButtons: Qt.LeftButton
-            readonly property var hovered: root.hoveredId !== "" ? root.byId[root.hoveredId] : null
-            cursorShape: root.dragId !== "" ? Qt.ClosedHandCursor
-                : (root.editing ? (root.hoveredId !== "" ? Qt.OpenHandCursor : Qt.ArrowCursor)
-                : (root.hoveredId !== "" && root.tileById(root.hoveredId)?.zone !== "hidden" && !!hovered?.known ? Qt.PointingHandCursor : Qt.ArrowCursor))
-            onPressed: m => {
-                const id = root.pointerTileAt(m.x, m.y);
-                root.pressX = m.x;
-                root.pressY = m.y;
-                root.suppressClick = false;
-                root.pressArmed = false;
-                root.pressId = id;
-                if (id === "")
-                    return;
-                const t = root.tileById(id), item = root.byId[id];
-                if (root.fixed(item) && root.editing) {
-                    root.pressId = "";
-                    return;
-                }
-                root.pressArmed = root.editing;
-                if (!root.editing && t && t.zone === "shown")
-                    longPress.restart();
-            }
-            onPositionChanged: m => {
-                root.hoveredId = containsMouse ? root.pointerTileAt(m.x, m.y) : "";
-                if (!pressed)
-                    return;
-                if (root.dragId !== "") {
-                    root.dragMove(m.x, m.y);
-                    return;
-                }
-                if (root.pressId === "" || Math.hypot(m.x - root.pressX, m.y - root.pressY) <= 6)
-                    return;
-                if (root.pressArmed && !root.fixed(root.byId[root.pressId])) {
-                    longPress.stop();
-                    root.pickUp(root.pressId, m.x, m.y);
-                    root.dragMove(m.x, m.y);
-                } else {
-                    longPress.stop();
-                    root.pressId = "";
-                    root.suppressClick = true;
-                }
-            }
-            onExited: root.hoveredId = ""
-            onReleased: m => {
-                longPress.stop();
-                if (root.dragId !== "") {
-                    root.drop();
-                } else if (root.pressId !== "" && !root.suppressClick && !root.editing) {
-                    const t = root.tileById(root.pressId);
-                    if (t && t.zone === "shown")
-                        root.navigate(root.pressId);
-                } else if (root.pressId === "" && !root.suppressClick && root.editing
-                           && !root.inside(root.hiddenRect(), m.x, m.y) && Math.hypot(m.x - root.pressX, m.y - root.pressY) <= 6) {
-                    // Tap on empty space leaves edit mode like Done.
-                    root.send({ type: "commit" });
-                }
-                root.pressId = "";
-                root.suppressClick = false;
-            }
-            onCanceled: {
-                longPress.stop();
-                if (root.dragId !== "")
-                    root.drop();
-                root.pressId = "";
-            }
-        }
-
-        Column {
-            id: col
-            anchors.left: parent.left
-            anchors.right: parent.right
-            anchors.top: parent.top
-            spacing: 10
-
-            Row {
-                id: toolbar
-                visible: root.editing
-                spacing: 6
-                width: parent.width
-                Text {
-                    text: "Drag to arrange · drop in Hidden to hide"
-                    color: Theme.text_secondary
-                    font.family: Theme.font_family
-                    font.pixelSize: 13
-                    anchors.verticalCenter: parent.verticalCenter
-                }
-                Pill {
-                    text: "Cancel"
-                    onClicked: root.send({ type: "cancel" })
-                }
-                Pill {
-                    text: "Done"
-                    primary: true
-                    onClicked: root.send({ type: "commit" })
-                }
-            }
-
-            Item {
-                id: shownArea
-                width: parent.width
-                height: root.shownRows > 0 ? root.shownRows * 94 - 8 : 0
-            }
-
-            Column {
-                id: hiddenSection
-                visible: root.hiddenReveal > 0 || root.editing
-                width: parent.width
-                opacity: root.hiddenReveal
-                topPadding: (1 - root.hiddenReveal) * 8
-                Rectangle {
-                    id: hiddenArea
-                    width: parent.width
-                    height: Math.max(102, root.hiddenGridTop + (root.hiddenRows > 0 ? root.hiddenRows * 94 - 8 : 0) + 8)
-                    radius: 16
-                    color: root.overHidden ? Qt.alpha(Theme.text, 0.06) : Qt.alpha(Theme.text, Theme.is_light ? 0.025 : 0.025)
-                    Behavior on color {
-                        enabled: !root.quiet
-                        ColorAnimation { duration: 200 }
-                    }
-                    // `.app-section-label`: 11 px caps with a hairline after the text.
-                    Row {
-                        x: (parent.width - root.gridWidth) / 2
-                        y: 12
-                        width: root.gridWidth
-                        spacing: 8
-                        Text {
-                            id: sectionLabel
-                            text: "HIDDEN APPS"
-                            color: Theme.text_secondary
-                            font.family: Theme.font_family
-                            font.pixelSize: 11
-                            font.weight: Font.DemiBold
-                            font.letterSpacing: 0.4
-                        }
-                        Rectangle {
-                            width: parent.width - sectionLabel.width - 8
-                            height: 1
-                            anchors.verticalCenter: sectionLabel.verticalCenter
-                            color: Theme.v_stroke_hi
-                        }
-                    }
-                    Loader {
-                        anchors.fill: parent
-                        active: root.overHidden
-                        sourceComponent: DashedRect {
-                            inset: .5
-                            radius: 16
-                            ink: Qt.alpha(Theme.text, .35)
-                        }
-                    }
-                }
-            }
-        }
-
-        // One tile per app, positioned on its slot by the spring (Launcher.tsx `layout` + SPRING.ui()).
-        Item {
-            id: tilesLayer
-            anchors.fill: parent
-            Repeater {
-                id: tiles
-                model: root.allIds
-                delegate: Item {
-                    id: tile
-                    readonly property alias faceItem: face
-                    readonly property alias cardItem: tileCard
-                    // Later slots enter over earlier ones, matching pointerTileAt.
-                    z: entrance.running ? Math.max(0, si) : 0
-                    required property string modelData
-                    readonly property string tid: modelData
-                    readonly property var item: root.byId[tid]
-                    readonly property int si: root.drawnShown.indexOf(tid)
-                    readonly property int hi: root.drawnHidden.indexOf(tid)
-                    readonly property string zone: si >= 0 ? "shown" : (hi >= 0 ? "hidden" : "none")
-                    readonly property bool disabled: !item || !item.known || zone === "hidden"
-                    readonly property int slotIndex: zone === "hidden" ? hi : si
-                    readonly property real tx: (zone === "hidden" ? root.hiddenOriginX : root.shownOriginX) + (slotIndex % root.cols) * 108
-                    readonly property real ty: (zone === "hidden" ? root.hiddenOriginY : root.shownOriginY) + Math.floor(slotIndex / root.cols) * 94
-                    property real px: tx
-                    property real py: ty
-                    property real vx: 0
-                    property real vy: 0
-                    property bool moving: false
-                    property bool placed: false
-                    readonly property bool wiggle: root.editing && !root.fixed(item) && root.dragId !== tid && root.landId !== tid
-                    readonly property real period: .22 + periodSample * .06
-                    // Sampled once per tile, never per render (launcher-motion.ts wiggleTiming).
-                    readonly property real periodSample: Math.random()
-                    readonly property real phase: Math.random()
-                    readonly property bool lifted: root.dragId === tid || root.landId === tid
-                    readonly property bool hot: root.hoveredId === tid && !disabled && root.dragId === ""
-
-                    width: root.tileW
-                    height: root.tileH
-                    x: px
-                    y: py + (zone === "hidden" ? (1 - root.hiddenReveal) * 8 : 0)
-                    visible: zone === "shown" || (zone === "hidden" && root.hiddenReveal > 0)
-                    opacity: lifted ? 0 : (zone === "hidden" ? root.hiddenReveal : 1)
-
-                    onTxChanged: retarget()
-                    onTyChanged: retarget()
-                    function retarget() {
-                        if (!placed || root.quiet || !root.pageActive || !visible) {
-                            px = tx;
-                            py = ty;
-                            vx = vy = 0;
-                            moving = false;
-                            return;
-                        }
-                        moving = true;
-                        root.springsBusy = true;
-                    }
-                    Component.onCompleted: {
-                        px = tx;
-                        py = ty;
-                        placed = true;
-                    }
-                    onVisibleChanged: if (visible) retarget()
-
-                    // The wave lives on the face, not the slot used by the drag and click logic.
-                    Item {
-                        id: face
-                        anchors.fill: parent
-                        readonly property real columnOffset: tile.si % root.cols - (root.cols - 1) / 2
-                        readonly property real row: Math.floor(tile.si / root.cols)
-                        // Let the shell make room before the tiles fan into it.
-                        readonly property real delay: 140 + Math.min(160, row * 84 + Math.abs(columnOffset) * 34)
-                        readonly property real progress: root.quiet || root.editing || tile.si < 0 ? 1
-                            : Math.max(0, Math.min(1, (root.entranceMs - delay) / 260))
-                        readonly property real remaining: 1 - progress
-                        readonly property real travel: remaining * remaining
-                        opacity: 1 - Math.pow(1 - Math.min(1, progress * 1.55), 3)
-                        // A small overshoot on scale only; no bounce on position or layout.
-                        scale: 1 - 0.22 * remaining * remaining * (1 - 2.7 * progress)
-                        transform: Translate {
-                            x: -Math.max(-72, Math.min(72, face.columnOffset * 27)) * face.travel
-                            y: -(46 + Math.min(22, face.row * 10)) * face.travel
-                        }
-                        rotation: tile.wiggle && root.wiggling ? root.wiggleAngle(root.wiggleClock, tile.period, tile.phase) : 0
-                        transformOrigin: Item.Center
-
-                        TileCard {
-                            id: tileCard
-                            anchors.fill: parent
-                            item: tile.item
-                            hot: tile.hot
-                            disabledLook: tile.disabled
-                            hovered: tile.hot
-                            scale: feedback.pressScale
-                            ButtonFeedback {
-                                id: feedback
-                                anchors.fill: parent
-                                down: root.pressId === tile.tid && root.dragId === ""
-                                corner: 12
-                            }
-                            Loader {
-                                // Reduced motion: no jiggle, a dashed inset outline marks edit mode instead.
-                                anchors.fill: parent
-                                active: root.quiet && root.editing && !root.fixed(tile.item)
-                                sourceComponent: DashedRect {
-                                    inset: 3.5
-                                    radius: 9
-                                    ink: Theme.v_stroke_hi
-                                }
-                            }
-                        }
-
-                        // Edit-mode badge: hide (grey minus) / show (green plus), tween(DUR.fast) in/out.
-                        Item {
-                            id: badge
-                            readonly property bool wanted: root.editing && !!tile.item && !tile.item.locked
-                            property real p: wanted ? 1 : 0
-                            Behavior on p {
-                                enabled: !root.quiet
-                                NumberAnimation {
-                                    duration: Math.round(150 / root.speed)
-                                    easing.type: Easing.BezierSpline
-                                    easing.bezierCurve: [.23, 1, .32, 1, 1, 1]
-                                }
-                            }
-                            visible: p > 0
-                            opacity: p
-                            scale: root.quiet ? 1 : .9 + .1 * p
-                            x: -6
-                            y: -6
-                            width: 22
-                            height: 22
-                            z: 3
-                            Rectangle {
-                                anchors.centerIn: parent
-                                width: 26
-                                height: 26
-                                radius: 13
-                                color: Theme.background
-                            }
-                            Rectangle {
-                                id: badgeDisc
-                                anchors.fill: parent
-                                radius: 11
-                                readonly property color base: tile.zone === "shown" ? Qt.rgba(120 / 255, 120 / 255, 128 / 255, .9) : "#30d158"
-                                color: badgeHover.hovered ? Qt.lighter(base, 1.15) : base
-                                Text {
-                                    anchors.centerIn: parent
-                                    text: tile.zone === "shown" ? "−" : "+"
-                                    color: "#ffffff"
-                                    font.pixelSize: 15
-                                    font.weight: Font.DemiBold
-                                }
-                            }
-                            HoverHandler {
-                                id: badgeHover
-                                cursorShape: Qt.PointingHandCursor
-                            }
-                            MouseArea {
-                                anchors.fill: parent
-                                enabled: badge.wanted
-                                onClicked: root.send({ type: tile.zone === "shown" ? "disable" : "enable", id: tile.tid })
-                            }
-                        }
-                    }
-                }
-            }
-        }
-
-        // Ghost of the lifted tile (`.drag-ghost`): follows the pointer, scales 1.08, lands with velocity.
-        Loader {
-            active: root.ghostShown
-            z: 10
-            sourceComponent: Item {
-                x: root.ghostX
-                y: root.ghostY
-                width: root.tileW
-                height: root.tileH
-                Item {
-                    anchors.fill: parent
-                    scale: root.ghostScale
-                    RectangularShadow {
-                        anchors.fill: parent
-                        offset.y: 16
-                        radius: 12
-                        blur: 40
-                        color: Qt.rgba(0, 0, 0, .5)
-                    }
-                    TileCard {
-                        anchors.fill: parent
-                        item: root.byId[root.dragId !== "" ? root.dragId : root.landId]
-                        ghost: true
-                    }
-                }
-            }
-        }
-    }
-
-    // ---- components -----------------------------------------------------------------------------
-    component DashedRect: Shape {
-        id: dashed
-        property real inset: .5
-        property real radius: 12
-        property color ink: "white"
-        anchors.fill: parent
-        preferredRendererType: Shape.CurveRenderer
-        ShapePath {
-            fillColor: "transparent"
-            strokeColor: dashed.ink
-            strokeWidth: 1
-            strokeStyle: ShapePath.DashLine
-            dashPattern: [3, 3]
-            PathRectangle {
-                x: dashed.inset
-                y: dashed.inset
-                width: dashed.width - 2 * dashed.inset
-                height: dashed.height - 2 * dashed.inset
-                radius: dashed.radius
-            }
-        }
-    }
-
-    component TileCard: Rectangle {
-        id: card
-        function containsCard(p: point): bool {
-            if (!contains(p))
-                return false;
-            const dx = Math.max(0, radius - Math.min(p.x, width - p.x));
-            const dy = Math.max(0, radius - Math.min(p.y, height - p.y));
-            return dx * dx + dy * dy <= radius * radius;
-        }
-        property var item
-        property bool hot: false
-        property bool hovered: false
-        property bool disabledLook: false
-        property bool ghost: false
-        readonly property string view: item ? root.viewOf(item) : ""
-        radius: 12
-        color: ghost ? Qt.lighter(Theme.background, Theme.is_light ? 1 : 1.35)
-            : (hot ? Theme.v_fill_hi : root.tileFill)
-        border.width: 1
-        border.color: ghost ? root.tileBorder : (hot ? (Theme.is_light ? Qt.alpha(Theme.text, 0.12) : Qt.rgba(1, 1, 1, 0.14)) : root.tileBorder)
-        Column {
-            anchors.centerIn: parent
-            spacing: 10
-            opacity: card.disabledLook ? .45 : 1
-            IslandIcon {
-                anchors.horizontalCenter: parent.horizontalCenter
-                name: root.icons[card.view] || "grid"
-                size: 24
-                tintColor: root.ink(card.view)
-                hovered: card.hovered
-            }
-            Text {
-                width: 92
-                horizontalAlignment: Text.AlignHCenter
-                elide: Text.ElideRight
-                text: card.item ? root.nameOf(card.item) : ""
-                color: Theme.text
-                font.family: Theme.font_family
-                font.pixelSize: 11
-                font.weight: Font.Medium
-                lineHeightMode: Text.FixedHeight
-                lineHeight: 13.2
-            }
-        }
+        view: root
     }
 }

@@ -425,6 +425,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             .qt_module("Quick")
             .qt_module("QuickControls2")
             .qt_module("Widgets")
+            // The vendored terminal (static lib, src/terminal) calls QHostInfo from QtNetwork;
+            // linkers without implicit DSO linking (Fedora's ld.bfd) need it named here.
+            .qt_module("Network")
             .file("src/bridge.rs")
             .qrc_resources(qrc_resources)
             .cpp_file("src/qt_app.cpp");

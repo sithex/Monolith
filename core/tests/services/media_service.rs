@@ -11,7 +11,10 @@ use monolith_core::{
 };
 use private_bus::{wait_until, PlayerMock, PrivateBus};
 use serde_json::{json, Value};
-use std::{sync::Arc, time::Duration};
+use std::{
+    sync::Arc,
+    time::{Duration, Instant},
+};
 
 const T: Duration = Duration::from_secs(10);
 
@@ -243,14 +246,14 @@ fn media_position_is_extrapolated_in_milliseconds_at_the_players_rate() {
     play(&mut alpha, "Song A", "/t/1", "Playing");
     r.start();
     r.wait_title("Song A");
-    let (p0, rate, playing) = r.svc.position_now().expect("position known from GetAll");
+    let (_, rate, playing) = r.svc.position_now().expect("position known from GetAll");
     assert!(playing && (rate - 1.0).abs() < 1e-9);
-    std::thread::sleep(Duration::from_millis(500));
-    let (p1, _, _) = r.svc.position_now().unwrap();
-    let moved = p1 - p0;
+    // Judge the extrapolation against the time that really passed between the two reads, not the
+    // nominal sleep: on a loaded runner `sleep(500)` can overrun by hundreds of ms.
+    let (moved, lo, hi) = timed_move(&r, 1.0);
     assert!(
-        (450..=800).contains(&moved),
-        "500 ms of playback moved {moved} ms"
+        (lo..=hi).contains(&moved),
+        "playback at rate 1 moved {moved} ms, expected {lo}..={hi}"
     );
     // Paused: frozen. Rate 2.0: twice as fast.
     alpha.send(json!({"op":"set","props":{"PlaybackStatus":"Paused"}}));
@@ -268,13 +271,29 @@ fn media_position_is_extrapolated_in_milliseconds_at_the_players_rate() {
     wait_until("rate 2", T, || {
         r.now().filter(|n| n.playing && n.rate == 2.0)
     });
-    let (q0, _, _) = r.svc.position_now().unwrap();
-    std::thread::sleep(Duration::from_millis(500));
-    let moved = r.svc.position_now().unwrap().0 - q0;
+    let (moved, lo, hi) = timed_move(&r, 2.0);
     assert!(
-        (900..=1500).contains(&moved),
-        "500 ms at rate 2 moved {moved} ms"
+        (lo..=hi).contains(&moved),
+        "playback at rate 2 moved {moved} ms, expected {lo}..={hi}"
     );
+}
+
+/// Reads the position twice ~500 ms apart and returns how far it moved plus the bounds it must
+/// fall in at `rate`: the inner interval (end of first read to start of second) and the outer
+/// interval (start of first read to end of second), each scaled by `rate`, with 50 ms of slack
+/// for millisecond rounding and the player's own Position re-sync.
+fn timed_move(r: &Rig, rate: f64) -> (i64, i64, i64) {
+    let outer_start = Instant::now();
+    let (p0, _, _) = r.svc.position_now().unwrap();
+    let inner_start = Instant::now();
+    std::thread::sleep(Duration::from_millis(500));
+    let inner_end = Instant::now();
+    let (p1, _, _) = r.svc.position_now().unwrap();
+    let outer = outer_start.elapsed().as_secs_f64() * 1000.0;
+    let inner = (inner_end - inner_start).as_secs_f64() * 1000.0;
+    let lo = (inner * rate) as i64 - 50;
+    let hi = (outer * rate) as i64 + 50;
+    (p1 as i64 - p0 as i64, lo, hi)
 }
 
 #[test]

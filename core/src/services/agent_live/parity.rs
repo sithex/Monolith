@@ -17,7 +17,10 @@ fn fixture(mode: &str) -> Command {
             .join("../island-qml/probe/p8live/agent-live-fixture.mjs"),
     )
     .arg(mode)
-    .env("TZ", "UTC");
+    .env("TZ", "UTC")
+    // terminal::tests sets NODE_OPTIONS=--max-old-space-size=1 process-wide to prove the pty
+    // scrubs it; a parallel test run would hand that 1 MB heap cap to this Node and crash it.
+    .env_remove("NODE_OPTIONS");
     node
 }
 

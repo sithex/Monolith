@@ -310,6 +310,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         // P7 Views B
         "qml/views/SchemePicker.qml",
         "qml/views/LayoutEditor.qml",
+        "qml/views/layout/LayoutStage.qml",
+        "qml/views/layout/LayoutButtonChips.qml",
+        "qml/views/layout/LayoutButtonInspector.qml",
+        "qml/views/layout/LayoutPresetTiles.qml",
         "qml/views/SettingsView.qml",
         "qml/views/CalendarEventEditor.qml",
         "qml/views/CalendarView.qml",

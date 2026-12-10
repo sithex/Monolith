@@ -66,7 +66,7 @@ arch_optional=(pipewire pipewire-pulse pipewire-audio libpulse libcanberra sound
 arch_tests=(dbus python-gobject pipewire pipewire-audio wireplumber nodejs npm)
 
 fedora_base=(gcc gcc-c++ make cmake pkgconf rust cargo qt6-qtbase-devel qt6-qtdeclarative-devel
-  qt6-qtwayland layer-shell-qt-devel kf6-kwindowsystem-devel woff2 python3 kf6-kpackage qt6-qttools)
+  qt6-qtwayland layer-shell-qt-devel kf6-kwindowsystem-devel woff2-tools python3 kf6-kpackage qt6-qttools)
 # No power-profiles-daemon: Fedora KDE ships tuned-ppd (same D-Bus API) and the two conflict.
 fedora_optional=(pipewire-utils pulseaudio-utils libcanberra-gtk3 sound-theme-freedesktop
   libkscreen spectacle bluez fontconfig xdg-utils)

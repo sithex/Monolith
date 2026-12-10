@@ -53,7 +53,7 @@ VARIANT_ID=fedora
 ID=gentoo'
 
 arch_base='pacman -S --needed rust base-devel cmake qt6-base qt6-declarative qt6-wayland layer-shell-qt kwindowsystem woff2 python kpackage qt6-tools'
-fedora_base='dnf install gcc gcc-c++ make cmake pkgconf rust cargo qt6-qtbase-devel qt6-qtdeclarative-devel qt6-qtwayland layer-shell-qt-devel kf6-kwindowsystem-devel woff2 python3 kf6-kpackage qt6-qttools'
+fedora_base='dnf install gcc gcc-c++ make cmake pkgconf rust cargo qt6-qtbase-devel qt6-qtdeclarative-devel qt6-qtwayland layer-shell-qt-devel kf6-kwindowsystem-devel woff2-tools python3 kf6-kpackage qt6-qttools'
 
 for distro in arch cachyos endeavour; do
   run "$distro" --print

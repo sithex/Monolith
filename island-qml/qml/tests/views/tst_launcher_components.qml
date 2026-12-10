@@ -126,7 +126,9 @@ Rectangle {
             verify(launcher !== null);
             compare(launcher.hiddenReveal, 1);
             tryVerify(() => launcher.implicitHeight > 0);
-            verify(waitForRendering(launcher));
+            // Wait for layout, not a frame: once settled, the static edit scene may not draw a
+            // new frame, so waitForRendering() timed out here on every run.
+            verify(waitForItemPolished(launcher));
 
             const stage = host.find(launcher, it => it instanceof Launcher.LauncherStage);
             verify(stage !== null);

@@ -66,7 +66,8 @@ arch_optional=(pipewire pipewire-pulse pipewire-audio libpulse libcanberra sound
 arch_tests=(dbus python-gobject pipewire pipewire-audio wireplumber nodejs npm)
 
 fedora_base=(gcc gcc-c++ make cmake pkgconf rust cargo qt6-qtbase-devel qt6-qtdeclarative-devel
-  qt6-qtwayland layer-shell-qt-devel kf6-kwindowsystem-devel woff2-tools python3 kf6-kpackage qt6-qttools)
+  qt6-qtwayland layer-shell-qt-devel kf6-kwindowsystem-devel woff2-tools lld python3 kf6-kpackage qt6-qttools)
+# lld: cxx-qt cannot link Qt with GNU ld.bfd, and Fedora installs no other linker by default.
 # No power-profiles-daemon: Fedora KDE ships tuned-ppd (same D-Bus API) and the two conflict.
 fedora_optional=(pipewire-utils pulseaudio-utils libcanberra-gtk3 sound-theme-freedesktop
   libkscreen spectacle bluez fontconfig xdg-utils)
@@ -79,6 +80,7 @@ refuse() {
 Monolith is tested on Arch/CachyOS and Fedora KDE (Plasma 6, Wayland). On another distro,
 install the equivalents of these by hand:
   build:   Rust + cargo, C/C++ compiler, make, cmake, pkg-config, woff2_decompress,
+           lld, gold or mold (Qt links fail with GNU ld.bfd),
            Qt 6 Base/Declarative/Wayland, LayerShellQt, KF6 KWindowSystem (with headers)
   runtime: Qt 6 Core/Gui/Quick/QuickControls2/Wayland, LayerShellQt, KF6 KWindowSystem,
            python3, kpackagetool6 (KF6 KPackage); Qt 6 tools for development only

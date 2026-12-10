@@ -25,7 +25,7 @@ sudo pacman -S --needed rust base-devel cmake qt6-base qt6-declarative qt6-wayla
 
 # Fedora KDE
 sudo dnf install gcc gcc-c++ make cmake pkgconf rust cargo qt6-qtbase-devel qt6-qtdeclarative-devel \
-  qt6-qtwayland layer-shell-qt-devel kf6-kwindowsystem-devel woff2-tools python3 kf6-kpackage qt6-qttools
+  qt6-qtwayland layer-shell-qt-devel kf6-kwindowsystem-devel woff2-tools lld python3 kf6-kpackage qt6-qttools
 ```
 
 Why each piece is needed:
@@ -37,7 +37,8 @@ Why each piece is needed:
   `python`/`kpackage`/`qt6-tools`.
 - **Build-only tools**: `rust`/`cargo`, C/C++ compiler + `make` + `cmake` + `pkgconf` (CXX-Qt, `qmake6` for the
   native QML terminal module, and native crates), Qt 6 / KF6 / LayerShellQt headers, and `woff2_decompress`
-  (converts the bundled Open Runde `.woff2` fonts into `.ttf` at build time).
+  (converts the bundled Open Runde `.woff2` fonts into `.ttf` at build time), and a linker other than GNU
+  `ld.bfd` (CXX-Qt picks `lld`, `gold` or `mold`; Arch's `binutils` has `gold`, Fedora needs `lld`).
 - **Notch & helpers**: `kpackagetool6` (`kpackage` / `kf6-kpackage`) installs the Plasma widget. Qt 6
   tools (`qt6-tools` / `qt6-qttools`) are development-only: `qmltestrunner`, `qmllint` and `qmlcachegen`
   from them run the QML tests and lint; the app itself talks to KWin and PlasmaShell over D-Bus directly,

@@ -12,7 +12,6 @@ Item {
     property var p8Notices: null
     property var terminalHost: null
     required property real outerChrome
-    property bool opening: false
     // island.css:44: 10px horizontal wrap padding + the shell border on each edge.
     readonly property real outerInlineChrome: 2 * (10 + 1)
     readonly property real paneBlockPadding: 2 * 4 // island.css:56
@@ -458,8 +457,9 @@ Item {
                     target: Shell
                     function onViewChanged() {
                         stage.resetEntrance();
-                        if (Shell.mode !== "large" || !Shell.view_from_side_button
-                                || root.opening || Theme.reduce_motion)
+                        // An open-to-page has no side marker. A side selection in Large
+                        // can arrive while the island's opening spring is still moving.
+                        if (Shell.mode !== "large" || !Shell.view_from_side_button || Theme.reduce_motion)
                             return;
                         stage.entranceElapsed = 0;
                         stage.entrancePending = true;

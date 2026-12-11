@@ -143,16 +143,6 @@ Item {
             verifyRest(cards());
         }
 
-        function test_sideClickDuringOpen() {
-            scene.pager.opening = true;
-            Shell.animating = true;
-            click("settings");
-            verifyRest(cards());
-            Shell.animating = false;
-            scene.pager.opening = false;
-            verifyRest(cards());
-        }
-
         function test_doesNotWaitForResizeOrHideTitle() {
             Shell.animating = true;
             const started = Date.now();
@@ -166,6 +156,21 @@ Item {
             verify(Date.now() - started < 400, "entrance must finish quickly");
             Shell.animating = false;
             verifyRest(sections);
+        }
+
+        function test_everyVisitAnimates() {
+            for (let round = 0; round < 3; ++round) {
+                click("settings");
+                verify(stage.entranceActive, "settings visit " + round);
+                const sections = cards();
+                tryVerify(() => sections[0].opacity > 0 && sections[0].opacity < 1, 1000, "settings stagger " + round);
+                tryVerify(() => !stage.entranceActive);
+                verifyRest(sections);
+                click("scratchpad");
+                verify(stage.entranceActive, "scratchpad visit " + round);
+                tryVerify(() => !stage.entranceActive);
+                verifyRest([]);
+            }
         }
 
         function test_swipeAndArrow() {

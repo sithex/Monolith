@@ -533,7 +533,6 @@ Item {
                 sourceComponent: Component {
                     ViewPager {
                         viewData: p6Data
-                        opening: viewPagerLoader.opening
                         outerChrome: viewPagerLoader.y + viewPagerLoader.wrapBottom
                         p8Notices: noticeState
                         terminalHost: terminalKeeper

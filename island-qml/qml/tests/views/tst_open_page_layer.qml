@@ -18,6 +18,38 @@ Item {
         name: "OpenPageLayer"
         when: windowShown
 
+        function test_sideEntranceDuringOpeningMorph() {
+            Theme.reduce_motion = false;
+            Shell.mode = "still";
+            Shell.animating = false;
+            Shell.view = "calendar";
+            const surface = createTemporaryObject(fixture, host);
+            verify(surface);
+            const loader = findChild(surface, "pageRevealLoader");
+            verify(loader);
+            Shell.mode = "large";
+            Shell.animating = true;
+            // The pager is fully revealed while the island's opening spring is still moving.
+            surface.captureMorphMs = 400;
+            compare(loader.effectiveScale, 1);
+            verify(loader.layer.enabled);
+
+            const stage = findChild(surface, "pageStage");
+            verify(stage);
+            Shell.run_side_action('{"type":"settings"}');
+            compare(Shell.view, "settings");
+            verify(stage.entranceActive, "a side selection in Large starts during the opening spring");
+            compare(stage.mapToItem(stage.parent, 0, 0).y, 12);
+            tryVerify(() => stage.entranceElapsed > 0 && stage.entranceActive);
+            verify(loader.layer.enabled);
+            tryVerify(() => !stage.entranceActive);
+
+            Shell.mode = "still";
+            Shell.animating = false;
+            Theme.reduce_motion = true;
+            Shell.view = "launcher";
+        }
+
         function test_gate_data() {
             return [
                 { tag: "settings", view: "settings", quiet: false, layered: true },

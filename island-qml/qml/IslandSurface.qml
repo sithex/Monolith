@@ -444,13 +444,6 @@ Item {
                 active: shouldLoad || lingering
                 visible: opened || opacity > 0
                 enabled: opened
-                // Native glyphs snap in the masked body's moving pixel grid.
-                // Rasterize the page first and filter it through the full spring settle.
-                // The terminal already paints into its own texture.
-                layer.enabled: animatedOpening && Shell.view !== "terminal"
-                layer.smooth: true
-                // The default layer quad expands at fractional positions.
-                layer.effect: ShaderEffect { property var source }
                 opacity: opened ? openingOpacity : root.captureMorphMs < 0 ? revealOpacity
                     : 1 - root.revealEase(root.captureMorphMs / (Theme.reduce_motion ? 120 : 140 / speed))
                 // island.css:44,47 — 10px wrap padding plus the 1px shell border.
@@ -534,6 +527,8 @@ Item {
                     ViewPager {
                         viewData: p6Data
                         outerChrome: viewPagerLoader.y + viewPagerLoader.wrapBottom
+                        // The terminal already paints into its own texture.
+                        rasterizeOpening: viewPagerLoader.animatedOpening && Shell.view !== "terminal"
                         p8Notices: noticeState
                         terminalHost: terminalKeeper
                         savedSettingsState: root.savedSettingsState

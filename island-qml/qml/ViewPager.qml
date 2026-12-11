@@ -14,6 +14,7 @@ Item {
     property var p8Notices: null
     property var terminalHost: null
     required property real outerChrome
+    property bool rasterizeOpening: false
     // island.css:44: 10px horizontal wrap padding + the shell border on each edge.
     readonly property real outerInlineChrome: 2 * (10 + 1)
     readonly property real paneBlockPadding: 2 * 4 // island.css:56
@@ -116,9 +117,31 @@ Item {
         }
     }
 
+    readonly property real titleOverhang: Shell.has_native_pill ? titleRow.Layout.preferredHeight : 0
+
+    Item {
+        id: pageContent
+        objectName: "pageContent"
+        readonly property real rasterPad: {
+            const dpr = Screen.devicePixelRatio;
+            return layer.enabled ? Math.ceil(root.titleOverhang * dpr) / dpr : 0;
+        }
+        anchors.fill: parent
+        // Include the header above the pager in the texture without shifting
+        // the page layout. Round the extra height up to a physical pixel.
+        anchors.topMargin: -rasterPad
+        // Filter the glyphs through the opening spring. The default layer quad
+        // expands at fractional positions, so use an exact-size pass-through.
+        layer.enabled: root.rasterizeOpening
+        layer.smooth: true
+        layer.effect: ShaderEffect { property var source }
+    }
+
     // IslandShell chrome: header (back/terminal icon + animated view title + spacer)
     ColumnLayout {
+        parent: pageContent
         anchors.fill: parent
+        anchors.topMargin: pageContent.rasterPad
         spacing: 0
 
         Item {
@@ -126,7 +149,7 @@ Item {
             Layout.fillWidth: true
             Layout.preferredHeight: Shell.has_native_pill ? 42 : 36
             // The wrap is already inset 10 px on both sides (island.css).
-            Layout.topMargin: Shell.has_native_pill ? -42 : 0
+            Layout.topMargin: -root.titleOverhang
             z: 2
 
             RowLayout {

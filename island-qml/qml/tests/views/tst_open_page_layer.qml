@@ -18,6 +18,76 @@ Item {
         name: "OpenPageLayer"
         when: windowShown
 
+        function test_openingLayerIncludesHeader_data() {
+            return [
+                { tag: "nativeAgents", pill: true, view: "agents" },
+                { tag: "nativeLauncher", pill: true, view: "launcher" },
+                { tag: "standaloneLauncher", pill: false, view: "launcher" }
+            ];
+        }
+
+        function test_openingLayerIncludesHeader(data) {
+            Shell.has_native_pill = data.pill;
+            Shell.is_home = false;
+            Theme.reduce_motion = false;
+            Shell.mode = "still";
+            Shell.animating = false;
+            Shell.view = data.view;
+            const surface = createTemporaryObject(fixture, host);
+            verify(surface);
+            const loader = findChild(surface, "pageRevealLoader");
+            verify(loader);
+
+            Shell.mode = "large";
+            Shell.animating = true;
+            surface.captureMorphMs = 200;
+            const title = findChild(loader, "pageTitle");
+            const back = findChild(loader, "pageBack");
+            const stage = findChild(loader, "pageStage");
+            verify(title && back && stage);
+            const row = back.parent.parent;
+            const raster = loader.layer.enabled ? loader : findChild(loader, "pageContent");
+            verify(raster && raster.layer.enabled, "the opening page must be layered");
+            verify(raster.layer.smooth, "the opening layer must filter the scaled page");
+            verify(raster.layer.effect, "the opening layer must use the exact-size quad");
+            verify(loader.opacity > 0 && loader.opacity < 1);
+            verify(loader.effectiveScale > 0.94 && loader.effectiveScale < 1);
+            verify(waitForItemPolished(row));
+            const rect = row.mapToItem(raster, Qt.rect(0, 0, row.width, row.height));
+            const source = raster.layer.sourceRect;
+            const bounds = source.width > 0 ? source : Qt.rect(0, 0, raster.width, raster.height);
+            const tolerance = 0.0001;
+            verify(rect.y >= bounds.y - tolerance, "the opening texture must include the entire title row");
+            verify(rect.y + rect.height <= bounds.y + bounds.height + tolerance);
+            fuzzyCompare(rect.x, bounds.x, tolerance);
+            fuzzyCompare(rect.width, bounds.width, tolerance);
+            verify(title.visible && back.visible);
+            if (data.view === "launcher") {
+                verify(title.parent.children.some(item =>
+                    item.children.some(child => child.text === "Edit" && child.visible)));
+            }
+
+            const rowInPage = row.mapToItem(loader, 0, 0);
+            const stageInPage = stage.mapToItem(loader, 0, 0);
+            fuzzyCompare(rowInPage.y, data.pill ? -42 : 0, tolerance);
+            surface.captureMorphMs = 400;
+            verify(raster.layer.enabled, "the opening layer must outlast the scale animation");
+            Shell.animating = false;
+            verify(!raster.layer.enabled);
+            verify(waitForItemPolished(row));
+            compare(row.mapToItem(loader, 0, 0), rowInPage);
+            compare(stage.mapToItem(loader, 0, 0), stageInPage);
+        }
+
+        function cleanup() {
+            Shell.mode = "still";
+            Shell.animating = false;
+            Shell.has_native_pill = false;
+            Shell.is_home = true;
+            Theme.reduce_motion = true;
+            Shell.view = "launcher";
+        }
+
         function test_sideEntranceDuringOpeningMorph_data() {
             return ["iris", "push", "subtle"].map(style => ({ tag: style, style }));
         }
@@ -37,7 +107,8 @@ Item {
             // The pager is fully revealed while the island's opening spring is still moving.
             surface.captureMorphMs = 400;
             compare(loader.effectiveScale, 1);
-            verify(loader.layer.enabled);
+            const raster = findChild(loader, "pageContent");
+            verify(raster && raster.layer.enabled);
 
             const stage = findChild(surface, "pageStage");
             verify(stage);
@@ -51,7 +122,7 @@ Item {
                 compare(stage.transitionStyle, data.style);
                 tryVerify(() => stage.transitionProgress > 0 && stage.transitionActive);
             }
-            verify(loader.layer.enabled);
+            verify(raster.layer.enabled);
             tryVerify(() => !stage.transitionActive);
             verify(!stage.layer.enabled && !stage.transitionMask && !stage.outgoingPage);
 
@@ -82,23 +153,25 @@ Item {
             const loader = findChild(surface, "pageRevealLoader");
             verify(loader);
             verify(waitForItemPolished(surface));
-            compare(loader.layer.enabled, false);
+            verify(!findChild(loader, "pageContent")?.layer.enabled);
 
             Shell.mode = "large";
             Shell.animating = true;
-            compare(loader.layer.enabled, data.layered);
+            const raster = findChild(loader, "pageContent");
+            verify(raster);
+            compare(raster.layer.enabled, data.layered);
             // The scale reaches one before the spring finishes.
             surface.captureMorphMs = 400;
             compare(loader.effectiveScale, 1);
-            compare(loader.layer.enabled, data.layered);
+            compare(raster.layer.enabled, data.layered);
             Shell.animating = false;
-            compare(loader.layer.enabled, false);
+            compare(raster.layer.enabled, false);
 
             // Content-fit resizing after the open stays on the direct page path.
             Shell.animating = true;
-            compare(loader.layer.enabled, false);
+            compare(raster.layer.enabled, false);
             Shell.mode = "still";
-            compare(loader.layer.enabled, false);
+            compare(raster.layer.enabled, false);
             Shell.animating = false;
             Theme.reduce_motion = true;
             Shell.view = "launcher";
@@ -128,7 +201,8 @@ Item {
             surface.captureMorphMs = 0;
             compare(loader.effectiveScale, data.quiet ? 1 : 0.94);
             compare(surface.alignBody, !data.quiet);
-            verify(!loader.layer.enabled);
+            const raster = findChild(loader, "pageContent");
+            verify(raster && !raster.layer.enabled);
             if (!data.quiet) {
                 const dpr = surface.dpr;
                 compare(surface.x - surface.leftPad, Math.floor(surface.x * dpr) / dpr);

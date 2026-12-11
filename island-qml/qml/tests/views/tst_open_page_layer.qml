@@ -103,5 +103,56 @@ Item {
             Theme.reduce_motion = true;
             Shell.view = "launcher";
         }
+
+        function test_terminalMaskAlignment_data() {
+            return [
+                { tag: "animated", quiet: false },
+                { tag: "reducedMotion", quiet: true }
+            ];
+        }
+
+        function test_terminalMaskAlignment(data) {
+            Theme.reduce_motion = data.quiet;
+            Shell.mode = "still";
+            Shell.animating = false;
+            Shell.view = "terminal";
+            const surface = createTemporaryObject(fixture, host, { x: 80.25, y: 10.5, width: 500.25, height: 400.25 });
+            verify(surface);
+            verify(waitForItemPolished(surface));
+            const loader = findChild(surface, "pageRevealLoader");
+            verify(loader);
+            verify(!surface.alignBody);
+
+            Shell.mode = "large";
+            Shell.animating = true;
+            surface.captureMorphMs = 0;
+            compare(loader.effectiveScale, data.quiet ? 1 : 0.94);
+            compare(surface.alignBody, !data.quiet);
+            verify(!loader.layer.enabled);
+            if (!data.quiet) {
+                const dpr = surface.dpr;
+                compare(surface.x - surface.leftPad, Math.floor(surface.x * dpr) / dpr);
+                compare(surface.y - surface.topPad, Math.floor(surface.y * dpr) / dpr);
+                compare(surface.x - surface.leftPad + surface.maskWidth, Math.ceil((surface.x + surface.width) * dpr) / dpr);
+                compare(surface.y - surface.topPad + surface.maskHeight, Math.ceil((surface.y + surface.height) * dpr) / dpr);
+            }
+
+            // Keep the mask aligned after scaling ends, until the spring rests.
+            surface.captureMorphMs = 400;
+            compare(loader.effectiveScale, 1);
+            compare(surface.alignBody, !data.quiet);
+            Shell.animating = false;
+            verify(!surface.alignBody);
+            compare(surface.maskWidth, surface.width);
+            compare(surface.maskHeight, surface.height);
+
+            Shell.animating = true;
+            verify(!surface.alignBody); // Ordinary resize.
+            Shell.mode = "still";
+            verify(!surface.alignBody); // Close.
+            Shell.animating = false;
+            Theme.reduce_motion = true;
+            Shell.view = "launcher";
+        }
     }
 }

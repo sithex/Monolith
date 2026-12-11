@@ -92,10 +92,10 @@ Item {
     visible: !(Shell.panel_anchor && Shell.mode === "still" && Shell.arrived)
     opacity: Shell.hand_off_fade
 
-    // Align the mask and body render targets during the filtered page reveal.
+    // Align the mask and body render targets during the animated open.
     // Otherwise their fractional bounds make the compositor repeatedly resample
-    // text edges between sharp and soft even with the page's own layer enabled.
-    readonly property bool alignBody: viewPagerLoader.layer.enabled
+    // text edges between sharp and soft, including the terminal's painted texture.
+    readonly property bool alignBody: viewPagerLoader.animatedOpening
         || (Shell.view === "settings" && viewPagerLoader.morphing)
     readonly property real dpr: Screen.devicePixelRatio
     readonly property real leftPad: alignBody ? x - Math.floor(x * dpr) / dpr : 0
@@ -439,15 +439,15 @@ Item {
                 readonly property real effectiveScale: opened && !Theme.reduce_motion
                     ? 0.94 + 0.06 * root.revealEase((elapsed - 0.25) / 0.75) : 1
                 readonly property bool morphing: effectiveScale < 1 || Shell.animating
+                readonly property bool animatedOpening: opened && opening && morphing && !Theme.reduce_motion
                 onMorphingChanged: if (!morphing) opening = false
                 active: shouldLoad || lingering
                 visible: opened || opacity > 0
                 enabled: opened
                 // Native glyphs snap in the masked body's moving pixel grid.
                 // Rasterize the page first and filter it through the full spring settle.
-                // The retained terminal manages its own scene-graph renderer.
-                layer.enabled: opened && opening && morphing && !Theme.reduce_motion
-                    && Shell.view !== "terminal"
+                // The terminal already paints into its own texture.
+                layer.enabled: animatedOpening && Shell.view !== "terminal"
                 layer.smooth: true
                 // The default layer quad expands at fractional positions.
                 layer.effect: ShaderEffect { property var source }

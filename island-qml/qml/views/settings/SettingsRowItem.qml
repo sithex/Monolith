@@ -120,7 +120,8 @@ Item {
                         if (rowItem.rangeTuple && rowItem.isStepper) return stepperEditorComp;
                         if (rowItem.rangeTuple) return rangeEditorComp;
                         if (rowItem.rId === "hourFormat" || rowItem.rId === "weatherUnit" || rowItem.rId === "uiFont"
-                            || rowItem.rId === "terminalCursorStyle" || rowItem.rId === "pageTransition") return segmentedEditorComp;
+                            || rowItem.rId === "terminalCursorStyle") return segmentedEditorComp;
+                        if (rowItem.rId === "pageTransition") return pageTransitionDropdownComp;
                         if (rowItem.rId === "displayId") return displayDropdownComp;
                         if (rowItem.rId === "openShortcut" || rowItem.rId === "paletteShortcut") return shortcutEditorComp;
                         if (rowItem.rId === "terminalFontFamily") return fontEditorComp;
@@ -225,16 +226,26 @@ Item {
                             if (rowItem.rId === "weatherUnit") return [{ value: "fahrenheit", label: "Fahrenheit" }, { value: "celsius", label: "Celsius" }];
                             if (rowItem.rId === "uiFont") return [{ value: "system", label: "System" }, { value: "openrunde", label: "OpenRunde" }];
                             if (rowItem.rId === "terminalCursorStyle") return [{ value: "block", label: "Block" }, { value: "bar", label: "Bar" }, { value: "underline", label: "Underline" }];
-                            if (rowItem.rId === "pageTransition") return [
-                                { value: "iris", label: "Iris" }, { value: "push", label: "Push" },
-                                { value: "subtle", label: "Subtle" }, { value: "none", label: "None" }
-                            ];
                             return [];
                         }
                         onSelected: function(v) {
                             let p = {};
                             p[rowItem.primaryKey] = v;
                             rowItem.page.patchSetting(p);
+                        }
+                    }
+                }
+
+                Component {
+                    id: pageTransitionDropdownComp
+                    SettingsDropdown {
+                        value: rowItem.page.settings.pageTransition || "iris"
+                        keyboardNavigation: true
+                        options: ["Iris", "Push", "Slide", "Fade", "Zoom", "Wipe",
+                            "Bands", "Stack", "Flow", "Chop", "Subtle", "None"]
+                            .map(label => ({ value: label.toLowerCase(), label: label }))
+                        onSelected: function(value) {
+                            rowItem.page.patchSetting({ pageTransition: value });
                         }
                     }
                 }

@@ -268,6 +268,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         "qml/Topline.qml",
         "qml/SideControls.qml",
         "qml/ViewPager.qml",
+        "qml/PageTransitionRaster.qml",
         "qml/views/TerminalView.qml",
         "qml/IslandSurface.qml",
         "qml/views/ViewData.qml",
@@ -411,6 +412,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     // JS modules and the shader are QRC resources, not QML files: watch them too so edits rebuild.
     let qrc_resources = [
         "qml/ThemeCache.js",
+        "qml/PageTransitionStyles.js",
+        "qml/page-reveal.frag.qsb",
+        "qml/page-flow.frag.qsb",
         "qml/IconMotion.js",
         "qml/views/P8Metrics.js",
         "qml/views/P8AgentLiveModel.js",

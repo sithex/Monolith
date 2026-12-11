@@ -6739,6 +6739,38 @@
           },
           {
             "fields": "unit",
+            "name": "Slide"
+          },
+          {
+            "fields": "unit",
+            "name": "Fade"
+          },
+          {
+            "fields": "unit",
+            "name": "Zoom"
+          },
+          {
+            "fields": "unit",
+            "name": "Wipe"
+          },
+          {
+            "fields": "unit",
+            "name": "Bands"
+          },
+          {
+            "fields": "unit",
+            "name": "Stack"
+          },
+          {
+            "fields": "unit",
+            "name": "Flow"
+          },
+          {
+            "fields": "unit",
+            "name": "Chop"
+          },
+          {
+            "fields": "unit",
             "name": "Subtle"
           },
           {
@@ -7830,6 +7862,10 @@
                 "ref": "PageTransition"
               }
             },
+            "page_transition_speed": {
+              "optional": false,
+              "ty": "f64"
+            },
             "palette_shortcut": {
               "optional": false,
               "ty": {
@@ -8279,6 +8315,10 @@
               "ty": {
                 "ref": "PageTransition"
               }
+            },
+            "page_transition_speed": {
+              "optional": true,
+              "ty": "f64"
             },
             "palette_shortcut": {
               "optional": true,

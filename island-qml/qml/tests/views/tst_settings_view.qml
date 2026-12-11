@@ -91,26 +91,51 @@ Item {
 
         function test_pageTransitionEditor() {
             const patches = [];
+            const saved = { animationSpeed: 175, pageTransition: "iris", pageTransitionSpeed: 100 };
             Backend.invokeHook = function(id, command, args) {
                 if (command === "settings_patch") {
                     const patch = JSON.parse(args).patch;
                     patches.push(patch);
-                    Qt.callLater(() => Backend.result(id, true, JSON.stringify(patch)));
+                    Object.assign(saved, patch);
+                    Qt.callLater(() => Backend.result(id, true, JSON.stringify(saved)));
                 }
             };
             const view = createTemporaryObject(settingsPage, host, { currentTab: "appearance" });
             verify(view);
-            view.syncLocalFromSettings({ pageTransition: "iris" });
+            view.syncLocalFromSettings(saved);
             view.jumpToSetting("pageTransition");
             const row = rowIn(view, "pageTransition");
-            const editor = findItem(row, item => item instanceof Settings.SettingsSegmented);
-            verify(editor);
+            const speedRow = rowIn(view, "pageTransitionSpeed");
+            verify(waitForItemPolished(row));
+            const editor = findItem(row, item => item instanceof Settings.SettingsDropdown);
+            const range = findItem(speedRow, item => item instanceof Settings.SettingsRange);
+            verify(editor && range);
             compare(editor.value, "iris");
-            compare(editor.options.map(option => option.label), ["Iris", "Push", "Subtle", "None"]);
-            compare(editor.options.map(option => option.value), ["iris", "push", "subtle", "none"]);
-            editor.selected("push");
-            tryCompare(editor, "value", "push");
-            compare(patches, [{ pageTransition: "push" }]);
+            const labels = ["Iris", "Push", "Slide", "Fade", "Zoom", "Wipe", "Bands",
+                "Stack", "Flow", "Chop", "Subtle", "None"];
+            compare(editor.options.map(option => option.label), labels);
+            compare(editor.options.map(option => option.value), labels.map(label => label.toLowerCase()));
+            tryVerify(() => Math.abs(speedRow.mapToItem(row, 0, 0).y - row.height) < 0.05);
+            compare(range.minimumValue, 50);
+            compare(range.maximumValue, 200);
+            compare(range.stepSize, 5);
+            compare(range.unit, "%");
+            compare(range.value, 100);
+
+            editor.selected("flow");
+            tryCompare(editor, "value", "flow");
+            range.committed(200, true);
+            tryCompare(range, "value", 200);
+            compare(view.settings.animationSpeed, 175);
+            editor.selected("none");
+            tryCompare(editor, "value", "none");
+            verify(speedRow.rowDisabled && !range.controlEnabled);
+            editor.selected("iris");
+            tryCompare(editor, "value", "iris");
+            verify(!speedRow.rowDisabled && range.controlEnabled);
+            compare(range.value, 200);
+            compare(patches, [{ pageTransition: "flow" }, { pageTransitionSpeed: 200 },
+                { pageTransition: "none" }, { pageTransition: "iris" }]);
         }
 
         function test_jumpToSetting_data() {

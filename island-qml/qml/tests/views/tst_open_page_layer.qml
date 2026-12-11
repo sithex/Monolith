@@ -19,7 +19,8 @@ Item {
         when: windowShown
 
         function test_sideEntranceDuringOpeningMorph_data() {
-            return ["iris", "push", "subtle"].map(style => ({ tag: style, style }));
+            return ["iris", "push", "slide", "fade", "zoom", "wipe", "bands", "stack",
+                "flow", "chop", "subtle"].map(style => ({ tag: style, style }));
         }
 
         function test_sideEntranceDuringOpeningMorph(data) {

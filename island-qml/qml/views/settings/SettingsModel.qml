@@ -19,6 +19,7 @@ QtObject {
         toastTtlMs: [1500, 20000, 500, "ms"],
         glassStrength: [0, 100, 1, "%"],
         animationSpeed: [50, 200, 5, "%"],
+        pageTransitionSpeed: [50, 200, 5, "%"],
         terminalFontSize: [8, 24, 1, "px"],
         terminalScrollback: [500, 100000, 500, " lines"],
         clipboardHistorySize: [10, 500, 1, " entries"],
@@ -84,7 +85,8 @@ QtObject {
             rows: [
                 { id: "reduceMotion", label: "Reduce motion", hint: "Short fades instead of springs and morphs (also follows the system setting)", keys: ["reduceMotion"] },
                 { id: "animationSpeed", label: "Animation speed", hint: "Faster or slower island animations", keys: ["animationSpeed"] },
-                { id: "pageTransition", label: "Page transition", hint: "How pages appear when you press a side button", keys: ["pageTransition"] }
+                { id: "pageTransition", label: "Page transition", hint: "How pages appear when you press a side button", keys: ["pageTransition"] },
+                { id: "pageTransitionSpeed", label: "Page transition speed", hint: "Faster or slower page transitions", keys: ["pageTransitionSpeed"] }
             ]
         },
         {

@@ -7,6 +7,7 @@ import QtQuick.Shapes
 import com.monolith.island 1.0
 import "./views"
 import "ThemeCache.js" as ThemeCache
+import "PageTransitionStyles.js" as TransitionStyles
 
 Item {
     id: root
@@ -65,11 +66,19 @@ Item {
     component PageLoader: Loader {
         id: pageLoader
         anchors.fill: parent
+        readonly property var pose: stage.poseFor(pageLoader)
         enabled: stage.outgoingPage !== pageLoader
+        z: stage.pageZ(pageLoader)
+        opacity: pose.opacity ?? 1
+        scale: pose.scale ?? 1
+        layer.enabled: !!pose.raster || stage.revealMode > 0 && stage.isTransitionPage(pageLoader)
+        layer.smooth: true
+        layer.effect: Component {
+            PageTransitionRaster { page: pageLoader; stage: stage }
+        }
         transform: Translate {
-            readonly property point offset: stage.pushOffset(pageLoader)
-            x: offset.x
-            y: offset.y
+            x: pageLoader.pose.x ?? 0
+            y: pageLoader.pose.y ?? 0
         }
     }
 
@@ -408,7 +417,16 @@ Item {
                 property string preparedStyle: "none"
                 property string transitionStyle: "none"
                 readonly property bool transitionActive: entranceActive || transitionStyle !== "none"
-                property real transitionProgress: 1
+                property real transitionClock: 1
+                readonly property real transitionProgress: 1 - Math.pow(1 - transitionClock, 3)
+                readonly property var style: TransitionStyles.styles[transitionStyle]
+                readonly property real blurPeak: 4 * transitionClock * (1 - transitionClock)
+                readonly property int revealMode: style?.reveal ?? 0
+                readonly property int transitionDirection: pushSide === "bottom" ? 2 : (pushSide === "left" ? -1 : 1)
+                readonly property int activeDuration: transitionActive
+                    ? (entranceActive ? pageEntrance.duration : pageTransition.duration) : 0
+                readonly property real transitionSpeed: Math.max(50, Math.min(200, Theme.page_transition_speed))
+                readonly property int transitionDuration: Math.round(24000 / transitionSpeed)
                 property point irisOrigin: Qt.point(0, 0)
                 readonly property real irisRadius: transitionProgress * (1 + Math.hypot(
                     Math.max(Math.abs(irisOrigin.x), Math.abs(width - irisOrigin.x)),
@@ -422,11 +440,33 @@ Item {
                 readonly property int incomingOffset: transitionStyle === "push"
                     ? Math.round(pushDistance * (1 - transitionProgress)) : 0
 
-                // Filter the stage as a unit through the moving shell's pixel grid.
-                // The pass-through shader avoids the default layer quad's fractional expansion.
-                layer.enabled: transitionStyle === "iris" || transitionStyle === "push"
+                // The stage texture filters whole-pixel travel through the moving shell.
+                layer.enabled: style !== undefined
                 layer.smooth: true
-                layer.effect: transitionStyle === "iris" ? irisEffect : passThrough
+                layer.effect: stageEffects[style?.effect] || passThrough
+                readonly property var stageEffects: ({ iris: irisEffect, fade: fadeEffect, flow: flowEffect })
+                Component {
+                    id: fadeEffect
+                    MultiEffect {
+                        objectName: "pageFadeEffect"
+                        autoPaddingEnabled: false
+                        blurEnabled: true
+                        blurMax: 8
+                        blur: stage.blurPeak * 0.5
+                    }
+                }
+                Component {
+                    id: flowEffect
+                    ShaderEffect {
+                        objectName: "pageFlowEffect"
+                        property var source
+                        readonly property real stepPx: 4 * stage.blurPeak
+                        readonly property vector2d sampleStep: stage.verticalPush
+                            ? Qt.vector2d(0, stepPx / Math.max(1, stage.height))
+                            : Qt.vector2d(stepPx / Math.max(1, stage.width), 0)
+                        fragmentShader: "page-flow.frag.qsb"
+                    }
+                }
                 Component {
                     id: irisEffect
                     MultiEffect {
@@ -446,18 +486,30 @@ Item {
                     }
                 }
 
-                function pushOffset(page: Item): point {
-                    if (transitionStyle !== "push")
-                        return Qt.point(0, 0);
-                    const offset = incomingOffset - (page === outgoingPage ? pushDistance : 0);
-                    return verticalPush ? Qt.point(0, offset) : Qt.point(offset, 0);
+                function isTransitionPage(page: Item): bool {
+                    return page === outgoingPage || page === currentSlot;
+                }
+
+                function poseFor(page: Item): var {
+                    if (!style?.pose || !isTransitionPage(page))
+                        return TransitionStyles.rest;
+                    return style.pose(stage, page === outgoingPage);
+                }
+
+                function pageZ(page: Item): int {
+                    return page && style?.incomingOnTop && page === currentSlot ? 1 : 0;
+                }
+
+                function travel(distance: real, opacity: real): var {
+                    const offset = Math.round(distance) * Math.sign(transitionDirection);
+                    return verticalPush ? { y: offset, opacity } : { x: offset, opacity };
                 }
 
                 function resetTransition() {
                     resetEntrance();
                     pageTransition.stop();
                     transitionStyle = "none";
-                    transitionProgress = 1;
+                    transitionClock = 1;
                     outgoingPage = null;
                     viewHost.releaseOutgoing();
                     preparedStyle = "none";
@@ -472,32 +524,30 @@ Item {
                     preparedStyle = Theme.page_transition;
                     if (preparedStyle === "iris")
                         irisOrigin = mapFromItem(null, x, y);
-                    else if (preparedStyle === "push") {
+                    const next = TransitionStyles.styles[preparedStyle];
+                    if (next?.directional)
                         pushSide = side;
+                    if (next?.outgoing)
                         outgoingPage = currentSlot;
-                    }
                 }
 
                 NumberAnimation {
                     id: pageTransition
                     target: stage
-                    property: "transitionProgress"
+                    property: "transitionClock"
                     from: 0
                     to: 1
-                    duration: Math.round(24000 / Math.max(50, Math.min(200, Theme.animation_speed)))
-                    easing.type: Easing.OutCubic
+                    duration: stage.transitionDuration
                     onFinished: stage.resetTransition()
                 }
 
-                // Noticeable but never in the way: the whole entrance ends within ~230 ms,
-                // starts on the next tick (never waits for the island's resize spring), and
-                // the title bar is not part of it.
+                // Subtle keeps the original 200 ms rise and staggered section fades.
+                // Its clock joins the other styles at the 240 ms endpoint.
                 readonly property int riseDuration: 200
                 readonly property int fadeDuration: 140
                 readonly property int staggerInterval: 30
                 readonly property int staggerCap: 90
                 property real entranceElapsed: fadeDuration + staggerCap
-                property int entranceDuration: riseDuration
                 property bool entrancePending: false
                 property var entranceGroups: []
                 property var fades: []
@@ -566,8 +616,6 @@ Item {
                         }
                     }
                     fades = bindings;
-                    entranceDuration = Math.max(riseDuration,
-                        fadeDuration + Math.min(staggerCap, (entranceGroups.length - 1) * staggerInterval));
                     entrancePending = false;
                     pageEntrance.start();
                 }
@@ -603,8 +651,8 @@ Item {
                             stage.entrancePending = true;
                             // The new page may report a new fit size on this delivery.
                             Qt.callLater(stage.startEntrance);
-                        } else if (style === "iris" || style === "push") {
-                            stage.transitionProgress = 0;
+                        } else if (TransitionStyles.styles[style]) {
+                            stage.transitionClock = 0;
                             stage.transitionStyle = style;
                             pageTransition.start();
                         }
@@ -627,8 +675,8 @@ Item {
                     target: stage
                     property: "entranceElapsed"
                     from: 0
-                    to: stage.entranceDuration
-                    duration: Math.round(to * 100 / Math.max(50, Math.min(200, Theme.animation_speed)))
+                    to: 240
+                    duration: stage.transitionDuration
                     onFinished: stage.resetEntrance()
                 }
 
@@ -640,11 +688,19 @@ Item {
                     || String(Backend.test_mode).indexOf("p5-") === 0
                 anchors.fill: parent
                 visible: (Shell.view === "terminal" && Shell.mode === "large") || stage.outgoingPage === terminalSlot
+                readonly property var pose: stage.poseFor(terminalSlot)
                 enabled: stage.outgoingPage !== terminalSlot
+                z: stage.pageZ(terminalSlot)
+                opacity: pose.opacity ?? 1
+                scale: pose.scale ?? 1
+                layer.enabled: !!pose.raster || stage.revealMode > 0 && stage.isTransitionPage(terminalSlot)
+                layer.smooth: true
+                layer.effect: Component {
+                    PageTransitionRaster { page: terminalSlot; stage: stage }
+                }
                 transform: Translate {
-                    readonly property point offset: stage.pushOffset(terminalSlot)
-                    x: offset.x
-                    y: offset.y
+                    x: terminalSlot.pose.x ?? 0
+                    y: terminalSlot.pose.y ?? 0
                 }
                 // island.css: padding inside the terminal pane, in addition to the wrap.
                 anchors.leftMargin: 6
@@ -781,7 +837,8 @@ Item {
                 anchors.fill: parent
                 viewData: root.viewData
                 outgoingPage: stage.outgoingPage
-                pushOffset: page => stage.pushOffset(page)
+                transitionStage: stage
+                z: stage.pageZ(currentLoader)
             }
 
             Connections {

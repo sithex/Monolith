@@ -152,6 +152,14 @@ pub enum TerminalCursorStyle {
 pub enum PageTransition {
     Iris,
     Push,
+    Slide,
+    Fade,
+    Zoom,
+    Wipe,
+    Bands,
+    Stack,
+    Flow,
+    Chop,
     Subtle,
     None,
 }
@@ -381,6 +389,7 @@ settings_schema! {
     /// Animation speed in percent (100 = designed timing, 200 = twice as fast).
     animation_speed: f64 = 100.0, "animationSpeed", round(ANIMATION_SPEED_RANGE);
     page_transition: PageTransition = PageTransition::Iris, "pageTransition", plain;
+    page_transition_speed: f64 = 100.0, "pageTransitionSpeed", round(ANIMATION_SPEED_RANGE);
     /// Embedded terminal font family (`""` = DejaVu Sans Mono).
     terminal_font_family: String = String::new(), "terminalFontFamily", with(check_font_family);
     terminal_scrollback: f64 = 5000.0, "terminalScrollback", round(TERMINAL_SCROLLBACK_RANGE);
@@ -1037,8 +1046,8 @@ mod tests {
         // motion, terminal options) + 8 on Nov 6 (KDE popups, sound, app rules, approvals,
         // game-mode extras, palette shortcut) + 1 later Nov 6 (notification sound choice).
         // + 1 on Nov 14 (file-copy progress). Every key comes from the one `settings_schema!` table.
-        assert_eq!(keys.len(), 85);
-        assert_eq!(SETTINGS_KEYS.len(), 85);
+        assert_eq!(keys.len(), 86);
+        assert_eq!(SETTINGS_KEYS.len(), 86);
         let mut table: Vec<_> = SETTINGS_KEYS.iter().map(|k| k.to_string()).collect();
         table.sort();
         assert_eq!(table, keys, "file keys must equal the serde (IPC) keys");
@@ -1056,6 +1065,14 @@ mod tests {
         for (wire, style) in [
             ("iris", PageTransition::Iris),
             ("push", PageTransition::Push),
+            ("slide", PageTransition::Slide),
+            ("fade", PageTransition::Fade),
+            ("zoom", PageTransition::Zoom),
+            ("wipe", PageTransition::Wipe),
+            ("bands", PageTransition::Bands),
+            ("stack", PageTransition::Stack),
+            ("flow", PageTransition::Flow),
+            ("chop", PageTransition::Chop),
             ("subtle", PageTransition::Subtle),
             ("none", PageTransition::None),
         ] {
@@ -1067,7 +1084,23 @@ mod tests {
             assert_eq!(next.to_file_map()["pageTransition"], wire);
             assert_eq!(Settings::from_file_value(&json!(next.to_file_map())), next);
         }
-        assert!(patch(json!({"pageTransition": "slide"})).is_err());
+        assert!(patch(json!({"pageTransition": "unknown"})).is_err());
+    }
+
+    #[test]
+    fn page_transition_speed_defaults_and_clamps_independently() {
+        let defaults = Settings::from_file_value(&json!({}));
+        assert_eq!(defaults.page_transition_speed, 100.0);
+        for (value, expected) in [(12.0, 50.0), (145.6, 146.0), (300.0, 200.0)] {
+            let next = patch(json!({"animationSpeed": 175, "pageTransitionSpeed": value}))
+                .unwrap()
+                .apply(&defaults)
+                .unwrap();
+            assert_eq!(next.animation_speed, 175.0);
+            assert_eq!(next.page_transition_speed, expected);
+            assert_eq!(Settings::from_file_value(&json!(next.to_file_map())), next);
+        }
+        assert!(patch(json!({"pageTransitionSpeed": "fast"})).is_err());
     }
 
     #[test]

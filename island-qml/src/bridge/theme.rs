@@ -44,6 +44,7 @@ pub struct ThemeRust {
     pub(super) hermes_theme_sync: bool,
     pub(super) animation_speed: f64,
     pub(super) page_transition: QString,
+    pub(super) page_transition_speed: f64,
     pub(super) show_date: bool,
     pub(super) hour_format: QString,
     pub(super) panel_clock_color: QString,
@@ -91,6 +92,7 @@ impl Default for ThemeRust {
             hermes_theme_sync: false,
             animation_speed: 100.0,
             page_transition: QString::from("iris"),
+            page_transition_speed: 100.0,
             show_date: true,
             hour_format: QString::from("h24"),
             panel_clock_color: QString::from("#dceee4"),
@@ -222,9 +224,20 @@ pub(super) fn sync_theme_properties(
     theme.as_mut().set_animation_speed(settings.animation_speed);
     theme
         .as_mut()
+        .set_page_transition_speed(settings.page_transition_speed);
+    theme
+        .as_mut()
         .set_page_transition(QString::from(match settings.page_transition {
             PageTransition::Iris => "iris",
             PageTransition::Push => "push",
+            PageTransition::Slide => "slide",
+            PageTransition::Fade => "fade",
+            PageTransition::Zoom => "zoom",
+            PageTransition::Wipe => "wipe",
+            PageTransition::Bands => "bands",
+            PageTransition::Stack => "stack",
+            PageTransition::Flow => "flow",
+            PageTransition::Chop => "chop",
             PageTransition::Subtle => "subtle",
             PageTransition::None => "none",
         }));

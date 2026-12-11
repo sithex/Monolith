@@ -430,6 +430,7 @@ pub mod qobject {
         #[qproperty(bool, hermes_theme_sync)]
         #[qproperty(f64, animation_speed)]
         #[qproperty(QString, page_transition)]
+        #[qproperty(f64, page_transition_speed)]
         #[qproperty(bool, show_date)]
         #[qproperty(QString, hour_format)]
         #[qproperty(QString, panel_clock_color)]

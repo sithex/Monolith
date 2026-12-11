@@ -1,5 +1,6 @@
 pragma ComponentBehavior: Bound
 import QtQuick
+import ".." as Island
 import com.monolith.island 1.0
 
 // Lane-B view host: draws the card and the page for the views P6 owns. For any other view `handled` is false and
@@ -7,7 +8,7 @@ import com.monolith.island 1.0
 Item {
     id: root
     required property var viewData
-    required property var pushOffset
+    required property Item transitionStage
     property Item outgoingPage: null
     property Loader currentLoader: null
     property Loader retainedLoader: null
@@ -44,7 +45,7 @@ Item {
     visible: (handled && Shell.mode !== "still") || retainedLoader !== null
 
     function load() {
-        // Keep just the previous Loader through a Push, including its own insets.
+        // Keep the previous Loader and its own insets until the transition settles.
         if (currentLoader && currentLoader === outgoingPage) {
             retainedLoader = currentLoader;
             currentLoader = null;
@@ -123,10 +124,19 @@ Item {
             anchors.bottomMargin: pageInset.b
             visible: loader === root.currentLoader || loader === root.outgoingPage
             enabled: loader !== root.outgoingPage
+            readonly property var pose: root.transitionStage.poseFor(loader)
+            z: root.transitionStage.pageZ(loader)
+            opacity: pose.opacity ?? 1
+            scale: pose.scale ?? 1
+            layer.enabled: !!pose.raster || root.transitionStage.revealMode > 0
+                && root.transitionStage.isTransitionPage(loader)
+            layer.smooth: true
+            layer.effect: Component {
+                Island.PageTransitionRaster { page: loader; stage: root.transitionStage }
+            }
             transform: Translate {
-                readonly property point offset: root.pushOffset(loader)
-                x: offset.x
-                y: offset.y
+                x: loader.pose.x ?? 0
+                y: loader.pose.y ?? 0
             }
         }
     }

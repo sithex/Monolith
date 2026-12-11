@@ -444,6 +444,7 @@ Views.AppScrollPane {
                                                         ranges: contentScroll.settingsModel.ranges
                                                         showDivider: segHolder.index > 0
                                                         rowSpec: segHolder.modelData.row || { id: "", label: "", keys: [] }
+                                                        rowDisabled: rId === "pageTransitionSpeed" && page.settings.pageTransition === "none"
                                                     }
                                                 }
 

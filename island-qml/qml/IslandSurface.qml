@@ -4,6 +4,7 @@ import QtQuick.Effects
 import QtQuick.Shapes
 import com.monolith.island 1.0
 import "notices" as N
+import "views"
 
 Item {
     id: root
@@ -91,11 +92,11 @@ Item {
     visible: !(Shell.panel_anchor && Shell.mode === "still" && Shell.arrived)
     opacity: Shell.hand_off_fade
 
-    // Align the Settings mask and body render targets, not the spring geometry.
+    // Align the mask and body render targets during the filtered page reveal.
     // Otherwise their fractional bounds make the compositor repeatedly resample
     // text edges between sharp and soft even with the page's own layer enabled.
-    readonly property bool alignBody: Shell.view === "settings"
-        && (Shell.animating || viewPagerLoader.effectiveScale < 1)
+    readonly property bool alignBody: viewPagerLoader.layer.enabled
+        || (Shell.view === "settings" && viewPagerLoader.morphing)
     readonly property real dpr: Screen.devicePixelRatio
     readonly property real leftPad: alignBody ? x - Math.floor(x * dpr) / dpr : 0
     readonly property real topPad: alignBody ? y - Math.floor(y * dpr) / dpr : 0
@@ -419,7 +420,9 @@ Item {
             // out at its destination, as in island.css's morphing rule.
             Loader {
                 id: viewPagerLoader
+                objectName: "pageRevealLoader"
                 property bool lingering: false
+                property bool opening: false
                 property real revealOpacity: 0
                 property real openElapsed: 1
                 property real closingWidth: 0
@@ -435,13 +438,16 @@ Item {
                 readonly property real openingOpacity: Theme.reduce_motion ? eased : Math.max(0, (eased - 0.25) / 0.75)
                 readonly property real effectiveScale: opened && !Theme.reduce_motion
                     ? 0.94 + 0.06 * root.revealEase((elapsed - 0.25) / 0.75) : 1
+                readonly property bool morphing: effectiveScale < 1 || Shell.animating
+                onMorphingChanged: if (!morphing) opening = false
                 active: shouldLoad || lingering
                 visible: opened || opacity > 0
                 enabled: opened
                 // Native glyphs snap in the masked body's moving pixel grid.
                 // Rasterize the page first and filter it through the full spring settle.
-                layer.enabled: opened && Shell.view === "settings" && !Theme.reduce_motion
-                    && (effectiveScale < 1 || Shell.animating)
+                // The retained terminal manages its own scene-graph renderer.
+                layer.enabled: opened && opening && morphing && !Theme.reduce_motion
+                    && Shell.view !== "terminal"
                 layer.smooth: true
                 // The default layer quad expands at fractional positions.
                 layer.effect: ShaderEffect { property var source }
@@ -463,8 +469,10 @@ Item {
                     closeReveal.stop();
                     if (opened) {
                         openElapsed = 0;
+                        opening = true;
                         openReveal.start();
                     } else {
+                        opening = false;
                         revealOpacity = openingOpacity;
                         closeReveal.start();
                     }
@@ -474,6 +482,7 @@ Item {
                 Component.onCompleted: {
                     if (shouldLoad) lingering = true;
                     if (opened) {
+                        opening = morphing;
                         closingWidth = width;
                         closingHeight = height;
                         revealOpacity = 1;
@@ -524,6 +533,7 @@ Item {
                 sourceComponent: Component {
                     ViewPager {
                         viewData: p6Data
+                        opening: viewPagerLoader.opening
                         outerChrome: viewPagerLoader.y + viewPagerLoader.wrapBottom
                         p8Notices: noticeState
                         terminalHost: terminalKeeper

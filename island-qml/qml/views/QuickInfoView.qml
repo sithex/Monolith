@@ -7,6 +7,9 @@ import "./settings"
 
 Item {
     id: root
+    function sideEntranceSections() {
+        return contentCol.children.map(child => [child]);
+    }
 
     property bool active: true
     property var persistedState: null

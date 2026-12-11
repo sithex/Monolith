@@ -1,0 +1,2 @@
+module Monolith.Terminal
+TerminalDisplay 1.0 TerminalDisplay.qml

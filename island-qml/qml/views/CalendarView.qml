@@ -7,6 +7,9 @@ import "calendar" as CalendarParts
 
 Item {
     id: root
+    function sideEntranceSections() {
+        return calCol.children.map(child => [child]);
+    }
 
     property bool active: true
     property var viewData: null

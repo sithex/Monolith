@@ -12,6 +12,7 @@ Item {
     property var p8Notices: null
     property var terminalHost: null
     required property real outerChrome
+    property bool opening: false
     // island.css:44: 10px horizontal wrap padding + the shell border on each edge.
     readonly property real outerInlineChrome: 2 * (10 + 1)
     readonly property real paneBlockPadding: 2 * 4 // island.css:56
@@ -125,6 +126,7 @@ Item {
 
                 MouseArea {
                     id: homeButton
+                    objectName: "pageBack"
                     Layout.preferredWidth: 28
                     Layout.preferredHeight: 28
                     hoverEnabled: true
@@ -161,7 +163,7 @@ Item {
                     font.family: Theme.font_family
                     font.pixelSize: 15
                     font.weight: Font.DemiBold
-                    opacity: titleFade.textOpacity
+                    opacity: stage.entranceActive ? stage.leadingOpacity : titleFade.textOpacity
                 }
 
                 Item {
@@ -170,9 +172,11 @@ Item {
                     Connections {
                         target: Shell
                         function onViewChanged() {
-                            if (!Theme.reduce_motion) {
+                            titleRevealAnim.stop();
+                            titleFade.textOpacity = 1;
+                            if (!Theme.reduce_motion && !Shell.view_from_side_button) {
                                 titleFade.textOpacity = 0.25;
-                                titleRevealAnim.restart();
+                                titleRevealAnim.start();
                             }
                         }
                     }
@@ -191,6 +195,7 @@ Item {
                 // Launcher.tsx:86–92: edit mode starts from the title bar.
                 Rectangle {
                     visible: Shell.view === "launcher" && !!root.viewData && !root.viewData.launcher.editing
+                    opacity: stage.entranceActive ? stage.leadingOpacity : 1
                     Layout.preferredWidth: editLabel.implicitWidth + 26
                     Layout.preferredHeight: 26
                     radius: 6
@@ -356,48 +361,115 @@ Item {
                 objectName: "pageStage"
                 anchors.fill: parent
 
-                property real entranceProgress: 1
+                readonly property int riseDuration: 260
+                readonly property int fadeDuration: 180
+                readonly property int staggerInterval: 45
+                readonly property int staggerCap: 200
+                property real entranceElapsed: fadeDuration + staggerCap
+                property int entranceDuration: riseDuration
                 property bool entrancePending: false
-                readonly property bool pageReady: {
+                property var entranceGroups: []
+                property var fades: []
+                readonly property bool entranceActive: entrancePending || pageEntrance.running
+                readonly property real leadingOpacity: entrancePending ? 0 : fadeAt(0)
+                readonly property Item currentPage: {
                     if (viewHost.handled)
-                        return viewHost.visible && viewHost.pageReady;
-                    const page = children.find(child => child.viewName === Shell.view);
-                    if (!page || !page.visible)
-                        return false;
-                    return page === terminalSlot ? page.children.length > 0 : page.status === Loader.Ready;
-                }
-                opacity: entranceProgress
-                transform: Translate {
-                    x: Shell.stage_offset_x
-                    // Keep native text on the same pixel phase throughout the rise.
-                    y: Math.round(24 * (1 - stage.entranceProgress))
+                        return viewHost.visible ? viewHost.currentPage : null;
+                    const slot = children.find(child => child.viewName === Shell.view);
+                    if (!slot || !slot.visible)
+                        return null;
+                    return slot === terminalSlot
+                        ? (slot.children.length > 0 ? slot : null)
+                        : (slot.status === Loader.Ready ? slot.item : null);
                 }
 
+                // Hold an unloaded page hidden, then fade either its groups or the stage.
+                opacity: entrancePending ? 0 : (entranceGroups.length ? 1 : leadingOpacity)
+                transform: Translate {
+                    x: Shell.stage_offset_x
+                    y: Math.round(12 * stage.remaining(stage.entranceElapsed / stage.riseDuration))
+                }
+
+                function remaining(progress) {
+                    return Math.pow(1 - Math.max(0, Math.min(1, progress)), 3);
+                }
+                function fadeAt(delay) {
+                    return 1 - remaining((entranceElapsed - delay) / fadeDuration);
+                }
                 function resetEntrance() {
                     pageEntrance.stop();
+                    // Let Binding restore the original binding/value before disposing it.
+                    entranceElapsed = fadeDuration + staggerCap;
+                    for (const fade of fades) {
+                        fade.engaged = false;
+                        fade.destroy();
+                    }
+                    fades = [];
+                    entranceGroups = [];
                     entrancePending = false;
-                    entranceProgress = 1;
                 }
                 function startEntrance() {
-                    if (entrancePending && pageReady) {
-                        entrancePending = false;
-                        pageEntrance.start();
+                    if (!entrancePending || !currentPage || Shell.animating)
+                        return;
+                    const page = currentPage;
+                    // Pages can expose rows explicitly. Shared AppScroll pages can use
+                    // the same contract through their scrolling body.
+                    const sections = page.sideEntranceSections
+                        ? page : page.children.find(child => child.sideEntranceSections);
+                    const groups = sections ? sections.sideEntranceSections()
+                        .map(group => group.filter(item => item && item.visible))
+                        .filter(group => group.length) : [];
+                    const bindings = [];
+                    if (groups.length > 1) {
+                        entranceGroups = groups;
+                        for (let index = 0; index < groups.length; ++index) {
+                            for (const item of groups[index]) {
+                                bindings.push(sectionFade.createObject(stage, {
+                                    target: item,
+                                    originalOpacity: item.opacity,
+                                    delay: Math.min(staggerCap, index * staggerInterval)
+                                }));
+                            }
+                        }
+                    }
+                    fades = bindings;
+                    entranceDuration = Math.max(riseDuration,
+                        fadeDuration + Math.min(staggerCap, (entranceGroups.length - 1) * staggerInterval));
+                    entrancePending = false;
+                    pageEntrance.start();
+                }
+                onCurrentPageChanged: if (entrancePending) Qt.callLater(startEntrance)
+                Component {
+                    id: sectionFade
+                    Binding {
+                        property bool engaged: true
+                        required property real originalOpacity
+                        required property int delay
+                        property: "opacity"
+                        value: originalOpacity * stage.fadeAt(delay)
+                        when: engaged && target !== null && stage.entranceElapsed < delay + stage.fadeDuration
+                        restoreMode: Binding.RestoreBindingOrValue
                     }
                 }
-                onPageReadyChanged: startEntrance()
                 Connections {
                     target: Shell
                     function onViewChanged() {
                         stage.resetEntrance();
-                        if (Shell.mode !== "large" || !Shell.view_from_side_button || Theme.reduce_motion)
+                        if (Shell.mode !== "large" || !Shell.view_from_side_button
+                                || root.opening || Theme.reduce_motion)
                             return;
-                        stage.entranceProgress = 0;
+                        stage.entranceElapsed = 0;
                         stage.entrancePending = true;
-                        stage.startEntrance();
+                        // The new page may report a new fit size on this delivery.
+                        Qt.callLater(stage.startEntrance);
                     }
                     function onModeChanged() {
                         if (Shell.mode !== "large")
                             stage.resetEntrance();
+                    }
+                    function onAnimatingChanged() {
+                        if (!Shell.animating && stage.entrancePending)
+                            Qt.callLater(stage.startEntrance);
                     }
                 }
                 Connections {
@@ -410,11 +482,11 @@ Item {
                 NumberAnimation {
                     id: pageEntrance
                     target: stage
-                    property: "entranceProgress"
+                    property: "entranceElapsed"
                     from: 0
-                    to: 1
-                    duration: Math.round(34000 / Math.max(50, Math.min(200, Theme.animation_speed)))
-                    easing.type: Easing.OutCubic
+                    to: stage.entranceDuration
+                    duration: Math.round(to * 100 / Math.max(50, Math.min(200, Theme.animation_speed)))
+                    onFinished: stage.resetEntrance()
                 }
 
             // The TerminalView itself is retained by IslandSurface (terminalKeeper) and adopted here.

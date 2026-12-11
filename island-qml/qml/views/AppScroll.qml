@@ -1,6 +1,7 @@
 pragma ComponentBehavior: Bound
 import QtQuick
 import com.monolith.island 1.0
+import com.monolith.island 1.0
 
 // Scrolling page body shared by the app sub-views: children stack in a column with the 14px app gap
 // (.app-stack, island.css: the pane padding comes from ViewHost). Report the full natural height;
@@ -11,6 +12,10 @@ Item {
     default property alias content: col.data
     property alias spacing: col.spacing
     implicitHeight: col.implicitHeight
+
+    function sideEntranceSections() {
+        return col.children.map(child => [child]);
+    }
 
     // cubic-bezier(.23, 1, .32, 1) (--ease-out)
     function easeOut(t) {
@@ -54,7 +59,7 @@ Item {
         Translate {}
     }
     Component.onCompleted: {
-        if (Theme.reduce_motion)
+        if (Theme.reduce_motion || Shell.view_from_side_button)
             return;
         const kids = col.children;
         for (let i = 0; i < kids.length; ++i) {

@@ -50,9 +50,11 @@ Item {
         duration: Math.round(to / root.speed)
     }
     function startEntrance() {
-        if (entranceReady && pageActive && !quiet && !editing) {
+        if (entranceReady && pageActive && !quiet && !editing && !Shell.view_from_side_button) {
             entranceMs = 0;
             entrance.restart();
+        } else if (Shell.view_from_side_button) {
+            finishEntrance();
         }
     }
     function finishEntrance() {
@@ -199,6 +201,17 @@ Item {
     // Test hook: the grid reports every drag step (position of the lifted tile).
     signal dragSampled(string id, real x, real y, real scale)
 
+    function sideEntranceSections() {
+        if (editing)
+            return [];
+        const rows = Array.from({ length: shownRows }, () => []);
+        drawnShown.forEach((id, index) => {
+            const tile = tileById(id);
+            if (tile)
+                rows[Math.floor(index / cols)].push(tile.faceItem);
+        });
+        return rows;
+    }
     function tileById(id) {
         return stage.tileById(id);
     }

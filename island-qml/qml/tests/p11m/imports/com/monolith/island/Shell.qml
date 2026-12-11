@@ -23,6 +23,7 @@ QtObject {
     property bool is_notching: false
     property string notch_path: ""
     property bool arrived: false
+    property bool animating: false
     property bool has_native_pill: false
     property real native_pill_w: 150
     property real native_pill_h: 36
@@ -53,7 +54,7 @@ QtObject {
     property string view_label: view
     function collapse() {}
     function open_home() {}
-    function go_back() {}
+    function go_back() { view = "terminal"; }
     function pin_island() {}
     property int clickCount: 0
     function play_click(force) { clickCount++; }

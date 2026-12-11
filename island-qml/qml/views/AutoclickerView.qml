@@ -6,6 +6,9 @@ import com.monolith.island 1.0
 // tabs. autoclicker_command ops: configure {config}, arm {armed}, start, stop, resetStats.
 Item {
     id: root
+    function sideEntranceSections() {
+        return controls.children.map(child => [child]);
+    }
     required property var viewData
     readonly property var m: viewData.autoclicker
     readonly property var c: m ? m.config : null
@@ -140,6 +143,7 @@ Item {
             reason: "Autoclicker is waiting for its first snapshot"
         }
         Column {
+            id: controls
             visible: root.m !== null
             width: parent.width
             spacing: 14

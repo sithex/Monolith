@@ -23,6 +23,7 @@ Item {
         autoclicker: "AutoclickerView.qml"
     })
     readonly property bool handled: pages[Shell.view] !== undefined
+    readonly property Item currentPage: pageReady ? loader.item : null
     readonly property bool pageReady: handled && loader.status === Loader.Ready
         && String(loader.source) === String(Qt.resolvedUrl(pages[Shell.view]))
     property bool closedExpired: false

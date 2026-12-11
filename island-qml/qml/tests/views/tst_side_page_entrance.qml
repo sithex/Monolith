@@ -13,8 +13,10 @@ Item {
     Component {
         id: fixture
         Item {
+            property alias pager: pager
             Views.ViewData { id: data }
             Island.ViewPager {
+                id: pager
                 width: 760
                 height: parent.height
                 outerChrome: 0
@@ -29,11 +31,14 @@ Item {
         when: windowShown
         property Item scene
         property Item stage
+        property real baseOpacity: 0.6
 
         function init() {
             Theme.reduce_motion = false;
             Theme.animation_speed = 100;
             Shell.mode = "large";
+            Shell.animating = false;
+            Shell.is_home = true;
             Shell.view = "terminal";
             Shell.side_buttons_json = JSON.stringify([
                 { actionJson: '{"type":"settings"}', icon: "settings", x: 770, y: 70, opacity: 1, interactive: true },
@@ -68,21 +73,66 @@ Item {
             compare(stage.mapToItem(stage.parent, 0, 0).y, y);
         }
 
+        function offset() {
+            return stage.mapToItem(stage.parent, 0, 0).y;
+        }
+
+        function cards() {
+            return slot("settings").item.sideEntranceSections().map(group => group[group.length - 1]);
+        }
+
+        function verifyRest(items) {
+            comparePose(1, 0);
+            verify(!stage.entranceActive);
+            for (const card of items)
+                compare(card.opacity, 1);
+        }
+
         function test_sideClick() {
+            Theme.animation_speed = 50;
             click("settings");
             verify(!slot("terminal").visible && slot("settings").visible);
-            comparePose(0, 24);
-            tryVerify(() => stage.opacity > 0 && stage.opacity < 1);
-            const y = stage.mapToItem(stage.parent, 0, 0).y;
-            verify(Number.isInteger(y) && y >= 0 && y <= 24);
-            tryCompare(stage, "opacity", 1);
-            comparePose(1, 0);
+            comparePose(0, 12);
+            const sections = cards();
+            verify(sections.length >= 3);
+            tryVerify(() => sections[0].opacity > 0 && sections[1].opacity === 0);
+            compare(stage.opacity, 1);
+            let previous = 12;
+            while (stage.entranceActive) {
+                const y = offset();
+                verify(Number.isInteger(y) && y >= 0 && y <= previous);
+                previous = y;
+                wait(10);
+            }
+            verifyRest(sections);
+        }
+
+        function test_restoreBoundOpacity() {
+            Shell.view = "settings";
+            const card = cards()[0];
+            baseOpacity = 0.6;
+            card.opacity = Qt.binding(() => baseOpacity);
+            Shell.view = "terminal";
+            click("settings");
+            tryVerify(() => card.opacity > 0 && card.opacity < 0.6);
+            tryVerify(() => !stage.entranceActive);
+            compare(card.opacity, 0.6);
+            baseOpacity = 0.35;
+            compare(card.opacity, 0.35);
         }
 
         function test_reduceMotion() {
             Theme.reduce_motion = true;
             click("settings");
-            comparePose(1, 0);
+            verifyRest(cards());
+        }
+
+        function test_reduceMotionDuringStagger() {
+            click("settings");
+            const sections = cards();
+            tryVerify(() => sections[0].opacity > 0 && sections[0].opacity < 1);
+            Theme.reduce_motion = true;
+            verifyRest(sections);
         }
 
         function test_openWithPage() {
@@ -90,56 +140,73 @@ Item {
             Shell.run_side_action('{"type":"settings"}');
             compare(Shell.mode, "large");
             compare(Shell.view, "settings");
-            comparePose(1, 0);
+            verifyRest(cards());
         }
 
-        function test_nonSideNavigation() {
-            // Shell publishes a new view without the side-action marker on
-            // swipe, arrow paging and Back.
+        function test_sideClickDuringOpen() {
+            scene.pager.opening = true;
+            Shell.animating = true;
             click("settings");
-            tryVerify(() => stage.opacity > 0 && stage.opacity < 1);
-            Shell.stage_offset_x = -24;
-            Shell.view = "scratchpad";
-            Shell.stage_offset_x = 0;
-            comparePose(1, 0);
-            Shell.view = "settings";
-            comparePose(1, 0);
+            verifyRest(cards());
+            Shell.animating = false;
+            scene.pager.opening = false;
+            verifyRest(cards());
         }
 
-        function test_swipe() {
+        function test_swipeAndArrow() {
             mouseDrag(stage, 670, 270, -130, 0, Qt.LeftButton);
             compare(Shell.view, "scratchpad");
-            comparePose(1, 0);
+            verifyRest([]);
+            Shell.view = "settings";
+            verifyRest(cards());
+        }
+
+        function test_backCancelsStagger() {
+            click("settings");
+            const sections = cards();
+            tryVerify(() => sections[0].opacity > 0 && sections[0].opacity < 1);
+            Shell.is_home = false;
+            const back = findChild(scene, "pageBack");
+            verify(back && back.visible);
+            mouseClick(back);
+            compare(Shell.view, "terminal");
+            verifyRest(sections);
         }
 
         function test_rapidSwitch() {
             click("settings");
-            tryVerify(() => stage.opacity > 0 && stage.opacity < 1);
+            const sections = cards();
+            tryVerify(() => sections[0].opacity > 0 && sections[0].opacity < 1);
             click("scratchpad");
             const viewHost = stage.children.find(child => child instanceof Views.ViewHost);
             verify(!slot("settings").visible && viewHost.visible && viewHost.pageReady);
-            comparePose(0, 24);
+            for (const card of sections)
+                compare(card.opacity, 1);
+            comparePose(0, 12);
             click("settings");
             verify(!viewHost.visible && slot("settings").visible);
-            comparePose(0, 24);
-            tryCompare(stage, "opacity", 1);
-            comparePose(1, 0);
+            comparePose(0, 12);
+            tryVerify(() => !stage.entranceActive);
+            verifyRest(cards());
         }
 
-        function test_asyncPageWaitsForVisibility() {
+        function test_asyncPageWaitsForVisibilityAndSettle() {
             const page = slot("settings");
             page.asynchronous = true;
             stage.visible = false;
+            Shell.animating = true;
             click("settings");
             compare(page.status, Loader.Loading);
-            comparePose(0, 24);
+            comparePose(0, 12);
             tryCompare(page, "status", Loader.Ready);
-            comparePose(0, 24);
+            comparePose(0, 12);
             stage.visible = true;
-            comparePose(0, 24);
-            tryVerify(() => stage.opacity > 0 && stage.opacity < 1);
-            tryCompare(stage, "opacity", 1);
-            comparePose(1, 0);
+            wait(30);
+            comparePose(0, 12);
+            Shell.animating = false;
+            tryVerify(() => stage.opacity === 1 && stage.entranceActive);
+            tryVerify(() => !stage.entranceActive);
+            verifyRest(cards());
         }
     }
 }

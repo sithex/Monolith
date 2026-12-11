@@ -393,6 +393,16 @@ Item {
     }
     onActiveChanged: if (active && ipc.bootstrapAllowed) refreshAll()
 
+    function sideEntranceSections() {
+        const chrome = [searchBar, searchError, compactRail, wideRail];
+        const section = contentScroll.sectionCards;
+        if (!section.visible)
+            return [chrome.concat([contentScroll])];
+        const groups = section.children.filter(child => child.visible).map(child => [child]);
+        // Search, rail and the section heading arrive with the first card.
+        return [chrome.concat(groups[0] || [], groups[1] || []), ...groups.slice(2)];
+    }
+
     // .app-pane: margin-inline -6px; padding: 4px 12px (inside ViewPager's 11px body inset -> 6px visual pane inset)
     ColumnLayout {
         anchors.fill: parent
@@ -404,6 +414,7 @@ Item {
 
         // Search input bar
         Rectangle {
+            id: searchBar
             Layout.fillWidth: true
             Layout.preferredHeight: 36 // polish.css:142: 13px × 1.4 + 16px padding + snapped border
             radius: 10
@@ -452,6 +463,7 @@ Item {
         }
 
         Text {
+            id: searchError
             visible: root.errorText !== ""
             text: root.errorText
             color: Theme.error
@@ -463,6 +475,7 @@ Item {
 
         // surface.css:239–245: a single scrolling rail, not wrapped chips.
         Flickable {
+            id: compactRail
             visible: root.width <= 420
             Layout.fillWidth: true
             Layout.preferredHeight: 34
@@ -537,6 +550,7 @@ Item {
 
             // 150px fixed-width labeled section rail
             ColumnLayout {
+                id: wideRail
                 visible: root.width > 420
                 Layout.preferredWidth: 150
                 Layout.minimumWidth: 150

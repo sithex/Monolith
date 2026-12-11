@@ -8,6 +8,9 @@ import com.monolith.island 1.0
 // rolling countdown digits, footer. Tone is --v-orange (#ff9f0a) on both skins.
 Item {
     id: root
+    function sideEntranceSections() {
+        return stack.children.filter(child => child !== inner).map(child => [child]).concat(inner.children.map(child => [child]));
+    }
     required property var viewData
     readonly property var t: viewData.timer
     // Follows the colour scheme (Nick, Dec 1); Tauri used a fixed #ff9f0a.

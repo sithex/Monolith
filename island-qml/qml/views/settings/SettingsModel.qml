@@ -19,7 +19,7 @@ QtObject {
         toastTtlMs: [1500, 20000, 500, "ms"],
         glassStrength: [0, 100, 1, "%"],
         animationSpeed: [50, 200, 5, "%"],
-        pageTransitionSpeed: [50, 200, 5, "%"],
+        pageTransitionSpeed: [10, 200, 5, "%"],
         terminalFontSize: [8, 24, 1, "px"],
         terminalScrollback: [500, 100000, 500, " lines"],
         clipboardHistorySize: [10, 500, 1, " entries"],

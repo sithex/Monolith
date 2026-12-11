@@ -231,6 +231,18 @@ Item {
             compare(stage.activeDuration, 120);
             tryVerify(() => !stage.transitionActive);
             verifyRest([]);
+
+            // Slow-motion end of the slider: 10 % = 2.4 s.
+            Theme.page_transition_speed = 10;
+            click("settings");
+            verify(stage.transitionActive);
+            compare(stage.activeDuration, 2400);
+            Theme.page_transition_speed = 5;
+            click("calendar");
+            compare(stage.activeDuration, 2400);
+            Theme.page_transition_speed = 100;
+            tryVerify(() => !stage.transitionActive, 3000);
+            verifyRest([]);
         }
 
         function test_newStyleDirection_data() {

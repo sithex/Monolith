@@ -131,6 +131,8 @@ pub const OFFSET_Y_RANGE: (f64, f64) = (-200.0, 200.0);
 pub const TERMINAL_FONT_SIZE_RANGE: (f64, f64) = (8.0, 24.0);
 pub const NOTCH_WIDTH_RANGE: (f64, f64) = (110.0, 320.0);
 pub const ANIMATION_SPEED_RANGE: (f64, f64) = (50.0, 200.0);
+/// Page transitions go much slower than the island so they can be watched in slow motion.
+pub const PAGE_TRANSITION_SPEED_RANGE: (f64, f64) = (10.0, 200.0);
 pub const TERMINAL_SCROLLBACK_RANGE: (f64, f64) = (500.0, 100_000.0);
 /// Exact, case-sensitive app names, matching the notification store's policy.
 pub const MAX_NOTIFICATION_DENIED_APPS: usize = 128;
@@ -389,7 +391,7 @@ settings_schema! {
     /// Animation speed in percent (100 = designed timing, 200 = twice as fast).
     animation_speed: f64 = 100.0, "animationSpeed", round(ANIMATION_SPEED_RANGE);
     page_transition: PageTransition = PageTransition::Iris, "pageTransition", plain;
-    page_transition_speed: f64 = 100.0, "pageTransitionSpeed", round(ANIMATION_SPEED_RANGE);
+    page_transition_speed: f64 = 100.0, "pageTransitionSpeed", round(PAGE_TRANSITION_SPEED_RANGE);
     /// Embedded terminal font family (`""` = DejaVu Sans Mono).
     terminal_font_family: String = String::new(), "terminalFontFamily", with(check_font_family);
     terminal_scrollback: f64 = 5000.0, "terminalScrollback", round(TERMINAL_SCROLLBACK_RANGE);
@@ -1091,7 +1093,7 @@ mod tests {
     fn page_transition_speed_defaults_and_clamps_independently() {
         let defaults = Settings::from_file_value(&json!({}));
         assert_eq!(defaults.page_transition_speed, 100.0);
-        for (value, expected) in [(12.0, 50.0), (145.6, 146.0), (300.0, 200.0)] {
+        for (value, expected) in [(4.0, 10.0), (12.0, 12.0), (145.6, 146.0), (300.0, 200.0)] {
             let next = patch(json!({"animationSpeed": 175, "pageTransitionSpeed": value}))
                 .unwrap()
                 .apply(&defaults)

@@ -116,7 +116,7 @@ Item {
             compare(editor.options.map(option => option.label), labels);
             compare(editor.options.map(option => option.value), labels.map(label => label.toLowerCase()));
             tryVerify(() => Math.abs(speedRow.mapToItem(row, 0, 0).y - row.height) < 0.05);
-            compare(range.minimumValue, 50);
+            compare(range.minimumValue, 10);
             compare(range.maximumValue, 200);
             compare(range.stepSize, 5);
             compare(range.unit, "%");

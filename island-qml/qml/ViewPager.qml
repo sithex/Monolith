@@ -448,7 +448,7 @@ Item {
                 readonly property int transitionDirection: pushSide === "bottom" ? 2 : (pushSide === "left" ? -1 : 1)
                 readonly property int activeDuration: transitionActive
                     ? (entranceActive ? pageEntrance.duration : pageTransition.duration) : 0
-                readonly property real transitionSpeed: Math.max(50, Math.min(200, Theme.page_transition_speed))
+                readonly property real transitionSpeed: Math.max(10, Math.min(200, Theme.page_transition_speed))
                 readonly property int transitionDuration: Math.round(24000 / transitionSpeed)
                 property point irisOrigin: Qt.point(0, 0)
                 readonly property real irisRadius: transitionProgress * (1 + Math.hypot(

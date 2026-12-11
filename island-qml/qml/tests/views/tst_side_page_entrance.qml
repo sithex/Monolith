@@ -153,6 +153,21 @@ Item {
             verifyRest(cards());
         }
 
+        function test_doesNotWaitForResizeOrHideTitle() {
+            Shell.animating = true;
+            const started = Date.now();
+            click("settings");
+            const sections = cards();
+            tryVerify(() => sections[0].opacity > 0, 100);
+            verify(Shell.animating);
+            const title = findChild(scene, "pageTitle");
+            verify(title && title.opacity >= 0.25);
+            tryVerify(() => !stage.entranceActive, 400);
+            verify(Date.now() - started < 400, "entrance must finish quickly");
+            Shell.animating = false;
+            verifyRest(sections);
+        }
+
         function test_swipeAndArrow() {
             mouseDrag(stage, 670, 270, -130, 0, Qt.LeftButton);
             compare(Shell.view, "scratchpad");
@@ -190,7 +205,7 @@ Item {
             verifyRest(cards());
         }
 
-        function test_asyncPageWaitsForVisibilityAndSettle() {
+        function test_asyncPageWaitsForVisibilityNotSettle() {
             const page = slot("settings");
             page.asynchronous = true;
             stage.visible = false;
@@ -201,10 +216,10 @@ Item {
             tryCompare(page, "status", Loader.Ready);
             comparePose(0, 12);
             stage.visible = true;
-            wait(30);
-            comparePose(0, 12);
-            Shell.animating = false;
+            // Starts as soon as the page is visible, while the island is still resizing.
             tryVerify(() => stage.opacity === 1 && stage.entranceActive);
+            verify(Shell.animating);
+            Shell.animating = false;
             tryVerify(() => !stage.entranceActive);
             verifyRest(cards());
         }

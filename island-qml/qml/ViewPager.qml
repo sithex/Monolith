@@ -158,12 +158,13 @@ Item {
                 }
 
                 Text {
+                    objectName: "pageTitle"
                     text: Shell.view_label
                     color: Theme.text
                     font.family: Theme.font_family
                     font.pixelSize: 15
                     font.weight: Font.DemiBold
-                    opacity: stage.entranceActive ? stage.leadingOpacity : titleFade.textOpacity
+                    opacity: titleFade.textOpacity
                 }
 
                 Item {
@@ -174,7 +175,7 @@ Item {
                         function onViewChanged() {
                             titleRevealAnim.stop();
                             titleFade.textOpacity = 1;
-                            if (!Theme.reduce_motion && !Shell.view_from_side_button) {
+                            if (!Theme.reduce_motion) {
                                 titleFade.textOpacity = 0.25;
                                 titleRevealAnim.start();
                             }
@@ -195,7 +196,6 @@ Item {
                 // Launcher.tsx:86–92: edit mode starts from the title bar.
                 Rectangle {
                     visible: Shell.view === "launcher" && !!root.viewData && !root.viewData.launcher.editing
-                    opacity: stage.entranceActive ? stage.leadingOpacity : 1
                     Layout.preferredWidth: editLabel.implicitWidth + 26
                     Layout.preferredHeight: 26
                     radius: 6
@@ -361,10 +361,13 @@ Item {
                 objectName: "pageStage"
                 anchors.fill: parent
 
-                readonly property int riseDuration: 260
-                readonly property int fadeDuration: 180
-                readonly property int staggerInterval: 45
-                readonly property int staggerCap: 200
+                // Noticeable but never in the way: the whole entrance ends within ~230 ms,
+                // starts on the next tick (never waits for the island's resize spring), and
+                // the title bar is not part of it.
+                readonly property int riseDuration: 200
+                readonly property int fadeDuration: 140
+                readonly property int staggerInterval: 30
+                readonly property int staggerCap: 90
                 property real entranceElapsed: fadeDuration + staggerCap
                 property int entranceDuration: riseDuration
                 property bool entrancePending: false
@@ -409,7 +412,7 @@ Item {
                     entrancePending = false;
                 }
                 function startEntrance() {
-                    if (!entrancePending || !currentPage || Shell.animating)
+                    if (!entrancePending || !currentPage)
                         return;
                     const page = currentPage;
                     // Pages can expose rows explicitly. Shared AppScroll pages can use
@@ -466,10 +469,6 @@ Item {
                     function onModeChanged() {
                         if (Shell.mode !== "large")
                             stage.resetEntrance();
-                    }
-                    function onAnimatingChanged() {
-                        if (!Shell.animating && stage.entrancePending)
-                            Qt.callLater(stage.startEntrance);
                     }
                 }
                 Connections {

@@ -32,6 +32,8 @@ pub enum Effect {
     PlayClick,
     StartTerminal,
     EmitState,
+    /// Presentation hint accompanying the state publication for a side-button page change.
+    RevealSidePage,
 }
 #[derive(Clone, Debug)]
 pub enum Intent {
@@ -44,6 +46,7 @@ pub enum Intent {
     Collapse,
     DismissPreview(u32),
     SelectView(IslandView),
+    SelectSideView(IslandView),
     SetDnd(bool),
     SetClipboardPaused(bool),
     RestartTerminal,
@@ -409,7 +412,13 @@ impl Machine {
                 self.cancel_all();
                 self.still();
             }
-            Intent::SelectView(view) => {
+            Intent::SelectView(view) | Intent::SelectSideView(view) => {
+                if matches!(intent, Intent::SelectSideView(_))
+                    && self.state.mode == IslandMode::Large
+                    && self.state.view != view
+                {
+                    effects.push(Effect::RevealSidePage);
+                }
                 self.cancel_all();
                 self.state.view = view;
                 if view == IslandView::Terminal && !self.state.terminal_started {
@@ -725,6 +734,22 @@ mod tests {
                 assert_eq!(m.state.dnd, on);
             }
         }
+    }
+    #[test]
+    fn side_page_reveal_requires_an_open_island_and_a_new_view() {
+        let s = Settings::default();
+        let mut m = Machine::new(&s);
+        let select_settings = Intent::SelectSideView(IslandView::Settings);
+        let opening = step(&mut m, select_settings.clone(), &s, 0);
+        assert_eq!(m.state.mode, IslandMode::Large);
+        assert!(!opening.contains(&Effect::RevealSidePage));
+        let same_page = step(&mut m, select_settings.clone(), &s, 1);
+        assert!(!same_page.contains(&Effect::RevealSidePage));
+        let other_navigation = step(&mut m, Intent::SelectView(IslandView::Launcher), &s, 2);
+        assert!(!other_navigation.contains(&Effect::RevealSidePage));
+        let side_click = step(&mut m, select_settings, &s, 3);
+        assert!(side_click.contains(&Effect::RevealSidePage));
+        assert!(side_click.contains(&Effect::EmitState));
     }
     #[test]
     fn popup_cards_grow_the_notch_and_own_its_lifetime() {

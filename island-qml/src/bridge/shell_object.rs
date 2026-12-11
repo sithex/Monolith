@@ -11,8 +11,9 @@ use crate::core::contract::workspace::{LauncherChanged, LayoutAction, LayoutChan
 use crate::core::state::machine::Intent;
 use crate::host::QmlCommandHost;
 use crate::shell::{
-    next_view, parse_view, swipe_axis, swipe_direction, swipe_offset, update_drag_velocity,
-    view_icon, view_label, view_wire_name, visible_views, ShellAnimator, PERF_COUNTERS,
+    is_quick_action, layout_action_view, next_view, parse_view, swipe_axis, swipe_direction,
+    swipe_offset, update_drag_velocity, view_icon, view_label, view_wire_name, visible_views,
+    ShellAnimator, PERF_COUNTERS,
 };
 use cxx_qt::{CxxQtType, Threading};
 use cxx_qt_lib::QString;
@@ -24,6 +25,7 @@ use std::time::{Duration, Instant};
 pub struct ShellRust {
     pub(super) mode: QString,
     pub(super) view: QString,
+    pub(super) view_from_side_button: bool,
     pub(super) view_label: QString,
     pub(super) view_icon: QString,
     pub(super) back_view: QString,
@@ -74,6 +76,7 @@ impl Default for ShellRust {
         Self {
             mode: QString::from("still"),
             view: QString::from("terminal"),
+            view_from_side_button: false,
             view_label: QString::from("Hermes"),
             view_icon: QString::from("terminal"),
             back_view: QString::from("terminal"),
@@ -631,33 +634,12 @@ impl qobject::Shell {
             return;
         };
         match action {
-            LayoutAction::OpenApp { view } => {
-                dispatch_actor_intent(UiIntent::SelectView { view });
-            }
-            LayoutAction::AppGrid {} => {
-                dispatch_actor_intent(UiIntent::SelectView {
-                    view: IslandView::Launcher,
-                });
-            }
-            LayoutAction::Settings {} => {
-                dispatch_actor_intent(UiIntent::SelectView {
-                    view: IslandView::Settings,
-                });
-            }
-            LayoutAction::Volume {} => {
-                dispatch_actor_intent(UiIntent::SelectView {
-                    view: IslandView::Mixer,
-                });
-            }
-            LayoutAction::NowPlaying {} => {
-                dispatch_actor_intent(UiIntent::SelectView {
-                    view: IslandView::Music,
-                });
-            }
-            LayoutAction::Timer {} => {
-                dispatch_actor_intent(UiIntent::SelectView {
-                    view: IslandView::Timer,
-                });
+            action if !is_quick_action(&action) => {
+                // Enqueue on the GUI thread to preserve the order of rapid side clicks.
+                let intent = Intent::SelectSideView(layout_action_view(&action));
+                if let Err(error) = host.actor.handle.try_dispatch(intent) {
+                    tracing::warn!(%error, "Shell side page intent failed");
+                }
             }
             LayoutAction::ToggleDnd {} => {
                 let dnd = !host.actor.handle.state().dnd;

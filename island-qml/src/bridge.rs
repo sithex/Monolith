@@ -459,6 +459,7 @@ pub mod qobject {
         #[qml_singleton]
         #[qproperty(QString, mode)]
         #[qproperty(QString, view)]
+        #[qproperty(bool, view_from_side_button)]
         #[qproperty(QString, view_label)]
         #[qproperty(QString, view_icon)]
         #[qproperty(QString, back_view)]

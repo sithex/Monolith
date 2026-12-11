@@ -23,6 +23,8 @@ Item {
         autoclicker: "AutoclickerView.qml"
     })
     readonly property bool handled: pages[Shell.view] !== undefined
+    readonly property bool pageReady: handled && loader.status === Loader.Ready
+        && String(loader.source) === String(Qt.resolvedUrl(pages[Shell.view]))
     property bool closedExpired: false
     // Pane padding (island.css:56–64); the pager adds the wrap and header separately.
     readonly property var insets: ({

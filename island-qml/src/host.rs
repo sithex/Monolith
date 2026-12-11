@@ -62,8 +62,10 @@ struct QmlActorSink {
 impl Sink for QmlActorSink {
     fn apply(&mut self, effects: &[Effect], snapshot: &Snapshot) -> Result<(), IslandError> {
         if effects.contains(&Effect::EmitState) {
-            self.events
-                .emit(&IslandStateChanged(snapshot.state.clone()))?;
+            self.events.emit_with_side_page(
+                &IslandStateChanged(snapshot.state.clone()),
+                effects.contains(&Effect::RevealSidePage),
+            )?;
             crate::bridge::sync_tray_via_qt(&snapshot.state);
         }
         let mut focus_handled = false;
@@ -82,7 +84,7 @@ impl Sink for QmlActorSink {
                         })?;
                     clip.set_paused(*paused)?;
                 }
-                Effect::EmitState => {}
+                Effect::EmitState | Effect::RevealSidePage => {}
                 Effect::PlayClick => {
                     self.click.play();
                     self.events.emit(&IslandCue {

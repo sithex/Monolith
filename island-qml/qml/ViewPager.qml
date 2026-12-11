@@ -353,15 +353,74 @@ Item {
 
             Item {
                 id: stage
+                objectName: "pageStage"
                 anchors.fill: parent
 
+                property real entranceProgress: 1
+                property bool entrancePending: false
+                readonly property bool pageReady: {
+                    if (viewHost.handled)
+                        return viewHost.visible && viewHost.pageReady;
+                    const page = children.find(child => child.viewName === Shell.view);
+                    if (!page || !page.visible)
+                        return false;
+                    return page === terminalSlot ? page.children.length > 0 : page.status === Loader.Ready;
+                }
+                opacity: entranceProgress
                 transform: Translate {
                     x: Shell.stage_offset_x
+                    // Keep native text on the same pixel phase throughout the rise.
+                    y: Math.round(8 * (1 - stage.entranceProgress))
+                }
+
+                function resetEntrance() {
+                    pageEntrance.stop();
+                    entrancePending = false;
+                    entranceProgress = 1;
+                }
+                function startEntrance() {
+                    if (entrancePending && pageReady) {
+                        entrancePending = false;
+                        pageEntrance.start();
+                    }
+                }
+                onPageReadyChanged: startEntrance()
+                Connections {
+                    target: Shell
+                    function onViewChanged() {
+                        stage.resetEntrance();
+                        if (Shell.mode !== "large" || !Shell.view_from_side_button || Theme.reduce_motion)
+                            return;
+                        stage.entranceProgress = 0;
+                        stage.entrancePending = true;
+                        stage.startEntrance();
+                    }
+                    function onModeChanged() {
+                        if (Shell.mode !== "large")
+                            stage.resetEntrance();
+                    }
+                }
+                Connections {
+                    target: Theme
+                    function onReduce_motionChanged() {
+                        if (Theme.reduce_motion)
+                            stage.resetEntrance();
+                    }
+                }
+                NumberAnimation {
+                    id: pageEntrance
+                    target: stage
+                    property: "entranceProgress"
+                    from: 0
+                    to: 1
+                    duration: Math.round(22000 / Math.max(50, Math.min(200, Theme.animation_speed)))
+                    easing.type: Easing.OutCubic
                 }
 
             // The TerminalView itself is retained by IslandSurface (terminalKeeper) and adopted here.
             Item {
                 id: terminalSlot
+                readonly property string viewName: "terminal"
                 readonly property bool shouldShow: (Shell.mode !== "still" && Shell.view === "terminal")
                     || String(Backend.test_mode).indexOf("p5-") === 0
                 anchors.fill: parent

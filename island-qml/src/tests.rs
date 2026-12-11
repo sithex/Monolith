@@ -315,7 +315,7 @@ fn every_contract_command_is_routed_through_app_host() {
     let seen = Arc::new(Mutex::new(Vec::<(String, String)>::new()));
     {
         let sink = Arc::clone(&seen);
-        events.install_sink(Arc::new(move |name, payload| {
+        events.install_sink(Arc::new(move |name, payload, _| {
             sink.lock().unwrap().push((name.to_owned(), payload));
         }));
     }
@@ -463,7 +463,7 @@ fn every_contract_event_serializes_with_exact_wire_name() {
     let seen = Arc::new(Mutex::new(Vec::<(String, Value)>::new()));
     {
         let sink = Arc::clone(&seen);
-        bus.install_sink(Arc::new(move |name, payload| {
+        bus.install_sink(Arc::new(move |name, payload, _| {
             let parsed: Value = serde_json::from_str(&payload).unwrap();
             sink.lock().unwrap().push((name.to_owned(), parsed));
         }));
@@ -898,7 +898,7 @@ fn settings_load_save_schema_validation_and_events_match_tauri() {
     let seen = Arc::new(Mutex::new(Vec::<(String, Value)>::new()));
     {
         let sink = Arc::clone(&seen);
-        events.install_sink(Arc::new(move |name, payload| {
+        events.install_sink(Arc::new(move |name, payload, _| {
             sink.lock()
                 .unwrap()
                 .push((name.to_owned(), serde_json::from_str(&payload).unwrap()));

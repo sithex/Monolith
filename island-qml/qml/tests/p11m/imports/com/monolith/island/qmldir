@@ -4,3 +4,4 @@ singleton Shell 1.0 Shell.qml
 singleton Backend 1.0 Backend.qml
 IslandIcon 1.0 IslandIcon.qml
 InstantTooltip 1.0 ../../../../../../views/InstantTooltip.qml
+ViewData 1.0 ../../../../../../views/ViewData.qml

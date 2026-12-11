@@ -5,6 +5,7 @@ import QtQuick
 QtObject {
     property string lastView: ""
     property string view: "launcher"
+    property bool view_from_side_button: false
     property string mode: "large"
     property string hover_cause: ""
     property real panel_x: 0
@@ -27,6 +28,7 @@ QtObject {
     property real native_pill_h: 36
     property bool palette_open: false
     property bool game_mode: false
+    property bool dnd: false
     property int unread: 0
     property string panel_anchor: ""
     property bool is_home: true
@@ -37,8 +39,15 @@ QtObject {
     function select_view(v) {
         lastView = String(v || "");
     }
+    function run_side_action(wire) {
+        const action = JSON.parse(wire);
+        view_from_side_button = mode === "large";
+        mode = "large";
+        view = action.type === "settings" ? "settings" : action.view;
+        view_from_side_button = false;
+    }
     function view_icon(v) { return "grid"; }
-    function view_label(v) { return String(v || ""); }
+    property string view_label: view
     function collapse() {}
     function open_home() {}
     function go_back() {}
@@ -53,6 +62,9 @@ QtObject {
     function report_extension(id, shown, x, y, width, height) {}
     function begin_drag() {}
     function update_drag(dx) {}
-    function end_drag() {}
+    function end_drag(x, y, cancelled) {
+        if (!cancelled)
+            view = "scratchpad";
+    }
     function handle_wheel_delta(dx, dy) {}
 }

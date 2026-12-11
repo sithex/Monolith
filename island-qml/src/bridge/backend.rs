@@ -56,7 +56,7 @@ impl cxx_qt::Initialize for qobject::Backend {
             #[cfg(debug_assertions)]
             let expected_tid = tid.clone();
             let sink_thread = qt_thread;
-            host.events.install_sink(Arc::new(move |name, payload| {
+            host.events.install_sink(Arc::new(move |name, payload, side_page| {
                 #[cfg(debug_assertions)]
                 let expected_tid = expected_tid.clone();
 
@@ -78,7 +78,10 @@ impl cxx_qt::Initialize for qobject::Backend {
                                             let frame = anim.step(0.0);
                                             rep_to_send = frame.geometry_report.clone();
                                             animating = frame.animating;
+                                            // Mark this viewChanged delivery without adding a field to IslandState.
+                                            obj.as_mut().set_view_from_side_button(side_page);
                                             sync_shell_properties(obj.as_mut(), anim, &frame);
+                                            obj.as_mut().set_view_from_side_button(false);
                                         }
                                     }
                                     if let (Some(rep), Some(h2)) =

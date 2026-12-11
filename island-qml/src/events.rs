@@ -5,12 +5,12 @@ include!(concat!(env!("OUT_DIR"), "/contract_generated.rs"));
 
 pub const TERMINAL_EVENT_NAME: &str = "terminal-event";
 
-pub type EventSink = Arc<dyn Fn(&'static str, String) + Send + Sync>;
+pub type EventSink = Arc<dyn Fn(&'static str, String, bool) + Send + Sync>;
 
 #[derive(Default)]
 struct Inner {
     sink: Option<EventSink>,
-    buffered: Vec<(&'static str, String)>,
+    buffered: Vec<(&'static str, String, bool)>,
 }
 
 /// Routes backend events either to an installed sink (the Qt GUI thread in production,
@@ -31,19 +31,31 @@ impl EventBus {
             inner.sink = Some(sink.clone());
             std::mem::take(&mut inner.buffered)
         };
-        for (name, payload) in queued {
-            sink(name, payload);
+        for (name, payload, side_page) in queued {
+            sink(name, payload, side_page);
         }
     }
 
     pub fn emit<E: ContractEvent>(&self, event: &E) -> Result<(), IslandError> {
+        self.emit_with_side_page(event, false)
+    }
+
+    pub fn emit_with_side_page<E: ContractEvent>(
+        &self,
+        event: &E,
+        side_page: bool,
+    ) -> Result<(), IslandError> {
         let payload = serde_json::to_string(event)
             .map_err(|e| IslandError::internal(format!("Cannot encode {}: {e}", E::WIRE_NAME)))?;
-        self.emit_raw(E::WIRE_NAME, payload);
+        self.deliver(E::WIRE_NAME, payload, side_page);
         Ok(())
     }
 
     pub fn emit_raw(&self, name: &'static str, payload_json: String) {
+        self.deliver(name, payload_json, false);
+    }
+
+    fn deliver(&self, name: &'static str, payload_json: String, side_page: bool) {
         let sink = {
             let mut inner = self.inner.lock().unwrap_or_else(|e| e.into_inner());
             if let Some(sink) = &inner.sink {
@@ -52,12 +64,12 @@ impl EventBus {
                 if inner.buffered.len() >= 256 {
                     inner.buffered.remove(0);
                 }
-                inner.buffered.push((name, payload_json));
+                inner.buffered.push((name, payload_json, side_page));
                 return;
             }
         };
         if let Some(sink) = sink {
-            sink(name, payload_json);
+            sink(name, payload_json, side_page);
         }
     }
 }

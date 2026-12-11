@@ -3,7 +3,7 @@
 use super::{qobject, INITIAL_SHELL_CONFIG, INSTALLED_HOST, THEME_THREAD};
 use crate::core::commands::shared;
 use crate::core::contract::frontend::{Appearance, VisualChanged};
-use crate::core::contract::settings::Settings;
+use crate::core::contract::settings::{PageTransition, Settings};
 use crate::host::QmlCommandHost;
 use crate::schemes::{glyph_paths_json, resolve_theme, schemes_catalog_json};
 use crate::shell::companion_notch_slot;
@@ -43,6 +43,7 @@ pub struct ThemeRust {
     pub(super) reduce_motion: bool,
     pub(super) hermes_theme_sync: bool,
     pub(super) animation_speed: f64,
+    pub(super) page_transition: QString,
     pub(super) show_date: bool,
     pub(super) hour_format: QString,
     pub(super) panel_clock_color: QString,
@@ -89,6 +90,7 @@ impl Default for ThemeRust {
             reduce_motion: false,
             hermes_theme_sync: false,
             animation_speed: 100.0,
+            page_transition: QString::from("iris"),
             show_date: true,
             hour_format: QString::from("h24"),
             panel_clock_color: QString::from("#dceee4"),
@@ -218,6 +220,14 @@ pub(super) fn sync_theme_properties(
         .as_mut()
         .set_hermes_theme_sync(settings.hermes_theme_sync);
     theme.as_mut().set_animation_speed(settings.animation_speed);
+    theme
+        .as_mut()
+        .set_page_transition(QString::from(match settings.page_transition {
+            PageTransition::Iris => "iris",
+            PageTransition::Push => "push",
+            PageTransition::Subtle => "subtle",
+            PageTransition::None => "none",
+        }));
     theme.as_mut().set_show_date(settings.show_date);
     theme.as_mut().set_hour_format(QString::from(
         if settings.hour_format == crate::core::contract::settings::HourFormat::H12 {

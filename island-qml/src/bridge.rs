@@ -429,6 +429,7 @@ pub mod qobject {
         #[qproperty(bool, reduce_motion)]
         #[qproperty(bool, hermes_theme_sync)]
         #[qproperty(f64, animation_speed)]
+        #[qproperty(QString, page_transition)]
         #[qproperty(bool, show_date)]
         #[qproperty(QString, hour_format)]
         #[qproperty(QString, panel_clock_color)]
@@ -558,7 +559,16 @@ pub mod qobject {
         fn go_back(self: Pin<&mut Shell>);
 
         #[qinvokable]
-        fn run_side_action(self: Pin<&mut Shell>, action_json: QString);
+        fn run_side_action(
+            self: Pin<&mut Shell>,
+            action_json: QString,
+            x: f64,
+            y: f64,
+            side: QString,
+        );
+
+        #[qsignal]
+        fn prepare_side_page(self: Pin<&mut Shell>, x: f64, y: f64, side: QString);
 
         #[qinvokable]
         fn dispatch_intent(self: Pin<&mut Shell>, intent_json: QString);

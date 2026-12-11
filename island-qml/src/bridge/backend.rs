@@ -8,12 +8,10 @@ use super::{
 };
 use crate::core::contract::events::{IslandStateChanged, SettingsChanged};
 use crate::core::contract::frontend::VisualChanged;
-use crate::core::contract::workspace::{LauncherChanged, LayoutChanged};
+use crate::core::contract::workspace::{LauncherChanged, LayoutChanged, LayoutSide};
 use crate::core::error::IslandError;
 use crate::events::ContractEvent;
-#[cfg(debug_assertions)]
-use cxx_qt::CxxQtType;
-use cxx_qt::Threading;
+use cxx_qt::{CxxQtType, Threading};
 use cxx_qt_lib::QString;
 use std::pin::Pin;
 use std::sync::atomic::{AtomicI32, Ordering};
@@ -79,7 +77,18 @@ impl cxx_qt::Initialize for qobject::Backend {
                                             rep_to_send = frame.geometry_report.clone();
                                             animating = frame.animating;
                                             // Mark this viewChanged delivery without adding a field to IslandState.
-                                            obj.as_mut().set_view_from_side_button(side_page);
+                                            let side_page = side_page.filter(|_| {
+                                                obj.rust().last_view != Some(anim.state.view)
+                                            });
+                                            obj.as_mut().set_view_from_side_button(side_page.is_some());
+                                            if let Some(trigger) = side_page {
+                                                let side = match trigger.side {
+                                                    LayoutSide::Left => "left",
+                                                    LayoutSide::Right => "right",
+                                                    LayoutSide::Bottom => "bottom",
+                                                };
+                                                obj.as_mut().prepare_side_page(trigger.x, trigger.y, QString::from(side));
+                                            }
                                             sync_shell_properties(obj.as_mut(), anim, &frame);
                                             obj.as_mut().set_view_from_side_button(false);
                                         }

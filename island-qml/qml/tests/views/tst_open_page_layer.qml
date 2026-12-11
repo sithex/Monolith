@@ -18,8 +18,13 @@ Item {
         name: "OpenPageLayer"
         when: windowShown
 
-        function test_sideEntranceDuringOpeningMorph() {
+        function test_sideEntranceDuringOpeningMorph_data() {
+            return ["iris", "push", "subtle"].map(style => ({ tag: style, style }));
+        }
+
+        function test_sideEntranceDuringOpeningMorph(data) {
             Theme.reduce_motion = false;
+            Theme.page_transition = data.style;
             Shell.mode = "still";
             Shell.animating = false;
             Shell.view = "calendar";
@@ -38,15 +43,22 @@ Item {
             verify(stage);
             Shell.run_side_action('{"type":"settings"}');
             compare(Shell.view, "settings");
-            verify(stage.entranceActive, "a side selection in Large starts during the opening spring");
-            compare(stage.mapToItem(stage.parent, 0, 0).y, 12);
-            tryVerify(() => stage.entranceElapsed > 0 && stage.entranceActive);
+            verify(stage.transitionActive, "a side selection in Large starts during the opening spring");
+            if (data.style === "subtle") {
+                compare(stage.mapToItem(stage.parent, 0, 0).y, 12);
+                tryVerify(() => stage.entranceElapsed > 0 && stage.entranceActive);
+            } else {
+                compare(stage.transitionStyle, data.style);
+                tryVerify(() => stage.transitionProgress > 0 && stage.transitionActive);
+            }
             verify(loader.layer.enabled);
-            tryVerify(() => !stage.entranceActive);
+            tryVerify(() => !stage.transitionActive);
+            verify(!stage.layer.enabled && !stage.transitionMask && !stage.outgoingPage);
 
             Shell.mode = "still";
             Shell.animating = false;
             Theme.reduce_motion = true;
+            Theme.page_transition = "iris";
             Shell.view = "launcher";
         }
 

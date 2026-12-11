@@ -6726,6 +6726,30 @@
     },
     {
       "generics": [],
+      "name": "PageTransition",
+      "ty": {
+        "enum": [
+          {
+            "fields": "unit",
+            "name": "Iris"
+          },
+          {
+            "fields": "unit",
+            "name": "Push"
+          },
+          {
+            "fields": "unit",
+            "name": "Subtle"
+          },
+          {
+            "fields": "unit",
+            "name": "None"
+          }
+        ]
+      }
+    },
+    {
+      "generics": [],
       "name": "Palette",
       "ty": {
         "struct": {
@@ -7800,6 +7824,12 @@
                 "inline": "str"
               }
             },
+            "page_transition": {
+              "optional": false,
+              "ty": {
+                "ref": "PageTransition"
+              }
+            },
             "palette_shortcut": {
               "optional": false,
               "ty": {
@@ -8242,6 +8272,12 @@
               "optional": true,
               "ty": {
                 "inline": "str"
+              }
+            },
+            "page_transition": {
+              "optional": true,
+              "ty": {
+                "ref": "PageTransition"
               }
             },
             "palette_shortcut": {

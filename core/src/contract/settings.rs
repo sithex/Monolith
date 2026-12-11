@@ -147,6 +147,15 @@ pub enum TerminalCursorStyle {
     Underline,
 }
 
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq, specta::Type)]
+#[serde(rename_all = "lowercase")]
+pub enum PageTransition {
+    Iris,
+    Push,
+    Subtle,
+    None,
+}
+
 /// Per-app override of a notification's urgency (`App` = keep what the app sent).
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq, Default, specta::Type)]
 #[serde(rename_all = "lowercase")]
@@ -371,6 +380,7 @@ settings_schema! {
     reduce_motion: bool = false, "reduceMotion", plain;
     /// Animation speed in percent (100 = designed timing, 200 = twice as fast).
     animation_speed: f64 = 100.0, "animationSpeed", round(ANIMATION_SPEED_RANGE);
+    page_transition: PageTransition = PageTransition::Iris, "pageTransition", plain;
     /// Embedded terminal font family (`""` = DejaVu Sans Mono).
     terminal_font_family: String = String::new(), "terminalFontFamily", with(check_font_family);
     terminal_scrollback: f64 = 5000.0, "terminalScrollback", round(TERMINAL_SCROLLBACK_RANGE);
@@ -439,6 +449,7 @@ file_value_as_json!(
     DisplayBackend,
     CompanionCharacter,
     TerminalCursorStyle,
+    PageTransition,
     Vec<NotificationAppRule>,
     super::modules::Registry
 );
@@ -1026,8 +1037,8 @@ mod tests {
         // motion, terminal options) + 8 on Nov 6 (KDE popups, sound, app rules, approvals,
         // game-mode extras, palette shortcut) + 1 later Nov 6 (notification sound choice).
         // + 1 on Nov 14 (file-copy progress). Every key comes from the one `settings_schema!` table.
-        assert_eq!(keys.len(), 84);
-        assert_eq!(SETTINGS_KEYS.len(), 84);
+        assert_eq!(keys.len(), 85);
+        assert_eq!(SETTINGS_KEYS.len(), 85);
         let mut table: Vec<_> = SETTINGS_KEYS.iter().map(|k| k.to_string()).collect();
         table.sort();
         assert_eq!(table, keys, "file keys must equal the serde (IPC) keys");
@@ -1036,6 +1047,27 @@ mod tests {
         assert_eq!(settings.ui_font, UiFont::System);
         assert!(settings.border_enabled && settings.show_date && settings.hardware_monitor);
         assert_eq!(value["uiFont"], "system");
+    }
+
+    #[test]
+    fn page_transition_defaults_and_round_trips_each_style() {
+        let defaults = Settings::from_file_value(&json!({}));
+        assert_eq!(defaults.page_transition, PageTransition::Iris);
+        for (wire, style) in [
+            ("iris", PageTransition::Iris),
+            ("push", PageTransition::Push),
+            ("subtle", PageTransition::Subtle),
+            ("none", PageTransition::None),
+        ] {
+            let next = patch(json!({"pageTransition": wire}))
+                .unwrap()
+                .apply(&defaults)
+                .unwrap();
+            assert_eq!(next.page_transition, style);
+            assert_eq!(next.to_file_map()["pageTransition"], wire);
+            assert_eq!(Settings::from_file_value(&json!(next.to_file_map())), next);
+        }
+        assert!(patch(json!({"pageTransition": "slide"})).is_err());
     }
 
     #[test]

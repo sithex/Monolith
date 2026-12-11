@@ -1,7 +1,9 @@
 pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls.Basic as Controls
+import QtQuick.Effects
 import QtQuick.Layouts
+import QtQuick.Shapes
 import com.monolith.island 1.0
 import "./views"
 import "ThemeCache.js" as ThemeCache
@@ -60,7 +62,18 @@ Item {
     function scheduleCacheTrim() {}
     function cancelCacheTrim() {}
 
-    component ViewSlot: Loader {
+    component PageLoader: Loader {
+        id: pageLoader
+        anchors.fill: parent
+        enabled: stage.outgoingPage !== pageLoader
+        transform: Translate {
+            readonly property point offset: stage.pushOffset(pageLoader)
+            x: offset.x
+            y: offset.y
+        }
+    }
+
+    component ViewSlot: PageLoader {
         id: slot
         required property string viewName
         property real pageMeasure: item ? (item as Item).implicitHeight : 0
@@ -68,8 +81,7 @@ Item {
         property bool lingering: false
         property double _t0: 0
         readonly property bool shouldShow: (Shell.mode !== "still" && Shell.view === viewName) || pinActive
-        anchors.fill: parent
-        visible: Shell.view === viewName
+        visible: Shell.view === viewName || stage.outgoingPage === slot
         asynchronous: Shell.mode === "hover" && !pinActive
         active: shouldShow || lingering
         Component.onCompleted: {
@@ -242,6 +254,39 @@ Item {
             Layout.fillHeight: true
             clip: true
 
+            Loader {
+                id: irisMask
+                anchors.fill: parent
+                active: stage.transitionStyle === "iris"
+                visible: false
+                sourceComponent: Shape {
+                    id: circleMask
+                    objectName: "pageIrisMask"
+                    layer.enabled: true
+                    layer.smooth: true
+                    preferredRendererType: Shape.CurveRenderer
+                    ShapePath {
+                        strokeWidth: -1
+                        fillGradient: RadialGradient {
+                            centerX: stage.irisOrigin.x
+                            centerY: stage.irisOrigin.y
+                            focalX: centerX
+                            focalY: centerY
+                            centerRadius: stage.irisRadius + 1
+                            GradientStop {
+                                position: Math.max(0, (stage.irisRadius - 1) / (stage.irisRadius + 1))
+                                color: "white"
+                            }
+                            GradientStop { position: 1; color: "transparent" }
+                        }
+                        PathLine { x: circleMask.width; y: 0 }
+                        PathLine { x: circleMask.width; y: circleMask.height }
+                        PathLine { x: 0; y: circleMask.height }
+                        PathLine { x: 0; y: 0 }
+                    }
+                }
+            }
+
             QtObject {
                 id: swipeState
                 property bool canTakeOver: true
@@ -360,6 +405,90 @@ Item {
                 objectName: "pageStage"
                 anchors.fill: parent
 
+                property string preparedStyle: "none"
+                property string transitionStyle: "none"
+                readonly property bool transitionActive: entranceActive || transitionStyle !== "none"
+                property real transitionProgress: 1
+                property point irisOrigin: Qt.point(0, 0)
+                readonly property real irisRadius: transitionProgress * (1 + Math.hypot(
+                    Math.max(Math.abs(irisOrigin.x), Math.abs(width - irisOrigin.x)),
+                    Math.max(Math.abs(irisOrigin.y), Math.abs(height - irisOrigin.y))))
+                readonly property Item transitionMask: irisMask.item
+                property string pushSide: ""
+                property Item outgoingPage: null
+                readonly property bool verticalPush: pushSide === "bottom"
+                readonly property int pushDistance: (pushSide === "left" ? -1 : 1)
+                    * Math.round(verticalPush ? height : width)
+                readonly property int incomingOffset: transitionStyle === "push"
+                    ? Math.round(pushDistance * (1 - transitionProgress)) : 0
+
+                // Filter the stage as a unit through the moving shell's pixel grid.
+                // The pass-through shader avoids the default layer quad's fractional expansion.
+                layer.enabled: transitionStyle === "iris" || transitionStyle === "push"
+                layer.smooth: true
+                layer.effect: transitionStyle === "iris" ? irisEffect : passThrough
+                Component {
+                    id: irisEffect
+                    MultiEffect {
+                        objectName: "pageIrisEffect"
+                        maskEnabled: true
+                        maskSource: irisMask.item
+                        // Carry the gradient's full alpha ramp through MultiEffect.
+                        maskThresholdMin: 0.5
+                        maskSpreadAtMin: 1
+                    }
+                }
+                Component {
+                    id: passThrough
+                    ShaderEffect {
+                        objectName: "pagePushEffect"
+                        property var source
+                    }
+                }
+
+                function pushOffset(page: Item): point {
+                    if (transitionStyle !== "push")
+                        return Qt.point(0, 0);
+                    const offset = incomingOffset - (page === outgoingPage ? pushDistance : 0);
+                    return verticalPush ? Qt.point(0, offset) : Qt.point(offset, 0);
+                }
+
+                function resetTransition() {
+                    resetEntrance();
+                    pageTransition.stop();
+                    transitionStyle = "none";
+                    transitionProgress = 1;
+                    outgoingPage = null;
+                    viewHost.releaseOutgoing();
+                    preparedStyle = "none";
+                    pushSide = "";
+                    irisOrigin = Qt.point(0, 0);
+                }
+
+                function prepareTransition(x: real, y: real, side: string) {
+                    resetTransition();
+                    if (Shell.mode !== "large" || Theme.reduce_motion)
+                        return;
+                    preparedStyle = Theme.page_transition;
+                    if (preparedStyle === "iris")
+                        irisOrigin = mapFromItem(null, x, y);
+                    else if (preparedStyle === "push") {
+                        pushSide = side;
+                        outgoingPage = currentSlot;
+                    }
+                }
+
+                NumberAnimation {
+                    id: pageTransition
+                    target: stage
+                    property: "transitionProgress"
+                    from: 0
+                    to: 1
+                    duration: Math.round(24000 / Math.max(50, Math.min(200, Theme.animation_speed)))
+                    easing.type: Easing.OutCubic
+                    onFinished: stage.resetTransition()
+                }
+
                 // Noticeable but never in the way: the whole entrance ends within ~230 ms,
                 // starts on the next tick (never waits for the island's resize spring), and
                 // the title bar is not part of it.
@@ -374,11 +503,13 @@ Item {
                 property var fades: []
                 readonly property bool entranceActive: entrancePending || pageEntrance.running
                 readonly property real leadingOpacity: entrancePending ? 0 : fadeAt(0)
+                readonly property Item currentSlot: viewHost.handled ? viewHost.currentLoader
+                    : children.find(child => child.viewName === Shell.view) || paneCardLoader
                 readonly property Item currentPage: {
                     if (viewHost.handled)
                         return viewHost.visible ? viewHost.currentPage : null;
-                    const slot = children.find(child => child.viewName === Shell.view);
-                    if (!slot || !slot.visible)
+                    const slot = currentSlot;
+                    if (slot === paneCardLoader || !slot.visible)
                         return null;
                     return slot === terminalSlot
                         ? (slot.children.length > 0 ? slot : null)
@@ -455,28 +586,41 @@ Item {
                 }
                 Connections {
                     target: Shell
+                    function onPrepare_side_page(x, y, side) {
+                        stage.prepareTransition(x, y, side);
+                    }
                     function onViewChanged() {
-                        stage.resetEntrance();
                         // An open-to-page has no side marker. A side selection in Large
                         // can arrive while the island's opening spring is still moving.
-                        if (Shell.mode !== "large" || !Shell.view_from_side_button || Theme.reduce_motion)
+                        if (Shell.mode !== "large" || !Shell.view_from_side_button || Theme.reduce_motion) {
+                            stage.resetTransition();
                             return;
-                        stage.entranceElapsed = 0;
-                        stage.entrancePending = true;
-                        // The new page may report a new fit size on this delivery.
-                        Qt.callLater(stage.startEntrance);
+                        }
+                        const style = stage.preparedStyle;
+                        stage.preparedStyle = "none";
+                        if (style === "subtle") {
+                            stage.entranceElapsed = 0;
+                            stage.entrancePending = true;
+                            // The new page may report a new fit size on this delivery.
+                            Qt.callLater(stage.startEntrance);
+                        } else if (style === "iris" || style === "push") {
+                            stage.transitionProgress = 0;
+                            stage.transitionStyle = style;
+                            pageTransition.start();
+                        }
                     }
                     function onModeChanged() {
                         if (Shell.mode !== "large")
-                            stage.resetEntrance();
+                            stage.resetTransition();
                     }
                 }
                 Connections {
                     target: Theme
                     function onReduce_motionChanged() {
                         if (Theme.reduce_motion)
-                            stage.resetEntrance();
+                            stage.resetTransition();
                     }
+                    function onPage_transitionChanged() { stage.resetTransition(); }
                 }
                 NumberAnimation {
                     id: pageEntrance
@@ -495,7 +639,13 @@ Item {
                 readonly property bool shouldShow: (Shell.mode !== "still" && Shell.view === "terminal")
                     || String(Backend.test_mode).indexOf("p5-") === 0
                 anchors.fill: parent
-                visible: Shell.view === "terminal" && Shell.mode === "large"
+                visible: (Shell.view === "terminal" && Shell.mode === "large") || stage.outgoingPage === terminalSlot
+                enabled: stage.outgoingPage !== terminalSlot
+                transform: Translate {
+                    readonly property point offset: stage.pushOffset(terminalSlot)
+                    x: offset.x
+                    y: offset.y
+                }
                 // island.css: padding inside the terminal pane, in addition to the wrap.
                 anchors.leftMargin: 6
                 anchors.rightMargin: 6
@@ -558,10 +708,9 @@ Item {
             }
 
             // Fallback only for unknown pages; known pages already own this pane.
-            Loader {
+            PageLoader {
                 id: paneCardLoader
-                anchors.fill: parent
-                active: Shell.mode !== "still" && !root.allViews.includes(Shell.view)
+                active: (Shell.mode !== "still" && !root.allViews.includes(Shell.view)) || stage.outgoingPage === paneCardLoader
                 visible: active
                 sourceComponent: Component {
                     Rectangle {
@@ -631,6 +780,8 @@ Item {
                 id: viewHost
                 anchors.fill: parent
                 viewData: root.viewData
+                outgoingPage: stage.outgoingPage
+                pushOffset: page => stage.pushOffset(page)
             }
 
             Connections {

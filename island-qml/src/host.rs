@@ -64,7 +64,10 @@ impl Sink for QmlActorSink {
         if effects.contains(&Effect::EmitState) {
             self.events.emit_with_side_page(
                 &IslandStateChanged(snapshot.state.clone()),
-                effects.contains(&Effect::RevealSidePage),
+                effects.iter().find_map(|effect| match effect {
+                    Effect::RevealSidePage(trigger) => Some(*trigger),
+                    _ => None,
+                }),
             )?;
             crate::bridge::sync_tray_via_qt(&snapshot.state);
         }
@@ -84,7 +87,7 @@ impl Sink for QmlActorSink {
                         })?;
                     clip.set_paused(*paused)?;
                 }
-                Effect::EmitState | Effect::RevealSidePage => {}
+                Effect::EmitState | Effect::RevealSidePage(_) => {}
                 Effect::PlayClick => {
                     self.click.play();
                     self.events.emit(&IslandCue {

@@ -36,7 +36,7 @@ Item {
             else if (topic && result) root.viewData.applyEvent(topic, result);
         });
     }
-    function run(action: var, wire: string) {
+    function run(action: var, wire: string, buttonCenter: point, side: string) {
         switch (action.type) {
         case "launchDesktop":
             call("desktop_app_launch", { desktopId: action.desktopId }, "");
@@ -68,7 +68,7 @@ Item {
             call("autoclicker_command", { op: { type: running ? "stop" : "start" } }, "autoclicker-changed");
             break;
         }
-        default: Shell.run_side_action(wire);
+        default: Shell.run_side_action(wire, buttonCenter.x, buttonCenter.y, side);
         }
     }
 
@@ -139,7 +139,9 @@ Item {
                     }
                     onClicked: {
                         if (anchorItem.btn.isBack) Shell.go_back();
-                        else root.run(anchorItem.action, anchorItem.btn.actionJson || "{}");
+                        else root.run(anchorItem.action, anchorItem.btn.actionJson || "{}",
+                                      face.mapToItem(null, face.width / 2, face.height / 2),
+                                      anchorItem.btn.side || "bottom");
                     }
                     HoverHandler { cursorShape: Qt.PointingHandCursor }
                     InstantTooltip {

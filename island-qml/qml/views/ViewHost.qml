@@ -7,6 +7,10 @@ import com.monolith.island 1.0
 Item {
     id: root
     required property var viewData
+    required property var pushOffset
+    property Item outgoingPage: null
+    property Loader currentLoader: null
+    property Loader retainedLoader: null
 
     readonly property var pages: ({
         launcher: "LauncherView.qml",
@@ -23,9 +27,9 @@ Item {
         autoclicker: "AutoclickerView.qml"
     })
     readonly property bool handled: pages[Shell.view] !== undefined
-    readonly property Item currentPage: pageReady ? loader.item : null
-    readonly property bool pageReady: handled && loader.status === Loader.Ready
-        && String(loader.source) === String(Qt.resolvedUrl(pages[Shell.view]))
+    readonly property Item currentPage: pageReady ? currentLoader.item : null
+    readonly property bool pageReady: handled && currentLoader?.status === Loader.Ready
+        && String(currentLoader.source) === String(Qt.resolvedUrl(pages[Shell.view]))
     property bool closedExpired: false
     // Pane padding (island.css:56–64); the pager adds the wrap and header separately.
     readonly property var insets: ({
@@ -33,20 +37,36 @@ Item {
         music: { l: 10, r: 26, t: 4, b: 20 }
     })
     readonly property var inset: insets[Shell.view] || { l: 6, r: 6, t: 4, b: 4 }
-    readonly property real fitHeight: handled && loader.item ? (loader.item as Item).implicitHeight + inset.t + inset.b : 0
-    readonly property real fitWidth: Shell.view === "mixer" && loader.item && (loader.item as MixerView)
-        ? (loader.item as MixerView).naturalStripWidth + inset.l + inset.r : 0
+    readonly property real fitHeight: handled && currentLoader?.item ? currentLoader.item.implicitHeight + inset.t + inset.b : 0
+    readonly property real fitWidth: Shell.view === "mixer" && (currentLoader?.item as MixerView)
+        ? (currentLoader.item as MixerView).naturalStripWidth + inset.l + inset.r : 0
 
-    visible: handled && Shell.mode !== "still"
+    visible: (handled && Shell.mode !== "still") || retainedLoader !== null
 
     function load() {
+        // Keep just the previous Loader through a Push, including its own insets.
+        if (currentLoader && currentLoader === outgoingPage) {
+            retainedLoader = currentLoader;
+            currentLoader = null;
+        }
         if (handled && !closedExpired) {
             const t0 = Backend.test_mode !== "" ? Date.now() : 0;
-            loader.setSource(pages[Shell.view], { viewData: root.viewData });
-            if (t0 > 0 && loader.status === Loader.Ready)
+            if (!currentLoader)
+                currentLoader = pageLoader.createObject(root);
+            currentLoader.pageInset = inset;
+            currentLoader.setSource(pages[Shell.view], { viewData: root.viewData });
+            if (t0 > 0 && currentLoader.status === Loader.Ready)
                 console.log("VIEW_LOAD_MS " + Shell.view + " " + (Date.now() - t0));
-        } else {
-            loader.source = "";
+        } else if (currentLoader) {
+            currentLoader.source = "";
+        }
+    }
+
+    function releaseOutgoing() {
+        if (retainedLoader) {
+            retainedLoader.source = "";
+            retainedLoader.destroy();
+            retainedLoader = null;
         }
     }
 
@@ -57,7 +77,8 @@ Item {
         onTriggered: {
             if (Shell.mode === "still" && Backend.test_mode !== "p6-render") {
                 root.closedExpired = true;
-                loader.source = "";
+                if (root.currentLoader)
+                    root.currentLoader.source = "";
                 Shell.release_caches();
             }
         }
@@ -90,12 +111,23 @@ Item {
             load();
     }
 
-    Loader {
-        id: loader
-        anchors.fill: parent
-        anchors.leftMargin: root.inset.l
-        anchors.rightMargin: root.inset.r
-        anchors.topMargin: root.inset.t
-        anchors.bottomMargin: root.inset.b
+    Component {
+        id: pageLoader
+        Loader {
+            id: loader
+            property var pageInset: root.inset
+            anchors.fill: parent
+            anchors.leftMargin: pageInset.l
+            anchors.rightMargin: pageInset.r
+            anchors.topMargin: pageInset.t
+            anchors.bottomMargin: pageInset.b
+            visible: loader === root.currentLoader || loader === root.outgoingPage
+            enabled: loader !== root.outgoingPage
+            transform: Translate {
+                readonly property point offset: root.pushOffset(loader)
+                x: offset.x
+                y: offset.y
+            }
+        }
     }
 }

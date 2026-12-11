@@ -1,16 +1,17 @@
 use crate::core::error::IslandError;
+use crate::core::state::machine::SidePageTrigger;
 use std::sync::{Arc, Mutex};
 
 include!(concat!(env!("OUT_DIR"), "/contract_generated.rs"));
 
 pub const TERMINAL_EVENT_NAME: &str = "terminal-event";
 
-pub type EventSink = Arc<dyn Fn(&'static str, String, bool) + Send + Sync>;
+pub type EventSink = Arc<dyn Fn(&'static str, String, Option<SidePageTrigger>) + Send + Sync>;
 
 #[derive(Default)]
 struct Inner {
     sink: Option<EventSink>,
-    buffered: Vec<(&'static str, String, bool)>,
+    buffered: Vec<(&'static str, String, Option<SidePageTrigger>)>,
 }
 
 /// Routes backend events either to an installed sink (the Qt GUI thread in production,
@@ -37,13 +38,13 @@ impl EventBus {
     }
 
     pub fn emit<E: ContractEvent>(&self, event: &E) -> Result<(), IslandError> {
-        self.emit_with_side_page(event, false)
+        self.emit_with_side_page(event, None)
     }
 
     pub fn emit_with_side_page<E: ContractEvent>(
         &self,
         event: &E,
-        side_page: bool,
+        side_page: Option<SidePageTrigger>,
     ) -> Result<(), IslandError> {
         let payload = serde_json::to_string(event)
             .map_err(|e| IslandError::internal(format!("Cannot encode {}: {e}", E::WIRE_NAME)))?;
@@ -52,10 +53,15 @@ impl EventBus {
     }
 
     pub fn emit_raw(&self, name: &'static str, payload_json: String) {
-        self.deliver(name, payload_json, false);
+        self.deliver(name, payload_json, None);
     }
 
-    fn deliver(&self, name: &'static str, payload_json: String, side_page: bool) {
+    fn deliver(
+        &self,
+        name: &'static str,
+        payload_json: String,
+        side_page: Option<SidePageTrigger>,
+    ) {
         let sink = {
             let mut inner = self.inner.lock().unwrap_or_else(|e| e.into_inner());
             if let Some(sink) = &inner.sink {

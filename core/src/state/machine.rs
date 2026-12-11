@@ -2,6 +2,7 @@
 use crate::contract::{
     island::{HoverCause, IslandMode, IslandState, IslandView, UiIntent},
     settings::Settings,
+    workspace::LayoutSide,
 };
 use crate::error::IslandError;
 use std::collections::BTreeMap;
@@ -23,7 +24,14 @@ pub struct Deadline {
     pub at_ms: u64,
     pub generation: u32,
 }
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct SidePageTrigger {
+    pub x: f64,
+    pub y: f64,
+    pub side: LayoutSide,
+}
+
+#[derive(Clone, Debug, PartialEq)]
 pub enum Effect {
     SetClipboardPaused(bool),
     RequestFocus,
@@ -33,7 +41,7 @@ pub enum Effect {
     StartTerminal,
     EmitState,
     /// Presentation hint accompanying the state publication for a side-button page change.
-    RevealSidePage,
+    RevealSidePage(SidePageTrigger),
 }
 #[derive(Clone, Debug)]
 pub enum Intent {
@@ -46,7 +54,7 @@ pub enum Intent {
     Collapse,
     DismissPreview(u32),
     SelectView(IslandView),
-    SelectSideView(IslandView),
+    SelectSideView(IslandView, SidePageTrigger),
     SetDnd(bool),
     SetClipboardPaused(bool),
     RestartTerminal,
@@ -436,12 +444,11 @@ impl Machine {
                 self.cancel_all();
                 self.still();
             }
-            Intent::SelectView(view) | Intent::SelectSideView(view) => {
-                if matches!(intent, Intent::SelectSideView(_))
-                    && self.state.mode == IslandMode::Large
-                    && self.state.view != view
-                {
-                    effects.push(Effect::RevealSidePage);
+            Intent::SelectView(view) | Intent::SelectSideView(view, _) => {
+                if let Intent::SelectSideView(_, trigger) = intent {
+                    if self.state.mode == IslandMode::Large && self.state.view != view {
+                        effects.push(Effect::RevealSidePage(trigger));
+                    }
                 }
                 self.cancel_all();
                 self.state.view = view;
@@ -763,16 +770,22 @@ mod tests {
     fn side_page_reveal_requires_an_open_island_and_a_new_view() {
         let s = Settings::default();
         let mut m = Machine::new(&s);
-        let select_settings = Intent::SelectSideView(IslandView::Settings);
+        let trigger = SidePageTrigger {
+            x: 20.5,
+            y: 48.0,
+            side: LayoutSide::Left,
+        };
+        let select_settings = Intent::SelectSideView(IslandView::Settings, trigger);
+        let reveal = Effect::RevealSidePage(trigger);
         let opening = step(&mut m, select_settings.clone(), &s, 0);
         assert_eq!(m.state.mode, IslandMode::Large);
-        assert!(!opening.contains(&Effect::RevealSidePage));
+        assert!(!opening.contains(&reveal));
         let same_page = step(&mut m, select_settings.clone(), &s, 1);
-        assert!(!same_page.contains(&Effect::RevealSidePage));
+        assert!(!same_page.contains(&reveal));
         let other_navigation = step(&mut m, Intent::SelectView(IslandView::Launcher), &s, 2);
-        assert!(!other_navigation.contains(&Effect::RevealSidePage));
+        assert!(!other_navigation.contains(&reveal));
         let side_click = step(&mut m, select_settings, &s, 3);
-        assert!(side_click.contains(&Effect::RevealSidePage));
+        assert!(side_click.contains(&reveal));
         assert!(side_click.contains(&Effect::EmitState));
     }
     #[test]

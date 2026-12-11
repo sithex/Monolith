@@ -43,11 +43,15 @@ QtObject {
     function select_view(v) {
         lastView = String(v || "");
     }
-    function run_side_action(wire) {
+    signal prepare_side_page(real x, real y, string side)
+    function run_side_action(wire, x = 0, y = 0, side = "bottom") {
         const action = JSON.parse(wire);
-        view_from_side_button = mode === "large";
+        const next = action.type === "settings" ? "settings" : action.view;
+        view_from_side_button = mode === "large" && view !== next;
+        if (view_from_side_button)
+            prepare_side_page(x, y, side);
         mode = "large";
-        view = action.type === "settings" ? "settings" : action.view;
+        view = next;
         view_from_side_button = false;
     }
     function view_icon(v) { return "grid"; }

@@ -89,6 +89,30 @@ Item {
             });
         }
 
+        function test_pageTransitionEditor() {
+            const patches = [];
+            Backend.invokeHook = function(id, command, args) {
+                if (command === "settings_patch") {
+                    const patch = JSON.parse(args).patch;
+                    patches.push(patch);
+                    Qt.callLater(() => Backend.result(id, true, JSON.stringify(patch)));
+                }
+            };
+            const view = createTemporaryObject(settingsPage, host, { currentTab: "appearance" });
+            verify(view);
+            view.syncLocalFromSettings({ pageTransition: "iris" });
+            view.jumpToSetting("pageTransition");
+            const row = rowIn(view, "pageTransition");
+            const editor = findItem(row, item => item instanceof Settings.SettingsSegmented);
+            verify(editor);
+            compare(editor.value, "iris");
+            compare(editor.options.map(option => option.label), ["Iris", "Push", "Subtle", "None"]);
+            compare(editor.options.map(option => option.value), ["iris", "push", "subtle", "none"]);
+            editor.selected("push");
+            tryCompare(editor, "value", "push");
+            compare(patches, [{ pageTransition: "push" }]);
+        }
+
         function test_jumpToSetting_data() {
             return [{ tag: "wide", width: 760 }, { tag: "compact", width: 390 }];
         }

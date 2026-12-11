@@ -7,8 +7,10 @@ use super::{
 use crate::core::commands::shared;
 use crate::core::contract::island::{HoverCause, IslandMode, IslandView, RoundedRect, UiIntent};
 use crate::core::contract::settings::SettingsPatch;
-use crate::core::contract::workspace::{LauncherChanged, LayoutAction, LayoutChanged, LayoutModel};
-use crate::core::state::machine::Intent;
+use crate::core::contract::workspace::{
+    LauncherChanged, LayoutAction, LayoutChanged, LayoutModel, LayoutSide,
+};
+use crate::core::state::machine::{Intent, SidePageTrigger};
 use crate::host::QmlCommandHost;
 use crate::shell::{
     is_quick_action, layout_action_view, next_view, parse_view, swipe_axis, swipe_direction,
@@ -644,7 +646,13 @@ impl qobject::Shell {
         dispatch_actor_intent(UiIntent::SelectView { view: target });
     }
 
-    pub fn run_side_action(mut self: Pin<&mut Self>, action_json: QString) {
+    pub fn run_side_action(
+        mut self: Pin<&mut Self>,
+        action_json: QString,
+        x: f64,
+        y: f64,
+        side: QString,
+    ) {
         let Ok(action) = serde_json::from_str::<LayoutAction>(&action_json.to_string()) else {
             return;
         };
@@ -654,7 +662,15 @@ impl qobject::Shell {
         match action {
             action if !is_quick_action(&action) => {
                 // Enqueue on the GUI thread to preserve the order of rapid side clicks.
-                let intent = Intent::SelectSideView(layout_action_view(&action));
+                let side = match side.to_string().as_str() {
+                    "left" => LayoutSide::Left,
+                    "right" => LayoutSide::Right,
+                    _ => LayoutSide::Bottom,
+                };
+                let intent = Intent::SelectSideView(
+                    layout_action_view(&action),
+                    SidePageTrigger { x, y, side },
+                );
                 if let Err(error) = host.actor.handle.try_dispatch(intent) {
                     tracing::warn!(%error, "Shell side page intent failed");
                 }

@@ -21,6 +21,7 @@ QtObject {
     property color v_stroke: "#1fffffff"
     property color v_stroke_hi: "#33ffffff"
     property real animation_speed: 100
+    property string page_transition: "iris"
     property bool reduce_motion: true
     property string hour_format: "h12"
     property bool show_date: true

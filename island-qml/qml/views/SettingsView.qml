@@ -8,7 +8,7 @@ Item {
     id: root
 
     property bool active: true
-    property string currentTab: "general"
+    property string currentTab: persistedState?.currentTab || "general"
     property var recentColors: []
     property Item anchorRoot: root
     property var persistedState: null
@@ -33,6 +33,7 @@ Item {
     property var notificationsList: []
     property string highlightRowId: ""
     property string pendingScrollRow: ""
+    property bool pendingScrollToCard: false
     property int scrollAttempts: 0
     property real lastScrollContentH: -1
     property real lastScrollTargetH: -1
@@ -75,6 +76,7 @@ Item {
 
     function selectTab(tabId) {
         currentTab = tabId;
+        wideRail.expandedTab = tabId;
         query = "";
         pendingScrollRow = "";
         scrollSettleTimer.stop();
@@ -122,13 +124,16 @@ Item {
             scrollSettleTimer.stop();
             return;
         }
-        const target = findSettingItem(contentScroll.sectionCards, pendingScrollRow, loc.card.id);
+        const target = pendingScrollToCard ? contentScroll.cardItem(loc.card.id)
+            : findSettingItem(contentScroll.sectionCards, pendingScrollRow, loc.card.id);
         if (target && contentScroll.height > 0 && contentScroll.contentHeight > 0 && target.height > 0) {
             const pos = target.mapToItem(contentScroll.contentLayout, 0, 0);
             const maxY = Math.max(0, contentScroll.contentHeight - contentScroll.height);
-            const desired = Math.max(0, Math.min(maxY, pos.y - Math.max(0, (contentScroll.height - target.height) / 2)));
+            const offset = pendingScrollToCard ? 0 : Math.max(0, (contentScroll.height - target.height) / 2);
+            const y = pendingScrollToCard ? pos.y + contentScroll.contentLayout.y : pos.y - offset;
+            const desired = Math.max(0, Math.min(maxY, y));
             contentScroll.contentY = desired;
-            const layoutWaiting = loc.card.id === "layoutEditor" && (!target.parent || !target.parent.geometry || target.height < 280);
+            const layoutWaiting = !pendingScrollToCard && loc.card.id === "layoutEditor" && (!target.parent || !target.parent.geometry || target.height < 280);
             if (!layoutWaiting
                     && Math.abs(contentScroll.contentHeight - lastScrollContentH) < 0.5
                     && Math.abs(target.height - lastScrollTargetH) < 0.5
@@ -147,10 +152,11 @@ Item {
         }
     }
 
-    function scrollToSetting(rowId, highlight) {
+    function scrollToSetting(rowId, highlight, alignCard = false) {
         let loc = modelHelper.settingLocation(rowId);
         if (!loc) return;
         currentTab = loc.card.tab;
+        wideRail.expandedTab = loc.card.tab;
         query = "";
         disarmReset();
         loadAuxForTab(loc.card.tab);
@@ -161,6 +167,7 @@ Item {
             highlightRowId = "";
             highlightClearTimer.stop();
         }
+        pendingScrollToCard = alignCard;
         pendingScrollRow = rowId;
         scrollAttempts = 0;
         lastScrollContentH = -1;
@@ -374,7 +381,6 @@ Item {
 
     Component.onCompleted: {
         if (persistedState) {
-            if (persistedState.currentTab) currentTab = persistedState.currentTab;
             if (persistedState.query !== undefined) query = persistedState.query;
             if (Array.isArray(persistedState.recentColors) && persistedState.recentColors.length > 0)
                 recentColors = persistedState.recentColors;
@@ -548,74 +554,16 @@ Item {
             Layout.fillHeight: true
             spacing: 12
 
-            // 150px fixed-width labeled section rail
-            ColumnLayout {
+            SettingsSectionRail {
                 id: wideRail
                 visible: root.width > 420
-                Layout.preferredWidth: 150
-                Layout.minimumWidth: 150
-                Layout.maximumWidth: 150
-                Layout.fillWidth: false
-                Layout.alignment: Qt.AlignTop
-                spacing: 4
-
-                Repeater {
-                    model: modelHelper.sections
-                    Rectangle {
-                        id: railBtn
-                        required property var modelData
-                        readonly property bool selected: root.currentTab === modelData.id && root.query.trim() === ""
-                        Layout.fillWidth: true
-                        height: 36
-                        radius: 10
-                        color: selected
-                            ? Qt.rgba(Qt.color(Theme.accent).r, Qt.color(Theme.accent).g, Qt.color(Theme.accent).b, 0.16)
-                            : (railArea.containsMouse ? Theme.v_hover : "transparent")
-                        border.width: 0
-
-                        Rectangle {
-                            visible: railBtn.selected
-                            x: -2
-                            y: 9
-                            width: 3
-                            height: parent.height - 18
-                            radius: 1.5
-                            color: Theme.accent
-                        }
-
-                        RowLayout {
-                            anchors.fill: parent
-                            anchors.leftMargin: 10
-                            anchors.rightMargin: 8
-                            spacing: 8
-
-                            SettingsSectionIcon {
-                                section: railBtn.modelData.id
-                                size: 20
-                                tintColor: railBtn.selected ? Theme.accent : (railArea.containsMouse ? Theme.text : Theme.text_secondary)
-                                hovered: railArea.containsMouse
-                            }
-
-                            Text {
-                                text: railBtn.modelData.name
-                                color: railBtn.selected ? Theme.accent : (railArea.containsMouse ? Theme.text : Theme.text_secondary)
-                                font.family: Theme.font_family
-                                font.pixelSize: 13
-                                font.weight: Font.Normal
-                                elide: Text.ElideRight
-                                Layout.fillWidth: true
-                            }
-                        }
-
-                        MouseArea {
-                            id: railArea
-                            anchors.fill: parent
-                            hoverEnabled: true
-                            cursorShape: Qt.PointingHandCursor
-                            onClicked: root.selectTab(railBtn.modelData.id)
-                        }
-                    }
-                }
+                settingsModel: modelHelper
+                selectedTab: root.currentTab
+                activeCard: visible ? contentScroll.activeCardId : ""
+                searching: root.query.trim() !== ""
+                pageActive: root.active
+                onSectionClicked: tab => root.selectTab(tab)
+                onCardClicked: rowId => root.scrollToSetting(rowId, true, true)
             }
 
             // Right scrollable content pane (.settings-content: margin-right -12px; padding: 2px 12px 12px 4px)

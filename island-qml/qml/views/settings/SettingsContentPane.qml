@@ -8,6 +8,7 @@ import "../../ThemeCache.js" as ThemeCache
 
 Views.AppScrollPane {
     id: contentScroll
+    objectName: "settingsContentPane"
 
     required property Views.SettingsView page
     required property SettingsModel settingsModel
@@ -15,6 +16,31 @@ Views.AppScrollPane {
 
     readonly property alias contentLayout: contentCol
     readonly property alias sectionCards: activeCardsHost
+
+    // Keep the previous card active until the next card reaches the viewport top.
+    readonly property string activeCardId: {
+        if (contentCol.searching)
+            return "";
+        let active = "";
+        for (let i = 0; i < sectionCardsRepeater.count; ++i) {
+            const card = sectionCardsRepeater.itemAt(i);
+            if (!card)
+                continue;
+            if (active && contentCol.y + activeCardsHost.y + card.y > contentY + 0.5)
+                break;
+            active = card.modelData.id;
+        }
+        return active;
+    }
+
+    function cardItem(cardId) {
+        for (let i = 0; i < sectionCardsRepeater.count; ++i) {
+            const card = sectionCardsRepeater.itemAt(i);
+            if (card?.modelData.id === cardId)
+                return card;
+        }
+        return null;
+    }
 
     Layout.fillWidth: true
     Layout.minimumWidth: 120
@@ -187,6 +213,7 @@ Views.AppScrollPane {
 
             // Cards of the active section
             Repeater {
+                id: sectionCardsRepeater
                 model: contentScroll.settingsModel.cards.filter(function(c) { return c.tab === contentScroll.page.currentTab; })
 
                 Loader {

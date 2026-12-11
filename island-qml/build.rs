@@ -337,6 +337,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         "qml/views/settings/SettingsSegmented.qml",
         "qml/views/settings/SettingsButton.qml",
         "qml/views/settings/SettingsSectionIcon.qml",
+        "qml/views/settings/SettingsSectionRail.qml",
         "qml/views/settings/SettingsModel.qml",
         "qml/views/settings/SettingsRowItem.qml",
         "qml/views/settings/SettingsContentPane.qml",

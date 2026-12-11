@@ -370,7 +370,7 @@ Item {
                 transform: Translate {
                     x: Shell.stage_offset_x
                     // Keep native text on the same pixel phase throughout the rise.
-                    y: Math.round(8 * (1 - stage.entranceProgress))
+                    y: Math.round(24 * (1 - stage.entranceProgress))
                 }
 
                 function resetEntrance() {
@@ -413,7 +413,7 @@ Item {
                     property: "entranceProgress"
                     from: 0
                     to: 1
-                    duration: Math.round(22000 / Math.max(50, Math.min(200, Theme.animation_speed)))
+                    duration: Math.round(34000 / Math.max(50, Math.min(200, Theme.animation_speed)))
                     easing.type: Easing.OutCubic
                 }
 

@@ -71,10 +71,10 @@ Item {
         function test_sideClick() {
             click("settings");
             verify(!slot("terminal").visible && slot("settings").visible);
-            comparePose(0, 8);
+            comparePose(0, 24);
             tryVerify(() => stage.opacity > 0 && stage.opacity < 1);
             const y = stage.mapToItem(stage.parent, 0, 0).y;
-            verify(Number.isInteger(y) && y >= 0 && y <= 8);
+            verify(Number.isInteger(y) && y >= 0 && y <= 24);
             tryCompare(stage, "opacity", 1);
             comparePose(1, 0);
         }
@@ -118,10 +118,10 @@ Item {
             click("scratchpad");
             const viewHost = stage.children.find(child => child instanceof Views.ViewHost);
             verify(!slot("settings").visible && viewHost.visible && viewHost.pageReady);
-            comparePose(0, 8);
+            comparePose(0, 24);
             click("settings");
             verify(!viewHost.visible && slot("settings").visible);
-            comparePose(0, 8);
+            comparePose(0, 24);
             tryCompare(stage, "opacity", 1);
             comparePose(1, 0);
         }
@@ -132,11 +132,11 @@ Item {
             stage.visible = false;
             click("settings");
             compare(page.status, Loader.Loading);
-            comparePose(0, 8);
+            comparePose(0, 24);
             tryCompare(page, "status", Loader.Ready);
-            comparePose(0, 8);
+            comparePose(0, 24);
             stage.visible = true;
-            comparePose(0, 8);
+            comparePose(0, 24);
             tryVerify(() => stage.opacity > 0 && stage.opacity < 1);
             tryCompare(stage, "opacity", 1);
             comparePose(1, 0);

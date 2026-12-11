@@ -176,6 +176,8 @@ Item {
                     cursorShape: Shell.is_home ? Qt.ArrowCursor : Qt.PointingHandCursor
                     onClicked: {
                         if (!Shell.is_home) {
+                            const c = homeButton.mapToItem(null, homeButton.width / 2, homeButton.height / 2);
+                            Shell.hint_navigation("back", c.x, c.y);
                             Shell.go_back();
                         }
                     }
@@ -538,16 +540,50 @@ Item {
                     preparedStyle = "none";
                     pushSide = "";
                     irisOrigin = Qt.point(0, 0);
+                    releaseShift = 0;
                 }
 
-                function prepareTransition(x: real, y: real, side: string) {
+                // The side the new page comes from: clicked side buttons keep their own side,
+                // Back/previous come from the left, everything else from the right.
+                function sideFor(kind: string): string {
+                    return kind === "back" || kind === "prev" ? "left"
+                        : (kind === "left" || kind === "bottom" ? kind : "right");
+                }
+
+                // A whole-pixel rubber band for styles that do not follow the finger.
+                readonly property real rubberMax: 24
+                readonly property bool followsFinger: Theme.reduce_motion || Theme.page_transition === "none"
+                    || Theme.page_transition === "push" || Theme.page_transition === "slide"
+                function dragShift(raw: real): real {
+                    if (followsFinger)
+                        return raw;
+                    return Math.round(Math.sign(raw) * rubberMax * (1 - Math.exp(-Math.abs(raw) / 80)));
+                }
+                // Offset the drag left behind at release; the transition eases it back to 0.
+                property real releaseShift: 0
+                readonly property real releaseRemaining: {
+                    if (releaseShift === 0)
+                        return 0;
+                    const spring = style?.directional && (transitionStyle === "push" || transitionStyle === "slide");
+                    return spring ? 1 - transitionProgress
+                        : 1 - Math.min(1, transitionClock * transitionDuration / 160);
+                }
+                readonly property real dragX: transitionStyle !== "none" && releaseShift !== 0
+                    ? Math.round(releaseShift * releaseRemaining) : dragShift(Shell.stage_offset_x)
+
+                function prepareTransition(x: real, y: real, kind: string, dragged: bool) {
                     resetTransition();
                     if (Shell.mode !== "large" || Theme.reduce_motion)
                         return;
                     preparedStyle = Theme.page_transition;
-                    if (preparedStyle === "iris")
-                        irisOrigin = mapFromItem(null, x, y);
+                    const side = sideFor(kind);
+                    if (preparedStyle === "iris") {
+                        irisOrigin = x >= 0 ? mapFromItem(null, x, y)
+                            : Qt.point(side === "left" ? 0 : width, height / 2);
+                    }
                     const next = TransitionStyles.styles[preparedStyle];
+                    if (dragged && next && preparedStyle !== "subtle")
+                        releaseShift = dragShift(Shell.stage_offset_x);
                     if (next?.directional)
                         pushSide = side;
                     if (next?.outgoing)
@@ -592,7 +628,7 @@ Item {
                 // Hold an unloaded page hidden, then fade either its groups or the stage.
                 opacity: entrancePending ? 0 : (entranceGroups.length ? 1 : leadingOpacity)
                 transform: Translate {
-                    x: Shell.stage_offset_x
+                    x: stage.dragX
                     y: Math.round(12 * stage.remaining(stage.entranceElapsed / stage.riseDuration))
                 }
 
@@ -643,6 +679,12 @@ Item {
                     pageEntrance.start();
                 }
                 onCurrentPageChanged: if (entrancePending) Qt.callLater(startEntrance)
+                // A page that never appears (no terminal session yet) must not leave the stage hidden.
+                Timer {
+                    interval: 1500
+                    running: stage.entrancePending
+                    onTriggered: stage.resetEntrance()
+                }
                 Component {
                     id: sectionFade
                     Binding {
@@ -657,13 +699,13 @@ Item {
                 }
                 Connections {
                     target: Shell
-                    function onPrepare_side_page(x, y, side) {
-                        stage.prepareTransition(x, y, side);
+                    function onPrepare_page_transition(x, y, kind, dragged) {
+                        stage.prepareTransition(x, y, kind, dragged);
                     }
                     function onViewChanged() {
-                        // An open-to-page has no side marker. A side selection in Large
-                        // can arrive while the island's opening spring is still moving.
-                        if (Shell.mode !== "large" || !Shell.view_from_side_button || Theme.reduce_motion) {
+                        // An open-to-page has no marker. A navigation in Large can arrive while
+                        // the island's opening spring is still moving.
+                        if (Shell.mode !== "large" || !Shell.view_navigated || Theme.reduce_motion) {
                             stage.resetTransition();
                             return;
                         }

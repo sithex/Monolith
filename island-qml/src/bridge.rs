@@ -1,6 +1,7 @@
 // Module root for the Qt bridge: shared statics, the public free functions the rest of the
 // app calls, and the single inline cxx-qt bridge module (which must stay in this file).
 mod backend;
+mod navigation;
 mod shell_object;
 mod theme;
 
@@ -16,6 +17,9 @@ use crate::core::state::machine::Intent;
 use crate::host::{AppHost, QmlCommandHost};
 use crate::shell::ShellAnimator;
 use crate::tray::{current_autostart_enabled, handle_tray_click, tooltip_text};
+use navigation::{
+    click_kind, default_nav_hint, page_transition_marker, set_nav_hint, take_nav_hint,
+};
 use shell_object::sync_shell_properties;
 use std::sync::{
     atomic::{AtomicBool, Ordering},
@@ -461,7 +465,7 @@ pub mod qobject {
         #[qml_singleton]
         #[qproperty(QString, mode)]
         #[qproperty(QString, view)]
-        #[qproperty(bool, view_from_side_button)]
+        #[qproperty(bool, view_navigated)]
         #[qproperty(QString, view_label)]
         #[qproperty(QString, view_icon)]
         #[qproperty(QString, back_view)]
@@ -568,8 +572,22 @@ pub mod qobject {
             side: QString,
         );
 
+        /// A click site announces where the next page change comes from: "forward" (tile or
+        /// link) or "back", with the clicked element's centre in scene coordinates.
+        #[qinvokable]
+        fn hint_navigation(self: Pin<&mut Shell>, kind: QString, x: f64, y: f64);
+
+        /// Sent just before a view change while Large. `kind` is the clicked side
+        /// ("left"/"right"/"bottom") or "forward"/"back"/"next"/"prev"; x/y are scene
+        /// coordinates of the origin, negative when there is none.
         #[qsignal]
-        fn prepare_side_page(self: Pin<&mut Shell>, x: f64, y: f64, side: QString);
+        fn prepare_page_transition(
+            self: Pin<&mut Shell>,
+            x: f64,
+            y: f64,
+            kind: QString,
+            dragged: bool,
+        );
 
         #[qinvokable]
         fn dispatch_intent(self: Pin<&mut Shell>, intent_json: QString);

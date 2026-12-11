@@ -1,8 +1,9 @@
 // Shell singleton: the Rust backing struct, its Default, drag/extension state, the shell
 // property sync, and every Shell invokable.
 use super::{
-    apply_geometry_on_qt_thread, dispatch_actor_intent, qobject, InitialShellConfig,
-    INITIAL_SHELL_CONFIG, INSTALLED_HOST, LAST_STEP_TIME, SHELL_ANIMATOR, SHELL_THREAD,
+    apply_geometry_on_qt_thread, click_kind, default_nav_hint, dispatch_actor_intent, qobject,
+    set_nav_hint, InitialShellConfig, INITIAL_SHELL_CONFIG, INSTALLED_HOST, LAST_STEP_TIME,
+    SHELL_ANIMATOR, SHELL_THREAD,
 };
 use crate::core::commands::shared;
 use crate::core::contract::island::{HoverCause, IslandMode, IslandView, RoundedRect, UiIntent};
@@ -27,7 +28,7 @@ use std::time::{Duration, Instant};
 pub struct ShellRust {
     pub(super) mode: QString,
     pub(super) view: QString,
-    pub(super) view_from_side_button: bool,
+    pub(super) view_navigated: bool,
     pub(super) view_label: QString,
     pub(super) view_icon: QString,
     pub(super) back_view: QString,
@@ -81,7 +82,7 @@ impl Default for ShellRust {
         Self {
             mode: QString::from("still"),
             view: QString::from("terminal"),
-            view_from_side_button: false,
+            view_navigated: false,
             view_label: QString::from("Hermes"),
             view_icon: QString::from("terminal"),
             back_view: QString::from("terminal"),
@@ -341,6 +342,28 @@ struct DragState {
     axis: &'static str,
     wheel_accum: f64,
     wheel_until_ms: f64,
+}
+
+/// Pages one step and records the travel direction for the transition. Returns false when
+/// there is no page in that direction.
+fn step_view(direction: i32, dragged: bool) -> bool {
+    let target = SHELL_ANIMATOR.lock().ok().and_then(|slot| {
+        slot.as_ref().and_then(|anim| {
+            let ids = visible_views(&anim.settings);
+            next_view(anim.state.view, direction, &ids)
+        })
+    });
+    let Some(view) = target else {
+        return false;
+    };
+    set_nav_hint(
+        if direction > 0 { "next" } else { "prev" },
+        -1.0,
+        -1.0,
+        dragged,
+    );
+    dispatch_actor_intent(UiIntent::SelectView { view });
+    true
 }
 
 static DRAG_STATE: Mutex<Option<DragState>> = Mutex::new(None);
@@ -626,14 +649,12 @@ impl qobject::Shell {
     }
 
     pub fn next_view(self: Pin<&mut Self>, direction: i32) {
-        let target = SHELL_ANIMATOR.lock().ok().and_then(|slot| {
-            slot.as_ref().and_then(|anim| {
-                let ids = visible_views(&anim.settings);
-                next_view(anim.state.view, direction, &ids)
-            })
-        });
-        if let Some(v) = target {
-            dispatch_actor_intent(UiIntent::SelectView { view: v });
+        step_view(direction, false);
+    }
+
+    pub fn hint_navigation(self: Pin<&mut Self>, kind: QString, x: f64, y: f64) {
+        if let Some(kind) = click_kind(&kind.to_string()) {
+            set_nav_hint(kind, x, y, false);
         }
     }
 
@@ -643,6 +664,7 @@ impl qobject::Shell {
             .ok()
             .and_then(|mut slot| slot.as_mut().map(ShellAnimator::pop_back_target))
             .unwrap_or(IslandView::Terminal);
+        default_nav_hint("back");
         dispatch_actor_intent(UiIntent::SelectView { view: target });
     }
 
@@ -825,11 +847,10 @@ impl qobject::Shell {
                 }
             }
         }
-        if *self.stage_offset_x() != 0.0 {
+        // A committed swipe leaves the stage where the finger released it; the view change
+        // delivery clears it, so the page can finish the travel from that offset.
+        if (dir == 0 || !step_view(dir, true)) && *self.stage_offset_x() != 0.0 {
             self.as_mut().set_stage_offset_x(0.0);
-        }
-        if dir != 0 {
-            self.next_view(dir);
         }
     }
 
@@ -861,7 +882,7 @@ impl qobject::Shell {
             }
         }
         if trigger_dir != 0 {
-            self.next_view(trigger_dir);
+            step_view(trigger_dir, false);
         }
     }
 

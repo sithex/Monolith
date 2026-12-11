@@ -3,12 +3,14 @@
 use super::shell_object::sync_shell_properties;
 use super::theme::sync_theme_properties;
 use super::{
-    apply_geometry_on_qt_thread, qobject, INSTALLED_HOST, INSTALLED_TEST_MODE, LAST_STEP_TIME,
-    QT_RUNNING, QT_THREAD, SHELL_ANIMATOR, SHELL_THREAD, THEME_THREAD,
+    apply_geometry_on_qt_thread, page_transition_marker, qobject, take_nav_hint, INSTALLED_HOST,
+    INSTALLED_TEST_MODE, LAST_STEP_TIME, QT_RUNNING, QT_THREAD, SHELL_ANIMATOR, SHELL_THREAD,
+    THEME_THREAD,
 };
 use crate::core::contract::events::{IslandStateChanged, SettingsChanged};
 use crate::core::contract::frontend::VisualChanged;
-use crate::core::contract::workspace::{LauncherChanged, LayoutChanged, LayoutSide};
+use crate::core::contract::island::IslandMode;
+use crate::core::contract::workspace::{LauncherChanged, LayoutChanged};
 use crate::core::error::IslandError;
 use crate::events::ContractEvent;
 use cxx_qt::{CxxQtType, Threading};
@@ -72,25 +74,41 @@ impl cxx_qt::Initialize for qobject::Backend {
                                     if let Ok(mut slot) = SHELL_ANIMATOR.lock() {
                                         if let Some(anim) = slot.as_mut() {
                                             retargeted = anim.state.mode != next.mode;
+                                            let was_large = anim.state.mode == IslandMode::Large;
                                             anim.set_state(next);
                                             let frame = anim.step(0.0);
                                             rep_to_send = frame.geometry_report.clone();
                                             animating = frame.animating;
-                                            // Mark this viewChanged delivery without adding a field to IslandState.
-                                            let side_page = side_page.filter(|_| {
-                                                obj.rust().last_view != Some(anim.state.view)
-                                            });
-                                            obj.as_mut().set_view_from_side_button(side_page.is_some());
-                                            if let Some(trigger) = side_page {
-                                                let side = match trigger.side {
-                                                    LayoutSide::Left => "left",
-                                                    LayoutSide::Right => "right",
-                                                    LayoutSide::Bottom => "bottom",
-                                                };
-                                                obj.as_mut().prepare_side_page(trigger.x, trigger.y, QString::from(side));
+                                            // Every view change while the island was already Large
+                                            // is a navigation that may play the page transition.
+                                            let view_changed =
+                                                obj.rust().last_view != Some(anim.state.view);
+                                            let hint = if was_large && view_changed {
+                                                take_nav_hint()
+                                            } else {
+                                                None
+                                            };
+                                            let marker = page_transition_marker(
+                                                was_large && view_changed,
+                                                side_page,
+                                                hint,
+                                            );
+                                            obj.as_mut().set_view_navigated(marker.is_some());
+                                            if let Some(m) = marker {
+                                                obj.as_mut().prepare_page_transition(
+                                                    m.x,
+                                                    m.y,
+                                                    QString::from(m.kind),
+                                                    m.dragged,
+                                                );
                                             }
+                                            let dragged_commit = marker.is_some_and(|m| m.dragged);
                                             sync_shell_properties(obj.as_mut(), anim, &frame);
-                                            obj.as_mut().set_view_from_side_button(false);
+                                            obj.as_mut().set_view_navigated(false);
+                                            if dragged_commit {
+                                                // The stage keeps the release offset until the page has changed.
+                                                obj.as_mut().set_stage_offset_x(0.0);
+                                            }
                                         }
                                     }
                                     if let (Some(rep), Some(h2)) =

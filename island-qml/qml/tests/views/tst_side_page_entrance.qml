@@ -360,11 +360,11 @@ Item {
             Shell.is_home = false;
             mouseClick(findChild(scene, "pageBack"));
             compare(Shell.view, "terminal");
-            verifyRest([]);
+            settle();
             mouseDrag(stage, 670, 270, -130, 0, Qt.LeftButton);
             compare(Shell.view, "scratchpad");
-            verifyRest([]);
-            Shell.view = "terminal"; // Arrow paging delivers an unmarked view change.
+            settle();
+            Shell.view = "terminal"; // A bare view change without a marker stays instant.
             verifyRest([]);
             if (data.style === "none") {
                 click("settings");
@@ -473,10 +473,15 @@ Item {
             }
         }
 
+        function settle() {
+            tryVerify(() => !stage.transitionActive, 4000);
+            verifyRest([]);
+        }
+
         function test_swipeAndArrow() {
             mouseDrag(stage, 670, 270, -130, 0, Qt.LeftButton);
             compare(Shell.view, "scratchpad");
-            verifyRest([]);
+            settle();
             Shell.view = "settings";
             verifyRest(cards());
         }
@@ -490,6 +495,9 @@ Item {
             verify(back && back.visible);
             mouseClick(back);
             compare(Shell.view, "terminal");
+            // Back is a navigation too: the running entrance is replaced by a fresh one.
+            verify(stage.entranceActive);
+            tryVerify(() => !stage.entranceActive, 2000);
             verifyRest(sections);
         }
 

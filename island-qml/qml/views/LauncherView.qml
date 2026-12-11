@@ -49,11 +49,13 @@ Item {
         to: 560
         duration: Math.round(to / root.speed)
     }
+    // A page transition replaces the entrance when one is about to play.
+    readonly property bool pageTransitionPlays: Shell.view_navigated && Theme.page_transition !== "none"
     function startEntrance() {
-        if (entranceReady && pageActive && !quiet && !editing && !Shell.view_from_side_button) {
+        if (entranceReady && pageActive && !quiet && !editing && !pageTransitionPlays) {
             entranceMs = 0;
             entrance.restart();
-        } else if (Shell.view_from_side_button) {
+        } else if (pageTransitionPlays) {
             finishEntrance();
         }
     }
@@ -339,8 +341,14 @@ Item {
     }
     function navigate(id) {
         const it = byId[id];
-        if (it && it.known)
+        if (it && it.known) {
+            const t = tileById(id);
+            if (t) {
+                const c = t.mapToItem(null, t.width / 2, t.height / 2);
+                Shell.hint_navigation("forward", c.x, c.y);
+            }
             Shell.select_view(viewOf(it));
+        }
     }
 
     // ---- motion: spring stepping + wiggle clock -------------------------------------------------

@@ -59,7 +59,7 @@ Item {
         Translate {}
     }
     Component.onCompleted: {
-        if (Theme.reduce_motion || Shell.view_from_side_button)
+        if (Theme.reduce_motion || (Shell.view_navigated && Theme.page_transition !== "none"))
             return;
         const kids = col.children;
         for (let i = 0; i < kids.length; ++i) {

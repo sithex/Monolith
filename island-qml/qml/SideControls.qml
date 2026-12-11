@@ -138,7 +138,11 @@ Item {
                         to: Math.round(480 / root.speed); duration: Math.round(480 / root.speed)
                     }
                     onClicked: {
-                        if (anchorItem.btn.isBack) Shell.go_back();
+                        if (anchorItem.btn.isBack) {
+                            const c = face.mapToItem(null, face.width / 2, face.height / 2);
+                            Shell.hint_navigation("back", c.x, c.y);
+                            Shell.go_back();
+                        }
                         else root.run(anchorItem.action, anchorItem.btn.actionJson || "{}",
                                       face.mapToItem(null, face.width / 2, face.height / 2),
                                       anchorItem.btn.side || "bottom");

@@ -68,6 +68,7 @@ pub struct ShellRust {
     pub(super) palette_open: bool,
     pub(super) swipe_navigation: bool,
     pub(super) stage_offset_x: f64,
+    pub(super) scheme_wipe_host: bool,
     pub(super) last_mode_tag: u8,
     pub(super) last_view: Option<IslandView>,
     pub(super) last_back_view: Option<IslandView>,
@@ -122,6 +123,7 @@ impl Default for ShellRust {
             palette_open: false,
             swipe_navigation: true,
             stage_offset_x: 0.0,
+            scheme_wipe_host: false,
             last_mode_tag: 255,
             last_view: None,
             last_back_view: None,
@@ -946,5 +948,23 @@ impl qobject::Shell {
 
     pub fn reset_perf_counters(self: Pin<&mut Self>) {
         PERF_COUNTERS.reset();
+    }
+
+    pub fn register_scheme_wipe_host(mut self: Pin<&mut Self>, active: bool) {
+        if *self.scheme_wipe_host() != active {
+            self.as_mut().set_scheme_wipe_host(active);
+        }
+    }
+
+    pub fn request_scheme_wipe(mut self: Pin<&mut Self>, scheme_id: QString) -> bool {
+        if !*self.scheme_wipe_host() {
+            return false;
+        }
+        self.as_mut().scheme_wipe_requested(scheme_id);
+        true
+    }
+
+    pub fn notify_scheme_wipe_ready(mut self: Pin<&mut Self>, scheme_id: QString) {
+        self.as_mut().scheme_wipe_ready(scheme_id);
     }
 }

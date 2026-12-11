@@ -86,7 +86,7 @@ QtObject {
                 { id: "reduceMotion", label: "Reduce motion", hint: "Short fades instead of springs and morphs (also follows the system setting)", keys: ["reduceMotion"] },
                 { id: "animationSpeed", label: "Animation speed", hint: "Faster or slower island animations", keys: ["animationSpeed"] },
                 { id: "pageTransition", label: "Page transition", hint: "How pages appear when you press a side button", keys: ["pageTransition"] },
-                { id: "pageTransitionSpeed", label: "Page transition speed", hint: "Faster or slower page transitions", keys: ["pageTransitionSpeed"] }
+                { id: "pageTransitionSpeed", label: "Page transition speed", hint: "Faster or slower page transitions and colour-scheme wipe", keys: ["pageTransitionSpeed"] }
             ]
         },
         {

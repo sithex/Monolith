@@ -457,6 +457,10 @@ pub mod qobject {
 
         #[qinvokable]
         fn glyph_paths_json(self: Pin<&mut Theme>, name: QString, active: bool) -> QString;
+
+        /// Emitted once after all resolved theme properties have been updated.
+        #[qsignal]
+        fn theme_synced(self: Pin<&mut Theme>);
     }
 
     extern "RustQt" {
@@ -505,6 +509,7 @@ pub mod qobject {
         #[qproperty(bool, palette_open)]
         #[qproperty(bool, swipe_navigation)]
         #[qproperty(f64, stage_offset_x)]
+        #[qproperty(bool, scheme_wipe_host)]
         type Shell = super::ShellRust;
 
         #[qinvokable]
@@ -636,6 +641,24 @@ pub mod qobject {
 
         #[qinvokable]
         fn reset_perf_counters(self: Pin<&mut Shell>);
+
+        /// Registers whether an `IslandSurface` wipe host is mounted to coordinate scheme wipes.
+        #[qinvokable]
+        fn register_scheme_wipe_host(self: Pin<&mut Shell>, active: bool);
+
+        /// Requests a colour-scheme wipe before applying `scheme_id`. Returns false when no wipe host is active.
+        #[qinvokable]
+        fn request_scheme_wipe(self: Pin<&mut Shell>, scheme_id: QString) -> bool;
+
+        /// Signals `SchemePicker` that the old surface snapshot is frozen and `scheme_id` may now be applied.
+        #[qinvokable]
+        fn notify_scheme_wipe_ready(self: Pin<&mut Shell>, scheme_id: QString);
+
+        #[qsignal]
+        fn scheme_wipe_requested(self: Pin<&mut Shell>, scheme_id: QString);
+
+        #[qsignal]
+        fn scheme_wipe_ready(self: Pin<&mut Shell>, scheme_id: QString);
     }
 
     impl cxx_qt::Threading for Backend {}

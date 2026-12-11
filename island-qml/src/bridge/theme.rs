@@ -281,6 +281,7 @@ pub(super) fn sync_theme_properties(
         0.0
     };
     theme.as_mut().set_companion_shift(shift);
+    theme.as_mut().theme_synced();
 }
 
 impl cxx_qt::Initialize for qobject::Theme {

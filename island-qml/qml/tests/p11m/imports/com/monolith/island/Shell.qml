@@ -99,4 +99,17 @@ QtObject {
     }
     function next_view(d) { navigate_to(d > 0 ? "scratchpad" : "calendar", d > 0 ? "next" : "prev"); }
     function handle_wheel_delta(dx, dy) {}
+    property bool scheme_wipe_host: false
+    signal scheme_wipe_requested(string schemeId)
+    signal scheme_wipe_ready(string schemeId)
+    function register_scheme_wipe_host(active) { scheme_wipe_host = !!active; }
+    function request_scheme_wipe(schemeId) {
+        if (!scheme_wipe_host)
+            return false;
+        scheme_wipe_requested(String(schemeId || ""));
+        return true;
+    }
+    function notify_scheme_wipe_ready(schemeId) {
+        scheme_wipe_ready(String(schemeId || ""));
+    }
 }

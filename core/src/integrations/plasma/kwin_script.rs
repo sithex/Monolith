@@ -20,7 +20,12 @@ pub const KWIN: &str = "org.kde.KWin";
 /// A private per-user copy of the script (KWin loads scripts from a file path).
 fn write_script(dir: &Path, file_name: &str, script: &str) -> Result<PathBuf> {
     if !dir.exists() {
-        fs::DirBuilder::new().mode(0o700).create(dir)?;
+        // Recursive: the game-mode script lives in `<runtime>/monolith-gamemode-focus/gamemode`, and
+        // its parent is created by nobody else.
+        fs::DirBuilder::new()
+            .recursive(true)
+            .mode(0o700)
+            .create(dir)?;
     }
     let meta = fs::symlink_metadata(dir)?;
     // SAFETY: geteuid has no preconditions.

@@ -71,6 +71,8 @@ pub enum Intent {
     Fullscreen(bool),
     /// `gameMode` / `gameModeAuto` changed; the effective game mode is recomputed.
     SyncGameMode,
+    /// Edge-strip dwell over a fullscreen window: open the island like a notch click.
+    EdgeOpen,
 }
 impl From<UiIntent> for Intent {
     fn from(intent: UiIntent) -> Self {
@@ -85,6 +87,7 @@ impl From<UiIntent> for Intent {
             UiIntent::SetClipboardPaused { paused } => Self::SetClipboardPaused(paused),
             UiIntent::RestartTerminal => Self::RestartTerminal,
             UiIntent::Quit => Self::Quit,
+            UiIntent::EdgeOpen => Self::EdgeOpen,
         }
     }
 }
@@ -135,6 +138,10 @@ pub struct Machine {
 pub fn game_mode_active(settings: &Settings, fullscreen: bool) -> bool {
     settings.game_mode || (settings.game_mode_auto && fullscreen)
 }
+/// The top-edge strip opens the island only over a focused fullscreen window, while closed.
+pub fn edge_open_allowed(fullscreen: bool, mode: IslandMode, settings: &Settings) -> bool {
+    fullscreen && mode == IslandMode::Still && settings.fullscreen_edge_open
+}
 impl Machine {
     pub fn new(settings: &Settings) -> Self {
         Self {
@@ -147,6 +154,7 @@ impl Machine {
                 unread: 0,
                 terminal_started: false,
                 game_mode: game_mode_active(settings, false),
+                fullscreen: false,
             },
             timers: BTreeMap::new(),
             generation: 0,
@@ -285,6 +293,7 @@ impl Machine {
             self.still();
         }
         self.state.game_mode = game;
+        self.state.fullscreen = self.fullscreen;
         // The game DND checkbox can change while the game is already active.
         if game_effects.suppress_notifications
             && matches!(
@@ -378,6 +387,21 @@ impl Machine {
                             }
                         }
                         _ => {}
+                    }
+                }
+            }
+            Intent::EdgeOpen => {
+                if edge_open_allowed(self.fullscreen, self.state.mode, settings) {
+                    self.cancel_all();
+                    self.state.mode = IslandMode::Large;
+                    self.state.hover_cause = None;
+                    effects.push(Effect::RequestFocus);
+                    if !self.state.terminal_started {
+                        self.state.terminal_started = true;
+                        effects.push(Effect::StartTerminal);
+                    }
+                    if settings.click_sounds {
+                        effects.push(Effect::PlayClick);
                     }
                 }
             }
@@ -1230,5 +1254,64 @@ mod tests {
         step(&mut m, Intent::Pin, &s, 5_012);
         step(&mut m, Intent::Fullscreen(true), &s, 5_013);
         assert_eq!(m.state.mode, IslandMode::Large);
+    }
+
+    #[test]
+    fn edge_open_needs_fullscreen_still_and_the_setting() {
+        let mut s = Settings::default();
+        assert!(s.fullscreen_edge_open);
+        let mut m = Machine::new(&s);
+        // No fullscreen focus: ignored.
+        let effects = step(&mut m, Intent::EdgeOpen, &s, 0);
+        assert_eq!(m.state.mode, IslandMode::Still);
+        assert!(!effects.contains(&Effect::RequestFocus));
+        // Fullscreen focus + still + setting: opens large with keyboard focus, like PanelPin.
+        step(&mut m, Intent::Fullscreen(true), &s, 1);
+        assert!(m.state.fullscreen && m.state.game_mode);
+        let effects = step(&mut m, Intent::EdgeOpen, &s, 2);
+        assert_eq!(m.state.mode, IslandMode::Large);
+        assert!(effects.contains(&Effect::RequestFocus));
+        assert!(effects.contains(&Effect::StartTerminal));
+        // Already open: a second EdgeOpen does nothing (never toggles it shut).
+        let effects = step(&mut m, Intent::EdgeOpen, &s, 3);
+        assert_eq!(m.state.mode, IslandMode::Large);
+        assert!(!effects.contains(&Effect::RequestFocus));
+        // Re-focusing the game closes it again.
+        step(&mut m, Intent::Fullscreen(true), &s, 4);
+        assert_eq!(m.state.mode, IslandMode::Still);
+        // Setting off: ignored.
+        s.fullscreen_edge_open = false;
+        step(&mut m, Intent::EdgeOpen, &s, 5);
+        assert_eq!(m.state.mode, IslandMode::Still);
+        // Fullscreen ended: disarmed, state mirrors it.
+        s.fullscreen_edge_open = true;
+        step(&mut m, Intent::Fullscreen(false), &s, 6);
+        assert!(!m.state.fullscreen);
+        step(&mut m, Intent::EdgeOpen, &s, 7);
+        assert_eq!(m.state.mode, IslandMode::Still);
+    }
+
+    #[test]
+    fn edge_open_works_with_auto_game_mode_off_and_does_not_end_game_mode_effects() {
+        let s = Settings {
+            game_mode_auto: false,
+            ..Settings::default()
+        };
+        let mut m = Machine::new(&s);
+        step(&mut m, Intent::Fullscreen(true), &s, 0);
+        assert!(!m.state.game_mode);
+        step(&mut m, Intent::EdgeOpen, &s, 1);
+        assert_eq!(m.state.mode, IslandMode::Large);
+        // Opening over a game does not clear automatic game mode.
+        let g = Settings::default();
+        let mut m = Machine::new(&g);
+        step(&mut m, Intent::Fullscreen(true), &g, 0);
+        step(&mut m, Intent::EdgeOpen, &g, 1);
+        assert!(m.state.game_mode);
+        // Hover previews stay blocked while the game has focus and the island is closed again.
+        step(&mut m, Intent::Collapse, &g, 2);
+        step(&mut m, Intent::PointerEnter, &g, 3);
+        m.tick(&g, &Fake(5_000)).unwrap();
+        assert_eq!(m.state.mode, IslandMode::Still);
     }
 }

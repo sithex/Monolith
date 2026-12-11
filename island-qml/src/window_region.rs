@@ -2,7 +2,7 @@ use crate::core::{
     contract::island::{GeometryAck, GeometryReport, IslandMode, RoundedRect},
     error::IslandError,
     window::shape::{
-        band_rows, logical_rects, normalize_rows, region_rows, subtract_rect, ShapeRow,
+        band_rows, logical_rects, normalize_rows, region_rows, subtract_rect, union_rows, ShapeRow,
     },
 };
 use std::collections::BTreeMap;
@@ -233,6 +233,14 @@ impl<B: RegionBackend> QtRegionController<B> {
             blur.clone()
         };
 
+        // The edge strip is input only: it must never reach the blur region or be painted.
+        let input = match report.edge_strip {
+            Some(strip) if report.mode == IslandMode::Still && report.settled => {
+                let strip_rows = region_rows(&[strip], report.mode, report.scale, false)?;
+                union_rows(&input, &strip_rows)
+            }
+            _ => input,
+        };
         let input_norm = normalize_rows(&input);
         let blur_norm = normalize_rows(&blur);
         let input_changed = self.applied_input.as_deref() != Some(input_norm.as_slice());
@@ -318,6 +326,7 @@ mod tests {
                 rects: vec![rect(540.0, 8.0, 200.0, 60.0, 20.0)],
                 scale: 1.0,
                 settled: false,
+                edge_strip: None,
             })
             .unwrap();
         assert!(ack.applied);
@@ -332,6 +341,7 @@ mod tests {
                 rects: vec![pill],
                 scale: 1.0,
                 settled: true,
+                edge_strip: None,
             })
             .unwrap();
         assert!(ack.applied);
@@ -348,6 +358,7 @@ mod tests {
                 rects: vec![island, side],
                 scale: 1.0,
                 settled: true,
+                edge_strip: None,
             })
             .unwrap();
         assert!(ack.applied);
@@ -396,6 +407,7 @@ mod tests {
                 rects: vec![hover_box],
                 scale: 2.0,
                 settled: false,
+                edge_strip: None,
             })
             .unwrap();
         assert!(ack.applied);
@@ -408,5 +420,81 @@ mod tests {
         assert_eq!(history.len(), 3);
         assert_eq!(history[2], history[1]);
         assert!(!history[2].1.is_empty());
+    }
+
+    fn strip_report(rev: u32, mode: IslandMode, settled: bool, armed: bool) -> GeometryReport {
+        let pill = rect(565.0, 8.0, 150.0, 36.0, 18.0);
+        GeometryReport {
+            state_rev: rev,
+            mode,
+            rects: vec![pill],
+            scale: 1.0,
+            settled,
+            edge_strip: armed.then(|| rect(565.0, 0.0, 150.0, 2.0, 0.0)),
+        }
+    }
+
+    #[test]
+    fn edge_strip_is_input_only_while_armed_and_settled_still() {
+        let backend = FakeBackend::default();
+        let pill = rect(565.0, 8.0, 150.0, 36.0, 18.0);
+        let mut ctl = QtRegionController::new(backend.clone(), true, Some(pill));
+        ctl.install().unwrap();
+
+        // Not armed: nothing in input or blur.
+        ctl.report(&strip_report(1, IslandMode::Still, true, false))
+            .unwrap();
+        assert!(ctl.applied_input_bands().is_empty());
+
+        // Armed: exactly the 150x2 strip at the top edge, centred on the notch; blur stays empty.
+        let ack = ctl
+            .report(&strip_report(2, IslandMode::Still, true, true))
+            .unwrap();
+        assert!(ack.applied);
+        let input: Vec<_> = ctl.applied_input_bands();
+        assert_eq!(
+            input
+                .iter()
+                .map(|r| (r.x, r.y, r.width, r.height))
+                .collect::<Vec<_>>(),
+            vec![(565, 0, 150, 2)]
+        );
+        assert!(ctl.applied_blur_bands().is_empty());
+        let history = backend.0.lock().unwrap();
+        let (last_input, last_blur) = history.last().unwrap();
+        assert_eq!(last_input, &vec![[565, 0, 150, 2]]);
+        assert!(last_blur.is_empty());
+        drop(history);
+
+        // Unsettled closing still does not carry it.
+        ctl.report(&strip_report(3, IslandMode::Still, false, true))
+            .unwrap();
+        assert!(ctl.applied_input_bands().is_empty());
+    }
+
+    #[test]
+    fn edge_strip_is_gone_when_the_island_opens_or_fullscreen_ends() {
+        let backend = FakeBackend::default();
+        let pill = rect(565.0, 8.0, 150.0, 36.0, 18.0);
+        let mut ctl = QtRegionController::new(backend, true, Some(pill));
+        ctl.install().unwrap();
+        ctl.report(&strip_report(1, IslandMode::Still, true, true))
+            .unwrap();
+        assert_eq!(ctl.applied_input_bands().len(), 1);
+
+        // Opening: a Large report that (wrongly) still carries a strip must not add it.
+        let island = rect(360.0, 8.0, 560.0, 440.0, 28.0);
+        let mut open = strip_report(2, IslandMode::Large, true, true);
+        open.rects = vec![island];
+        ctl.report(&open).unwrap();
+        assert!(ctl.applied_input_bands().iter().all(|r| r.y != 0));
+
+        // Back to still, fullscreen over: strip removed again.
+        ctl.report(&strip_report(3, IslandMode::Still, true, true))
+            .unwrap();
+        assert!(!ctl.applied_input_bands().is_empty());
+        ctl.report(&strip_report(4, IslandMode::Still, true, false))
+            .unwrap();
+        assert!(ctl.applied_input_bands().is_empty());
     }
 }

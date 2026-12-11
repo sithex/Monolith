@@ -61,6 +61,10 @@ pub struct IslandState {
     /// Effective game mode: `settings.gameMode || (settings.gameModeAuto && fullscreen focus)`.
     /// While on, the island never previews, toasts or auto-expands; explicit opens still work.
     pub game_mode: bool,
+    /// A fullscreen window (not the island) has focus, as last reported by KWin. Unlike
+    /// `game_mode` this ignores the game-mode switches; the edge-open strip keys off it.
+    #[serde(default)]
+    pub fullscreen: bool,
 }
 
 #[derive(Deserialize, Clone, Debug, specta::Type)]
@@ -85,6 +89,8 @@ pub enum UiIntent {
     },
     RestartTerminal,
     Quit,
+    /// The pointer dwelled on the top-centre edge strip while a fullscreen window has focus.
+    EdgeOpen,
 }
 
 #[derive(Deserialize, Clone, Copy, Debug, PartialEq, specta::Type)]
@@ -105,6 +111,9 @@ pub struct GeometryReport {
     pub rects: Vec<RoundedRect>,
     pub scale: f64,
     pub settled: bool,
+    /// Input-only top-edge strip (window-relative logical px); never part of the blur region.
+    #[serde(default)]
+    pub edge_strip: Option<RoundedRect>,
 }
 
 /// Which UI the island window loads (CLI `--ui`).
@@ -200,6 +209,7 @@ mod tests {
             unread: 0,
             terminal_started: true,
             game_mode: false,
+            fullscreen: false,
         };
         let snapshot = BootstrapSnapshot {
             apps: super::super::apps::AppsSnapshot::default(),

@@ -60,7 +60,7 @@ Item {
         notificationsEnabled: "notificationsEnabled", dnd: "dnd",
         systemNotificationMirror: "systemNotificationMirror", silenceKdePopups: "silenceKdePopups",
         notificationSound: "notificationSound", approvalsInNotch: "approvalsInNotch",
-        redactBodies: "redactBodies", gameModeAuto: "gameModeAuto", gameMode: "gameMode",
+        redactBodies: "redactBodies", gameModeAuto: "gameModeAuto", gameMode: "gameMode", fullscreenEdgeOpen: "fullscreenEdgeOpen",
         gameModeDnd: "gameModeDnd", gameModeFreezeCompanion: "gameModeFreezeCompanion",
         gameModePausePollers: "gameModePausePollers", hermesThemeSync: "hermesThemeSync",
         translucent: "translucent", borderEnabled: "borderEnabled", reduceMotion: "reduceMotion",

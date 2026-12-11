@@ -51,6 +51,9 @@ pub struct ShellRust {
     pub(super) has_native_pill: bool,
     pub(super) native_pill_w: f64,
     pub(super) native_pill_h: f64,
+    pub(super) edge_strip_active: bool,
+    pub(super) edge_strip_x: f64,
+    pub(super) edge_strip_w: f64,
     pub(super) side_buttons_json: QString,
     pub(super) side_interactive: bool,
     pub(super) views_json: QString,
@@ -102,6 +105,9 @@ impl Default for ShellRust {
             has_native_pill: false,
             native_pill_w: 150.0,
             native_pill_h: 36.0,
+            edge_strip_active: false,
+            edge_strip_x: 0.0,
+            edge_strip_w: 0.0,
             side_buttons_json: QString::from("[]"),
             side_interactive: false,
             views_json: QString::from("[\"terminal\",\"settings\"]"),
@@ -250,6 +256,18 @@ pub(super) fn sync_shell_properties(
         }
         if shell.native_pill_h().to_bits() != p.height.to_bits() {
             shell.as_mut().set_native_pill_h(p.height);
+        }
+    }
+    let strip = anim.edge_strip();
+    if *shell.edge_strip_active() != strip.is_some() {
+        shell.as_mut().set_edge_strip_active(strip.is_some());
+    }
+    if let Some(s) = strip {
+        if shell.edge_strip_x().to_bits() != s.x.to_bits() {
+            shell.as_mut().set_edge_strip_x(s.x);
+        }
+        if shell.edge_strip_w().to_bits() != s.width.to_bits() {
+            shell.as_mut().set_edge_strip_w(s.width);
         }
     }
     if shell.rust().last_side_buttons_rev != frame.side_buttons_rev {

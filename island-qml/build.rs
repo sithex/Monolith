@@ -272,6 +272,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         "qml/IslandSurface.qml",
         "qml/views/ViewData.qml",
         "qml/views/Pill.qml",
+        "qml/views/EdgeStrip.qml",
         "qml/views/ViewHost.qml",
         "qml/views/LauncherView.qml",
         "qml/views/launcher/LauncherDashedRect.qml",

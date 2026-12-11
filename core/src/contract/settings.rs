@@ -342,6 +342,9 @@ settings_schema! {
     game_mode_auto: bool = true, "gameModeAuto", plain;
     /// Manual game mode (side button / tray): no previews, toasts or pop-ups over games.
     game_mode: bool = false, "gameMode", plain;
+    /// While a fullscreen window has focus, pushing the pointer against the top-centre screen
+    /// edge opens the island over it.
+    fullscreen_edge_open: bool = true, "fullscreenEdgeOpen", plain;
     /// KDE global shortcut that toggles the island (KGlobalAccel syntax, `""` = none).
     open_shortcut: String = String::new(), "openShortcut", with(check_shortcut);
     /// Amber pulse on the closed notch while Hermes waits for you (approval/question).
@@ -1023,8 +1026,8 @@ mod tests {
         // motion, terminal options) + 8 on Nov 6 (KDE popups, sound, app rules, approvals,
         // game-mode extras, palette shortcut) + 1 later Nov 6 (notification sound choice).
         // + 1 on Nov 14 (file-copy progress). Every key comes from the one `settings_schema!` table.
-        assert_eq!(keys.len(), 83);
-        assert_eq!(SETTINGS_KEYS.len(), 83);
+        assert_eq!(keys.len(), 84);
+        assert_eq!(SETTINGS_KEYS.len(), 84);
         let mut table: Vec<_> = SETTINGS_KEYS.iter().map(|k| k.to_string()).collect();
         table.sort();
         assert_eq!(table, keys, "file keys must equal the serde (IPC) keys");

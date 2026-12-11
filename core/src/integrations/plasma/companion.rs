@@ -545,6 +545,7 @@ mod tests {
             unread: 0,
             terminal_started: false,
             game_mode: false,
+            fullscreen: false,
         };
         let large = IslandState {
             mode: IslandMode::Large,

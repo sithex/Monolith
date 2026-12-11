@@ -26,6 +26,9 @@ QtObject {
     property bool has_native_pill: false
     property real native_pill_w: 150
     property real native_pill_h: 36
+    property bool edge_strip_active: false
+    property real edge_strip_x: 0
+    property real edge_strip_w: 0
     property bool palette_open: false
     property bool game_mode: false
     property bool dnd: false

@@ -23,7 +23,12 @@ pub struct KWinServices {
 impl KWinServices {
     pub fn start(host: Arc<AppHost>) -> Option<Self> {
         // Private GUI fixtures must never claim these desktop names or load scripts.
-        if host.test_instance || !host.services.overlay {
+        // Opt-in seam for the private-compositor gates only: both variables must be set, and the
+        // gate points the session bus at its own private daemon.
+        let private_gate = host.test_instance
+            && std::env::var("MONOLITH_PRIVATE_KWIN_SERVICES").as_deref() == Ok("1")
+            && std::env::var("HERMES_ISLAND_TEST").as_deref() == Ok("1");
+        if (host.test_instance && !private_gate) || !host.services.overlay {
             return None;
         }
         let initial = match host.services.settings.get() {

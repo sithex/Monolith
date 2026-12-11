@@ -3887,6 +3887,14 @@
       "ty": {
         "struct": {
           "named": {
+            "edge_strip": {
+              "optional": false,
+              "ty": {
+                "nullable": {
+                  "ref": "RoundedRect"
+                }
+              }
+            },
             "mode": {
               "optional": false,
               "ty": {
@@ -4276,6 +4284,10 @@
         "struct": {
           "named": {
             "dnd": {
+              "optional": false,
+              "ty": "bool"
+            },
+            "fullscreen": {
               "optional": false,
               "ty": "bool"
             },
@@ -7634,6 +7646,10 @@
               "optional": false,
               "ty": "bool"
             },
+            "fullscreen_edge_open": {
+              "optional": false,
+              "ty": "bool"
+            },
             "game_mode": {
               "optional": false,
               "ty": "bool"
@@ -8071,6 +8087,10 @@
               "ty": "f64"
             },
             "equalizer_enabled": {
+              "optional": true,
+              "ty": "bool"
+            },
+            "fullscreen_edge_open": {
               "optional": true,
               "ty": "bool"
             },
@@ -9570,6 +9590,10 @@
           {
             "fields": "unit",
             "name": "Quit"
+          },
+          {
+            "fields": "unit",
+            "name": "EdgeOpen"
           }
         ]
       }

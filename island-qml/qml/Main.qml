@@ -198,6 +198,14 @@ Window {
             onFailed: error => surface.notices.fail(error)
         }
 
+        EdgeStrip {
+            id: edgeStrip
+            armed: !root.isP3Test && Shell.edge_strip_active
+            stripX: Shell.edge_strip_x
+            stripW: Shell.edge_strip_w
+            onOpened: Shell.dispatch_intent(JSON.stringify({ type: "edgeOpen" }))
+        }
+
         IslandSurface {
             id: surface
             forceViewPager: Backend.test_mode === "p8-render" && root.parityPlan === null

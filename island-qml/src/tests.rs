@@ -490,6 +490,7 @@ fn every_contract_event_serializes_with_exact_wire_name() {
         unread: 0,
         terminal_started: false,
         game_mode: false,
+        fullscreen: false,
     };
 
     bus.emit(&AgentsChanged {

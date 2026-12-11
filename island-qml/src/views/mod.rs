@@ -77,8 +77,8 @@ mod tests {
     fn settings_model_maps_all_contract_keys_without_unknowns() {
         assert_eq!(
             SETTINGS_KEYS.len(),
-            83,
-            "expected contract SETTINGS_KEYS to have 83 keys"
+            84,
+            "expected contract SETTINGS_KEYS to have 84 keys"
         );
         let model_src =
             std::fs::read_to_string(qml_root().join("views/settings/SettingsModel.qml"))

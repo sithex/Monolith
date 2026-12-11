@@ -148,7 +148,8 @@ QtObject {
                 { id: "gameMode", label: "Game mode now", hint: "Manual override: quiet the island now, until you turn this switch off", keys: ["gameMode"] },
                 { id: "gameModeDnd", label: "Do Not Disturb while gaming", hint: "Notifications wait quietly in history during game mode", keys: ["gameModeDnd"] },
                 { id: "gameModeFreezeCompanion", label: "Freeze the companion", hint: "The notch companion stops animating during game mode", keys: ["gameModeFreezeCompanion"] },
-                { id: "gameModePausePollers", label: "Pause background updates", hint: "Weather, calendar, stats and update checks wait until game mode ends", keys: ["gameModePausePollers"] }
+                { id: "gameModePausePollers", label: "Pause background updates", hint: "Weather, calendar, stats and update checks wait until game mode ends", keys: ["gameModePausePollers"] },
+                { id: "fullscreenEdgeOpen", label: "Open from the top edge in fullscreen", hint: "Push the mouse against the top of the screen to open the island over a fullscreen game", keys: ["fullscreenEdgeOpen"] }
             ]
         },
         {

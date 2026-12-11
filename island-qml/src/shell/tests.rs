@@ -108,6 +108,7 @@ fn shell_animator_opens_emits_union_geometry_and_releases_blur_after_80ms() {
         unread: 0,
         terminal_started: false,
         game_mode: false,
+        fullscreen: false,
     };
     let settings = Settings::default();
     let layout = test_layout();
@@ -213,6 +214,7 @@ fn side_buttons_and_views_json_dedup_across_open_close() {
         unread: 0,
         terminal_started: false,
         game_mode: false,
+        fullscreen: false,
     };
     let settings = Settings::default();
     let layout = test_layout();
@@ -319,6 +321,7 @@ fn docked_extension_joins_the_large_geometry_report_only() {
         unread: 0,
         terminal_started: false,
         game_mode: false,
+        fullscreen: false,
     };
     let launcher = LauncherChanged {
         rev: 1,
@@ -433,6 +436,7 @@ fn translucent_open_sets_glass_open_immediately_without_holding_opaque() {
         unread: 0,
         terminal_started: false,
         game_mode: false,
+        fullscreen: false,
     };
     let launcher = LauncherChanged {
         rev: 1,
@@ -484,4 +488,40 @@ fn translucent_open_sets_glass_open_immediately_without_holding_opaque() {
         let closing = anim.step(1.0 / 60.0);
         assert!(closing.animating);
     }
+}
+
+#[test]
+fn edge_strip_is_armed_only_for_fullscreen_still_with_setting_and_notch() {
+    let pill = RoundedRect {
+        x: 515.0,
+        y: 4.0,
+        width: 150.0,
+        height: 36.0,
+        radius: 18.0,
+    };
+    let mut state = IslandState {
+        rev: 1,
+        mode: IslandMode::Still,
+        view: IslandView::Terminal,
+        hover_cause: None,
+        dnd: false,
+        unread: 0,
+        terminal_started: false,
+        game_mode: false,
+        fullscreen: false,
+    };
+    let mut settings = Settings::default();
+    assert!(edge_strip_rect(&state, &settings, Some(pill)).is_none());
+    state.fullscreen = true;
+    let strip = edge_strip_rect(&state, &settings, Some(pill)).unwrap();
+    assert_eq!(
+        (strip.x, strip.y, strip.width, strip.height, strip.radius),
+        (515.0, 0.0, 150.0, EDGE_STRIP_H, 0.0)
+    );
+    assert!(edge_strip_rect(&state, &settings, None).is_none());
+    settings.fullscreen_edge_open = false;
+    assert!(edge_strip_rect(&state, &settings, Some(pill)).is_none());
+    settings.fullscreen_edge_open = true;
+    state.mode = IslandMode::Large;
+    assert!(edge_strip_rect(&state, &settings, Some(pill)).is_none());
 }

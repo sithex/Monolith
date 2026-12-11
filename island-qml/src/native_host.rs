@@ -299,6 +299,7 @@ fn snapshot(
         "notchWidth": settings.notch_width,
         "appearanceReady": colors["appearanceReady"],
         "gameMode": state.game_mode,
+        "fullscreen": state.fullscreen,
         "dataMigrationError": host.paths.migration_error,
         "companionFrozen": game_effects.freeze_companion,
         "companion": settings.companion_enabled,

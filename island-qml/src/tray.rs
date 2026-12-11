@@ -335,6 +335,7 @@ mod tests {
             unread: 3,
             terminal_started: false,
             game_mode: false,
+            fullscreen: false,
         };
         assert!(matches!(action("toggle", &st), Some(UiIntent::Pin)));
         st.mode = IslandMode::Large;

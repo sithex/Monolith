@@ -193,6 +193,41 @@ struct ReportDedupKey {
     scale_c: i64,
     settled: bool,
     rects: Vec<[i64; 5]>,
+    edge: Option<[i64; 4]>,
+}
+
+/// Height (logical px) of the invisible top-edge strip that opens the island over a
+/// fullscreen window.
+pub const EDGE_STRIP_H: f64 = 2.0;
+
+/// The strip sits on the screen's top edge, centred on the notch. It exists only while a
+/// fullscreen window has focus, the island is closed, the setting is on and there is a
+/// native notch to centre on.
+pub fn edge_strip_rect(
+    state: &IslandState,
+    settings: &Settings,
+    native_pill: Option<RoundedRect>,
+) -> Option<RoundedRect> {
+    let pill = native_pill?;
+    (state.fullscreen && state.mode == IslandMode::Still && settings.fullscreen_edge_open)
+        .then_some(RoundedRect {
+            x: pill.x,
+            y: 0.0,
+            width: pill.width,
+            height: EDGE_STRIP_H,
+            radius: 0.0,
+        })
+}
+
+fn edge_key(r: Option<RoundedRect>) -> Option<[i64; 4]> {
+    r.map(|r| {
+        [
+            quantize_tenth(r.x),
+            quantize_tenth(r.y),
+            quantize_tenth(r.width),
+            quantize_tenth(r.height),
+        ]
+    })
 }
 
 fn mode_tag(mode: IslandMode) -> u8 {
@@ -382,6 +417,10 @@ impl ShellAnimator {
             self.scale = scale;
             self.retarget(false);
         }
+    }
+
+    pub fn edge_strip(&self) -> Option<RoundedRect> {
+        edge_strip_rect(&self.state, &self.settings, self.native_pill)
     }
 
     pub fn set_native_pill(&mut self, pill: Option<RoundedRect>, output: String) {
@@ -1070,6 +1109,7 @@ impl ShellAnimator {
             scale: self.scale,
             settled: report_settled,
             rects: all_rects,
+            edge_strip: self.edge_strip(),
         };
         let still_native =
             self.state.mode == IslandMode::Still && report_settled && self.native_pill.is_some();
@@ -1079,6 +1119,7 @@ impl ShellAnimator {
             && self.last_report_key.still_native == still_native
             && self.last_report_key.state_rev == report.state_rev
             && self.last_report_key.scale_c == scale_c
+            && self.last_report_key.edge == edge_key(report.edge_strip)
             && (still_native
                 || (self.last_report_key.mode_tag == m_tag
                     && self.last_report_key.settled == report.settled
@@ -1103,6 +1144,7 @@ impl ShellAnimator {
             self.last_report_key.mode_tag = m_tag;
             self.last_report_key.scale_c = scale_c;
             self.last_report_key.settled = report.settled;
+            self.last_report_key.edge = edge_key(report.edge_strip);
             self.last_report_key.rects.clear();
             if !still_native {
                 self.last_report_key

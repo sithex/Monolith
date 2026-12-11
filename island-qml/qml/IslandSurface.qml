@@ -31,6 +31,256 @@ Item {
     property var savedCalendarState: ({ contentY: 0 })
     property var savedQuickInfoState: ({ contentY: 0 })
 
+    // Colour-scheme wipe state ("idle" | "freezing" | "waiting_theme" | "wiping")
+    property string wipeState: "idle"
+    property string wipePendingScheme: ""
+    property string wipeOldSignature: ""
+    property color wipeOldBorder: "transparent"
+    property var wipeGrabResult: null
+    property real wipeGrabW: 0
+    property real wipeGrabH: 0
+    property real wipeProgress: 1.0
+    property int wipeRequestToken: 0
+    readonly property bool wipeActive: wipeState === "waiting_theme" || wipeState === "wiping"
+    readonly property var wipeFrozenSource: wipeResourcesLoader.item
+        ? (wipeResourcesLoader.item as WipeFrozenResources).frozenSource : null
+    readonly property bool wipeLayerReady: wipeActive && wipeFrozenSource !== null
+    readonly property real wipeSpeed: Math.max(10, Math.min(200, Theme.page_transition_speed))
+    readonly property int wipeDuration: Math.round(45000 / wipeSpeed)
+    readonly property real wipeEdgePx: {
+        if (!wipeActive)
+            return width;
+        const pxScale = Math.max(1, dpr);
+        return Math.max(0, Math.min(width, Math.round(wipeProgress * width * pxScale) / pxScale));
+    }
+
+    function themeColorSignature(): string {
+        return [
+            Theme.is_light,
+            String(Theme.background),
+            String(Theme.surface),
+            String(Theme.raised),
+            String(Theme.border),
+            String(Theme.dim),
+            String(Theme.text),
+            String(Theme.primary),
+            String(Theme.accent),
+            String(Theme.error),
+            String(Theme.island_border),
+            String(Theme.notch_text),
+            String(Theme.v_fill),
+            String(Theme.v_fill_hi),
+            String(Theme.v_fill_soft),
+            String(Theme.v_stroke),
+            String(Theme.v_stroke_hi),
+            String(Theme.v_hover),
+            String(Theme.v_track),
+            String(Theme.text_secondary),
+            String(Theme.text_hint),
+            Theme.translucent,
+            Number(Theme.glass_strength).toFixed(4),
+            String(Theme.panel_clock_color),
+            Theme.notch_border_enabled,
+            String(Theme.notch_border_color),
+            Number(Theme.notch_border_opacity).toFixed(4),
+            Number(Theme.notch_border_width).toFixed(4)
+        ].join("|");
+    }
+
+    function finishWipe() {
+        themeWipeAnim.stop();
+        wipeArrivalTimeout.stop();
+        wipeRequestToken += 1;
+        wipeState = "idle";
+        wipePendingScheme = "";
+        wipeOldSignature = "";
+        wipeOldBorder = "transparent";
+        wipeGrabResult = null;
+        wipeGrabW = 0;
+        wipeGrabH = 0;
+        wipeProgress = 1.0;
+    }
+
+    function cancelWipe(applyPending: bool) {
+        const pending = wipePendingScheme;
+        const wasFreezing = wipeState === "freezing";
+        finishWipe();
+        if (applyPending && wasFreezing && pending !== "")
+            Shell.notify_scheme_wipe_ready(pending);
+    }
+
+    function startSchemeWipe(schemeId: string) {
+        const id = String(schemeId || "");
+        if (Theme.reduce_motion || Shell.mode !== "large") {
+            cancelWipe(false);
+            Shell.notify_scheme_wipe_ready(id);
+            return;
+        }
+        if (wipeState === "idle" && id === Theme.scheme_id) {
+            Shell.notify_scheme_wipe_ready(id);
+            return;
+        }
+        if (wipeState !== "idle")
+            finishWipe();
+        if (liveSurface.width <= 0 || liveSurface.height <= 0 || !visible) {
+            Shell.notify_scheme_wipe_ready(id);
+            return;
+        }
+        wipeRequestToken += 1;
+        const token = wipeRequestToken;
+        wipePendingScheme = id;
+        wipeState = "freezing";
+        const pxScale = Math.max(1, dpr);
+        const grabW = Math.max(1, Math.round(liveSurface.width * pxScale));
+        const grabH = Math.max(1, Math.round(liveSurface.height * pxScale));
+        const started = liveSurface.grabToImage(function(result) {
+            if (token !== root.wipeRequestToken || root.wipeState !== "freezing")
+                return;
+            if (!result || Theme.reduce_motion || Shell.mode !== "large") {
+                root.cancelWipe(true);
+                return;
+            }
+            root.wipeGrabResult = result;
+            root.wipeGrabW = liveSurface.width;
+            root.wipeGrabH = liveSurface.height;
+            root.wipeOldSignature = root.themeColorSignature();
+            root.wipeOldBorder = Theme.island_border;
+            root.wipeProgress = 0;
+            root.wipeState = "waiting_theme";
+            wipeArrivalTimeout.restart();
+            Shell.notify_scheme_wipe_ready(root.wipePendingScheme);
+        }, Qt.size(grabW, grabH));
+        if (!started)
+            cancelWipe(true);
+    }
+
+    function handleThemeSynced() {
+        if (wipeState !== "waiting_theme")
+            return;
+        if (Theme.scheme_id !== wipePendingScheme)
+            return;
+        wipeArrivalTimeout.stop();
+        if (Theme.reduce_motion || Shell.mode !== "large") {
+            finishWipe();
+            return;
+        }
+        if (themeColorSignature() === wipeOldSignature) {
+            finishWipe();
+            return;
+        }
+        wipeState = "wiping";
+        themeWipeAnim.restart();
+    }
+
+    Component.onCompleted: Shell.register_scheme_wipe_host(true)
+    Component.onDestruction: {
+        cancelWipe(false);
+        Shell.register_scheme_wipe_host(false);
+    }
+
+    Connections {
+        target: Shell
+        function onScheme_wipe_requested(schemeId) {
+            root.startSchemeWipe(schemeId);
+        }
+        function onModeChanged() {
+            if (Shell.mode !== "large" && root.wipeState !== "idle")
+                root.cancelWipe(true);
+        }
+    }
+
+    Connections {
+        target: Theme
+        function onReduce_motionChanged() {
+            if (Theme.reduce_motion && root.wipeState !== "idle")
+                root.cancelWipe(true);
+        }
+        function onTheme_synced() {
+            root.handleThemeSynced();
+        }
+    }
+
+    NumberAnimation {
+        id: themeWipeAnim
+        target: root
+        property: "wipeProgress"
+        from: 0
+        to: 1
+        duration: root.wipeDuration
+        easing.type: Easing.BezierSpline
+        easing.bezierCurve: [0.42, 0, 0.58, 1, 1, 1]
+        onFinished: root.finishWipe()
+    }
+
+    Timer {
+        id: wipeArrivalTimeout
+        interval: 500
+        repeat: false
+        onTriggered: {
+            if (root.wipeState === "waiting_theme")
+                root.finishWipe();
+        }
+    }
+
+    component WipeFrozenResources: Item {
+        property alias frozenSource: frozenSnapSource
+        width: root.wipeGrabW
+        height: root.wipeGrabH
+
+        Image {
+            id: frozenSnapImage
+            objectName: "themeWipeFrozenImage"
+            visible: false
+            width: root.wipeGrabW
+            height: root.wipeGrabH
+            asynchronous: false
+            cache: false
+            smooth: false
+            source: root.wipeGrabResult ? root.wipeGrabResult.url : ""
+            onStatusChanged: if (status === Image.Ready) frozenSnapSource.scheduleUpdate()
+        }
+
+        ShaderEffectSource {
+            id: frozenSnapSource
+            objectName: "themeWipeFrozenSource"
+            visible: false
+            sourceItem: frozenSnapImage
+            textureSize: Qt.size(
+                Math.max(1, Math.round(root.wipeGrabW * root.dpr)),
+                Math.max(1, Math.round(root.wipeGrabH * root.dpr))
+            )
+            live: false
+            hideSource: false
+            smooth: false
+            Component.onCompleted: if (frozenSnapImage.status === Image.Ready) scheduleUpdate()
+        }
+    }
+
+    Loader {
+        id: wipeResourcesLoader
+        objectName: "themeWipeResourcesLoader"
+        active: root.wipeActive
+        visible: true
+        width: 0
+        height: 0
+        sourceComponent: Component { WipeFrozenResources {} }
+    }
+
+    Component {
+        id: themeWipeEffectComp
+        ShaderEffect {
+            objectName: "themeWipeEffect"
+            property var source
+            property var frozen: root.wipeFrozenSource
+            readonly property vector2d sizeRatio: Qt.vector2d(
+                liveSurface.width / Math.max(1, root.wipeGrabW),
+                liveSurface.height / Math.max(1, root.wipeGrabH)
+            )
+            readonly property real edgeNorm: root.wipeEdgePx / Math.max(1, liveSurface.width)
+            fragmentShader: "theme-wipe.frag.qsb"
+        }
+    }
+
     // P12-T: the Hermes terminal outlives the pager's release timers, like Tauri's always-mounted
     // TerminalView (TerminalView.tsx:19-20,63-81): rebuilding the emulator from raw PTY replay
     // at another grid corrupts cursor-relative TUI output. Loaded on first demand only; while
@@ -255,11 +505,39 @@ Item {
 
     // Restore the original local geometry for layout, drawing and hit testing.
     Item {
+        id: bodyHost
         parent: clippedBody
         x: root.leftPad
         y: root.topPad
         width: root.width
         height: root.height
+
+        // Track containment on the common parent, not on a sibling beneath the
+        // controls. In particular, moving over Mute must not count as leaving
+        // the island when the final popup is replaced by its Undo row.
+        HoverHandler {
+            onHoveredChanged: Shell.set_pointer_inside(hovered)
+        }
+        MouseArea {
+            anchors.fill: parent
+            acceptedButtons: Qt.LeftButton
+            propagateComposedEvents: true
+            onClicked: function(mouse) {
+                if (Shell.mode !== "large") {
+                    Shell.pin_island();
+                } else {
+                    mouse.accepted = false;
+                }
+            }
+        }
+
+        Item {
+            id: liveSurface
+            objectName: "themeWipeLiveSurface"
+            anchors.fill: parent
+            layer.enabled: root.wipeLayerReady
+            layer.smooth: false
+            layer.effect: root.wipeLayerReady ? themeWipeEffectComp : null
 
         // surface.css: a border-box ramp from 26 to 146 px on both skins.
         // The mask crops short surfaces; never compress the gradient to fit.
@@ -288,25 +566,6 @@ Item {
                 GradientStop { position: 134 / glassBody.height; color: glassBody.shade(0.972) }
                 GradientStop { position: 146 / glassBody.height; color: glassBody.shade(1) }
                 GradientStop { position: 1; color: glassBody.shade(1) }
-            }
-        }
-
-        // Track containment on the common parent, not on a sibling beneath the
-        // controls. In particular, moving over Mute must not count as leaving
-        // the island when the final popup is replaced by its Undo row.
-        HoverHandler {
-            onHoveredChanged: Shell.set_pointer_inside(hovered)
-        }
-        MouseArea {
-            anchors.fill: parent
-            acceptedButtons: Qt.LeftButton
-            propagateComposedEvents: true
-            onClicked: function(mouse) {
-                if (Shell.mode !== "large") {
-                    Shell.pin_island();
-                } else {
-                    mouse.accepted = false;
-                }
             }
         }
 
@@ -592,16 +851,46 @@ Item {
                 }
             }
         }
+        }
     }
 
     // Hairline border (island.css 1px). Drawn above the masked body as its own antialiased
     // rectangle so the ring, not the mask ramp, defines the outermost pixels.
-    Rectangle {
-        anchors.fill: parent
-        radius: Shell.radius
-        visible: !Shell.is_notching && Theme.island_border !== "transparent"
-        color: "transparent"
-        border.width: 1
-        border.color: Theme.island_border
+    Item {
+        x: 0
+        y: 0
+        width: root.wipeActive ? root.wipeEdgePx : root.width
+        height: root.height
+        clip: root.wipeActive
+
+        Rectangle {
+            width: root.width
+            height: root.height
+            radius: Shell.radius
+            visible: !Shell.is_notching && Theme.island_border !== "transparent"
+            color: "transparent"
+            border.width: 1
+            border.color: Theme.island_border
+        }
+    }
+
+    Item {
+        visible: root.wipeActive && !Shell.is_notching && String(root.wipeOldBorder) !== "transparent"
+        x: root.wipeEdgePx
+        y: 0
+        width: Math.max(0, root.width - root.wipeEdgePx)
+        height: root.height
+        clip: true
+
+        Rectangle {
+            x: -parent.x
+            y: 0
+            width: root.width
+            height: root.height
+            radius: Shell.radius
+            color: "transparent"
+            border.width: 1
+            border.color: root.wipeOldBorder
+        }
     }
 }

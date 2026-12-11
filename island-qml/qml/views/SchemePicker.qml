@@ -12,6 +12,7 @@ ColumnLayout {
     property var settings: ({})
     property var recentColors: []
     property Item anchorRoot: null
+    property string pendingWipeScheme: ""
 
     signal pickScheme(string schemeId)
     signal patchSetting(var patchObj)
@@ -109,13 +110,41 @@ ColumnLayout {
         return lbl;
     }
 
-    function syncAfterPick(schemeId) {
+    function applyPick(schemeId) {
         // Update live palette and push notch_scheme_set + optional hermes_theme_sync.
         Theme.select_scheme(schemeId);
         root.pickScheme(schemeId);
         ipc.invoke("appearance_set", { appearance: schemeId }, function(_ok, _data) {});
         // The notch scheme and Hermes skin sync live at the root (Main.qml notchSync/hermesSync),
         // as in Tauri's Island.tsx, so they also run at startup and after custom colour edits.
+    }
+
+    function syncAfterPick(schemeId) {
+        if (!Theme.reduce_motion && Shell.mode === "large" && Shell.request_scheme_wipe(schemeId)) {
+            root.pendingWipeScheme = schemeId;
+            return;
+        }
+        root.pendingWipeScheme = "";
+        applyPick(schemeId);
+    }
+
+    Connections {
+        target: Shell
+        function onScheme_wipe_ready(readyId) {
+            if (root.pendingWipeScheme !== "" && root.pendingWipeScheme === readyId) {
+                const id = root.pendingWipeScheme;
+                root.pendingWipeScheme = "";
+                root.applyPick(id);
+            }
+        }
+    }
+
+    Component.onDestruction: {
+        if (pendingWipeScheme !== "") {
+            const id = pendingWipeScheme;
+            pendingWipeScheme = "";
+            applyPick(id);
+        }
     }
 
     component SchemeTile: Rectangle {

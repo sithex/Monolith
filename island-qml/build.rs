@@ -415,6 +415,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         "qml/PageTransitionStyles.js",
         "qml/page-reveal.frag.qsb",
         "qml/page-flow.frag.qsb",
+        "qml/theme-wipe.frag.qsb",
         "qml/IconMotion.js",
         "qml/views/P8Metrics.js",
         "qml/views/P8AgentLiveModel.js",

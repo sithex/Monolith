@@ -42,8 +42,9 @@ Item {
     property real wipeProgress: 1.0
     property int wipeRequestToken: 0
     readonly property bool wipeActive: wipeState === "waiting_theme" || wipeState === "wiping"
-    readonly property var wipeFrozenSource: wipeResourcesLoader.item
-        ? (wipeResourcesLoader.item as WipeFrozenResources).frozenSource : null
+    // Set by the loaded snapshot itself (no type cast: `item as WipeFrozenResources` came
+    // back null in the live build, so the wipe layer never turned on).
+    property var wipeFrozenSource: null
     readonly property bool wipeLayerReady: wipeActive && wipeFrozenSource !== null
     readonly property real wipeSpeed: Math.max(10, Math.min(200, Theme.page_transition_speed))
     readonly property int wipeDuration: Math.round(45000 / wipeSpeed)
@@ -87,15 +88,24 @@ Item {
         ].join("|");
     }
 
+    function wipeLog(what: string) {
+        console.info("THEME_WIPE " + what + " state=" + wipeState + " scheme=" + Theme.scheme_id
+            + " pending=" + wipePendingScheme + " frozen=" + (wipeFrozenSource !== null));
+    }
+
     function finishWipe() {
+        if (wipeState !== "idle")
+            wipeLog("finish");
         themeWipeAnim.stop();
         wipeArrivalTimeout.stop();
+        wipeGrabTimeout.stop();
         wipeRequestToken += 1;
         wipeState = "idle";
         wipePendingScheme = "";
         wipeOldSignature = "";
         wipeOldBorder = "transparent";
         wipeGrabResult = null;
+        wipeFrozenSource = null;
         wipeGrabW = 0;
         wipeGrabH = 0;
         wipeProgress = 1.0;
@@ -130,12 +140,15 @@ Item {
         const token = wipeRequestToken;
         wipePendingScheme = id;
         wipeState = "freezing";
+        wipeLog("start");
+        wipeGrabTimeout.restart();
         const pxScale = Math.max(1, dpr);
         const grabW = Math.max(1, Math.round(liveSurface.width * pxScale));
         const grabH = Math.max(1, Math.round(liveSurface.height * pxScale));
         const started = liveSurface.grabToImage(function(result) {
             if (token !== root.wipeRequestToken || root.wipeState !== "freezing")
                 return;
+            wipeGrabTimeout.stop();
             if (!result || Theme.reduce_motion || Shell.mode !== "large") {
                 root.cancelWipe(true);
                 return;
@@ -147,6 +160,7 @@ Item {
             root.wipeOldBorder = Theme.island_border;
             root.wipeProgress = 0;
             root.wipeState = "waiting_theme";
+            root.wipeLog("grabbed");
             wipeArrivalTimeout.restart();
             Shell.notify_scheme_wipe_ready(root.wipePendingScheme);
         }, Qt.size(grabW, grabH));
@@ -165,10 +179,12 @@ Item {
             return;
         }
         if (themeColorSignature() === wipeOldSignature) {
+            wipeLog("same-colours");
             finishWipe();
             return;
         }
         wipeState = "wiping";
+        wipeLog("wiping");
         themeWipeAnim.restart();
     }
 
@@ -217,8 +233,24 @@ Item {
         interval: 500
         repeat: false
         onTriggered: {
-            if (root.wipeState === "waiting_theme")
+            if (root.wipeState === "waiting_theme") {
+                root.wipeLog("theme-timeout");
                 root.finishWipe();
+            }
+        }
+    }
+
+    // The snapshot callback can fail to arrive (e.g. its result is collected first); never
+    // leave the picked scheme waiting behind it.
+    Timer {
+        id: wipeGrabTimeout
+        interval: 400
+        repeat: false
+        onTriggered: {
+            if (root.wipeState === "freezing") {
+                root.wipeLog("grab-timeout");
+                root.cancelWipe(true);
+            }
         }
     }
 
@@ -252,7 +284,15 @@ Item {
             live: false
             hideSource: false
             smooth: false
-            Component.onCompleted: if (frozenSnapImage.status === Image.Ready) scheduleUpdate()
+            Component.onCompleted: {
+                if (frozenSnapImage.status === Image.Ready)
+                    scheduleUpdate();
+                root.wipeFrozenSource = frozenSnapSource;
+            }
+            Component.onDestruction: {
+                if (root.wipeFrozenSource === frozenSnapSource)
+                    root.wipeFrozenSource = null;
+            }
         }
     }
 

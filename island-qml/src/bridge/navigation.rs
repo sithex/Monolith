@@ -186,8 +186,18 @@ mod tests {
         );
     }
 
-    #[test]
-    fn hints_are_single_use_and_expire() {
+    // Wait for the other test's entire clear/set/take sequence to finish.
+    // The production lock protects only one operation at a time.
+    async fn hint_fixture() -> tokio::sync::MutexGuard<'static, ()> {
+        static FIXTURE: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+        tokio::time::timeout(Duration::from_secs(2), FIXTURE.lock())
+            .await
+            .expect("navigation hint fixture did not become idle")
+    }
+
+    #[tokio::test]
+    async fn hints_are_single_use_and_expire() {
+        let _fixture = hint_fixture().await;
         clear_nav_hint();
         set_nav_hint("forward", 1.0, 2.0, false);
         assert_eq!(take_nav_hint().map(|h| h.kind), Some("forward"));
@@ -200,8 +210,9 @@ mod tests {
         assert_eq!(take_nav_hint(), None);
     }
 
-    #[test]
-    fn default_hint_does_not_replace_a_fresh_click_hint() {
+    #[tokio::test]
+    async fn default_hint_does_not_replace_a_fresh_click_hint() {
+        let _fixture = hint_fixture().await;
         clear_nav_hint();
         set_nav_hint("back", 5.0, 6.0, false);
         default_nav_hint("back");

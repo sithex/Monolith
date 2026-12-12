@@ -92,7 +92,7 @@ impl Lyrics {
         match self.active_index(position_ms) {
             Some(i) => {
                 let lo = i.saturating_sub(before);
-                let hi = (i + 1 + after).min(self.lines.len());
+                let hi = (i + 1).saturating_add(after).min(self.lines.len());
                 &self.lines[lo..hi]
             }
             None => &self.lines[..after.min(self.lines.len())],

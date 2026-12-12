@@ -212,6 +212,13 @@ fn window_clamps_and_behaves_before_first_line() {
 }
 
 #[test]
+fn window_clamps_even_at_the_maximum_count() {
+    let l = parse_ok("[00:10]a\n[00:20]b\n[00:30]c");
+    assert_eq!(l.window(20_000, 0, usize::MAX), &l.lines[1..]);
+    assert_eq!(l.window(20_000, usize::MAX, usize::MAX), &l.lines[..]);
+}
+
+#[test]
 fn stable_sort_preserves_equal_time_input_order() {
     let l = parse_ok("[00:10.00]second\n[00:05.00]first\n[00:10.00]third");
     assert_eq!(

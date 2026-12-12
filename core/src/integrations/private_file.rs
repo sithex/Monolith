@@ -12,7 +12,7 @@ static SERIAL: AtomicU64 = AtomicU64::new(0);
 pub fn read(path: &Path, cap: usize) -> Result<Option<Vec<u8>>, IslandError> {
     let file = match OpenOptions::new()
         .read(true)
-        .custom_flags(libc::O_NOFOLLOW | libc::O_CLOEXEC)
+        .custom_flags(libc::O_NOFOLLOW | libc::O_CLOEXEC | libc::O_NONBLOCK)
         .open(path)
     {
         Ok(f) => f,
@@ -72,4 +72,36 @@ pub fn write(path: &Path, bytes: &[u8], cap: usize) -> Result<(), IslandError> {
         }
     }
     result.map_err(|_: std::io::Error| IslandError::io("Private atomic save failed"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::{ffi::CString, os::unix::ffi::OsStrExt, sync::mpsc, time::Duration};
+
+    #[test]
+    fn private_read_rejects_fifo_without_waiting_for_a_writer() {
+        let dir = crate::services::scratch("private-fifo");
+        let path = dir.join("calendar-local.ics");
+        let name = CString::new(path.as_os_str().as_bytes()).unwrap();
+        // SAFETY: the NUL-terminated path names only our scratch fixture.
+        assert_eq!(unsafe { libc::mkfifo(name.as_ptr(), 0o600) }, 0);
+        let (tx, rx) = mpsc::channel();
+        let result = std::thread::scope(|scope| {
+            let reader = scope.spawn(|| tx.send(read(&path, 100)).unwrap());
+            let result = rx.recv_timeout(Duration::from_secs(2));
+            if result.is_err() {
+                // Release a regressed blocking open before joining the reader.
+                let _peer = OpenOptions::new()
+                    .read(true)
+                    .write(true)
+                    .open(&path)
+                    .unwrap();
+                reader.join().unwrap();
+            }
+            result
+        });
+        fs::remove_dir_all(dir).unwrap();
+        assert!(result.expect("reader blocked opening FIFO").is_err());
+    }
 }

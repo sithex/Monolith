@@ -117,14 +117,35 @@ impl SettingsService {
     }
 }
 
-/// Renames an unparseable `settings.json` to `settings.json.bad-<unix secs>` and logs it.
+/// Preserve an unparseable settings file, suffixing same-second collisions.
 fn set_aside_unreadable(file: &std::path::Path, error: Option<serde_json::Error>) -> bool {
     let secs = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0, |d| d.as_secs());
-    let aside = file.with_file_name(format!("settings.json.bad-{secs}"));
+    set_aside_at(file, error, secs)
+}
+
+fn set_aside_at(file: &std::path::Path, error: Option<serde_json::Error>, secs: u64) -> bool {
+    let mut aside = file.with_file_name(format!("settings.json.bad-{secs}"));
     let reason = error.map_or_else(|| "not a JSON object".to_owned(), |e| e.to_string());
-    let result = fs::rename(file, &aside);
+    // Reserve the name exclusively: rename alone silently replaces an earlier backup.
+    let mut suffix = 0u64;
+    let result = loop {
+        match fs::File::create_new(&aside) {
+            Ok(_) => {
+                let moved = fs::rename(file, &aside);
+                if moved.is_err() {
+                    let _ = fs::remove_file(&aside);
+                }
+                break moved;
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
+                suffix += 1;
+                aside = file.with_file_name(format!("settings.json.bad-{secs}-{suffix}"));
+            }
+            Err(e) => break Err(e),
+        }
+    };
     match &result {
         Ok(()) => tracing::warn!(
             %reason,
@@ -188,6 +209,24 @@ mod tests {
         fs::remove_file(&file).unwrap();
         service(&dir, "data", true);
         assert_eq!(fs::read_dir(dir.join("data")).unwrap().count(), 0);
+    }
+
+    #[test]
+    fn malformed_settings_backups_survive_the_same_second() {
+        let dir = scratch("settings-backup-collision");
+        let file = dir.join("settings.json");
+        for original in ["[]", "{broken"] {
+            fs::write(&file, original).unwrap();
+            assert!(set_aside_at(&file, None, 42));
+            assert!(!file.exists());
+        }
+        let mut kept: Vec<_> = fs::read_dir(&dir)
+            .unwrap()
+            .map(|entry| fs::read_to_string(entry.unwrap().path()).unwrap())
+            .collect();
+        kept.sort();
+        assert_eq!(kept, ["[]", "{broken"]);
+        fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]

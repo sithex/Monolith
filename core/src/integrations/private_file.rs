@@ -81,14 +81,31 @@ mod tests {
 
     #[test]
     fn private_read_rejects_fifo_without_waiting_for_a_writer() {
+        assert_fifo_rejected("calendar-local.ics", |path| read(path, 100).is_err());
+    }
+
+    #[test]
+    fn clipboard_startup_rejects_fifo_without_waiting_for_a_writer() {
+        use crate::{contract::settings::Settings, integrations::clipboard::Clipboard};
+
+        assert_fifo_rejected("clipboard.json", |path| {
+            let settings = Settings {
+                clipboard_persist: true,
+                ..Default::default()
+            };
+            Clipboard::new(path.parent().unwrap().to_owned(), settings).is_err()
+        });
+    }
+
+    fn assert_fifo_rejected(name: &str, rejected: impl FnOnce(&Path) -> bool + Send) {
         let dir = crate::services::scratch("private-fifo");
-        let path = dir.join("calendar-local.ics");
+        let path = dir.join(name);
         let name = CString::new(path.as_os_str().as_bytes()).unwrap();
         // SAFETY: the NUL-terminated path names only our scratch fixture.
         assert_eq!(unsafe { libc::mkfifo(name.as_ptr(), 0o600) }, 0);
         let (tx, rx) = mpsc::channel();
         let result = std::thread::scope(|scope| {
-            let reader = scope.spawn(|| tx.send(read(&path, 100)).unwrap());
+            let reader = scope.spawn(|| tx.send(rejected(&path)).unwrap());
             let result = rx.recv_timeout(Duration::from_secs(2));
             if result.is_err() {
                 // Release a regressed blocking open before joining the reader.
@@ -102,6 +119,6 @@ mod tests {
             result
         });
         fs::remove_dir_all(dir).unwrap();
-        assert!(result.expect("reader blocked opening FIFO").is_err());
+        assert!(result.expect("reader blocked opening FIFO"));
     }
 }

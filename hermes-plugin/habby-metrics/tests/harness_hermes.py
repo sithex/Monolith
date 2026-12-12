@@ -149,7 +149,12 @@ try:
 except Exception as e:
     check("cli_approval_prompt_ran", False, repr(e))
 try:
-    from tools import approval_gateway_wait as AGW
+    try:
+        import approval.gateway_wait as AGW
+    except ModuleNotFoundError as error:
+        if error.name not in ("approval", "approval.gateway_wait"):
+            raise
+        from tools import approval_gateway_wait as AGW
 
     def notify(_d):
         raise RuntimeError("no gateway client in harness")

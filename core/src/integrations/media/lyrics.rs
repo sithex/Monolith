@@ -475,7 +475,12 @@ impl LyricsService {
             }
             let on = *enabled.borrow_and_update();
             media_rx.borrow_and_update();
-            let now = media.current().now_playing;
+            // Disabled lyrics need neither media wakeups nor a copy of the cover art.
+            let now = if on {
+                media.current().now_playing
+            } else {
+                None
+            };
             match (on, now) {
                 (false, _) => {
                     loaded = None;
@@ -520,7 +525,7 @@ impl LyricsService {
             tokio::select! {
                 _ = stop.changed() => return,
                 _ = enabled.changed() => {}
-                _ = media_rx.changed() => {}
+                _ = media_rx.changed(), if on => {}
                 () = async {
                     match deadline {
                         Some(delay) => tokio::time::sleep(delay).await,
@@ -567,6 +572,45 @@ impl LyricsService {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn disabled_lyrics_ignore_media_wakeups() {
+        use std::future::Future;
+        use std::task::{Context, Wake, Waker};
+
+        #[derive(Default)]
+        struct Count(AtomicU64);
+        impl Wake for Count {
+            fn wake(self: Arc<Self>) {
+                self.0.fetch_add(1, Ordering::Relaxed);
+            }
+        }
+
+        let media = MediaService::new();
+        let service =
+            LyricsService::new(LyricsConfig::for_instance(true, None, |_| None), false).unwrap();
+        let mut worker = Box::pin(service.clone().worker(
+            media.clone(),
+            service.enabled.subscribe(),
+            service.stop.subscribe(),
+        ));
+        let count = Arc::new(Count::default());
+        let waker = Waker::from(count.clone());
+        let mut cx = Context::from_waker(&waker);
+        assert!(worker.as_mut().poll(&mut cx).is_pending());
+        let mut update = media.current();
+        update.rev += 1;
+        media.topic.publish(update.clone());
+        assert_eq!(count.0.load(Ordering::Relaxed), 0);
+
+        service.configure(true);
+        assert_eq!(count.0.swap(0, Ordering::Relaxed), 1);
+        assert!(worker.as_mut().poll(&mut cx).is_pending());
+        assert_eq!(service.current().status, LyricsStatus::Idle);
+        update.rev += 1;
+        media.topic.publish(update);
+        assert_eq!(count.0.load(Ordering::Relaxed), 1);
+    }
 
     #[tokio::test]
     #[ignore = "explicit read-only LRCLIB network smoke"]

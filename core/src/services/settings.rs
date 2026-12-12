@@ -16,6 +16,7 @@ pub struct SettingsService {
     file: PathBuf,
     autostart: Autostart,
     current: Mutex<StoredSettings>,
+    preserve_original: bool,
 }
 
 struct StoredSettings {
@@ -28,18 +29,20 @@ impl SettingsService {
     /// Loads known values leniently; retains unknown keys privately for lossless saves.
     pub fn new(data_dir: PathBuf, autostart: Autostart) -> Self {
         let file = data_dir.join("settings.json");
-        let raw = fs::read(&file)
-            .ok()
-            .map(|bytes| match serde_json::from_slice::<Value>(&bytes) {
-                Ok(value) if value.is_object() => value,
-                // Unreadable (e.g. a hand-edit typo): move it aside so the first save cannot
-                // silently replace the user's settings with defaults.
-                result => {
-                    set_aside_unreadable(&file, result.err());
-                    Value::Null
-                }
-            })
-            .unwrap_or(Value::Null);
+        let (raw, preserve_original) = match fs::read(&file) {
+            Ok(bytes) => match serde_json::from_slice::<Value>(&bytes) {
+                Ok(value) if value.is_object() => (value, false),
+                // A first save is safe only if the malformed original was moved aside.
+                result => (Value::Null, !set_aside_unreadable(&file, result.err())),
+            },
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound && !file.is_symlink() => {
+                (Value::Null, false)
+            }
+            Err(error) => {
+                tracing::warn!(%error, "Cannot read settings.json; preserving original");
+                (Value::Null, true)
+            }
+        };
         let settings = Settings::from_file_value(&raw);
         let known = settings.to_file_map();
         let unknown = raw
@@ -54,6 +57,7 @@ impl SettingsService {
         Self {
             file,
             autostart,
+            preserve_original,
             current: Mutex::new(StoredSettings { settings, unknown }),
         }
     }
@@ -73,6 +77,9 @@ impl SettingsService {
         let next = patch.apply(&current.settings)?;
         if patch.is_empty() {
             return Ok(current.settings.clone());
+        }
+        if self.preserve_original {
+            return Err(IslandError::io("Cannot replace unreadable settings.json"));
         }
         let mut saved = current.unknown.clone();
         saved.extend(
@@ -111,13 +118,14 @@ impl SettingsService {
 }
 
 /// Renames an unparseable `settings.json` to `settings.json.bad-<unix secs>` and logs it.
-fn set_aside_unreadable(file: &std::path::Path, error: Option<serde_json::Error>) {
+fn set_aside_unreadable(file: &std::path::Path, error: Option<serde_json::Error>) -> bool {
     let secs = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0, |d| d.as_secs());
     let aside = file.with_file_name(format!("settings.json.bad-{secs}"));
     let reason = error.map_or_else(|| "not a JSON object".to_owned(), |e| e.to_string());
-    match fs::rename(file, &aside) {
+    let result = fs::rename(file, &aside);
+    match &result {
         Ok(()) => tracing::warn!(
             %reason,
             kept = %aside.display(),
@@ -129,6 +137,7 @@ fn set_aside_unreadable(file: &std::path::Path, error: Option<serde_json::Error>
             "settings.json unreadable and could not be moved aside; using defaults"
         ),
     }
+    result.is_ok()
 }
 
 #[cfg(test)]
@@ -179,6 +188,27 @@ mod tests {
         fs::remove_file(&file).unwrap();
         service(&dir, "data", true);
         assert_eq!(fs::read_dir(dir.join("data")).unwrap().count(), 0);
+    }
+
+    #[test]
+    fn settings_read_failure_does_not_let_defaults_overwrite_the_original() {
+        let dir = scratch("settings-read-error");
+        let file = dir.join("settings.json");
+        // Force a read error even as root, then model the file becoming readable again.
+        std::os::unix::fs::symlink("settings.json", &file).unwrap();
+        let svc = service(&dir, "", false);
+        fs::remove_file(&file).unwrap();
+        let original = r#"{"stealth":true,"futureKey":42}"#;
+        fs::write(&file, original).unwrap();
+
+        let change = patch(json!({"autostart":true}));
+        let result = svc.patch(&change);
+        assert_eq!(fs::read_to_string(&file).unwrap(), original);
+        assert!(result.is_err());
+        assert!(!svc.autostart.entry_path().exists());
+        let reloaded = service(&dir, "", false);
+        assert!(reloaded.patch(&change).unwrap().stealth);
+        fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]

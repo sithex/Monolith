@@ -374,3 +374,19 @@ def test_event_flush_completes_short_writes():
         assert [json.loads(line) for line in lines] == expected
     finally:
         rmtree(out)
+
+
+def test_session_limit_applies_to_finished_subagents_and_parent_index():
+    out = tmpdir("child-limit-")
+    try:
+        mod, f = _feed(out)
+        _user_turn(f)
+        for i in range(mod.MAX_SESSIONS * 2):
+            child = f"child-{i}"
+            f.hook("subagent_start", parent_session_id=SID, child_session_id=child)
+            f.hook("subagent_stop", parent_session_id=SID, child_session_id=child, child_status="completed")
+        assert SID in f.m.sessions and child in f.m.sessions
+        assert len(f.m.sessions) <= mod.MAX_SESSIONS, len(f.m.sessions)
+        assert set(f.m.child_parent) == set(f.m.sessions) - {SID}
+    finally:
+        rmtree(out)

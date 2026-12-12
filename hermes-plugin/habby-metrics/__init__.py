@@ -332,7 +332,6 @@ class Metrics:
             s = self.sessions[sid] = _new_session(sid, ts)
             if platform:
                 s["platform"] = platform
-            self._prune()
         elif platform and not s["platform"]:
             s["platform"] = platform
         if s["platform"] == "subagent" and sid not in self.child_parent:
@@ -412,6 +411,7 @@ class Metrics:
         idle = sorted((s["_ts"], sid) for sid, s in self.sessions.items() if s["status"] in ("idle", "error"))
         for _, sid in idle[: len(self.sessions) - MAX_SESSIONS]:
             self.sessions.pop(sid, None)
+            self.child_parent.pop(sid, None)
 
     def _event(self, ts: float, sid: Any, event: str, **fields: Any) -> None:
         rec = {"ts": _iso(ts), "pid": self.pid, "session_id": str(sid or "") or None, "event": event}
@@ -455,6 +455,7 @@ class Metrics:
         if fn is None:
             return
         fn(ts, d)
+        self._prune()  # includes subagent links and continuation stubs created outside _sess
         self.dirty = True
 
     def _on_session_start(self, ts: float, d: dict) -> None:

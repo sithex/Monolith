@@ -330,7 +330,7 @@ impl LyricsService {
                     .lines
                     .iter()
                     .map(|line| LyricLine {
-                        time_ms: (line.start_ms as i64 - synced.offset_ms).max(0) as f64,
+                        time_ms: (line.start_ms as i128 - synced.offset_ms as i128).max(0) as f64,
                         text: line.text.clone(),
                     })
                     .collect()
@@ -609,6 +609,32 @@ mod tests {
         assert!(
             matches!(service.fetch(&TrackQuery { title: "Another".into(), artist: "Artist".into(), album: None, length_ms: None }).await, Lookup::RetryAfter { seconds } if seconds >= 119)
         );
+    }
+
+    #[test]
+    fn published_lyric_times_do_not_wrap_at_signed_limits() {
+        let service = LyricsService::new(
+            LyricsConfig {
+                base: DEFAULT_BASE.into(),
+                cache_dir: None,
+            },
+            true,
+        )
+        .unwrap();
+        for lrc in [
+            "[offset:-9223372036854775807]\n[00:01]a",
+            "[153722867280913:00]a",
+        ] {
+            let loaded = Loaded::from_lookup(
+                None,
+                Lookup::Synced {
+                    lrc: lrc.into(),
+                    plain: None,
+                },
+            );
+            service.publish(loaded.status, None, Some(&loaded), None);
+            assert!(service.current().lines[0].time_ms >= i64::MAX as f64);
+        }
     }
 
     #[test]

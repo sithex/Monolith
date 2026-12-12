@@ -161,7 +161,8 @@ Item {
             viewport.contentY = row.railY - 50;
             clickAt(row);
             compare(view.currentTab, "appearance");
-            compare(view.highlightRowId, "reduceMotion");
+            compare(view.highlightCardId, "motion");
+            compare(view.highlightRowId, "");
             tryVerify(() => pane.contentY > 0 && row.activeCard);
             tryCompare(view, "pendingScrollRow", "");
             const surface = pane.cardItem("surface");
@@ -171,6 +172,55 @@ Item {
             pane.contentY = y + 1;
             verify(part(view, "Card-surface").activeCard);
             verify(!row.activeCard);
+        }
+
+        function test_cardClickGlidesAndHighlightsWholeCard() {
+            const view = page({ height: 290 });
+            const pane = findChild(view, "settingsContentPane");
+            clickAt(part(view, "Chevron-appearance"));
+            const row = part(view, "Card-text");
+            tryVerify(() => row.railY > 0);
+            part(view, "Viewport").contentY = row.railY - 50;
+            // Fold-out settles instantly (cleanup leaves Reduce Motion on); the glide runs with motion on.
+            Theme.reduce_motion = false;
+            Theme.animation_speed = 100;
+            pane.contentY = 0;
+            findChild(view, "settingsSectionRail").cardClicked(row.modelData.rows[0].id);
+            // Glides instead of jumping: shortly after the click it is on its way, not there.
+            tryVerify(() => pane.cardItem("text") !== null);
+            wait(32);
+            const target = pane.cardItem("text").mapToItem(pane.contentItem, 0, 0).y;
+            verify(pane.contentY < target - 1, "contentY " + pane.contentY + " jumped to " + target);
+            tryVerify(() => Math.abs(pane.contentY - pane.cardItem("text").mapToItem(pane.contentItem, 0, 0).y) < 0.5, 2000);
+            // The whole card glows, not one row inside it; neighbours stay plain.
+            const glow = findChild(pane.cardItem("text"), "settingsCardHighlight");
+            verify(glow);
+            tryVerify(() => glow.opacity > 0.9);
+            compare(glow.width, pane.cardItem("text").width);
+            compare(glow.height, pane.cardItem("text").height);
+            compare(findChild(pane.cardItem("motion"), "settingsCardHighlight").opacity, 0);
+            compare(view.highlightRowId, "");
+            // Then it fades away by itself.
+            tryVerify(() => glow.opacity === 0, 4000);
+        }
+
+        function test_wheelInterruptsCardGlide() {
+            const view = page({ height: 290 });
+            const pane = findChild(view, "settingsContentPane");
+            clickAt(part(view, "Chevron-appearance"));
+            const row = part(view, "Card-text");
+            tryVerify(() => row.railY > 0);
+            part(view, "Viewport").contentY = row.railY - 50;
+            // Fold-out settles instantly (cleanup leaves Reduce Motion on); the glide runs with motion on.
+            Theme.reduce_motion = false;
+            Theme.animation_speed = 25;
+            findChild(view, "settingsSectionRail").cardClicked(row.modelData.rows[0].id);
+            tryVerify(() => pane.cardItem("text") !== null);
+            tryVerify(() => pane.contentY > 0);
+            mouseWheel(pane, 50, 50, 0, 120);
+            const after = pane.contentY;
+            wait(400);
+            verify(pane.contentY <= after + 0.5, "glide kept pulling after wheel: " + after + " -> " + pane.contentY);
         }
 
         function test_reducedMotionSearchAndOverflow() {

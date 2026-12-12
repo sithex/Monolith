@@ -42,6 +42,50 @@ Views.AppScrollPane {
         return null;
     }
 
+    // Rail card clicks glide to the card (same curve and speed scale as the rail).
+    readonly property real glideSpeed: Math.max(0.5, Math.min(2, Theme.animation_speed / 100))
+    function glideTo(y: real) {
+        if (Theme.reduce_motion || !visible) {
+            cardGlide.stop();
+            contentY = y;
+            return;
+        }
+        if (cardGlide.running ? Math.abs(cardGlide.to - y) < 0.5 : Math.abs(contentY - y) < 0.5)
+            return;
+        const distance = Math.abs(contentY - y);
+        cardGlide.stop();
+        cardGlide.from = contentY;
+        cardGlide.to = y;
+        cardGlide.duration = Math.round(Math.min(480, Math.max(260, distance * 0.5)) / glideSpeed);
+        cardGlide.start();
+    }
+    function interruptGlide() {
+        if (!cardGlide.running)
+            return;
+        cardGlide.stop();
+        if (page.pendingScrollToCard)
+            page.pendingScrollRow = "";
+    }
+
+    NumberAnimation {
+        id: cardGlide
+        objectName: "settingsCardGlide"
+        target: contentScroll
+        property: "contentY"
+        easing.type: Easing.BezierSpline
+        easing.bezierCurve: [0.23, 1, 0.32, 1, 1, 1]
+    }
+    Connections {
+        target: contentScroll
+        function onWheelScrolled() { contentScroll.interruptGlide(); }
+        function onDraggingChanged() { if (contentScroll.dragging) contentScroll.interruptGlide(); }
+        function onVisibleChanged() { if (!contentScroll.visible) contentScroll.interruptGlide(); }
+    }
+    Connections {
+        target: Theme
+        function onReduce_motionChanged() { if (Theme.reduce_motion && cardGlide.running) cardGlide.complete(); }
+    }
+
     Layout.fillWidth: true
     Layout.minimumWidth: 120
     Layout.preferredWidth: 420
@@ -220,6 +264,27 @@ Views.AppScrollPane {
                     id: cardHolder
                     required property var modelData
                     width: activeCardsHost.width
+                    readonly property bool cardHighlighted: contentScroll.page.highlightCardId === cardHolder.modelData.id
+
+                    // Whole-card glow for rail card clicks; fades in, holds, fades out.
+                    Rectangle {
+                        objectName: "settingsCardHighlight"
+                        anchors.fill: parent
+                        z: 1
+                        radius: 16
+                        color: Qt.rgba(Qt.color(Theme.accent).r, Qt.color(Theme.accent).g, Qt.color(Theme.accent).b, 0.10)
+                        border.width: 1.5
+                        border.color: Theme.accent
+                        opacity: cardHolder.cardHighlighted ? 1 : 0
+                        visible: opacity > 0
+                        Behavior on opacity {
+                            enabled: !Theme.reduce_motion
+                            NumberAnimation {
+                                duration: cardHolder.cardHighlighted ? 160 : 520
+                                easing.type: Easing.OutCubic
+                            }
+                        }
+                    }
                     sourceComponent: {
                         if (cardHolder.modelData.id === "notch" || cardHolder.modelData.id === "companion") return notchCardComp;
                         if (cardHolder.modelData.id === "layoutEditor") return layoutCardComp;

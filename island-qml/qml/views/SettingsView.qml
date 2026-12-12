@@ -32,6 +32,7 @@ Item {
     property string fontError: ""
     property var notificationsList: []
     property string highlightRowId: ""
+    property string highlightCardId: ""
     property string pendingScrollRow: ""
     property bool pendingScrollToCard: false
     property int scrollAttempts: 0
@@ -132,7 +133,10 @@ Item {
             const offset = pendingScrollToCard ? 0 : Math.max(0, (contentScroll.height - target.height) / 2);
             const y = pendingScrollToCard ? pos.y + contentScroll.contentLayout.y : pos.y - offset;
             const desired = Math.max(0, Math.min(maxY, y));
-            contentScroll.contentY = desired;
+            if (pendingScrollToCard)
+                contentScroll.glideTo(desired);
+            else
+                contentScroll.contentY = desired;
             const layoutWaiting = !pendingScrollToCard && loc.card.id === "layoutEditor" && (!target.parent || !target.parent.geometry || target.height < 280);
             if (!layoutWaiting
                     && Math.abs(contentScroll.contentHeight - lastScrollContentH) < 0.5
@@ -160,10 +164,17 @@ Item {
         query = "";
         disarmReset();
         loadAuxForTab(loc.card.tab);
-        if (highlight) {
+        if (alignCard) {
+            // A rail card click lights the whole card, not its first row.
+            highlightRowId = "";
+            highlightCardId = loc.card.id;
+            highlightClearTimer.restart();
+        } else if (highlight) {
+            highlightCardId = "";
             highlightRowId = rowId;
             highlightClearTimer.restart();
         } else {
+            highlightCardId = "";
             highlightRowId = "";
             highlightClearTimer.stop();
         }
@@ -369,7 +380,10 @@ Item {
         id: highlightClearTimer
         interval: 1200
         repeat: false
-        onTriggered: root.highlightRowId = ""
+        onTriggered: {
+            root.highlightRowId = "";
+            root.highlightCardId = "";
+        }
     }
 
     Timer {

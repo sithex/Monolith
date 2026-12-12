@@ -89,13 +89,11 @@ Item {
     }
 
     function wipeLog(what: string) {
-        console.info("THEME_WIPE " + what + " state=" + wipeState + " scheme=" + Theme.scheme_id
+        console.warn("THEME_WIPE " + what + " state=" + wipeState + " scheme=" + Theme.scheme_id
             + " pending=" + wipePendingScheme + " frozen=" + (wipeFrozenSource !== null));
     }
 
     function finishWipe() {
-        if (wipeState !== "idle")
-            wipeLog("finish");
         themeWipeAnim.stop();
         wipeArrivalTimeout.stop();
         wipeGrabTimeout.stop();
@@ -140,7 +138,6 @@ Item {
         const token = wipeRequestToken;
         wipePendingScheme = id;
         wipeState = "freezing";
-        wipeLog("start");
         wipeGrabTimeout.restart();
         const pxScale = Math.max(1, dpr);
         const grabW = Math.max(1, Math.round(liveSurface.width * pxScale));
@@ -160,7 +157,6 @@ Item {
             root.wipeOldBorder = Theme.island_border;
             root.wipeProgress = 0;
             root.wipeState = "waiting_theme";
-            root.wipeLog("grabbed");
             wipeArrivalTimeout.restart();
             Shell.notify_scheme_wipe_ready(root.wipePendingScheme);
         }, Qt.size(grabW, grabH));
@@ -179,12 +175,10 @@ Item {
             return;
         }
         if (themeColorSignature() === wipeOldSignature) {
-            wipeLog("same-colours");
             finishWipe();
             return;
         }
         wipeState = "wiping";
-        wipeLog("wiping");
         themeWipeAnim.restart();
     }
 

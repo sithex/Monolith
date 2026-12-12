@@ -458,6 +458,28 @@ fn every_contract_command_is_routed_through_app_host() {
 }
 
 #[test]
+fn events_during_sink_installation_follow_the_startup_backlog() {
+    let bus = EventBus::new();
+    bus.emit_raw("first", String::new());
+    bus.emit_raw("second", String::new());
+    let seen = Arc::new(Mutex::new(Vec::new()));
+    let recorded = seen.clone();
+    let weak = Arc::downgrade(&bus);
+    bus.install_sink(Arc::new(move |name, _, _| {
+        recorded.lock().unwrap().push(name);
+        if name == "first" {
+            // Deterministically interleave a new event with startup delivery.
+            weak.upgrade().unwrap().emit_raw("third", String::new());
+        }
+    }));
+    bus.emit_raw("fourth", String::new());
+    assert_eq!(
+        *seen.lock().unwrap(),
+        ["first", "second", "third", "fourth"]
+    );
+}
+
+#[test]
 fn every_contract_event_serializes_with_exact_wire_name() {
     let bus = EventBus::new();
     let seen = Arc::new(Mutex::new(Vec::<(String, Value)>::new()));

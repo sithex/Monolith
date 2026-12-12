@@ -27,13 +27,20 @@ impl EventBus {
     }
 
     pub fn install_sink(&self, sink: EventSink) {
-        let queued = {
-            let mut inner = self.inner.lock().unwrap_or_else(|e| e.into_inner());
-            inner.sink = Some(sink.clone());
-            std::mem::take(&mut inner.buffered)
-        };
-        for (name, payload, side_page) in queued {
-            sink(name, payload, side_page);
+        // Keep buffering until the backlog is empty. A producer (even the sink
+        // itself) may emit while we deliver a batch outside the lock.
+        loop {
+            let queued = {
+                let mut inner = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+                if inner.buffered.is_empty() {
+                    inner.sink = Some(sink);
+                    return;
+                }
+                std::mem::take(&mut inner.buffered)
+            };
+            for (name, payload, side_page) in queued {
+                sink(name, payload, side_page);
+            }
         }
     }
 

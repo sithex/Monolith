@@ -390,3 +390,17 @@ def test_session_limit_applies_to_finished_subagents_and_parent_index():
         assert set(f.m.child_parent) == set(f.m.sessions) - {SID}
     finally:
         rmtree(out)
+
+
+def test_unmatched_children_expire_without_an_adoption():
+    out = tmpdir("pending-limit-")
+    try:
+        mod, f = _feed(out)
+        for i in range(4):
+            f.t += mod.PENDING_CHILD_TTL_S + 1
+            f.hook("subagent_start", parent_session_id=SID, child_subagent_id=str(i))
+        assert len(f.m.pending_children) == 1, len(f.m.pending_children)
+        f.hook("on_session_start", session_id=CHILD, platform="subagent")
+        assert f.m.sessions[CHILD]["subagent_id"] == "3"
+    finally:
+        rmtree(out)

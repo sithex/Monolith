@@ -377,8 +377,6 @@ class Metrics:
     def _adopt_pending_child(self, sid: str, s: dict, ts: float) -> None:
         """A subagent whose child_session_id was None at subagent_start: map it to the first new session
         that explicitly says platform 'subagent', within 30 s (minor 6)."""
-        while self.pending_children and ts - self.pending_children[0][2] > PENDING_CHILD_TTL_S:
-            self.pending_children.popleft()
         if not self.pending_children or sid in self.child_parent or s.get("platform") != "subagent":
             return
         parent_sid, row, _ = self.pending_children.popleft()
@@ -454,6 +452,8 @@ class Metrics:
         fn = getattr(self, "_on_" + kind, None)
         if fn is None:
             return
+        while self.pending_children and ts - self.pending_children[0][2] > PENDING_CHILD_TTL_S:
+            self.pending_children.popleft()
         fn(ts, d)
         self._prune()  # includes subagent links and continuation stubs created outside _sess
         self.dirty = True

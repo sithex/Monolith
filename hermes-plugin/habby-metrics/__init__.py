@@ -800,7 +800,7 @@ class Metrics:
         data = "".join(json.dumps(e, separators=(",", ":"), default=str) + "\n" for e in batch).encode("utf-8")
         self.out.mkdir(parents=True, exist_ok=True)
         self._maybe_rotate()
-        fd = os.open(str(self.events_path), os.O_WRONLY | os.O_CREAT | os.O_APPEND)
+        fd = os.open(str(self.events_path), os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600)
         try:
             os.write(fd, data)
         finally:

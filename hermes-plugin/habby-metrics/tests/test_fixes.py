@@ -319,3 +319,22 @@ def test_api_request_error_current_payload():
         assert f.m.snapshot()["sessions"][SID]["status"] == "error"
     finally:
         rmtree(out)
+
+
+def test_event_files_are_private_even_with_permissive_umask():
+    out = tmpdir("private-events-")
+    try:
+        mod, f = _feed(out)
+        mod.EVENTS_MAX_BYTES = 1
+        previous = os.umask(0)
+        try:
+            for _ in range(2):
+                f.hook("on_session_start", session_id=SID)
+                f.m.flush_events()
+        finally:
+            os.umask(previous)
+        for path in (f.m.events_path, out / "events-4242.1.jsonl"):
+            mode = path.stat().st_mode & 0o777
+            assert mode == 0o600, oct(mode)
+    finally:
+        rmtree(out)

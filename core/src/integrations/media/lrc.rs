@@ -17,7 +17,7 @@ const MAX_INPUT_BYTES: usize = 1024 * 1024;
 pub enum ParseError {
     /// The input contained no timed line at all.
     NoTimedLines,
-    /// The input exceeded 1 MiB.
+    /// The input or expanded lyric text exceeded 1 MiB.
     TooLarge,
 }
 
@@ -108,6 +108,7 @@ pub fn parse(input: &str) -> Result<Lyrics, ParseError> {
     let input = input.strip_prefix('\u{FEFF}').unwrap_or(input);
 
     let mut lines = Vec::new();
+    let mut remaining_text = MAX_INPUT_BYTES;
     let mut offset_ms = 0i64;
     let mut metadata = Metadata::default();
 
@@ -141,6 +142,10 @@ pub fn parse(input: &str) -> Result<Lyrics, ParseError> {
             continue;
         }
         let text = strip_word_timing(rest).trim().to_string();
+        // A single row can expand into thousands of copies, one per timestamp.
+        remaining_text = remaining_text
+            .checked_sub(text.len().saturating_mul(stamps.len()))
+            .ok_or(ParseError::TooLarge)?;
         for ms in stamps {
             lines.push(Line {
                 start_ms: ms,

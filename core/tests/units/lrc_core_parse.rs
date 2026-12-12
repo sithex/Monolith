@@ -139,6 +139,22 @@ fn too_large_errors() {
 }
 
 #[test]
+fn repeated_timestamps_share_a_document_wide_text_budget() {
+    let row = format!("{}{}", "[00:10]".repeat(128), "é".repeat(2048));
+    let input = format!("{row}\n{row}");
+    let lyrics = parse_ok(&input);
+    assert_eq!(lyrics.lines.len(), 256);
+    assert_eq!(
+        lyrics.lines.iter().map(|l| l.text.len()).sum::<usize>(),
+        1_048_576
+    );
+    assert_eq!(
+        parse(&format!("{input}\n[00:20]x")).err(),
+        Some(ParseError::TooLarge)
+    );
+}
+
+#[test]
 fn exactly_one_mib_accepted() {
     let mut s = String::with_capacity(1_048_576);
     s.push_str("[00:10.00]x");

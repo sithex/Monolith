@@ -548,7 +548,7 @@ impl LyricsService {
         let due = synced.lines.get(next).map(|line| {
             let line_at = line.start_ms as i128 - synced.offset_ms as i128;
             let wait_ms = (line_at - position as i128).max(0) as f64 / rate;
-            Duration::from_millis(wait_ms.ceil() as u64 + 1)
+            Duration::from_millis((wait_ms.ceil() as u64).saturating_add(1))
         });
         (active, due)
     }
@@ -635,6 +635,32 @@ mod tests {
             service.publish(loaded.status, None, Some(&loaded), None);
             assert!(service.current().lines[0].time_ms >= i64::MAX as f64);
         }
+    }
+
+    #[test]
+    fn distant_lyric_deadline_does_not_wrap_to_immediate_wakeup() {
+        let media = MediaService::new();
+        let props = serde_json::json!({
+            "PlaybackStatus": "Playing", "Metadata": {"xesam:title": "Song"},
+            "Position": 0, "Rate": 0.5
+        });
+        media.player_loaded(
+            "org.mpris.MediaPlayer2.alpha",
+            ":1.1",
+            None,
+            props.as_object().unwrap(),
+        );
+        let loaded = Loaded::from_lookup(
+            None,
+            Lookup::Synced {
+                lrc: "[200000000000000:00]late".into(),
+                plain: None,
+            },
+        );
+        assert_eq!(
+            LyricsService::timing(&media, &loaded),
+            (None, Some(Duration::from_millis(u64::MAX)))
+        );
     }
 
     #[test]

@@ -355,3 +355,22 @@ def test_event_append_refuses_a_symlink():
         assert target.read_bytes() == b"original", "appended event to unrelated file"
     finally:
         rmtree(out)
+
+
+def test_event_flush_completes_short_writes():
+    from unittest.mock import patch
+
+    out = tmpdir("short-write-")
+    try:
+        _, f = _feed(out)
+        f.hook("on_session_start", session_id=SID)
+        f.hook("on_session_end", session_id=SID, completed=True)
+        expected = list(f.m.events)
+        write = os.write
+        with patch.object(os, "write", lambda fd, data: write(fd, data[:17])):
+            f.m.flush_events()
+        lines = f.m.events_path.read_bytes().splitlines()
+        assert len(lines) == 2, f"only {len(lines)} event lines"
+        assert [json.loads(line) for line in lines] == expected
+    finally:
+        rmtree(out)

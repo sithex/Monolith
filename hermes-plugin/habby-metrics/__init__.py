@@ -802,7 +802,12 @@ class Metrics:
         self._maybe_rotate()
         fd = os.open(str(self.events_path), os.O_WRONLY | os.O_CREAT | os.O_APPEND | os.O_NOFOLLOW, 0o600)
         try:
-            os.write(fd, data)
+            remaining = memoryview(data)
+            while remaining:
+                written = os.write(fd, remaining)
+                if not written:
+                    raise OSError("event log write made no progress")
+                remaining = remaining[written:]
         finally:
             os.close(fd)
 

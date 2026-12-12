@@ -114,15 +114,12 @@ RowLayout {
         interval: 10000
         repeat: true
         running: root.active && ipc.bootstrapAllowed
-        triggeredOnStart: true
+        // Refresh synchronously once on entry, then every ten seconds.
+        onRunningChanged: if (running) root.refreshPanel()
         onTriggered: root.refreshPanel()
     }
 
-    Component.onCompleted: if (active && ipc.bootstrapAllowed) refreshPanel()
-    onActiveChanged: {
-        if (active && ipc.bootstrapAllowed) refreshPanel()
-        else applyParityVoiceFallback()
-    }
+    onActiveChanged: if (!active || !ipc.bootstrapAllowed) applyParityVoiceFallback()
 
     SettingsDropdown {
         visible: Boolean(root.panel && root.panel.voicesAvailable && Array.isArray(root.panel.choices) && root.panel.choices.length > 0)

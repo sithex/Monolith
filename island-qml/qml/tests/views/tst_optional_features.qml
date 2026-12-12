@@ -42,6 +42,34 @@ Item {
             Backend.invokeHook = null;
         }
 
+        function test_voice_refresh_once_per_activation() {
+            const comp = Qt.createComponent("../../views/VoiceControls.qml");
+            compare(comp.status, Component.Ready, comp.errorString());
+            let refreshes = 0;
+            Backend.invokeHook = function(id, cmd, args) {
+                if (cmd === "voice_panel" && JSON.parse(args).op.type === "refresh")
+                    refreshes++;
+            };
+            const mode = Backend.test_mode;
+            Backend.test_mode = "";
+            try {
+                const controls = createTemporaryObject(comp, host, { active: true });
+                verify(controls);
+                compare(refreshes, 1);
+                wait(50); // Include any queued Timer.triggeredOnStart.
+                compare(refreshes, 1);
+                controls.active = false;
+                wait(50);
+                compare(refreshes, 1);
+                controls.active = true;
+                compare(refreshes, 2);
+                wait(50);
+                compare(refreshes, 2);
+            } finally {
+                Backend.test_mode = mode;
+            }
+        }
+
         function test_launcher_quick_info_is_toggleable_module_not_locked_extra() {
             const defaultItems = [
                 { id: "terminal", label: "Hermes", icon: "terminal", view: "terminal", enabled: true, locked: true, order: 0 },

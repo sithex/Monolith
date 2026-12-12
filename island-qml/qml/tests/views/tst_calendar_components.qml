@@ -59,6 +59,22 @@ Rectangle {
             return item;
         }
 
+        function test_multiday_event_shares_one_agenda_row_until_refresh() {
+            const event = Object.assign({}, view.calendarData.agenda[0], {
+                endS: new Date(2026, 11, 4).getTime() / 1000
+            });
+            view.calendarData = { configured: true, stale: false, agenda: [event] };
+            const first = host.findVisible(view, it => it.modelData?.key === "2026-12-02");
+            const second = host.findVisible(view, it => it.modelData?.key === "2026-12-03");
+            compare(first.dayEvents.length, 1);
+            compare(second.dayEvents.length, 1);
+            verify(first.dayEvents[0] === second.dayEvents[0], "day cells must share the formatted row");
+            view.eventSelection = first.dayEvents[0].instanceKey;
+            view.calendarData = { configured: true, stale: false, agenda: [Object.assign({}, event, { summary: "Moved" })] };
+            compare(second.dayEvents[0].summary, "Moved");
+            compare(view.selectedAgendaRaw().summary, "Moved");
+        }
+
         function test_month_navigation_and_responsive_day_cells() {
             mouseClick(labeled("‹"));
             compare(view.displayMonth.getMonth(), 10);

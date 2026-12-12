@@ -71,7 +71,7 @@ Rectangle {
                 id: dayCell
                 required property var modelData
                 required property int index
-                readonly property var dayEvents: grid.view.agendaItems().filter(function(ev) {
+                readonly property var dayEvents: grid.view.agendaItems.filter(function(ev) {
                     return ev.dayKeys.indexOf(modelData.key) >= 0;
                 })
 

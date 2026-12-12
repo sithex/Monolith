@@ -14,7 +14,7 @@ ColumnLayout {
     spacing: 6
 
     Text {
-        visible: agenda.view.agendaItems().length === 0
+        visible: agenda.view.agendaItems.length === 0
         text: "No events in this window"
         color: Theme.text_secondary
         font.family: Theme.font_family
@@ -22,7 +22,7 @@ ColumnLayout {
     }
 
     Repeater {
-        model: agenda.view.agendaItems()
+        model: agenda.view.agendaItems
         Rectangle {
             id: agRow
             required property var modelData

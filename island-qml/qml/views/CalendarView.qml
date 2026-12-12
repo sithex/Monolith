@@ -114,7 +114,7 @@ Item {
         return out;
     }
 
-    function agendaItems() {
+    readonly property var agendaItems: {
         let rows = (calendarData && Array.isArray(calendarData.agenda)) ? calendarData.agenda : [];
         let out = [];
         for (let i = 0; i < rows.length; ++i) {
@@ -151,7 +151,7 @@ Item {
 
     function selectedAgendaRaw() {
         if (!eventSelection || eventSelection === "new") return null;
-        let items = agendaItems();
+        let items = agendaItems;
         for (let i = 0; i < items.length; ++i) {
             if (items[i].instanceKey === eventSelection) return items[i].raw;
         }

@@ -184,6 +184,9 @@ Item {
     Connections {
         target: Backend
         function onEvent(name, payloadJson) {
+            if (name !== "island-state-changed" && name !== "notification-received"
+                    && name !== "notification-closed" && name !== "notification-snapshot")
+                return;
             const data = root.parseOr(payloadJson, null);
             if (data === null) return;
             if (name === "island-state-changed") {

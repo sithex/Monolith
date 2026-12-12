@@ -286,6 +286,8 @@ Item {
         }
 
         function onEvent(name, payloadJson) {
+            if (name === "terminal-event")
+                return;
             try {
                 root.applyEvent(name, JSON.parse(payloadJson));
             } catch (e) {

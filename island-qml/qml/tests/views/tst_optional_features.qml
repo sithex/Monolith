@@ -42,6 +42,23 @@ Item {
             Backend.invokeHook = null;
         }
 
+        function test_terminal_chunks_bypass_unrelated_event_decoders() {
+            const data = createTemporaryObject(Qt.createComponent("../../views/ViewData.qml"), host);
+            const info = createTemporaryObject(Qt.createComponent("../../views/QuickInfoView.qml"), host);
+            const notices = createTemporaryObject(Qt.createComponent("../../notices/NoticeController.qml"), host);
+            verify(data && info && notices);
+            // A decoder that opens this payload instead of checking the topic first will warn.
+            failOnWarning(/ViewData: bad event terminal-event/);
+            Backend.event("terminal-event", "{");
+            Backend.event("media-changed", '{"nowPlaying":{"title":"Track"}}');
+            Backend.event("weather-changed", '{"temp":18}');
+            Backend.event("island-state-changed", '{"rev":42,"mode":"large"}');
+            compare(data.media.title, "Track");
+            compare(info.weather.temp, 18);
+            compare(notices.rev, 42);
+            compare(data.stateRev, 42);
+        }
+
         function test_voice_refresh_once_per_activation() {
             const comp = Qt.createComponent("../../views/VoiceControls.qml");
             compare(comp.status, Component.Ready, comp.errorString());

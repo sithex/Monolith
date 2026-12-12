@@ -12,8 +12,6 @@ Item {
     readonly property string testMode: String(Backend.test_mode || "")
     readonly property bool bootstrapAllowed: testMode === "" || testMode.indexOf("p7-") === 0 || testMode === "p8-render"
 
-    signal backendEvent(string name, var payload)
-
     function invoke(command, argsObj, onDone) {
         const reqId = Backend.invoke(command, JSON.stringify(argsObj || {}));
         root.pending[reqId] = onDone || null;
@@ -47,16 +45,6 @@ Item {
                 return;
             }
             cb(ok, parsed);
-        }
-
-        function onEvent(name, payloadJson) {
-            let parsed = null;
-            try {
-                parsed = JSON.parse(payloadJson || "null");
-            } catch (e) {
-                return;
-            }
-            root.backendEvent(name, parsed);
         }
     }
 }

@@ -18,6 +18,16 @@ mod tests {
         PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("qml")
     }
 
+    #[test]
+    fn settings_ipc_listens_only_for_replies() {
+        // Every picker owns an IPC instance. Subscribing here made every instance
+        // parse every terminal chunk and album cover, even with no listeners.
+        let ipc =
+            std::fs::read_to_string(qml_root().join("views/settings/SettingsIpc.qml")).unwrap();
+        assert!(ipc.contains("function onResult("));
+        assert!(!ipc.contains("function onEvent("));
+    }
+
     /// Extract every quoted identifier inside `keys: [ ... ]` in SettingsModel.qml.
     fn extract_model_keys(source: &str) -> BTreeSet<String> {
         let mut keys = BTreeSet::new();

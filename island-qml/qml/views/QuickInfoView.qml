@@ -108,6 +108,9 @@ Item {
     Connections {
         target: Backend
         function onEvent(name, payloadJson) {
+            if (name !== "weather-changed" && name !== "power-changed"
+                    && name !== "bluetooth-changed" && name !== "service-status")
+                return;
             try {
                 let p = JSON.parse(payloadJson);
                 if (name === "weather-changed") {

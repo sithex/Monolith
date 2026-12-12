@@ -342,7 +342,7 @@ impl CalendarService {
             _ => text.to_owned(),
         };
         let text = self.validate_url(&text)?;
-        let previous = private_file::read(&path, URL_CAP).ok().flatten();
+        let previous = private_file::read(&path, URL_CAP)?;
         private_file::write(&path, text.as_bytes(), URL_CAP)?;
         let result = self.refresh(now).await;
         if let Err(error) = result {

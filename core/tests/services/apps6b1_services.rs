@@ -149,6 +149,22 @@ fn secret(dir: &Scratch, url: &str) {
 }
 
 #[tokio::test]
+async fn calendar_failed_replacement_preserves_unreadable_subscription() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = Scratch::new();
+    let s = calendar(&dir, Duration::from_secs(2));
+    let path = dir.0.join("calendar-secret-url");
+    fs::write(&path, b"original").unwrap();
+    fs::set_permissions(&path, fs::Permissions::from_mode(0o640)).unwrap();
+    let bad = CalendarFixture::start("not a calendar".into());
+    assert!(s.set_subscription(Some(bad.url()), 1000.).await.is_err());
+    assert_eq!(
+        fs::read(&path).ok().as_deref(),
+        Some(b"original".as_slice())
+    );
+}
+
+#[tokio::test]
 async fn calendar_subscription_setup_is_private_rolls_back_and_disconnects() {
     use std::os::unix::fs::MetadataExt;
     let dir = Scratch::new();

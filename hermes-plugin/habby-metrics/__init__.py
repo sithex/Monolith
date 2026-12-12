@@ -800,7 +800,7 @@ class Metrics:
         data = "".join(json.dumps(e, separators=(",", ":"), default=str) + "\n" for e in batch).encode("utf-8")
         self.out.mkdir(parents=True, exist_ok=True)
         self._maybe_rotate()
-        fd = os.open(str(self.events_path), os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600)
+        fd = os.open(str(self.events_path), os.O_WRONLY | os.O_CREAT | os.O_APPEND | os.O_NOFOLLOW, 0o600)
         try:
             os.write(fd, data)
         finally:
@@ -809,7 +809,7 @@ class Metrics:
     def _maybe_rotate(self) -> None:
         """Per-pid file, one writer: rotate to events-<pid>.1.jsonl at EVENTS_MAX_BYTES (no shared lock)."""
         try:
-            if self.events_path.stat().st_size < EVENTS_MAX_BYTES:
+            if self.events_path.lstat().st_size < EVENTS_MAX_BYTES:
                 return
             os.replace(self.events_path, self.out / f"events-{self.pid}.1.jsonl")
         except OSError:

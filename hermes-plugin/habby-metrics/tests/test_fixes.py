@@ -338,3 +338,20 @@ def test_event_files_are_private_even_with_permissive_umask():
             assert mode == 0o600, oct(mode)
     finally:
         rmtree(out)
+
+
+def test_event_append_refuses_a_symlink():
+    out = tmpdir("linked-events-")
+    try:
+        _, f = _feed(out)
+        target = out / "unrelated"
+        target.write_bytes(b"original")
+        f.m.events_path.symlink_to(target)
+        f.hook("on_session_start", session_id=SID)
+        try:
+            f.m.flush_events()
+        except OSError:
+            pass
+        assert target.read_bytes() == b"original", "appended event to unrelated file"
+    finally:
+        rmtree(out)

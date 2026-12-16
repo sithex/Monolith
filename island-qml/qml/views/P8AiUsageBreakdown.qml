@@ -48,6 +48,8 @@ P8AiCard {
         return []
     }
     readonly property var rows: showAll ? allRows : allRows.slice(0, collapsedRows)
+    // Day-tab column title follows the chart grain (All time groups long spans by week or month).
+    readonly property string grainWord: root.model ? ({ hour: 'Hour', week: 'Week', month: 'Month' })[root.model.grain] ?? 'Day' : 'Day'
     bodySpacing: 0
 
     RowLayout {
@@ -56,7 +58,7 @@ P8AiCard {
         P8AiText { text: 'Breakdown'; font.pixelSize: 12; font.weight: Font.DemiBold; Layout.fillWidth: true }
         P8AiSeg {
             objectName: 'aiBreakdownTabs'
-            options: [['model', 'Model'], ['day', 'Day'], ['sessions', 'Sessions'], ['activity', 'Activity']]
+            options: [['model', 'Model'], ['day', root.grainWord === 'Hour' ? 'Day' : root.grainWord], ['sessions', 'Sessions'], ['activity', 'Activity']]
             value: root.tab
             onPicked: v => root.tab = v
         }
@@ -68,7 +70,7 @@ P8AiCard {
         Layout.bottomMargin: 4
         spacing: 8
         P8AiText { text: '#'; visible: root.tab === 'model'; dim: true; font.pixelSize: 10; Layout.preferredWidth: 14 }
-        P8AiText { text: root.tab === 'model' ? 'Model' : (root.model && root.model.hourly ? 'Hour' : 'Day'); dim: true; font.pixelSize: 10; Layout.fillWidth: true }
+        P8AiText { text: root.tab === 'model' ? 'Model' : root.grainWord; dim: true; font.pixelSize: 10; Layout.fillWidth: true }
         P8AiText { text: root.metric === 'tokens' ? 'Tokens' : 'Cost'; dim: true; font.pixelSize: 10; Layout.preferredWidth: root.wCost; horizontalAlignment: Text.AlignRight }
         P8AiText { text: 'Share'; dim: true; font.pixelSize: 10; Layout.preferredWidth: root.wShare; horizontalAlignment: Text.AlignRight }
         P8AiText { text: root.metric === 'tokens' ? 'Cost' : 'Tokens'; dim: true; font.pixelSize: 10; Layout.preferredWidth: root.wTok; horizontalAlignment: Text.AlignRight }

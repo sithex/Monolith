@@ -243,4 +243,112 @@ TestCase {
         const full = U.view(payload([row({ b: 89, costUsd: 3 })]), { range: "90d" }).heatSummary;
         compare(full.costPartial, false);
     }
+
+    // ---- r3: All time -------------------------------------------------------------------------
+    function longPayload(n, daily, coverage) {
+        const first = Date.UTC(2023, 0, 2); // a Monday
+        const days = Array.from({ length: n }, (_, i) => { const d = new Date(first + i * 86400000); return { date: d.toISOString().slice(0, 10), startS: d.getTime() / 1000 }; });
+        const p = payload(daily);
+        p.local.usage.days = days;
+        if (coverage !== undefined) p.local.usage.coverage = coverage;
+        return p;
+    }
+    function test_all_time_totals_span_more_than_90_days() {
+        const p = longPayload(300, [row({ b: 0, costUsd: 2 }), row({ b: 150 }), row({ b: 299, costUsd: 4 })]);
+        const all = U.view(p, { range: "all" });
+        compare(all.total.sessions, 3);
+        compare(all.total.cost, 7);
+        compare(all.prev, null);
+        compare(U.view(p, { range: "90d" }).total.sessions, 1, "90d = last 90 entries of a 300-day history");
+        compare(U.view(p, { range: "90d" }).buckets[89].date, p.local.usage.days[299].date);
+        verify(U.view(p, { range: "90d" }).prev !== null, "180 recorded days give 90d a previous period");
+        compare(U.view(p, { range: "all", provider: "codex" }).empty, true);
+        compare(U.RANGE_LABEL.all, "All time");
+        compare(U.RANGES[U.RANGES.length - 1], "all");
+    }
+    function test_all_time_grain_rule() {
+        compare(U.grainFor(1), "day");
+        compare(U.grainFor(120), "day");
+        compare(U.grainFor(121), "week");
+        compare(U.grainFor(730), "week");
+        compare(U.grainFor(731), "month");
+        compare(U.view(longPayload(120, [row({ b: 0 })]), { range: "all" }).buckets.length, 120);
+        // 2023-01-02 is a Monday: 140 days = exactly 20 ISO weeks; each bucket starts on a Monday
+        const w = U.view(longPayload(140, [row({ b: 0 }), row({ b: 6 }), row({ b: 7, costUsd: 5 })]), { range: "all" });
+        compare(w.grain, "week");
+        compare(w.buckets.length, 20);
+        compare(w.buckets[0].total.sessions, 2, "Mon..Sun share one bucket");
+        compare(w.buckets[1].total.cost, 5);
+        compare(w.buckets[1].label, "Week of Jan 9");
+        compare(w.buckets[1].axis, "Jan 9");
+        // starting mid-week: the first bucket is partial and keyed by its Monday
+        const q = longPayload(130, [row({ b: 0 })]);
+        q.local.usage.days.splice(0, 3); // history starts Thu Jan 5
+        const mid = U.view(q, { range: "all" });
+        compare(mid.buckets[0].label, "Week of Jan 2");
+        const m = U.view(longPayload(800, [row({ b: 0 }), row({ b: 29 }), row({ b: 30 }), row({ b: 799 })]), { range: "all" });
+        compare(m.grain, "month");
+        compare(m.buckets.length, 27, "Jan 2023 .. Mar 2025");
+        compare(m.buckets[0].total.sessions, 2, "Jan 2 and Jan 31 in January");
+        compare(m.buckets[0].label, "Jan 2023");
+        compare(m.buckets[0].axis, "Jan '23");
+        compare(m.buckets[26].total.sessions, 1);
+        compare(m.total.sessions, 4);
+    }
+    function test_coverage_line() {
+        compare(U.coverageText(longPayload(200, [])), "", "absent field");
+        compare(U.coverageText(longPayload(200, [], null)), "");
+        compare(U.coverageText(longPayload(200, [], { hermes: { firstDay: null, lastDay: null, note: "not found" } })), "", "nothing found");
+        compare(U.coverageText(longPayload(200, [], { hermes: { firstDay: "2023-01-02", lastDay: "2023-07-20", note: null } })), "Since Jan 2");
+        const t = U.coverageText(longPayload(200, [], {
+            hermes: { firstDay: "2023-03-01", lastDay: "2023-07-20", note: null },
+            codex: { firstDay: "2023-01-02", lastDay: "2023-07-20", note: null },
+            antigravity: { firstDay: null, lastDay: null, note: "not found" },
+            "claude-code": { firstDay: "2023-06-20", lastDay: "2023-07-20", note: "Claude Code keeps ~30 days of logs" } }));
+        compare(t, "Since Jan 2 · Hermes since Mar 1 · Claude Code since Jun 20 (keeps ~30 days of logs)");
+        verify(t.indexOf("undefined") < 0 && t.indexOf("null") < 0);
+        compare(U.coverageText(longPayload(800, [], { hermes: { firstDay: "2023-01-02", lastDay: "x", note: "" } })), "Since Jan 2, 2023", "older year spelled out");
+    }
+    function test_young_install_keeps_fixed_axes() {
+        const p = longPayload(10, [row({ b: 9 }), row({ b: 0 })]);
+        const v = U.view(p, { range: "30d" });
+        compare(v.buckets.length, 30);
+        compare(v.total.sessions, 2);
+        compare(v.buckets[29].date, p.local.usage.days[9].date);
+        compare(v.buckets[0].date, "2022-12-13", "synthesised days before the first record");
+        compare(v.heat.length, 90);
+        compare(v.heat[89].sessions, 1);
+        compare(v.prev, null, "no previous period outside recorded history");
+    }
+    // ---- r3: pace -----------------------------------------------------------------------------
+    function test_pace_projection() {
+        const now = 1e12;
+        const w = (used, elapsed, lenS) => ({ usedPct: used, elapsed, lenS: lenS === undefined ? 18000 : lenS, resetText: "2h 0m" });
+        compare(U.pace(w(43, 0.5), now).text, "\u2248 86% at reset");
+        compare(U.pace(w(43, 0.5), now).state, "ok");
+        compare(U.pace(w(50, 0.25), now).state, "over");
+        // 50% in 4500 s -> 50 more % takes another 4500 s = 1h 15m
+        compare(U.pace(w(50, 0.25), now).text, "runs out in ~1h 15m · resets in 2h 0m");
+        compare(U.pace(w(100, 0.6), now).state, "out");
+        compare(U.pace(w(5, 0.05), now).state, "early");
+        compare(U.pace(w(0, 0.5), now).text, "\u2248 0% at reset");
+        compare(U.pace(w(null, 0.5), now).state, "unknown");
+        compare(U.pace(w(10, null), now).state, "unknown");
+        compare(U.pace(w(10, 0.5), now).detail, "10% used · 50% of window gone");
+        const now2 = Date.now();
+        const groups = U.limits({ account: { accounts: [{ provider: "anthropic", windows: [{ label: "Session", used_percent: 10, resets_at: new Date(now2 + 9000e3).toISOString() },
+            { label: "Opus", used_percent: 10, resets_at: new Date(now2 + 9000e3).toISOString() }] }] } }, now2);
+        const rows = U.paceRows(groups, now2);
+        compare(rows.length, 1, "windows without a known length have no pace");
+        compare(rows[0].key, "anthropic|Session");
+        compare(U.paceRows([], now2).length, 0);
+        // A window whose reset time has passed is over: no stale "0% at reset" projection, and no pace row.
+        compare(U.pace(w(0, 1), now).state, "reset");
+        compare(U.pace(w(100, 1), now).state, "reset");
+        const stale = U.limits({ account: { accounts: [{ provider: "anthropic", windows: [{ label: "Session", used_percent: 0, resets_at: new Date(now2 - 60e3).toISOString() },
+            { label: "Weekly", used_percent: 30, resets_at: new Date(now2 + 86400e3).toISOString() }] }] } }, now2);
+        const live = U.paceRows(stale, now2);
+        compare(live.length, 1, "the finished Session window is left out");
+        compare(live[0].key, "anthropic|Weekly");
+    }
 }

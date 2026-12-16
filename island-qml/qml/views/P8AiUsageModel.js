@@ -5,9 +5,17 @@
 // Every bucket is a session-START cohort. All filtering/aggregation runs here, memoised per
 // (payload object, filter), so changing a filter never needs IPC.
 
-var DAYS = 90
-var RANGES = ["24h", "7d", "30d", "90d"]
-var RANGE_LABEL = { "24h": "Past 24h", "7d": "7 days", "30d": "30 days", "90d": "90 days" }
+// The Activity heatmap always shows the last 90 days. `usage.days` may be shorter (young install) or longer (all
+// history, CONTRACT-r3); day indices are positions in `usage.days`, oldest first, newest last.
+var HEAT_DAYS = 90
+var RANGES = ["24h", "7d", "30d", "90d", "all"]
+var RANGE_LABEL = { "24h": "Past 24h", "7d": "7 days", "30d": "30 days", "90d": "90 days", "all": "All time" }
+// All-time chart grain (documented in REPORT-ui): one bucket per day up to DAY_SPAN_MAX days of history, one per
+// ISO week (Monday start) up to WEEK_SPAN_MAX days, one per calendar month beyond. Keeps the chart at <= ~120 points.
+var DAY_SPAN_MAX = 120
+var WEEK_SPAN_MAX = 730
+var COVERAGE_ORDER = ["hermes", "codex", "antigravity", "claude-code"]
+var SOURCE_LABEL = { hermes: "Hermes", codex: "Codex", antigravity: "Antigravity", "claude-code": "Claude Code" }
 var PROVIDER_LABEL = { claude: "Claude", codex: "Codex", antigravity: "Antigravity", openrouter: "OpenRouter", other: "Other" }
 var PROVIDER_ORDER = ["claude", "codex", "antigravity", "openrouter", "other"]
 var ENV_LABEL = { hermes: "Hermes", desktop: "Desktop", cli: "CLI", ide: "IDE", vscode: "VS Code" }
@@ -110,9 +118,61 @@ function pctChange(cur, prev) { return cur === null || prev === null || prev <= 
 function pad2(v) { return v < 10 ? "0" + v : String(v) }
 function dayLabel(date) { return MONTHS[Number(date.slice(5, 7)) - 1] + " " + Number(date.slice(8, 10)) }
 function hourLabel(startS) { return pad2(new Date(startS * 1000).getHours()) + ":00" }
+function isDate(s) { return typeof s === "string" && /^\d{4}-\d{2}-\d{2}$/.test(s) }
+/** "YYYY-MM-DD" shifted by k days (UTC arithmetic, so DST never moves the date). */
+function addDays(date, k) {
+    var t = new Date(Date.UTC(Number(date.slice(0, 4)), Number(date.slice(5, 7)) - 1, Number(date.slice(8, 10)) + k))
+    return t.getUTCFullYear() + "-" + pad2(t.getUTCMonth() + 1) + "-" + pad2(t.getUTCDate())
+}
+function weekday(date) { return new Date(Date.UTC(Number(date.slice(0, 4)), Number(date.slice(5, 7)) - 1, Number(date.slice(8, 10)))).getUTCDay() }
+/** Chart grain for a day range spanning `span` days: "day" | "week" | "month". */
+function grainFor(span) { return span <= DAY_SPAN_MAX ? "day" : span <= WEEK_SPAN_MAX ? "week" : "month" }
+/** Group key of a date for a grain: the date itself, the Monday of its ISO week, or "YYYY-MM". */
+function groupKey(date, grain) {
+    if (grain === "month") return date.slice(0, 7)
+    if (grain === "week") return addDays(date, -((weekday(date) + 6) % 7))
+    return date
+}
+/** Day metadata for index b; indices before the first recorded day are synthesised (young installs, 90d heatmap). */
+function dayAt(n, b) {
+    if (b >= 0 && b < n.days.length) return n.days[b]
+    var first = n.days[0] || {}
+    if (!isDate(first.date)) return { date: "", startS: 0 }
+    return { date: addDays(first.date, b), startS: num(first.startS) + b * 86400 }
+}
+/** "Oct 1" in the payload's newest year, "Oct 1, 2025" otherwise. */
+function dateText(date, refYear) {
+    if (!isDate(date)) return ""
+    return dayLabel(date) + (refYear && date.slice(0, 4) !== refYear ? ", " + date.slice(0, 4) : "")
+}
+
+/** One muted line for "All time": "Since Oct 1 · Claude Code since Nov 13 (keeps ~30 days)". "" when the payload carries
+ *  no usable `coverage` (pre-r3 cores), so the caller can hide the line. Sources that were not found are left out. */
+function coverageText(payload) {
+    var u = usageOf(payload)
+    if (!u) return ""
+    var cov = obj(u.coverage), days = arr(u.days)
+    var last = days.length ? obj(days[days.length - 1]).date : ""
+    var refYear = isDate(last) ? last.slice(0, 4) : ""
+    var keys = COVERAGE_ORDER.concat(Object.keys(cov).filter(function (k) { return COVERAGE_ORDER.indexOf(k) < 0 }).sort())
+    var found = keys.map(function (k) { var c = obj(cov[k]); return { key: k, first: isDate(c.firstDay) ? c.firstDay : "", note: typeof c.note === "string" ? c.note.trim() : "" } })
+        .filter(function (c) { return c.first !== "" })
+    if (!found.length) return ""
+    var earliest = found.reduce(function (m, c) { return c.first < m ? c.first : m }, found[0].first)
+    var parts = ["Since " + dateText(earliest, refYear)]
+    found.forEach(function (c) {
+        if (c.first === earliest && c.note === "") return
+        var label = SOURCE_LABEL[c.key] || c.key
+        // "Claude Code keeps ~30 days of logs" -> "keeps ~30 days of logs" once the label already leads the clause
+        var note = c.note.indexOf(label + " ") === 0 ? c.note.slice(label.length + 1) : c.note
+        parts.push(label + " since " + dateText(c.first, refYear) + (note ? " (" + note + ")" : ""))
+    })
+    return parts.join(" · ")
+}
 
 // ---- the projection ----------------------------------------------------------------------------
-/** filter: {env:"all"|…, provider:"all"|…, range:"24h"|"7d"|"30d"|"90d", metric:"cost"|"tokens"}. Returns null with no usable payload. */
+/** filter: {env:"all"|…, provider:"all"|…, range:"24h"|"7d"|"30d"|"90d"|"all", metric:"cost"|"tokens"}. Returns null with no usable payload.
+ *  Buckets carry `label` (tooltip / Day tab: "Oct 6", "Week of Oct 6", "Oct 2025") and `axis` (short x label). */
 function view(payload, filter) {
     var u = usageOf(payload)
     if (!u) return null
@@ -123,24 +183,41 @@ function view(payload, filter) {
     var key = f.env + "|" + f.provider + "|" + f.range + "|" + f.metric
     if (_views[key]) return _views[key]
 
-    var hourlyMode = f.range === "24h"
-    var N = hourlyMode ? 24 : Number(f.range.slice(0, -1))
-    var lo = hourlyMode ? 0 : DAYS - N
+    var D = n.days.length
+    var hourlyMode = f.range === "24h", allMode = f.range === "all"
+    // N = days (or hours) in range; lo = first day index. Fixed ranges reach before day 0 on young installs (synthesised days).
+    var N = hourlyMode ? 24 : allMode ? D : Number(f.range.slice(0, -1))
+    var lo = hourlyMode ? 0 : D - N
+    var grain = hourlyMode ? "hour" : allMode ? grainFor(D) : "day"
     var src = hourlyMode ? n.hourly : n.daily
-    var rows = src.filter(function (r) { return r.b >= lo && pass(r, f) })
+    var rows = src.filter(function (r) { return r.b >= lo && r.b < (hourlyMode ? 24 : D) && pass(r, f) })
 
-    // buckets (chart + Day tab)
-    var buckets = []
+    // buckets (chart + Day tab); `slot[i]` maps hour/day offset i to its bucket (several days share one at week/month grain)
+    var buckets = [], slot = []
     for (var i = 0; i < N; i++) {
         var b = lo + i
-        var meta = hourlyMode ? n.hours[b] : n.days[b]
-        var ts = hourlyMode ? num(meta) : num(meta && meta.startS)
-        buckets.push({ b: b, ts: ts, label: hourlyMode ? hourLabel(ts) : (meta && meta.date ? dayLabel(meta.date) : ""),
-            date: hourlyMode ? "" : (meta && meta.date || ""), total: acc(), parts: {} })
+        if (hourlyMode) {
+            var hs = num(n.hours[b])
+            buckets.push({ b: b, ts: hs, label: hourLabel(hs), date: "", total: acc(), parts: {} })
+            slot.push(buckets[buckets.length - 1])
+            continue
+        }
+        var meta = dayAt(n, b), date = meta.date || ""
+        var gk = grain === "day" || !date ? date + "#" + i : groupKey(date, grain)
+        var last = buckets[buckets.length - 1]
+        if (!last || last.key !== gk) {
+            last = { key: gk, b: b, ts: num(meta.startS), date: date, grain: grain, total: acc(), parts: {},
+                label: !date ? "" : grain === "month" ? MONTHS[Number(date.slice(5, 7)) - 1] + " " + date.slice(0, 4)
+                    : grain === "week" ? "Week of " + dayLabel(gk) : dayLabel(date),
+                axis: !date ? "" : grain === "month" ? MONTHS[Number(date.slice(5, 7)) - 1] + " '" + date.slice(2, 4)
+                    : grain === "week" ? dayLabel(gk) : dayLabel(date) }
+            buckets.push(last)
+        }
+        slot.push(last)
     }
     var total = acc(), byProv = {}, byModel = {}
     rows.forEach(function (r) {
-        var bk = buckets[r.b - lo]
+        var bk = slot[r.b - lo]
         if (!bk) return
         add(bk.total, r)
         var p = bk.parts[r.provider] || (bk.parts[r.provider] = acc())
@@ -166,44 +243,44 @@ function view(payload, filter) {
             shareTokens: tokSum > 0 ? a.tokens / tokSum : 0 }
     }).sort(byMetric(f.metric))
 
-    // previous period for the 7d/30d deltas (daily rows only; 24h and 90d have none)
+    // Previous period for the delta: only when it lies entirely inside recorded history (never for 24h or All time).
     var prev = null, delta = { cost: null, tokens: null }
-    if (!hourlyMode && 2 * N <= DAYS) {
+    if (!hourlyMode && !allMode && 2 * N <= D) {
         var pa = acc()
-        n.daily.forEach(function (r) { if (r.b >= DAYS - 2 * N && r.b < DAYS - N && pass(r, f)) add(pa, r) })
+        n.daily.forEach(function (r) { if (r.b >= D - 2 * N && r.b < D - N && pass(r, f)) add(pa, r) })
         prev = finish(pa)
         delta = { cost: pctChange(total.cost, prev.cost), tokens: pctChange(total.tokens, prev.tokens) }
     }
 
-    // sessions in range (usage.sessions is capped; truncated flag is surfaced)
-    var since = hourlyMode ? num(n.hours[0]) : num(n.days[lo] && n.days[lo].startS)
+    // sessions in range (usage.sessions is capped; truncated flag is surfaced); All time keeps every listed session
+    var since = hourlyMode ? num(n.hours[0]) : allMode ? -Infinity : num(dayAt(n, lo).startS)
     var sessions = n.sessions.filter(function (s) { return num(s.startedAtS) >= since && pass(s, f) }).map(function (s) {
         return { title: s.title || "", project: s.project || "", env: s.env, envLabel: envLabel(s.env), provider: s.provider,
             model: s.model || "", source: s.source || "", cost: nn(s.costUsd), costPartial: s.costPartial === true, included: s.included === true, tokens: num(s.input) + num(s.cacheRead) + num(s.cacheWrite) + num(s.output),
             calls: num(s.calls), durationS: nn(s.durationS), startedAtS: num(s.startedAtS) }
     }).sort(function (x, y) { return y.startedAtS - x.startedAtS })
 
-    // Activity heatmap: the last 13 weeks (90 days + one leading blank), always daily, filters applied.
+    // Activity heatmap: the last 13 weeks (90 days + one leading blank), always daily, filters applied, whatever the range.
     var heat = []
-    var dayAcc = []
-    for (var d = 0; d < DAYS; d++) dayAcc.push(acc())
-    n.daily.forEach(function (r) { if (r.b >= 0 && r.b < DAYS && pass(r, f)) add(dayAcc[r.b], r) })
+    var dayAcc = [], h0 = D - HEAT_DAYS
+    for (var d = 0; d < HEAT_DAYS; d++) dayAcc.push(acc())
+    n.daily.forEach(function (r) { if (r.b >= h0 && r.b < D && pass(r, f)) add(dayAcc[r.b - h0], r) })
     var activeDays = 0, busiest = null, streak = 0, heatCost = 0, heatUnpriced = 0
     dayAcc.forEach(function (a, d2) {
         finish(a)
-        var day = n.days[d2] || {}
+        var day = dayAt(n, h0 + d2)
         heat.push({ date: day.date || "", label: day.date ? dayLabel(day.date) : "", cost: a.cost, tokens: a.tokens, sessions: a.sessions })
         heatUnpriced += a.unpriced
         if (a.tokens > 0) activeDays++
         heatCost += a.cost || 0
         if (a.tokens > 0 && (!busiest || a.tokens > busiest.tokens)) busiest = heat[d2]
     })
-    for (var s2 = DAYS - 1; s2 >= 0 && heat[s2].tokens > 0; s2--) streak++
+    for (var s2 = HEAT_DAYS - 1; s2 >= 0 && heat[s2].tokens > 0; s2--) streak++
     var maxHeatCost = 0, maxHeatTokens = 0
     heat.forEach(function (h) { maxHeatCost = Math.max(maxHeatCost, h.cost || 0); maxHeatTokens = Math.max(maxHeatTokens, h.tokens) })
 
     var out = {
-        filter: f, range: f.range, hourly: hourlyMode, buckets: buckets, total: total, providers: providers, models: models,
+        filter: f, range: f.range, hourly: hourlyMode, grain: grain, buckets: buckets, total: total, providers: providers, models: models,
         prev: prev, delta: delta, sessions: sessions, sessionsTruncated: u.sessionsTruncated === true,
         rowsTruncated: u.rowsTruncated === true, empty: rows.length === 0,
         heat: heat, heatSummary: { activeDays: activeDays, busiest: busiest, streak: streak, cost: heatCost, unpriced: heatUnpriced, costPartial: heatCost > 0 && heatUnpriced > 0,
@@ -276,10 +353,44 @@ function limits(payload, nowMs) {
                 var used = nn(w.used_percent), reset = Date.parse(w.resets_at), len = windowSeconds(label)
                 var left = used === null ? null : Math.max(0, Math.min(100, 100 - used))
                 var secs = (reset - nowMs) / 1000
-                return { label: label, leftPct: left, usedPct: used, resetText: resetIn(reset, nowMs),
-                    elapsed: len && isFinite(secs) ? Math.max(0, Math.min(1, 1 - secs / len)) : null }
+                return { label: label, leftPct: left, usedPct: used, resetText: resetIn(reset, nowMs), resetMs: isFinite(reset) ? reset : null,
+                    lenS: len, elapsed: len && isFinite(secs) ? Math.max(0, Math.min(1, 1 - secs / len)) : null }
             }) }
     })
+}
+
+// ---- pace (replaces the round-1 "5-hour windows" chart) ----------------------------------------------
+// A straight-line projection from the official window figures: used% so far / elapsed fraction = used% at reset.
+// Below PACE_MIN_ELAPSED of a window the projection is noise, so it says so instead of guessing.
+var PACE_MIN_ELAPSED = 0.1
+/** {state, text, detail}: state "reset" (window over), "out" (limit hit), "over" (runs out before reset), "ok", "early", or "unknown". */
+function pace(w, nowMs) {
+    w = obj(w)
+    var used = nn(w.usedPct), el = nn(w.elapsed), len = nn(w.lenS)
+    if (used === null || el === null || len === null) return { state: "unknown", text: F.DASH, detail: "" }
+    var detail = Math.round(used) + "% used · " + Math.round(el * 100) + "% of window gone"
+    // The reset time has passed: the provider's figures describe a window that is already over.
+    if (el >= 1) return { state: "reset", text: "window reset · awaiting new figures", detail: detail }
+    if (used >= 100) return { state: "out", text: "limit reached · resets in " + w.resetText, detail: detail }
+    if (el < PACE_MIN_ELAPSED) return { state: "early", text: "too early to project", detail: detail }
+    var projected = used / el
+    if (projected <= 100) return { state: "ok", text: "\u2248 " + Math.round(projected) + "% at reset", detail: detail }
+    // at the current rate (used% per second) the remaining quota lasts (100 - used) / rate seconds
+    var outS = (100 - used) / (used / (el * len))
+    return { state: "over", text: "runs out in ~" + resetIn(nowMs + outS * 1000, nowMs) + " · resets in " + w.resetText, detail: detail }
+}
+/** Flat pace rows for the live windows that have a clock (finished windows are left out): [{key, family, name, label, state, text, detail}]. */
+function paceRows(groups, nowMs) {
+    var out = []
+    arr(groups).forEach(function (g) {
+        arr(g.windows).forEach(function (w) {
+            if (w.elapsed === null || w.elapsed === undefined || w.usedPct === null || w.usedPct === undefined) return
+            var p = pace(w, nowMs)
+            if (p.state === "reset") return
+            out.push({ key: g.id + "|" + w.label, family: g.family, name: g.name, label: w.label, state: p.state, text: p.text, detail: p.detail })
+        })
+    })
+    return out
 }
 
 /** Provider colours (concept: Antigravity periwinkle, Claude coral, Codex white/grey; OpenRouter is a muted orchid,

@@ -200,7 +200,7 @@ Item {
         P8AiText {
             required property int modelData
             font.pixelSize: 9; dim: true; font.letterSpacing: .4
-            text: (root.buckets[modelData]?.label ?? '').toUpperCase()
+            text: (root.buckets[modelData]?.axis ?? root.buckets[modelData]?.label ?? '').toUpperCase()
             x: Math.max(root.gutter - 4, Math.min(root.width - width, root.gutter + root.xAt(modelData) - width / 2))
             y: root.height - height
         }

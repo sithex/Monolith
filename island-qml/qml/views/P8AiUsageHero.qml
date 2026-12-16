@@ -96,8 +96,8 @@ GridLayout {
             Layout.fillWidth: true
             P8AiText {
                 objectName: 'aiChartTitle'
-                text: root.metric === 'tokens' ? (root.model && root.model.hourly ? 'Hourly tokens' : 'Daily tokens')
-                    : (root.model && root.model.hourly ? 'Hourly' : 'Daily') + ' API-equivalent cost'
+                readonly property string grain: root.model ? ({ hour: 'Hourly', week: 'Weekly', month: 'Monthly' })[root.model.grain] ?? 'Daily' : 'Daily'
+                text: root.metric === 'tokens' ? grain + ' tokens' : grain + ' API-equivalent cost'
                 font.pixelSize: 12; font.weight: Font.DemiBold
                 Layout.fillWidth: true; elide: Text.ElideRight
             }

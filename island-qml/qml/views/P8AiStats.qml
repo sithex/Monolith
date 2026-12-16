@@ -93,6 +93,14 @@ ColumnLayout {
             }
             P8Text { visible: root.usage && !root.model; Layout.fillWidth: true; muted: true; text: usagePoll.error || (root.usageData ? 'Local usage is unavailable' : 'Loading AI usage…') }
             P8Text { visible: root.usage && !!root.model && usagePoll.error !== ''; Layout.fillWidth: true; muted: true; text: 'Showing the last data · ' + usagePoll.error }
+            P8AiText {
+                objectName: 'aiCoverage'
+                // All time only; empty (and hidden) when the payload has no `coverage` (cores before r3).
+                visible: root.usage && !root.limitsView && root.range === 'all' && text !== ''
+                text: root.range === 'all' ? U.coverageText(root.usageData) : ''
+                Layout.fillWidth: true; Layout.leftMargin: 4; Layout.rightMargin: 4
+                dim: true; font.pixelSize: 10; wrapMode: Text.Wrap
+            }
             P8AiUsageHero {
                 objectName: 'aiHero'
                 visible: root.usage && !!root.model && !root.limitsView
@@ -128,18 +136,12 @@ ColumnLayout {
                 wrapMode: Text.Wrap; muted: true; font.pixelSize: 11; opacity: .7
                 text: 'API-value estimates · by session start'
             }
-            P8AgentLive {
-                objectName: 'agentHistoryCards'
+            P8AiUsagePace {
+                objectName: 'aiPace'
+                // Same window figures as the bars above (no extra polling); hidden when no window has a clock.
+                visible: root.usage && root.limitsView && rows.length > 0
                 Layout.fillWidth: true
-                Layout.preferredWidth: 0 // the windows chart must not widen the column past the viewport
-                // Only the 5-hour windows chart, only under Limits; Cost/Tokens do no agent polling.
-                active: root.active && root.usage && root.limitsView
-                historyPage: true
-                blocksOnly: true
-                now: root.now
-                fixture: root.fixture?.live ?? null
-                claudeFixture: root.fixture?.claude ?? null
-                visible: root.usage && root.limitsView
+                rows: root.limitsView ? U.paceRows(root.limitGroups, root.now) : []
             }
             P8Text { visible: root.usage && text !== ''; Layout.fillWidth: true; wrapMode: Text.Wrap; text: root.notice }
         }

@@ -76,7 +76,7 @@ P8LiveTile {
                 P8LiveMeter { value: session.row.ctx?.pct ?? 0; visible: !!session.row.ctx; label: 'Context window used' }
                 P8LiveKv { entries: [ ['in',F.tok(session.row.tokens?.input)], ['out',F.tok(session.row.tokens?.output)], ['cache rd',F.tok(session.row.tokens?.cacheRead)], ['cache wr',F.tok(session.row.tokens?.cacheWrite)], ['calls',String(session.row.calls ?? '—')], ['hit last',F.pct(session.row.hitLast)], ['subagents',String(session.row.subagents ?? 0)], ['sub $',F.usd(session.row.subCost)], ['compactions',String(session.row.compactions ?? 0)], ['cost',F.vsCost(session.row)] ] }
                 P8Text { text: '~ output partly estimated (mid-stream transcript lines)'; visible: !!session.row.outEstimated; muted: true }
-                P8Text { text: 'Transcript unavailable: '+session.row.error; visible: !!session.row.error; muted: true }
+                P8Text { text: session.row.error ? 'Transcript unavailable: ' + session.row.error : ''; visible: text !== ''; muted: true }
             }
         }
     }

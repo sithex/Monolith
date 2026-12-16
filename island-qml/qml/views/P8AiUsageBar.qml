@@ -86,7 +86,7 @@ GridLayout {
                 objectName: 'aiRange'
                 // The 5-hour/weekly windows have their own clocks: the range does not apply to Limits.
                 visible: root.usage && root.metric !== 'limits'
-                options: [['24h', '24h'], ['7d', '7d'], ['30d', '30d'], ['90d', '90d']]
+                options: [['24h', '24h'], ['7d', '7d'], ['30d', '30d'], ['90d', '90d'], ['all', 'All']]
                 value: root.range
                 onPicked: v => root.pickedRange(v)
             }

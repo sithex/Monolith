@@ -161,30 +161,95 @@ Item {
             compare(c0.secondary, c0.tokens);
         }
 
-        // C3: the old Live history block is not shown under Usage Cost/Tokens, and nothing polls for it there.
-        function test_usage_cost_hides_history_duplication() {
-            const stats = mkStats({ metric: "cost" });
+        // r3: the round-1 "5-hour windows" chart (Live poller under Limits) is replaced by the Pace card, built from
+        // the same account windows as the bars; no agent-live poller is mounted on the Usage tab at all.
+        function test_limits_pace_replaces_5_hour_chart() {
+            const now = Date.now();
+            const stats = mkStats({ fixture: Fx.ai(now), now, metric: "cost" });
             waitForItemPolished(stats);
-            const h = findChild(stats, "agentHistoryCards");
-            verify(!h.visible, "Cost view must not duplicate Today/this week and Top sessions");
-            verify(!h.active, "no agent polling on Cost");
-            stats.metric = "tokens";
-            verify(!h.visible && !h.active, "no agent polling on Tokens");
-            stats.metric = "limits";
+            compare(findChild(stats, "agentHistoryCards"), null, "the old 5-hour windows mount is gone");
+            const old = host.findText(stats, t => t === "5-hour windows");
+            verify(!old || !old.visible, "no visible 5-hour windows chart");
+            const pace = findChild(stats, "aiPace");
+            verify(pace && !pace.visible, "no pace card on Cost");
+            compare(pace.rows.length, 0, "Cost computes no pace rows");
+            findChild(stats, "aiMetric").picked("limits");
             waitForItemPolished(stats);
-            verify(h.visible && h.active, "Limits shows the 5-hour windows");
-            verify(h.blocksOnly);
-            const tw = host.findText(h, t => t === "Today / this week");
-            verify(!tw || !tw.visible, "no Today/this week card under Limits");
-            const ts = host.findText(h, t => t === "Top sessions this week");
-            verify(!ts || !ts.visible, "no top-sessions card under Limits");
-            verify(host.findText(h, t => t === "5-hour windows"));
+            verify(pace.visible);
+            compare(pace.rows.length, 4, "Claude + Codex, Session + Weekly");
+            const byKey = {};
+            pace.rows.forEach(r => byKey[r.key] = r);
+            compare(byKey["anthropic|Session"].state, "ok");
+            compare(byKey["anthropic|Session"].text, "\u2248 93% at reset", "43% used with 46% gone");
+            compare(byKey["openai-codex|Session"].state, "over", "20% used with 19% gone runs out first");
+            verify(byKey["openai-codex|Session"].text.indexOf("runs out in ~") === 0, byKey["openai-codex|Session"].text);
+            const texts = [];
+            (function walk(it) { if (it.objectName === "aiPaceText" && it.visible) texts.push(it.text); for (const c of it.children || []) walk(c); })(pace);
+            compare(texts.length, 4);
+            findChild(stats, "aiProviderFilter").selected("codex");
+            verify(pace.rows.every(r => r.family === "codex"), "pace honours the provider filter");
         }
 
         function test_live_tab_still_shows_agent_live() {
             const stats = mkStats({ usage: false });
             verify(findChild(stats, "agentLiveCards").visible);
-            verify(!findChild(stats, "agentHistoryCards").visible);
+            verify(!findChild(stats, "aiPace").visible);
+            verify(!findChild(stats, "aiCoverage").visible);
+        }
+
+        // r3 All time: the "All" chip, grain titles, coverage line present / absent without "undefined".
+        function allFixture(days, coverage) {
+            const fx = Fx.ai(Date.now());
+            const u = fx.local.usage;
+            const first = new Date(Date.UTC(2024, 0, 1));
+            u.days = Array.from({ length: days }, (_, i) => { const d = new Date(first.getTime() + i * 86400000); return { date: d.toISOString().slice(0, 10), startS: d.getTime() / 1000 }; });
+            u.daily = [
+                { b: 0, env: "hermes", provider: "claude", model: "m-old", sessions: 2, calls: 4, input: 100, cacheRead: 0, cacheWrite: 0, output: 50, costUsd: 3, priced: 2, included: 0, cacheSavingsUsd: 0 },
+                { b: days - 1, env: "cli", provider: "claude", model: "m-new", sessions: 1, calls: 2, input: 10, cacheRead: 0, cacheWrite: 0, output: 5, costUsd: 1, priced: 1, included: 0, cacheSavingsUsd: 0 },
+            ];
+            if (coverage) u.coverage = coverage; else delete u.coverage;
+            return fx;
+        }
+        function test_all_time_range_and_coverage_line() {
+            const cov = { hermes: { firstDay: "2024-01-01", lastDay: "2025-06-01", note: null }, codex: { firstDay: null, lastDay: null, note: "not found" },
+                "claude-code": { firstDay: "2025-05-03", lastDay: "2025-06-01", note: "Claude Code keeps ~30 days of logs" } };
+            const stats = mkStats({ fixture: allFixture(400, cov), width: 738 });
+            const range = findChild(stats, "aiRange");
+            verify(range.options.some(o => o[0] === "all" && o[1] === "All"), "All chip after 90d");
+            compare(range.options[range.options.length - 1][0], "all");
+            range.picked("all");
+            waitForItemPolished(stats);
+            compare(stats.model.grain, "week");
+            compare(stats.model.total.cost, 4, "both ends of 400 days count");
+            compare(stats.model.delta.cost, null, "no delta for All time");
+            compare(findChild(stats, "aiChartTitle").text, "Weekly API-equivalent cost");
+            const line = findChild(stats, "aiCoverage");
+            verify(line.visible);
+            compare(line.text, "Since Jan 1, 2024 · Claude Code since May 3 (keeps ~30 days of logs)");
+            range.picked("90d");
+            verify(!line.visible, "coverage only under All time");
+            compare(findChild(stats, "aiChartTitle").text, "Daily API-equivalent cost");
+
+            const bare = mkStats({ fixture: allFixture(90, null), range: "all" });
+            waitForItemPolished(bare);
+            const l2 = findChild(bare, "aiCoverage");
+            verify(!l2.visible, "no coverage field: hidden");
+            compare(l2.text, "");
+            const undef = host.findText(bare, t => t.indexOf("undefined") >= 0);
+            verify(!undef, "nothing prints undefined: " + (undef ? undef.objectName + " '" + undef.text + "' in " + undef.parent : ""));
+            compare(bare.model.grain, "day");
+            compare(bare.model.buckets.length, 90);
+            compare(findChild(bare, "aiHero").y, findChild(mkStats({ fixture: allFixture(90, null), range: "90d" }), "aiHero").y, "no layout jump without coverage");
+        }
+        function test_all_time_breakdown_tab_follows_grain() {
+            const stats = mkStats({ fixture: allFixture(1000, null), range: "all" });
+            findChild(stats, "aiBreakdownTabs").picked("day");
+            waitForItemPolished(stats);
+            const bd = findChild(stats, "aiBreakdown");
+            compare(bd.grainWord, "Month");
+            verify(findChild(stats, "aiBreakdownTabs").options.some(o => o[0] === "day" && o[1] === "Month"));
+            compare(bd.allRows.length, 2, "two active months");
+            compare(bd.allRows[1].name, "Jan 2024");
         }
 
         // F7: one row at 738 px, two rows at the 498 px Spacious width, no clipping.

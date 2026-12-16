@@ -248,15 +248,27 @@ fn fetch(cfg: &FetchConfig) -> AiUsage {
     }
 }
 
+fn ledger_path(home: &std::path::Path, data_home: Option<OsString>) -> PathBuf {
+    data_home
+        .map(PathBuf::from)
+        .filter(|p| p.is_absolute())
+        .unwrap_or_else(|| home.join(".local/share"))
+        .join("monolith/ai-usage-ledger.json")
+}
+
 impl AiUsageService {
     pub fn new(_root: PathBuf, home: PathBuf) -> Self {
+        // A host with a synthetic home must never inherit the desktop's data directory.
+        let data_home = std::env::var_os("XDG_DATA_HOME")
+            .filter(|_| std::env::var_os("HOME").as_deref() == Some(home.as_os_str()));
+        let path = ledger_path(&home, data_home);
         Self {
             cfg: FetchConfig {
                 home,
                 local_profile: std::env::var_os("HERMES_HOME"),
                 fallback_hermes: PathBuf::from("hermes"),
                 agy_program: PathBuf::from("agy"),
-                native_cache: Arc::new(Mutex::new(local::NativeCache::default())),
+                native_cache: Arc::new(Mutex::new(local::NativeCache::with_ledger(path))),
             },
             connect_program: PathBuf::from("konsole"),
             state: Arc::new(State {
@@ -267,6 +279,12 @@ impl AiUsageService {
                 ttl_ms: AtomicU64::new(CACHE_TTL.as_millis() as u64),
             }),
         }
+    }
+
+    /// Override storage before the first refresh, e.g. for an isolated host.
+    pub fn with_ledger_path(mut self, path: PathBuf) -> Self {
+        self.cfg.native_cache = Arc::new(Mutex::new(local::NativeCache::with_ledger(path)));
+        self
     }
 
     /// Trusted host/test configuration: the program `ai_connect` launches (default `konsole`).
@@ -450,7 +468,32 @@ exit 1
         let mut svc = AiUsageService::new(home.to_owned(), home.to_owned());
         svc.cfg.local_profile = None;
         // Tests never invoke the real `agy`; the default is a missing file.
-        svc.with_agy_program(home.join("no-such-agy"))
+        svc.with_ledger_path(home.join("test-ledger.json"))
+            .with_agy_program(home.join("no-such-agy"))
+    }
+
+    #[test]
+    fn ledger_path_uses_absolute_xdg_or_home_and_worker_override() {
+        let home = fixture();
+        let fallback = home.join(".local/share/monolith/ai-usage-ledger.json");
+        assert_eq!(ledger_path(&home, None), fallback);
+        assert_eq!(ledger_path(&home, Some("relative".into())), fallback);
+        let data = home.join("xdg");
+        assert_eq!(
+            ledger_path(&home, Some(data.clone().into_os_string())),
+            data.join("monolith/ai-usage-ledger.json")
+        );
+        let custom = home.join("private/custom.json");
+        let svc = service(&home).with_ledger_path(custom.clone());
+        let dir = home.join(".codex/sessions/2025/01/01");
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(dir.join("rollout-test.jsonl"), concat!(r#"{"timestamp":"2025-01-01T00:00:00Z","type":"event_msg","payload":{"type":"token_count","info":{"total_token_usage":{"output_tokens":5}}}}"#, "\n")).unwrap();
+        let usage = svc.usage().unwrap();
+        assert_eq!(usage.local["usage"]["daily"][0]["output"], 5);
+        assert!(custom.is_file());
+        assert!(!fallback.exists());
+        assert!(!home.join("test-ledger.json").exists());
+        fs::remove_dir_all(home).unwrap();
     }
 
     fn fake_agy(dir: &std::path::Path, body: &str) -> PathBuf {

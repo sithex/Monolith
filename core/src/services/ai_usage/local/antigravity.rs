@@ -74,6 +74,7 @@ impl DbStamp {
 #[derive(Clone, Default)]
 struct SummaryInfo {
     title: String,
+    preview: Option<String>,
     project: Option<String>,
     source: String,
     last_modified: Option<f64>,
@@ -398,7 +399,7 @@ fn load_summaries(dir: &Path, cache: &mut AntigravityCache) -> HashMap<String, S
     };
     let _ = conn.execute_batch("PRAGMA temp_store=MEMORY");
     let Ok(mut stmt) = conn.prepare(
-        "SELECT conversation_id, title, preview, workspace_uris, source, raw_summary FROM conversation_summaries",
+        "SELECT conversation_id, title, workspace_uris, source, raw_summary, preview FROM conversation_summaries",
     ) else {
         return HashMap::new();
     };
@@ -413,31 +414,31 @@ fn load_summaries(dir: &Path, cache: &mut AntigravityCache) -> HashMap<String, S
                 .ok()
                 .flatten()
                 .unwrap_or_default();
-            let preview: String = row
+            let ws_json: String = row
                 .get::<_, Option<String>>(2)
                 .ok()
                 .flatten()
                 .unwrap_or_default();
-            let ws_json: String = row
+            let source: String = row
                 .get::<_, Option<String>>(3)
                 .ok()
                 .flatten()
                 .unwrap_or_default();
-            let source: String = row
-                .get::<_, Option<String>>(4)
-                .ok()
-                .flatten()
-                .unwrap_or_default();
-            let raw: Option<Vec<u8>> = row.get(5).ok().flatten();
-            let picked_title = if !title.trim().is_empty() {
-                clean_title(&title)
+            let raw: Option<Vec<u8>> = row.get(4).ok().flatten();
+            // Keep the live fallback distinct from the persistable title.
+            let preview = if title.trim().is_empty() {
+                row.get::<_, String>(5)
+                    .ok()
+                    .map(|text| clean_title(&text))
+                    .filter(|text| !text.is_empty())
             } else {
-                clean_title(&preview)
+                None
             };
             entries.insert(
                 cid,
                 SummaryInfo {
-                    title: picked_title,
+                    title: clean_title(&title),
+                    preview,
                     project: parse_workspace_uris_json(&ws_json),
                     source,
                     last_modified: raw.as_deref().and_then(parse_summary_timestamp),
@@ -808,7 +809,7 @@ pub(super) fn read_sessions(
     cache.convs.retain(|k, _| seen_paths.contains(k));
 
     let mut sessions = Vec::with_capacity(by_id.len());
-    for (_, cand) in by_id {
+    for (id, cand) in by_id {
         check_deadline(deadline)?;
         let cached_hit = cache
             .convs
@@ -892,11 +893,13 @@ pub(super) fn read_sessions(
             })
             .collect();
         sessions.push(NativeSession {
+            id,
             start,
             last,
             env,
             provider: "antigravity",
             source: "antigravity",
+            preview: summary.and_then(|s| s.preview.clone()),
             title,
             project,
             parts,

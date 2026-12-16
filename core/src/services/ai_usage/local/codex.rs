@@ -92,6 +92,7 @@ struct ModelAccum {
 #[derive(Clone)]
 struct ParsedCodex {
     cursor: Cursor,
+    id: Option<String>,
     start: Option<f64>,
     earliest_ts: Option<f64>,
     last: Option<f64>,
@@ -107,6 +108,7 @@ impl Default for ParsedCodex {
     fn default() -> Self {
         Self {
             cursor: Cursor::default(),
+            id: None,
             start: None,
             earliest_ts: None,
             last: None,
@@ -204,6 +206,13 @@ fn process_line(line: &[u8], state: &mut ParsedCodex) {
     };
     match kind {
         "session_meta" => {
+            if let Some(id) = payload
+                .get("id")
+                .and_then(Value::as_str)
+                .filter(|s| !s.is_empty() && s.len() <= 256)
+            {
+                state.id = Some(id.to_owned());
+            }
             let meta_ts = payload
                 .get("timestamp")
                 .and_then(Value::as_str)
@@ -442,7 +451,7 @@ pub(super) fn read_sessions(
             }
             if cached.is_some() || cache.files.len() < MAX_CACHED_FILES {
                 cache.files.insert(
-                    path,
+                    path.clone(),
                     CachedFile {
                         stamp,
                         parsed: next.clone(),
@@ -472,12 +481,19 @@ pub(super) fn read_sessions(
                 reasoning: m.reasoning as f64,
             })
             .collect();
+        // Old rollouts may have no metadata. Compression must not change their key.
+        let id = parsed.id.unwrap_or_else(|| {
+            let name = path.file_name().unwrap_or_default().to_string_lossy();
+            format!("file:{}", name.trim_end_matches(".zst"))
+        });
         sessions.push(NativeSession {
+            id,
             start,
             last: parsed.last,
             env: parsed.env,
             provider: "codex",
             source: "codex-cli",
+            preview: None,
             title: parsed.title,
             project: parsed.project,
             parts,

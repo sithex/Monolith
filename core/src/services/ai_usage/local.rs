@@ -1,4 +1,4 @@
-//! Read-only session metadata accounting. Counters are cumulative per session or model.
+//! Read-only sources and an optional Monolith-owned usage ledger. Counters are cumulative per session or model.
 
 use crate::services::{profile_dir, read_only_sqlite};
 use jiff::{civil::Date, tz::TimeZone, Span, Timestamp};
@@ -79,9 +79,19 @@ use std::sync::{Arc, Mutex};
 
 #[derive(Default)]
 pub(super) struct NativeCache {
+    ledger_path: Option<PathBuf>,
     codex: codex::CodexCache,
     claude_code: claude_code::ClaudeCache,
     antigravity: antigravity::AntigravityCache,
+}
+
+impl NativeCache {
+    pub(super) fn with_ledger(path: PathBuf) -> Self {
+        Self {
+            ledger_path: Some(path),
+            ..Self::default()
+        }
+    }
 }
 
 #[cfg(test)]
@@ -103,28 +113,18 @@ pub(super) fn read_bounded_cached(
     let worker = std::thread::Builder::new()
         .name("local-ai-usage".into())
         .spawn(move || {
-            let result = database_path(profile.as_deref(), &home).and_then(|path| {
-                if let Some(cache_lock) = native_cache.as_ref() {
-                    let mut guard = cache_lock.lock().unwrap_or_else(|e| e.into_inner());
-                    read_with_native(
-                        &path,
-                        &TimeZone::system(),
-                        unix_now,
-                        deadline,
-                        Some(&home),
-                        Some(&mut guard),
-                    )
-                } else {
-                    read_with_native(
-                        &path,
-                        &TimeZone::system(),
-                        unix_now,
-                        deadline,
-                        Some(&home),
-                        None,
-                    )
-                }
-            });
+            let mut guard = native_cache
+                .as_ref()
+                .map(|lock| lock.lock().unwrap_or_else(|e| e.into_inner()));
+            let path = database_path(profile.as_deref(), &home);
+            let result = read_with_native(
+                path.as_deref().ok(),
+                &TimeZone::system(),
+                unix_now,
+                deadline,
+                Some(&home),
+                guard.as_deref_mut(),
+            );
             let _ = send.send(result);
         });
     let result = worker.ok().and_then(|_| {
@@ -957,41 +957,32 @@ unsafe extern "C" fn expired(data: *mut std::ffi::c_void) -> std::ffi::c_int {
 
 #[cfg(test)]
 fn read(path: &Path, tz: &TimeZone, clock: impl Fn() -> f64, deadline: Instant) -> Result<Value> {
-    read_with_native(path, tz, clock, deadline, None, None)
+    read_with_native(Some(path), tz, clock, deadline, None, None)
 }
 
 fn read_with_native(
-    path: &Path,
+    path: Option<&Path>,
     tz: &TimeZone,
     clock: impl Fn() -> f64,
     deadline: Instant,
     native_home: Option<&Path>,
     native_cache: Option<&mut NativeCache>,
 ) -> Result<Value> {
-    check_deadline(deadline)?;
-    let conn =
-        read_only_sqlite::open(path, Duration::from_secs(2)).map_err(|_| Unavailable::Database)?;
-    // SAFETY: all SQLite work takes place on this thread. conn drops before deadline goes away.
-    unsafe {
-        ffi::sqlite3_progress_handler(
-            conn.handle(),
-            1000,
-            Some(expired),
-            std::ptr::from_ref(&deadline).cast_mut().cast(),
-        )
-    };
-    // The read-only VFS rejects temporary files. GROUP BY and ORDER BY may need temporary storage.
-    conn.execute_batch("PRAGMA temp_store=MEMORY")?;
     let now = clock();
-    let detailed = conn.query_row("SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name='session_model_usage')", [], |row| row.get(0))?;
-    let (totals, models) = legacy(&conn, detailed, &clock)?;
-    let mut stmt = conn.prepare("PRAGMA table_info(sessions)")?;
-    let columns = stmt
-        .query_map([], |row| row.get(1))?
-        .collect::<rusqlite::Result<HashSet<String>>>()?;
     let today = local_date(now, tz)?;
-    let dashboard = dashboard(&conn, now, today, tz, &columns, detailed, deadline)?;
-    let insights = insights(&conn, now, today, tz, &columns, deadline)?;
+    let ledger_path = native_cache.as_ref().and_then(|c| c.ledger_path.clone());
+    // Hermes may itself have been removed. Keep the Usage tab usable if the
+    // native readers or saved history still have data. Never invent legacy totals.
+    let (mut value, mut sessions) = match path
+        .ok_or(Unavailable::Database)
+        .and_then(|p| read_hermes(p, tz, clock, deadline, now, today))
+    {
+        Ok(v) => v,
+        Err(Unavailable::Database) if ledger_path.is_some() => {
+            (unavailable(Unavailable::Database), Vec::new())
+        }
+        Err(e) => return Err(e),
+    };
     let (native_sessions, archive_gap) = match native_home {
         Some(home) => {
             let mut fallback;
@@ -1019,21 +1010,29 @@ fn read_with_native(
         }
         None => (Vec::new(), false),
     };
-    let mut value = json!({"available": true, "periodDays": 30, "periodBasis": BASIS,
-        "totals": totals, "models": models, "dashboard": dashboard, "insights": insights,
-        "usage": null, "unavailableReason": null});
+    let recorded = usage::collect(
+        &mut sessions,
+        native_sessions,
+        tz,
+        today,
+        ledger_path.as_deref(),
+        deadline,
+    )?;
+    if value["available"] == false {
+        if sessions.is_empty() {
+            return Err(Unavailable::Database);
+        }
+        value["available"] = json!(true);
+    }
     // The usage block is the only unbounded-by-design part: halve its row limits until it fits.
     let mut limits = (usage::ROW_LIMIT, usage::SESSION_LIMIT);
     loop {
         value["usage"] = usage::build(
-            &conn,
+            &sessions,
             now,
             today,
             tz,
-            &columns,
-            detailed,
-            &native_sessions,
-            archive_gap,
+            (archive_gap, recorded),
             deadline,
             limits,
         )?;
@@ -1046,6 +1045,43 @@ fn read_with_native(
         }
         limits = (limits.0 / 2, limits.1 / 2);
     }
+}
+
+fn read_hermes(
+    path: &Path,
+    tz: &TimeZone,
+    clock: impl Fn() -> f64,
+    deadline: Instant,
+    now: f64,
+    today: Date,
+) -> Result<(Value, Vec<usage::Session>)> {
+    check_deadline(deadline)?;
+    let conn =
+        read_only_sqlite::open(path, Duration::from_secs(2)).map_err(|_| Unavailable::Database)?;
+    // SAFETY: all SQLite work takes place on this thread. conn drops before deadline goes away.
+    unsafe {
+        ffi::sqlite3_progress_handler(
+            conn.handle(),
+            1000,
+            Some(expired),
+            std::ptr::from_ref(&deadline).cast_mut().cast(),
+        )
+    };
+    // The read-only VFS rejects temporary files. GROUP BY and ORDER BY may need temporary storage.
+    conn.execute_batch("PRAGMA temp_store=MEMORY")?;
+    let detailed = conn.query_row("SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name='session_model_usage')", [], |row| row.get(0))?;
+    let (totals, models) = legacy(&conn, detailed, &clock)?;
+    let mut stmt = conn.prepare("PRAGMA table_info(sessions)")?;
+    let columns = stmt
+        .query_map([], |row| row.get(1))?
+        .collect::<rusqlite::Result<HashSet<String>>>()?;
+    let dashboard = dashboard(&conn, now, today, tz, &columns, detailed, deadline)?;
+    let insights = insights(&conn, now, today, tz, &columns, deadline)?;
+    let value = json!({"available": true, "periodDays": 30, "periodBasis": BASIS,
+        "totals": totals, "models": models, "dashboard": dashboard, "insights": insights,
+        "usage": null, "unavailableReason": null});
+    let sessions = usage::hermes_sessions(&conn, now, tz, &columns, detailed, deadline)?;
+    Ok((value, sessions))
 }
 
 // Preserve the cap on the previous helper's stdout, including Python's ASCII escaping,

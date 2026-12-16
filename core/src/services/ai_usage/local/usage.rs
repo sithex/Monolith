@@ -4,6 +4,9 @@
 //! pure JS function in the front end, so changing a filter never needs a new poll. Buckets are
 //! session-start cohorts (the same basis as `dashboard`), not per-call ledgers.
 use super::*;
+use serde::{Deserialize, Serialize};
+
+mod ledger;
 
 const HOURS: usize = 24;
 pub(super) const ROW_LIMIT: usize = 3000;
@@ -23,12 +26,14 @@ pub(super) struct NativePart {
 }
 
 pub(super) struct NativeSession {
+    pub(super) id: String,
     pub(super) start: f64,
     pub(super) last: Option<f64>,
     pub(super) env: &'static str,
     pub(super) provider: &'static str,
     pub(super) source: &'static str,
     pub(super) title: String,
+    pub(super) preview: Option<String>,
     pub(super) project: String,
     pub(super) parts: Vec<NativePart>,
 }
@@ -156,7 +161,8 @@ fn provider(billing: &str, model: &str) -> &'static str {
     }
 }
 
-#[derive(Clone, Copy, PartialEq)]
+#[derive(Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
 enum Billing {
     Priced,
     Included,
@@ -192,15 +198,72 @@ struct Cell {
     cost: f64,
 }
 
-struct Brief {
+#[derive(PartialEq, Serialize, Deserialize)]
+struct Exact(#[serde(with = "ledger::display")] f64);
+
+#[derive(PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub(super) struct Session {
+    source: String,
+    session_id: String,
+    #[serde(with = "ledger::display")]
+    day: Date,
+    #[serde(with = "ledger::display")]
     start: f64,
-    last: Option<f64>,
-    env: &'static str,
-    provider: &'static str,
-    source: &'static str,
+    last: Option<Exact>,
+    env: String,
+    provider: String,
     model: String,
     title: String,
     project: String,
+    parts: Vec<Part>,
+}
+
+impl Session {
+    fn key(&self) -> (&str, &str) {
+        (&self.source, &self.session_id)
+    }
+
+    fn valid(&self) -> bool {
+        matches!(
+            self.source.as_str(),
+            "hermes" | "codex-cli" | "antigravity" | "claude-code"
+        ) && !self.session_id.is_empty()
+            && self.start.is_finite()
+            && self.start >= 0.0
+            && self.last.as_ref().is_none_or(|v| v.0.is_finite())
+            && super::local_date(self.start, &TimeZone::UTC)
+                .is_ok_and(|utc| (utc - self.day).get_days().abs() <= 1)
+            && self.parts.iter().all(|p| {
+                p.calls > 0.0
+                    && (p.billing == Billing::Priced) == p.cost.is_some()
+                    && p.cost
+                        .as_ref()
+                        .is_none_or(|v| v.0.is_finite() && v.0 >= 0.0)
+                    && [p.input, p.output, p.cache_read, p.cache_write, p.reasoning]
+                        .iter()
+                        .all(|v| *v >= 0.0)
+            })
+    }
+}
+
+#[derive(PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct Part {
+    model: String,
+    provider: String,
+    billing: Billing,
+    cost: Option<Exact>,
+    calls: f64,
+    input: f64,
+    cache_read: f64,
+    cache_write: f64,
+    output: f64,
+    reasoning: f64,
+}
+
+struct Brief<'a> {
+    session: &'a Session,
     cost: Option<f64>,
     /// Some part has a price and some part has none.
     partial: bool,
@@ -214,7 +277,7 @@ fn real(row: &Row<'_>, field: &str) -> rusqlite::Result<Option<f64>> {
     Ok(clean(row.get_ref(field)?).map(Number::real))
 }
 
-fn cell(row: &Row<'_>, status: Option<&str>) -> rusqlite::Result<Option<Cell>> {
+fn part(row: &Row<'_>, status: Option<&str>) -> rusqlite::Result<Option<Part>> {
     let calls = real(row, "api_call_count")?.unwrap_or(0.0);
     if calls <= 0.0 {
         return Ok(None);
@@ -223,44 +286,46 @@ fn cell(row: &Row<'_>, status: Option<&str>) -> rusqlite::Result<Option<Cell>> {
         .filter(|c| *c > 0.0)
         .or(real(row, "estimated_cost_usd")?);
     let kind = billing(status, cost);
-    Ok(Some(Cell {
-        model_sessions: 1,
-        model_priced: u64::from(kind == Billing::Priced),
-        model_included: u64::from(kind == Billing::Included),
+    let model = text(row, "model", "Unknown model")?;
+    let provider = provider(&text(row, "billing_provider", "")?, &model);
+    Ok(Some(Part {
+        model,
+        provider: provider.into(),
+        billing: kind,
+        cost: (kind == Billing::Priced).then(|| Exact(cost.unwrap_or(0.0))),
         calls,
         input: real(row, "input_tokens")?.unwrap_or(0.0),
         cache_read: real(row, "cache_read_tokens")?.unwrap_or(0.0),
         cache_write: real(row, "cache_write_tokens")?.unwrap_or(0.0),
         output: real(row, "output_tokens")?.unwrap_or(0.0),
         reasoning: real(row, "reasoning_tokens")?.unwrap_or(0.0),
-        cost: if kind == Billing::Priced {
-            cost.unwrap_or(0.0)
-        } else {
-            0.0
-        },
-        ..Cell::default()
     }))
 }
 
-/// Model part with resolved `(model, provider, cell)`.
-type Part = (String, &'static str, Cell);
-type Key<B = usize> = (B, &'static str, &'static str, &'static str, String);
+type Key<'a, B = usize> = (B, &'a str, &'a str, &'a str, &'a str);
 
-fn add<B: Ord>(cells: &mut BTreeMap<Key<B>, Cell>, key: Key<B>, c: &Cell) {
+fn add<'a, B: Ord>(
+    cells: &mut BTreeMap<Key<'a, B>, Cell>,
+    key: Key<'a, B>,
+    p: &Part,
+    owner: bool,
+    priced: bool,
+    included: bool,
+) {
     let t = cells.entry(key).or_default();
-    t.sessions += c.sessions;
-    t.priced += c.priced;
-    t.included += c.included;
-    t.model_sessions += c.model_sessions;
-    t.model_priced += c.model_priced;
-    t.model_included += c.model_included;
-    t.calls += c.calls;
-    t.input += c.input;
-    t.cache_read += c.cache_read;
-    t.cache_write += c.cache_write;
-    t.output += c.output;
-    t.reasoning += c.reasoning;
-    t.cost += c.cost;
+    t.sessions += u64::from(owner);
+    t.priced += u64::from(owner && priced);
+    t.included += u64::from(owner && !priced && included);
+    t.model_sessions += 1;
+    t.model_priced += u64::from(p.billing == Billing::Priced);
+    t.model_included += u64::from(p.billing == Billing::Included);
+    t.calls += p.calls;
+    t.input += p.input;
+    t.cache_read += p.cache_read;
+    t.cache_write += p.cache_write;
+    t.output += p.output;
+    t.reasoning += p.reasoning;
+    t.cost += p.cost.as_ref().map_or(0.0, |v| v.0);
 }
 
 fn round(value: f64) -> Value {
@@ -276,7 +341,7 @@ fn row_json<B>(key: &Key<B>, c: &Cell, bucket: usize) -> Value {
     let savings = if key.2 == "openrouter" {
         None
     } else {
-        model_price(key.3, &key.4).map(|p| c.cache_read * (p.input - p.cache_read) / 1e6)
+        model_price(key.3, key.4).map(|p| c.cache_read * (p.input - p.cache_read) / 1e6)
     };
     json!({"b": bucket, "env": key.1, "provider": key.2, "source": key.3, "model": key.4,
         "sessions": c.sessions, "modelSessions": c.model_sessions, "calls": round(c.calls), "input": round(c.input),
@@ -310,7 +375,7 @@ fn rows_json<B: Ord + Copy>(
 }
 
 // Read the complete date-ordered keys before applying the IPC safety limits.
-fn coverage(daily: &BTreeMap<Key<Date>, Cell>, archive_gap: bool) -> Value {
+fn coverage(daily: &BTreeMap<Key<Date>, Cell>, archive_gap: bool, recorded: Option<Date>) -> Value {
     let mut result = Map::new();
     for (name, source) in [
         ("hermes", "hermes"),
@@ -336,101 +401,30 @@ fn coverage(daily: &BTreeMap<Key<Date>, Cell>, archive_gap: bool) -> Value {
             }),
         );
     }
+    result.insert(
+        "monolith".into(),
+        json!({
+            "firstDay": recorded.map(|d| d.to_string()),
+            "note": recorded.map(|d| format!("History kept by Monolith since {d}"))
+        }),
+    );
     Value::Object(result)
 }
 
-#[allow(clippy::too_many_arguments)]
-fn record_session(
-    start: f64,
-    last: Option<f64>,
-    env: &'static str,
-    source: &'static str,
-    main_provider: &'static str,
-    main_model: String,
-    title: String,
-    project: String,
-    mut parts: Vec<Part>,
-    hour_cutoff: f64,
-    tz: &TimeZone,
-    daily: &mut BTreeMap<Key<Date>, Cell>,
-    hourly: &mut BTreeMap<Key, Cell>,
-    briefs: &mut Vec<Brief>,
-) -> Result<()> {
-    if parts.is_empty() {
-        return Ok(());
-    }
-    // Count the session once, on its first part: priced if any part is, else included.
-    let any = |f: fn(&Cell) -> u64| parts.iter().any(|(_, _, c)| f(c) > 0);
-    let (priced, included) = (any(|c| c.model_priced), any(|c| c.model_included));
-    let owner = &mut parts[0].2;
-    owner.sessions = 1;
-    owner.priced = u64::from(priced);
-    owner.included = u64::from(!priced && included);
-    let day = local_date(start, tz)?;
-    // The window is (now-24h, now]; a session starting exactly now belongs to the last bin.
-    let hour_index = ((start - hour_cutoff) / 3600.0)
-        .floor()
-        .min(HOURS as f64 - 1.0);
-    for (m, p, c) in &parts {
-        add(daily, (day, env, *p, source, m.clone()), c);
-        if start >= hour_cutoff && (0.0..HOURS as f64).contains(&hour_index) {
-            add(hourly, (hour_index as usize, env, *p, source, m.clone()), c);
-        }
-    }
-    let sum = |f: fn(&Cell) -> f64| parts.iter().map(|(_, _, c)| f(c)).sum::<f64>();
-    let cost = parts
-        .iter()
-        .filter(|(_, _, c)| c.model_priced > 0)
-        .map(|(_, _, c)| c.cost)
-        .reduce(|a, b| a + b);
-    let unknown = parts
-        .iter()
-        .any(|(_, _, c)| c.model_priced == 0 && c.model_included == 0);
-    briefs.push(Brief {
-        start,
-        last,
-        env,
-        provider: main_provider,
-        source,
-        title,
-        project,
-        model: main_model,
-        cost,
-        partial: cost.is_some() && unknown,
-        included: cost.is_none() && !unknown,
-        tokens: [
-            sum(|c| c.input),
-            sum(|c| c.output),
-            sum(|c| c.cache_read),
-            sum(|c| c.cache_write),
-        ],
-        calls: sum(|c| c.calls),
-    });
-    Ok(())
-}
-
-#[allow(clippy::too_many_arguments)]
-pub(super) fn build(
+pub(super) fn hermes_sessions(
     conn: &Connection,
     now: f64,
-    today: Date,
     tz: &TimeZone,
     columns: &HashSet<String>,
     detailed: bool,
-    native_sessions: &[NativeSession],
-    archive_gap: bool,
     deadline: Instant,
-    limits: (usize, usize),
-) -> Result<Value> {
-    let (row_limit, session_limit) = limits;
-    let session_by_cost = session_limit * 3 / 5;
-    let hour_cutoff = now - DAY;
+) -> Result<Vec<Session>> {
     let optional = optional_columns(
         columns,
         &["source", "cost_status", "cwd", "title", "last_activity_at"],
     );
     let mut stmt = conn.prepare(&format!(
-        "SELECT id, model, billing_provider, started_at, {optional}, {} FROM sessions
+        "SELECT id, rowid AS fallback_id, model, billing_provider, started_at, {optional}, {} FROM sessions
          WHERE started_at >= 0 AND started_at <= ?",
         select_fields("")
     ))?;
@@ -455,21 +449,12 @@ pub(super) fn build(
         let mut q = d.query([now])?;
         while let Some(row) = q.next()? {
             let status: Option<String> = row.get("cost_status")?;
-            if let Some(c) = cell(row, status.as_deref())? {
-                let m = text(row, "model", "Unknown model")?;
-                let b = text(row, "billing_provider", "")?;
-                let p = provider(&b, &m);
-                details
-                    .entry(row.get("session_id")?)
-                    .or_default()
-                    .push((m, p, c));
+            if let Some(p) = part(row, status.as_deref())? {
+                details.entry(row.get("session_id")?).or_default().push(p);
             }
         }
     }
-    let mut hourly: BTreeMap<Key, Cell> = BTreeMap::new();
-    let mut daily: BTreeMap<Key<Date>, Cell> = BTreeMap::new();
-    let mut briefs = Vec::new();
-    let (mut empty_sessions, mut sessions_seen) = (0u64, 0u64);
+    let mut sessions = Vec::new();
     let mut q = stmt.query([now])?;
     while let Some(row) = q.next()? {
         check_deadline(deadline)?;
@@ -478,89 +463,184 @@ pub(super) fn build(
         let env = environment(&source);
         let status: Option<String> = row.get("cost_status")?;
         let id: Option<String> = row.get("id")?;
-        let whole = cell(row, status.as_deref())?;
-        sessions_seen += 1;
-        let Some(whole) = whole else {
-            empty_sessions += 1;
-            continue;
-        };
         let model = text(row, "model", "Unknown model")?;
-        let billing_name = text(row, "billing_provider", "")?;
-        let main_provider = provider(&billing_name, &model);
-        let parts: Vec<Part> = match id.as_ref().and_then(|i| details.remove(i)) {
-            Some(rows) => rows,
-            None => vec![(model.clone(), main_provider, whole)],
+        let main_provider = provider(&text(row, "billing_provider", "")?, &model);
+        let parts = match part(row, status.as_deref())? {
+            Some(whole) => id
+                .as_ref()
+                .and_then(|i| details.remove(i))
+                .unwrap_or_else(|| vec![whole]),
+            None => Vec::new(),
         };
-        record_session(
+        let session_id = match id.filter(|id| !id.is_empty()) {
+            Some(id) => id,
+            None => format!("anonymous:{start}:{}", row.get::<_, i64>("fallback_id")?),
+        };
+        sessions.push(Session {
+            session_id,
+            day: local_date(start, tz)?,
             start,
-            real(row, "last_activity_at")?,
-            env,
-            "hermes",
-            main_provider,
+            last: real(row, "last_activity_at")?.map(Exact),
+            env: env.into(),
+            source: "hermes".into(),
+            provider: main_provider.into(),
             model,
-            truncate(&text(row, "title", "")?, TITLE_LIMIT),
-            project(row)?,
+            title: truncate(&text(row, "title", "")?, TITLE_LIMIT),
+            project: project(row)?,
             parts,
-            hour_cutoff,
-            tz,
-            &mut daily,
-            &mut hourly,
-            &mut briefs,
-        )?;
+        });
     }
-    for ns in native_sessions {
+    Ok(sessions)
+}
+
+pub(super) fn collect(
+    sessions: &mut Vec<Session>,
+    native: Vec<NativeSession>,
+    tz: &TimeZone,
+    today: Date,
+    path: Option<&Path>,
+    deadline: Instant,
+) -> Result<Option<Date>> {
+    let mut previews = Vec::new();
+    for ns in native {
         check_deadline(deadline)?;
-        sessions_seen += 1;
-        if ns.parts.is_empty() {
-            empty_sessions += 1;
-            continue;
-        }
-        let parts: Vec<Part> = ns
-            .parts
-            .iter()
-            .map(|np| {
-                let cost = estimate_cost(ns.source, np);
-                (
-                    np.model.clone(),
-                    ns.provider,
-                    Cell {
-                        model_sessions: 1,
-                        model_priced: u64::from(cost.is_some()),
-                        model_included: 0,
-                        calls: np.calls,
-                        input: np.input,
-                        cache_read: np.cache_read,
-                        cache_write: np.cache_write,
-                        output: np.output,
-                        reasoning: np.reasoning,
-                        cost: cost.unwrap_or(0.0),
-                        ..Cell::default()
-                    },
-                )
-            })
-            .collect();
-        let main_model = ns
+        let model = ns
             .parts
             .iter()
             .max_by(|a, b| a.output.total_cmp(&b.output))
             .map_or_else(|| "Unknown model".to_owned(), |p| p.model.clone());
-        record_session(
-            ns.start,
-            ns.last,
-            ns.env,
-            ns.source,
-            ns.provider,
-            main_model,
-            truncate(&ns.title, TITLE_LIMIT),
-            ns.project.clone(),
+        let parts = ns
+            .parts
+            .into_iter()
+            .map(|np| {
+                let cost = estimate_cost(ns.source, &np);
+                Part {
+                    model: np.model,
+                    provider: ns.provider.into(),
+                    billing: if cost.is_some() {
+                        Billing::Priced
+                    } else {
+                        Billing::Unpriced
+                    },
+                    cost: cost.map(Exact),
+                    calls: np.calls,
+                    input: np.input,
+                    cache_read: np.cache_read,
+                    cache_write: np.cache_write,
+                    output: np.output,
+                    reasoning: np.reasoning,
+                }
+            })
+            .collect();
+        if let Some(preview) = ns.preview {
+            previews.push((ns.source, ns.id.clone(), preview));
+        }
+        sessions.push(Session {
+            session_id: ns.id,
+            day: local_date(ns.start, tz)?,
+            start: ns.start,
+            last: ns.last.map(Exact),
+            env: ns.env.into(),
+            source: ns.source.into(),
+            provider: ns.provider.into(),
+            model,
+            title: truncate(&ns.title, TITLE_LIMIT),
+            project: ns.project,
             parts,
-            hour_cutoff,
-            tz,
-            &mut daily,
-            &mut hourly,
-            &mut briefs,
-        )?;
+        });
     }
+    // Deterministic on disk despite native directory and HashMap iteration order.
+    sessions.sort_by(|a, b| {
+        a.key().cmp(&b.key()).then_with(|| {
+            let last = |s: &Session| s.last.as_ref().map_or(s.start, |v| v.0);
+            last(b).total_cmp(&last(a))
+        })
+    });
+    sessions.dedup_by(|a, b| a.key() == b.key());
+    check_deadline(deadline)?;
+    let recorded = path.and_then(|p| ledger::merge(p, sessions, today));
+    // Message previews may only fill the live view, after persistence.
+    for (source, id, preview) in previews {
+        if let Ok(i) = sessions.binary_search_by(|s| s.key().cmp(&(source, &id))) {
+            let session = &mut sessions[i];
+            if session.project == "Unknown project" {
+                session.project.clone_from(&preview);
+            }
+            session.title = preview;
+        }
+    }
+    Ok(recorded)
+}
+
+pub(super) fn build(
+    sessions: &[Session],
+    now: f64,
+    today: Date,
+    tz: &TimeZone,
+    coverage_info: (bool, Option<Date>),
+    deadline: Instant,
+    limits: (usize, usize),
+) -> Result<Value> {
+    let (row_limit, session_limit) = limits;
+    let session_by_cost = session_limit * 3 / 5;
+    let hour_cutoff = now - DAY;
+    let mut hourly: BTreeMap<Key, Cell> = BTreeMap::new();
+    let mut daily: BTreeMap<Key<Date>, Cell> = BTreeMap::new();
+    let mut briefs = Vec::new();
+    let mut empty_sessions = 0;
+    for s in sessions {
+        check_deadline(deadline)?;
+        if s.parts.is_empty() {
+            empty_sessions += 1;
+            continue;
+        }
+        let cost = s
+            .parts
+            .iter()
+            .filter_map(|p| p.cost.as_ref().map(|v| v.0))
+            .reduce(|a, b| a + b);
+        let included = s.parts.iter().any(|p| p.billing == Billing::Included);
+        let unknown = s.parts.iter().any(|p| p.billing == Billing::Unpriced);
+        let hour = ((s.start - hour_cutoff) / 3600.0)
+            .floor()
+            .min(HOURS as f64 - 1.0);
+        for (i, p) in s.parts.iter().enumerate() {
+            // The first model owns the distinct session count, even for mixed billing.
+            add(
+                &mut daily,
+                (s.day, &s.env, &p.provider, &s.source, &p.model),
+                p,
+                i == 0,
+                cost.is_some(),
+                included,
+            );
+            if s.start >= hour_cutoff && s.start <= now {
+                add(
+                    &mut hourly,
+                    (hour as usize, &s.env, &p.provider, &s.source, &p.model),
+                    p,
+                    i == 0,
+                    cost.is_some(),
+                    included,
+                );
+            }
+        }
+        let sum = |f: fn(&Part) -> f64| s.parts.iter().map(f).sum::<f64>();
+        briefs.push(Brief {
+            session: s,
+            cost,
+            partial: cost.is_some() && unknown,
+            included: cost.is_none() && !unknown,
+            tokens: [
+                sum(|p| p.input),
+                sum(|p| p.output),
+                sum(|p| p.cache_read),
+                sum(|p| p.cache_write),
+            ],
+            calls: sum(|p| p.calls),
+        });
+    }
+    let sessions_seen = sessions.len();
     let first = daily.keys().next().map_or(today, |key| key.0);
     let (hourly_rows, hourly_truncated) = rows_json(&hourly, row_limit, |hour| hour);
     let (daily_rows, daily_truncated) =
@@ -584,7 +664,7 @@ pub(super) fn build(
         )
     });
     let mut keep: HashSet<usize> = order.iter().take(session_by_cost).copied().collect();
-    order.sort_by(|&a, &b| descending(briefs[a].start, briefs[b].start));
+    order.sort_by(|&a, &b| descending(briefs[a].session.start, briefs[b].session.start));
     for &i in &order {
         if keep.len() >= session_limit {
             break;
@@ -592,18 +672,21 @@ pub(super) fn build(
         keep.insert(i);
     }
     let mut keep: Vec<usize> = keep.into_iter().collect();
-    keep.sort_by(|&a, &b| descending(briefs[a].start, briefs[b].start));
+    keep.sort_by(|&a, &b| {
+        descending(briefs[a].session.start, briefs[b].session.start).then(a.cmp(&b))
+    });
     let sessions: Vec<Value> = keep
         .iter()
         .map(|&i| {
-            let s = &briefs[i];
+            let brief = &briefs[i];
+            let s = brief.session;
             json!({"startedAtS": s.start, "env": s.env, "provider": s.provider, "source": s.source, "model": s.model,
-                "title": s.title, "project": s.project, "costUsd": s.cost.map_or(Value::Null, round),
-                "costPartial": s.partial, "included": s.included,
-                "input": round(s.tokens[0]), "output": round(s.tokens[1]),
-                "cacheRead": round(s.tokens[2]), "cacheWrite": round(s.tokens[3]),
-                "calls": round(s.calls),
-                "durationS": s.last.map_or(Value::Null, |l| round((l - s.start).max(0.0)))})
+                "title": s.title, "project": s.project, "costUsd": brief.cost.map_or(Value::Null, round),
+                "costPartial": brief.partial, "included": brief.included,
+                "input": round(brief.tokens[0]), "output": round(brief.tokens[1]),
+                "cacheRead": round(brief.tokens[2]), "cacheWrite": round(brief.tokens[3]),
+                "calls": round(brief.calls),
+                "durationS": s.last.as_ref().map_or(Value::Null, |l| round((l.0 - s.start).max(0.0)))})
         })
         .collect();
     Ok(json!({
@@ -611,7 +694,7 @@ pub(super) fn build(
         "generatedAtS": now,
         "hours": hours,
         "days": day_list,
-        "coverage": coverage(&daily, archive_gap),
+        "coverage": coverage(&daily, coverage_info.0, coverage_info.1),
         "hourly": hourly_rows,
         "daily": daily_rows,
         "sessions": sessions,

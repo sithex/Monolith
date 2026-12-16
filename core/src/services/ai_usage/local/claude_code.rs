@@ -205,11 +205,13 @@ impl Facts {
             .filter_map(|(id, (last, models))| {
                 let start = self.starts.get(&id)?;
                 Some(NativeSession {
+                    id,
                     start: start.at,
                     last: Some(last),
                     env: "cli",
                     provider: "claude",
                     source: "claude-code",
+                    preview: None,
                     title: String::new(),
                     project: start
                         .project

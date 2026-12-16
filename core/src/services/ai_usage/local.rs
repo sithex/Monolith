@@ -80,6 +80,7 @@ use std::sync::{Arc, Mutex};
 #[derive(Default)]
 pub(super) struct NativeCache {
     codex: codex::CodexCache,
+    claude_code: claude_code::ClaudeCache,
     antigravity: antigravity::AntigravityCache,
 }
 
@@ -991,9 +992,8 @@ fn read_with_native(
     let today = local_date(now, tz)?;
     let dashboard = dashboard(&conn, now, today, tz, &columns, detailed, deadline)?;
     let insights = insights(&conn, now, today, tz, &columns, deadline)?;
-    let native_sessions = match native_home {
+    let (native_sessions, archive_gap) = match native_home {
         Some(home) => {
-            let first = first_day(today, usage::DAYS)?;
             let mut fallback;
             let cache = match native_cache {
                 Some(c) => c,
@@ -1002,19 +1002,22 @@ fn read_with_native(
                     &mut fallback
                 }
             };
-            let mut combined =
-                codex::read_sessions(home, now, first, tz, &mut cache.codex, deadline)?;
+            let mut combined = codex::read_sessions(home, now, &mut cache.codex, deadline)?;
             combined.extend(antigravity::read_sessions(
                 home,
                 now,
-                first,
-                tz,
                 &mut cache.antigravity,
                 deadline,
             )?);
-            combined
+            combined.extend(claude_code::read_sessions(
+                home,
+                now,
+                &mut cache.claude_code,
+                deadline,
+            )?);
+            (combined, cache.codex.archive_gap)
         }
-        None => Vec::new(),
+        None => (Vec::new(), false),
     };
     let mut value = json!({"available": true, "periodDays": 30, "periodBasis": BASIS,
         "totals": totals, "models": models, "dashboard": dashboard, "insights": insights,
@@ -1030,6 +1033,7 @@ fn read_with_native(
             &columns,
             detailed,
             &native_sessions,
+            archive_gap,
             deadline,
             limits,
         )?;
@@ -1084,7 +1088,9 @@ fn python_json_len(value: &Value) -> usize {
 }
 
 mod antigravity;
+mod claude_code;
 mod codex;
+mod jsonl;
 mod usage;
 use usage::{NativePart, NativeSession};
 

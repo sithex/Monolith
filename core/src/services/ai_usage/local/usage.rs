@@ -6,17 +6,18 @@
 use super::*;
 
 const HOURS: usize = 24;
-pub(super) const DAYS: i64 = 90;
 pub(super) const ROW_LIMIT: usize = 3000;
 pub(super) const SESSION_LIMIT: usize = 500;
 const TITLE_LIMIT: usize = 80;
 
+#[derive(Default)]
 pub(super) struct NativePart {
     pub(super) model: String,
     pub(super) calls: f64,
     pub(super) input: f64,
     pub(super) cache_read: f64,
     pub(super) cache_write: f64,
+    pub(super) cache_write_1h: f64,
     pub(super) output: f64,
     pub(super) reasoning: f64,
 }
@@ -60,18 +61,18 @@ const fn p(key: &'static str, input: f64, cache_read: f64, output: Option<f64>) 
 ///   2026-12 introductory rates; standard $1.50/$0.15/$7.50 takes effect 2027-01-01)
 const PRICES: [ModelPrice; 26] = [
     // Anthropic
-    p("fable-5-2", 8.0, 0.2, None),
-    p("opus-5-5", 4.0, 0.2, None),
-    p("opus-5", 5.0, 0.5, None),
-    p("opus-4-8", 5.0, 0.5, None),
-    p("opus-4-7", 5.0, 0.5, None),
+    p("fable-5-2", 8.0, 0.2, Some(40.0)),
+    p("opus-5-5", 4.0, 0.2, Some(20.0)),
+    p("opus-5", 5.0, 0.5, Some(25.0)),
+    p("opus-4-8", 5.0, 0.5, Some(25.0)),
+    p("opus-4-7", 5.0, 0.5, Some(25.0)),
     p("opus-4-6", 5.0, 0.5, Some(25.0)),
-    p("opus-4-5", 5.0, 0.5, None),
-    p("sonnet-5-5", 2.0, 0.1, None),
-    p("sonnet-5", 2.0, 0.2, None),
+    p("opus-4-5", 5.0, 0.5, Some(25.0)),
+    p("sonnet-5-5", 2.0, 0.1, Some(10.0)),
+    p("sonnet-5", 2.0, 0.2, Some(10.0)),
     p("sonnet-4", 3.0, 0.3, Some(15.0)),
-    p("haiku-4-5", 1.0, 0.1, None),
-    p("3-5-sonnet", 3.0, 0.3, None),
+    p("haiku-4-5", 1.0, 0.1, Some(5.0)),
+    p("3-5-sonnet", 3.0, 0.3, Some(15.0)),
     // OpenAI
     p("gpt-6.3-astra", 8.0, 0.4, Some(40.0)),
     p("gpt-6.2-astra", 8.0, 0.4, Some(40.0)),
@@ -95,14 +96,39 @@ fn lookup_price(model: &str) -> Option<&'static ModelPrice> {
     PRICES.iter().find(|entry| name.contains(entry.key))
 }
 
-fn price(model: &str) -> Option<(f64, f64)> {
-    lookup_price(model).map(|p| (p.input, p.cache_read))
+// Native Claude transcripts report direct model IDs. Do not let a substring
+// (e.g. "opus-5" in a future "opus-5-9") silently price an unknown model.
+fn model_price(source: &str, model: &str) -> Option<&'static ModelPrice> {
+    if source != "claude-code" {
+        return lookup_price(model);
+    }
+    let name = model.strip_suffix("[1m]").unwrap_or(model);
+    let name = name.strip_prefix("claude-")?;
+    let name = match name.rsplit_once('-') {
+        Some((base, date)) if date.len() == 8 && date.bytes().all(|b| b.is_ascii_digit()) => base,
+        _ => name,
+    };
+    let key = match name {
+        "sonnet-4-5" | "sonnet-4-6" => "sonnet-4",
+        _ if name.starts_with("gpt") || name.starts_with("gemini") => return None,
+        _ => name,
+    };
+    PRICES.iter().find(|p| p.key == key)
 }
 
-fn estimate_cost(model: &str, input: f64, cache_read: f64, output: f64) -> Option<f64> {
-    let p = lookup_price(model)?;
-    let out = p.output?;
-    Some((input * p.input + cache_read * p.cache_read + output * out) / 1_000_000.0)
+fn estimate_cost(source: &str, part: &NativePart) -> Option<f64> {
+    let p = model_price(source, &part.model)?;
+    // Anthropic standard cache writes are 1.25x input for 5m and 2x for 1h.
+    // The 1h counter is a subset of cache_creation_input_tokens.
+    let writes = if source == "claude-code" {
+        ((part.cache_write - part.cache_write_1h) * 1.25 + part.cache_write_1h * 2.0) * p.input
+    } else {
+        0.0
+    };
+    Some(
+        (part.input * p.input + part.cache_read * p.cache_read + part.output * p.output? + writes)
+            / 1_000_000.0,
+    )
 }
 
 /// Hermes `sessions.source` to environment id.
@@ -218,9 +244,9 @@ fn cell(row: &Row<'_>, status: Option<&str>) -> rusqlite::Result<Option<Cell>> {
 
 /// Model part with resolved `(model, provider, cell)`.
 type Part = (String, &'static str, Cell);
-type Key = (usize, &'static str, &'static str, &'static str, String);
+type Key<B = usize> = (B, &'static str, &'static str, &'static str, String);
 
-fn add(cells: &mut BTreeMap<Key, Cell>, key: Key, c: &Cell) {
+fn add<B: Ord>(cells: &mut BTreeMap<Key<B>, Cell>, key: Key<B>, c: &Cell) {
     let t = cells.entry(key).or_default();
     t.sessions += c.sessions;
     t.priced += c.priced;
@@ -245,14 +271,14 @@ fn round(value: f64) -> Value {
     }
 }
 
-fn row_json(key: &Key, c: &Cell) -> Value {
+fn row_json<B>(key: &Key<B>, c: &Cell, bucket: usize) -> Value {
     // OpenRouter routes are priced by the gateway's recorded cost, never by the direct list table.
     let savings = if key.2 == "openrouter" {
         None
     } else {
-        price(&key.4).map(|(input, read)| c.cache_read * (input - read) / 1e6)
+        model_price(key.3, &key.4).map(|p| c.cache_read * (p.input - p.cache_read) / 1e6)
     };
-    json!({"b": key.0, "env": key.1, "provider": key.2, "source": key.3, "model": key.4,
+    json!({"b": bucket, "env": key.1, "provider": key.2, "source": key.3, "model": key.4,
         "sessions": c.sessions, "modelSessions": c.model_sessions, "calls": round(c.calls), "input": round(c.input),
         "cacheRead": round(c.cache_read), "cacheWrite": round(c.cache_write),
         "output": round(c.output), "reasoning": round(c.reasoning),
@@ -262,7 +288,11 @@ fn row_json(key: &Key, c: &Cell) -> Value {
         "cacheSavingsUsd": savings.map_or(Value::Null, round)})
 }
 
-fn rows_json(cells: &BTreeMap<Key, Cell>, limit: usize) -> (Vec<Value>, bool) {
+fn rows_json<B: Ord + Copy>(
+    cells: &BTreeMap<Key<B>, Cell>,
+    limit: usize,
+    index: impl Fn(B) -> usize,
+) -> (Vec<Value>, bool) {
     let mut keys: Vec<_> = cells.iter().collect();
     // On overflow keep the rows with the most output, then restore bucket order.
     let truncated = keys.len() > limit;
@@ -272,9 +302,41 @@ fn rows_json(cells: &BTreeMap<Key, Cell>, limit: usize) -> (Vec<Value>, bool) {
         keys.sort_by(|a, b| a.0.cmp(b.0));
     }
     (
-        keys.iter().map(|(k, c)| row_json(k, c)).collect(),
+        keys.iter()
+            .map(|(k, c)| row_json(k, c, index(k.0)))
+            .collect(),
         truncated,
     )
+}
+
+// Read the complete date-ordered keys before applying the IPC safety limits.
+fn coverage(daily: &BTreeMap<Key<Date>, Cell>, archive_gap: bool) -> Value {
+    let mut result = Map::new();
+    for (name, source) in [
+        ("hermes", "hermes"),
+        ("codex", "codex-cli"),
+        ("antigravity", "antigravity"),
+        ("claude-code", "claude-code"),
+    ] {
+        let mut dates = daily.keys().filter(|k| k.3 == source).map(|k| k.0);
+        let first = dates.next();
+        let last = dates.next_back().or(first);
+        let note = match name {
+            _ if first.is_none() => Some("not found"),
+            "claude-code" => Some("Claude Code keeps ~30 days of logs by default"),
+            "codex" if archive_gap => Some("Some compressed Codex logs could not be read"),
+            _ => None,
+        };
+        result.insert(
+            name.into(),
+            json!({
+                "firstDay": first.map(|d| d.to_string()),
+                "lastDay": last.map(|d| d.to_string()),
+                "note": note,
+            }),
+        );
+    }
+    Value::Object(result)
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -288,11 +350,9 @@ fn record_session(
     title: String,
     project: String,
     mut parts: Vec<Part>,
-    first: Date,
-    day_cutoff: f64,
     hour_cutoff: f64,
     tz: &TimeZone,
-    daily: &mut BTreeMap<Key, Cell>,
+    daily: &mut BTreeMap<Key<Date>, Cell>,
     hourly: &mut BTreeMap<Key, Cell>,
     briefs: &mut Vec<Brief>,
 ) -> Result<()> {
@@ -307,50 +367,45 @@ fn record_session(
     owner.priced = u64::from(priced);
     owner.included = u64::from(!priced && included);
     let day = local_date(start, tz)?;
-    let day_index = (day - first).get_days();
     // The window is (now-24h, now]; a session starting exactly now belongs to the last bin.
     let hour_index = ((start - hour_cutoff) / 3600.0)
         .floor()
         .min(HOURS as f64 - 1.0);
     for (m, p, c) in &parts {
-        if start >= day_cutoff && (0..DAYS as i32).contains(&day_index) {
-            add(daily, (day_index as usize, env, *p, source, m.clone()), c);
-        }
+        add(daily, (day, env, *p, source, m.clone()), c);
         if start >= hour_cutoff && (0.0..HOURS as f64).contains(&hour_index) {
             add(hourly, (hour_index as usize, env, *p, source, m.clone()), c);
         }
     }
-    if start >= day_cutoff {
-        let sum = |f: fn(&Cell) -> f64| parts.iter().map(|(_, _, c)| f(c)).sum::<f64>();
-        let cost = parts
-            .iter()
-            .filter(|(_, _, c)| c.model_priced > 0)
-            .map(|(_, _, c)| c.cost)
-            .reduce(|a, b| a + b);
-        let unknown = parts
-            .iter()
-            .any(|(_, _, c)| c.model_priced == 0 && c.model_included == 0);
-        briefs.push(Brief {
-            start,
-            last,
-            env,
-            provider: main_provider,
-            source,
-            title,
-            project,
-            model: main_model,
-            cost,
-            partial: cost.is_some() && unknown,
-            included: cost.is_none() && !unknown,
-            tokens: [
-                sum(|c| c.input),
-                sum(|c| c.output),
-                sum(|c| c.cache_read),
-                sum(|c| c.cache_write),
-            ],
-            calls: sum(|c| c.calls),
-        });
-    }
+    let sum = |f: fn(&Cell) -> f64| parts.iter().map(|(_, _, c)| f(c)).sum::<f64>();
+    let cost = parts
+        .iter()
+        .filter(|(_, _, c)| c.model_priced > 0)
+        .map(|(_, _, c)| c.cost)
+        .reduce(|a, b| a + b);
+    let unknown = parts
+        .iter()
+        .any(|(_, _, c)| c.model_priced == 0 && c.model_included == 0);
+    briefs.push(Brief {
+        start,
+        last,
+        env,
+        provider: main_provider,
+        source,
+        title,
+        project,
+        model: main_model,
+        cost,
+        partial: cost.is_some() && unknown,
+        included: cost.is_none() && !unknown,
+        tokens: [
+            sum(|c| c.input),
+            sum(|c| c.output),
+            sum(|c| c.cache_read),
+            sum(|c| c.cache_write),
+        ],
+        calls: sum(|c| c.calls),
+    });
     Ok(())
 }
 
@@ -363,13 +418,12 @@ pub(super) fn build(
     columns: &HashSet<String>,
     detailed: bool,
     native_sessions: &[NativeSession],
+    archive_gap: bool,
     deadline: Instant,
     limits: (usize, usize),
 ) -> Result<Value> {
     let (row_limit, session_limit) = limits;
     let session_by_cost = session_limit * 3 / 5;
-    let first = first_day(today, DAYS)?;
-    let day_cutoff = midnight(first, tz)?;
     let hour_cutoff = now - DAY;
     let optional = optional_columns(
         columns,
@@ -377,7 +431,7 @@ pub(super) fn build(
     );
     let mut stmt = conn.prepare(&format!(
         "SELECT id, model, billing_provider, started_at, {optional}, {} FROM sessions
-         WHERE started_at >= ? AND started_at <= ?",
+         WHERE started_at >= 0 AND started_at <= ?",
         select_fields("")
     ))?;
     let mut details: HashMap<String, Vec<Part>> = HashMap::new();
@@ -395,10 +449,10 @@ pub(super) fn build(
         let mut d = conn.prepare(&format!(
             "SELECT u.session_id, u.model, u.billing_provider, {status} AS cost_status, {}
              FROM session_model_usage u JOIN sessions s ON s.id=u.session_id
-             WHERE s.started_at >= ? AND s.started_at <= ?",
+             WHERE s.started_at >= 0 AND s.started_at <= ?",
             select_fields("u.")
         ))?;
-        let mut q = d.query([day_cutoff.min(hour_cutoff), now])?;
+        let mut q = d.query([now])?;
         while let Some(row) = q.next()? {
             let status: Option<String> = row.get("cost_status")?;
             if let Some(c) = cell(row, status.as_deref())? {
@@ -413,10 +467,10 @@ pub(super) fn build(
         }
     }
     let mut hourly: BTreeMap<Key, Cell> = BTreeMap::new();
-    let mut daily: BTreeMap<Key, Cell> = BTreeMap::new();
+    let mut daily: BTreeMap<Key<Date>, Cell> = BTreeMap::new();
     let mut briefs = Vec::new();
     let (mut empty_sessions, mut sessions_seen) = (0u64, 0u64);
-    let mut q = stmt.query([day_cutoff.min(hour_cutoff), now])?;
+    let mut q = stmt.query([now])?;
     while let Some(row) = q.next()? {
         check_deadline(deadline)?;
         let start = started(row)?.real();
@@ -447,8 +501,6 @@ pub(super) fn build(
             truncate(&text(row, "title", "")?, TITLE_LIMIT),
             project(row)?,
             parts,
-            first,
-            day_cutoff,
             hour_cutoff,
             tz,
             &mut daily,
@@ -467,7 +519,7 @@ pub(super) fn build(
             .parts
             .iter()
             .map(|np| {
-                let cost = estimate_cost(&np.model, np.input, np.cache_read, np.output);
+                let cost = estimate_cost(ns.source, np);
                 (
                     np.model.clone(),
                     ns.provider,
@@ -502,8 +554,6 @@ pub(super) fn build(
             truncate(&ns.title, TITLE_LIMIT),
             ns.project.clone(),
             parts,
-            first,
-            day_cutoff,
             hour_cutoff,
             tz,
             &mut daily,
@@ -511,14 +561,17 @@ pub(super) fn build(
             &mut briefs,
         )?;
     }
-    let (hourly_rows, hourly_truncated) = rows_json(&hourly, row_limit);
-    let (daily_rows, daily_truncated) = rows_json(&daily, row_limit);
+    let first = daily.keys().next().map_or(today, |key| key.0);
+    let (hourly_rows, hourly_truncated) = rows_json(&hourly, row_limit, |hour| hour);
+    let (daily_rows, daily_truncated) =
+        rows_json(&daily, row_limit, |date| (date - first).get_days() as usize);
     let hours: Vec<Value> = (0..HOURS)
         .map(|i| json!(hour_cutoff + i as f64 * 3600.0))
         .collect();
     let mut day_list = Vec::new();
     let mut date = first;
     while date <= today {
+        check_deadline(deadline)?;
         day_list.push(json!({"date": date.to_string(), "startS": midnight(date, tz)?}));
         date = date.checked_add(Span::new().days(1))?;
     }
@@ -558,6 +611,7 @@ pub(super) fn build(
         "generatedAtS": now,
         "hours": hours,
         "days": day_list,
+        "coverage": coverage(&daily, archive_gap),
         "hourly": hourly_rows,
         "daily": daily_rows,
         "sessions": sessions,

@@ -11,12 +11,10 @@
 //!   whose `metadata` field 9 carries the same usage protobuf (capturing compaction calls absent
 //!   from `gen_metadata`, deduplicated by `response_id`).
 //!
-//! Only databases modified within the 90-day window (+2 day slack) are opened, and unchanged
-//! `(db + wal)` stamps are served straight from the in-memory cache with zero SQLite opens.
+//! Unchanged `(db + wal)` stamps are served from memory without opening SQLite.
 
-use super::{check_deadline, local_date, truncate, NativePart, NativeSession, Result};
+use super::{check_deadline, truncate, NativePart, NativeSession, Result};
 use crate::services::read_only_sqlite;
-use jiff::{civil::Date, tz::TimeZone};
 use serde_json::Value;
 use std::{
     collections::{BTreeMap, HashMap, HashSet},
@@ -55,10 +53,6 @@ impl FileStamp {
             mtime_nsec: m.mtime_nsec(),
         })
     }
-
-    fn mtime_f64(&self) -> f64 {
-        self.mtime_sec as f64 + (self.mtime_nsec as f64) / 1e9
-    }
 }
 
 #[derive(Clone, PartialEq, Eq)]
@@ -74,11 +68,6 @@ impl DbStamp {
         wal_os.push("-wal");
         let wal = FileStamp::from_path(Path::new(&wal_os));
         Some(Self { main, wal })
-    }
-
-    fn max_mtime_f64(&self) -> f64 {
-        let m = self.main.mtime_f64();
-        self.wal.as_ref().map_or(m, |w| m.max(w.mtime_f64()))
     }
 }
 
@@ -755,12 +744,9 @@ fn real_dir(dir: &Path) -> bool {
 pub(super) fn read_sessions(
     home: &Path,
     now: f64,
-    first_day: Date,
-    tz: &TimeZone,
     cache: &mut AntigravityCache,
     deadline: Instant,
 ) -> Result<Vec<NativeSession>> {
-    let mtime_cutoff = super::midnight(first_day, tz)? - 2.0 * super::DAY;
     // Deduplicate across profile folders by conversation_id, preferring PROFILE_DIRS order
     // (antigravity-cli / antigravity-ide before antigravity).
     struct Candidate {
@@ -839,9 +825,6 @@ pub(super) fn read_sessions(
                 p
             }
             None => {
-                if cand.stamp.max_mtime_f64() < mtime_cutoff {
-                    continue;
-                }
                 #[cfg(test)]
                 {
                     cache.db_opens += 1;
@@ -868,10 +851,6 @@ pub(super) fn read_sessions(
         if start > now {
             continue;
         }
-        if local_date(start, tz)? < first_day {
-            continue;
-        }
-
         let summary = cand.summary.as_ref();
         let env = if let Some(s) = summary.filter(|s| !s.source.is_empty()) {
             if s.source.to_uppercase().contains("CLI") {
@@ -907,6 +886,7 @@ pub(super) fn read_sessions(
                 input: m.input as f64,
                 cache_read: m.cache_read as f64,
                 cache_write: 0.0,
+                cache_write_1h: 0.0,
                 output: m.output as f64,
                 reasoning: m.reasoning as f64,
             })

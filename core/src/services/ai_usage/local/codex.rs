@@ -10,21 +10,17 @@
 //! uncached input (`input_tokens.saturating_sub(cached_input_tokens)`) and `cache_read` to
 //! `cached_input_tokens`.
 
-use super::{check_deadline, local_date, truncate, NativePart, NativeSession, Result};
-use jiff::{civil::Date, tz::TimeZone, Timestamp};
+use super::jsonl::{parse_ts, project_from_cwd, real_dir, Cursor, FileStamp, MAX_CACHED_FILES};
+use super::{check_deadline, truncate, NativePart, NativeSession, Result};
+use jiff::civil::Date;
 use serde_json::Value;
 use std::{
     collections::{BTreeMap, HashMap, HashSet},
     fs,
-    io::{Read, Seek, SeekFrom},
-    os::unix::fs::{MetadataExt, OpenOptionsExt},
     path::{Path, PathBuf},
+    process::{Command, Stdio},
     time::Instant,
 };
-
-const MAX_LINE: usize = 16 * 1024 * 1024;
-const READ_CHUNK: usize = 256 * 1024;
-const MAX_CACHED_FILES: usize = 5000;
 
 #[derive(Clone, Copy, Default, PartialEq, Eq)]
 struct TokenTotals {
@@ -95,8 +91,7 @@ struct ModelAccum {
 
 #[derive(Clone)]
 struct ParsedCodex {
-    offset: u64,
-    skipping_huge: bool,
+    cursor: Cursor,
     start: Option<f64>,
     earliest_ts: Option<f64>,
     last: Option<f64>,
@@ -111,8 +106,7 @@ struct ParsedCodex {
 impl Default for ParsedCodex {
     fn default() -> Self {
         Self {
-            offset: 0,
-            skipping_huge: false,
+            cursor: Cursor::default(),
             start: None,
             earliest_ts: None,
             last: None,
@@ -126,25 +120,6 @@ impl Default for ParsedCodex {
     }
 }
 
-#[derive(Clone, PartialEq, Eq)]
-struct FileStamp {
-    ino: u64,
-    len: u64,
-    mtime_sec: i64,
-    mtime_nsec: i64,
-}
-
-impl FileStamp {
-    fn from_meta(m: &fs::Metadata) -> Self {
-        Self {
-            ino: m.ino(),
-            len: m.len(),
-            mtime_sec: m.mtime(),
-            mtime_nsec: m.mtime_nsec(),
-        }
-    }
-}
-
 #[derive(Clone)]
 pub(super) struct CachedFile {
     stamp: FileStamp,
@@ -154,6 +129,7 @@ pub(super) struct CachedFile {
 #[derive(Default)]
 pub(super) struct CodexCache {
     files: HashMap<PathBuf, CachedFile>,
+    pub(super) archive_gap: bool,
     #[cfg(test)]
     pub(super) full_parses: usize,
     #[cfg(test)]
@@ -171,25 +147,6 @@ impl CodexCache {
     }
 }
 
-fn open_read_regular(path: &Path) -> std::io::Result<(fs::File, FileStamp)> {
-    let f = fs::OpenOptions::new()
-        .read(true)
-        .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
-        .open(path)?;
-    let m = f.metadata()?;
-    if !m.is_file() {
-        return Err(std::io::Error::new(
-            std::io::ErrorKind::InvalidInput,
-            "not a regular file",
-        ));
-    }
-    Ok((f, FileStamp::from_meta(&m)))
-}
-
-fn real_dir(dir: &Path) -> bool {
-    fs::symlink_metadata(dir).is_ok_and(|m| m.file_type().is_dir())
-}
-
 fn parse_dir_date(year: &str, month: &str, day: &str) -> Option<Date> {
     if year.len() != 4 || month.len() != 2 || day.len() != 2 {
         return None;
@@ -198,11 +155,6 @@ fn parse_dir_date(year: &str, month: &str, day: &str) -> Option<Date> {
     let m: i8 = month.parse().ok()?;
     let d: i8 = day.parse().ok()?;
     Date::new(y, m, d).ok()
-}
-
-fn parse_ts(text: &str) -> Option<f64> {
-    let ts: Timestamp = text.parse().ok()?;
-    Some(ts.as_second() as f64 + f64::from(ts.subsec_nanosecond()) / 1e9)
 }
 
 fn map_env(source: &str, originator: &str) -> &'static str {
@@ -215,13 +167,6 @@ fn map_env(source: &str, originator: &str) -> &'static str {
     } else {
         "cli"
     }
-}
-
-fn project_from_cwd(cwd: &str) -> Option<String> {
-    let name = cwd
-        .rsplit('/')
-        .find(|part| !part.is_empty() && *part != ".");
-    name.map(|n| truncate(n, 120))
 }
 
 fn might_be_relevant(line: &[u8]) -> bool {
@@ -342,63 +287,53 @@ fn process_line(line: &[u8], state: &mut ParsedCodex) {
     }
 }
 
-fn read_incremental(path: &Path, state: &mut ParsedCodex, expected: &FileStamp) -> bool {
-    let Ok((mut file, actual)) = open_read_regular(path) else {
-        return false;
+// Archived rollouts are immutable snapshots. Decode only on a stamp change.
+// Give the decoder the checked file descriptor, never a path from the transcript.
+// Do not accept partial results from a missing decoder or corrupt archive.
+fn read_archive(
+    path: &Path,
+    stamp: FileStamp,
+    state: &mut ParsedCodex,
+    deadline: Instant,
+) -> Result<bool> {
+    let Some(file) = stamp.open(path) else {
+        return Ok(false);
     };
-    if actual.ino != expected.ino || actual.len < state.offset {
-        *state = ParsedCodex::default();
+    let Ok(mut child) = Command::new("/usr/bin/zstd")
+        .args(["-dcq", "-M64MB"])
+        .env_clear()
+        .stdin(file)
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+    else {
+        return Ok(false);
+    };
+    let scan = child
+        .stdout
+        .take()
+        .map(|out| Cursor::default().scan(out, deadline, |line| process_line(line, state)));
+    if !matches!(scan, Some(Ok(_))) {
+        let _ = child.kill();
     }
-    let start_off = state.offset;
-    if start_off >= actual.len {
-        return true;
-    }
-    if file.seek(SeekFrom::Start(start_off)).is_err() {
-        return false;
-    }
-    let mut buf = vec![0u8; READ_CHUNK];
-    let mut carry = Vec::new();
-    let mut read_at = start_off;
-    while read_at < actual.len {
-        let want = buf.len().min((actual.len - read_at) as usize);
-        let n = match file.read(&mut buf[..want]) {
-            Ok(0) => break,
-            Ok(n) => n,
-            Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
-            Err(_) => return false,
-        };
-        let chunk = &buf[..n];
-        let mut s = 0;
-        while let Some(rel) = chunk[s..].iter().position(|&b| b == b'\n') {
-            let i = s + rel;
-            if state.skipping_huge {
-                state.skipping_huge = false;
-            } else if carry.len() + (i - s) <= MAX_LINE {
-                if carry.is_empty() {
-                    process_line(&chunk[s..i], state);
-                } else {
-                    carry.extend_from_slice(&chunk[s..i]);
-                    process_line(&carry, state);
-                }
-            }
-            carry.clear();
-            state.offset = read_at + i as u64 + 1;
-            s = i + 1;
-        }
-        if !state.skipping_huge && s < n {
-            if carry.len() + (n - s) > MAX_LINE {
-                carry.clear();
-                state.skipping_huge = true;
-                state.offset = read_at + n as u64;
-            } else {
-                carry.extend_from_slice(&chunk[s..]);
-            }
-        } else if state.skipping_huge {
-            state.offset = read_at + n as u64;
-        }
-        read_at += n as u64;
-    }
-    true
+    let success = child.wait().is_ok_and(|status| status.success());
+    check_deadline(deadline)?;
+    Ok(success && matches!(scan, Some(Ok(_))))
+}
+
+fn read_incremental(
+    path: &Path,
+    state: &mut ParsedCodex,
+    stamp: FileStamp,
+    deadline: Instant,
+) -> Result<bool> {
+    let Some(file) = stamp.read_from(path, state.cursor.offset) else {
+        return Ok(false);
+    };
+    state.cursor = state
+        .cursor
+        .scan(file, deadline, |line| process_line(line, state))?;
+    Ok(true)
 }
 
 fn dir_entries(dir: &Path) -> Vec<(String, fs::DirEntry)> {
@@ -416,21 +351,15 @@ fn dir_entries(dir: &Path) -> Vec<(String, fs::DirEntry)> {
 pub(super) fn read_sessions(
     home: &Path,
     now: f64,
-    first_day: Date,
-    tz: &TimeZone,
     cache: &mut CodexCache,
     deadline: Instant,
 ) -> Result<Vec<NativeSession>> {
+    cache.archive_gap = false;
     let root = home.join(".codex/sessions");
     if !real_dir(&root) {
         cache.files.clear();
         return Ok(Vec::new());
     }
-    // Subtract 2 days from first_day for directory pruning so timezone offsets across UTC/local
-    // day boundaries never prune an active 90-day session.
-    let dir_cutoff = first_day
-        .checked_sub(jiff::Span::new().days(2))
-        .unwrap_or(first_day);
     let mut candidate_paths = Vec::new();
     for (year, y_entry) in dir_entries(&root) {
         check_deadline(deadline)?;
@@ -450,18 +379,17 @@ pub(super) fn read_sessions(
                 continue;
             }
             for (day, d_entry) in dir_entries(&m_path) {
-                let Some(dir_date) = parse_dir_date(&year, &month, &day) else {
+                let Some(_) = parse_dir_date(&year, &month, &day) else {
                     continue;
                 };
-                if dir_date < dir_cutoff {
-                    continue;
-                }
                 let d_path = d_entry.path();
                 if !real_dir(&d_path) {
                     continue;
                 }
                 for (name, f_entry) in dir_entries(&d_path) {
-                    if !name.starts_with("rollout-") || !name.ends_with(".jsonl") {
+                    if !name.starts_with("rollout-")
+                        || !(name.ends_with(".jsonl") || name.ends_with(".jsonl.zst"))
+                    {
                         continue;
                     }
                     let Ok(meta) = fs::symlink_metadata(f_entry.path()) else {
@@ -482,65 +410,51 @@ pub(super) fn read_sessions(
     let mut sessions = Vec::with_capacity(candidate_paths.len());
     for (path, stamp) in candidate_paths {
         check_deadline(deadline)?;
-        let parsed = match cache.files.get_mut(&path) {
-            Some(entry) if entry.stamp == stamp => {
-                #[cfg(test)]
-                {
-                    cache.cache_hits += 1;
-                }
-                entry.parsed.clone()
+        let archived = path.extension().is_some_and(|ext| ext == "zst");
+        if archived && seen.contains(&path.with_extension("")) {
+            continue;
+        }
+        let cached = cache.files.get(&path);
+        let parsed = if let Some(hit) = cached.filter(|entry| entry.stamp == stamp) {
+            #[cfg(test)]
+            {
+                cache.cache_hits += 1;
             }
-            Some(entry) => {
-                let reset = entry.stamp.ino != stamp.ino
-                    || stamp.len < entry.stamp.len
-                    || (stamp.len == entry.stamp.len && entry.stamp != stamp);
-                if reset {
-                    entry.parsed = ParsedCodex::default();
-                }
-                if read_incremental(&path, &mut entry.parsed, &stamp) {
-                    #[cfg(test)]
-                    {
-                        if reset {
-                            cache.full_parses += 1;
-                        } else {
-                            cache.incremental_appends += 1;
-                        }
-                    }
-                    entry.stamp = stamp;
-                    entry.parsed.clone()
-                } else {
+            hit.parsed.clone()
+        } else {
+            let previous = cached.filter(|entry| !archived && stamp.grew_from(entry.stamp));
+            let mut next = previous
+                .map(|entry| entry.parsed.clone())
+                .unwrap_or_default();
+            if archived {
+                if !read_archive(&path, stamp, &mut next, deadline)? {
+                    cache.archive_gap = true;
                     continue;
                 }
+            } else if !read_incremental(&path, &mut next, stamp, deadline)? {
+                continue;
             }
-            None => {
-                let mut parsed = ParsedCodex::default();
-                if !read_incremental(&path, &mut parsed, &stamp) {
-                    continue;
-                }
-                #[cfg(test)]
-                {
-                    cache.full_parses += 1;
-                }
-                if cache.files.len() < MAX_CACHED_FILES {
-                    cache.files.insert(
-                        path,
-                        CachedFile {
-                            stamp,
-                            parsed: parsed.clone(),
-                        },
-                    );
-                }
-                parsed
+            #[cfg(test)]
+            if previous.is_some() {
+                cache.incremental_appends += 1;
+            } else {
+                cache.full_parses += 1;
             }
+            if cached.is_some() || cache.files.len() < MAX_CACHED_FILES {
+                cache.files.insert(
+                    path,
+                    CachedFile {
+                        stamp,
+                        parsed: next.clone(),
+                    },
+                );
+            }
+            next
         };
         let Some(start) = parsed.start.or(parsed.earliest_ts) else {
             continue;
         };
         if start > now {
-            continue;
-        }
-        // Only emit sessions whose local start date is at least `first_day` (matching Hermes).
-        if local_date(start, tz)? < first_day {
             continue;
         }
         let parts = parsed
@@ -553,6 +467,7 @@ pub(super) fn read_sessions(
                 input: m.input as f64,
                 cache_read: m.cache_read as f64,
                 cache_write: m.cache_write as f64,
+                cache_write_1h: 0.0,
                 output: m.output as f64,
                 reasoning: m.reasoning as f64,
             })

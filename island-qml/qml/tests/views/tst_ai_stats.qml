@@ -5,6 +5,7 @@ import com.monolith.island 1.0
 import "../../views"
 import "../../views/P8Fixtures.js" as Fx
 import "../../views/P8AgentLiveModel.js" as Live
+import "../../views/P8LiveFormat.js" as F
 
 Item {
     id: host
@@ -120,6 +121,211 @@ Item {
             const session = g.windows.find(w => w.label === "Session");
             verify(session.elapsed > 0.45 && session.elapsed < 0.55, "9.7ks left of 18ks is about 46% elapsed, got " + session.elapsed);
             compare(Math.round(session.leftPct), 57);
+        }
+
+        function test_totals_match_filtered_hero_and_hover_tooltip() {
+            const stats = mkStats();
+            waitForItemPolished(stats);
+            findChild(stats, "aiProviderFilter").selected("claude");
+            waitForItemPolished(stats);
+            const hero = findChild(stats, "aiHero");
+            compare(findChild(stats, "aiTotal0").text, F.tok(hero.model.total.tokens));
+            compare(findChild(stats, "aiTotal1").text, F.tok(hero.model.total.cacheRead));
+            compare(findChild(stats, "aiTotal2").text, F.tok(hero.model.total.uncached));
+            compare(findChild(stats, "aiTotal3").text, F.tok(hero.model.total.output));
+            verify(findChild(stats, "aiCacheHit").text.indexOf("cache hit") >= 0);
+
+            const hit = findChild(stats, "aiChartHover");
+            const tip = findChild(stats, "aiChartTooltip");
+            verify(!tip.visible);
+            mouseMove(hit, hit.width * 0.5, hit.height * 0.5);
+            verify(tip.visible, "hover tooltip shows immediately on pointer move");
+            mouseMove(stats, 2, 2);
+            verify(!tip.visible);
+        }
+
+        // C1: the secondary column shows the other metric: cost in Tokens view, tokens in Cost view.
+        function test_secondary_column_shows_the_other_metric() {
+            const tk = mkStats({ range: "30d", metric: "tokens" });
+            waitForItemPolished(tk);
+            const bd = findChild(tk, "aiBreakdown");
+            verify(bd.rows.length > 0);
+            const r = bd.rows[0];
+            compare(r.value, r.tokens, "primary column is tokens");
+            verify(r.secondary !== r.tokens, "secondary must not repeat tokens: " + r.secondary);
+            compare(r.secondary, r.cost);
+            const ct = mkStats({ range: "30d", metric: "cost" });
+            waitForItemPolished(ct);
+            const c0 = findChild(ct, "aiBreakdown").rows[0];
+            compare(c0.value, c0.cost);
+            compare(c0.secondary, c0.tokens);
+        }
+
+        // C3: the old Live history block is not shown under Usage Cost/Tokens, and nothing polls for it there.
+        function test_usage_cost_hides_history_duplication() {
+            const stats = mkStats({ metric: "cost" });
+            waitForItemPolished(stats);
+            const h = findChild(stats, "agentHistoryCards");
+            verify(!h.visible, "Cost view must not duplicate Today/this week and Top sessions");
+            verify(!h.active, "no agent polling on Cost");
+            stats.metric = "tokens";
+            verify(!h.visible && !h.active, "no agent polling on Tokens");
+            stats.metric = "limits";
+            waitForItemPolished(stats);
+            verify(h.visible && h.active, "Limits shows the 5-hour windows");
+            verify(h.blocksOnly);
+            const tw = host.findText(h, t => t === "Today / this week");
+            verify(!tw || !tw.visible, "no Today/this week card under Limits");
+            const ts = host.findText(h, t => t === "Top sessions this week");
+            verify(!ts || !ts.visible, "no top-sessions card under Limits");
+            verify(host.findText(h, t => t === "5-hour windows"));
+        }
+
+        function test_live_tab_still_shows_agent_live() {
+            const stats = mkStats({ usage: false });
+            verify(findChild(stats, "agentLiveCards").visible);
+            verify(!findChild(stats, "agentHistoryCards").visible);
+        }
+
+        // F7: one row at 738 px, two rows at the 498 px Spacious width, no clipping.
+        function test_top_bar_wraps_at_narrow_widths() {
+            const wide = mkStats({ width: 738 });
+            waitForItemPolished(wide);
+            const bw = findChild(wide, "aiTopBar");
+            verify(bw, "top bar objectName");
+            compare(bw.wrapped, false);
+            const narrow = mkStats({ width: 498 });
+            waitForItemPolished(narrow);
+            const bn = findChild(narrow, "aiTopBar");
+            compare(bn.wrapped, true);
+            verify(bn.implicitHeight > bw.implicitHeight, "wrapped bar is taller");
+            const refresh = findChild(narrow, "aiRefresh");
+            verify(refresh, "refresh button");
+            const right = refresh.mapToItem(narrow, refresh.width, 0).x;
+            verify(right <= narrow.width, "refresh clipped: right edge " + right + " > " + narrow.width);
+            const metric = findChild(narrow, "aiMetric");
+            verify(metric.mapToItem(narrow, metric.width, 0).x <= narrow.width, "view selector clipped");
+        }
+
+        // F4: dropdown menus are at least as wide as their longest label; triggers do not elide.
+        function test_dropdown_menus_fit_labels() {
+            const stats = mkStats({ width: 738 });
+            waitForItemPolished(stats);
+            ["aiEnvFilter", "aiProviderFilter"].forEach(n => {
+                const d = findChild(stats, n);
+                verify(d.menuMinWidth >= 150, n + " menuMinWidth " + d.menuMinWidth);
+            });
+            const env = findChild(stats, "aiEnvFilter"), prov = findChild(stats, "aiProviderFilter");
+            const tEnv = host.findText(env, t => t === "All envs");
+            verify(tEnv && !tEnv.truncated, "env trigger elides");
+            const tProv = host.findText(prov, t => t === "Providers" || t === "All providers");
+            verify(tProv && !tProv.truncated, "provider trigger elides");
+        }
+
+        // F8: Limits honours the Provider filter and hides the range selector.
+        function test_limits_follow_provider_filter_and_hide_range() {
+            const now = Date.now();
+            const stats = mkStats({ fixture: Fx.ai(now), now });
+            findChild(stats, "aiMetric").picked("limits");
+            verify(!findChild(stats, "aiRange").visible, "range does not apply to Limits");
+            const all = stats.limitGroups.map(g => g.family);
+            verify(all.indexOf("claude") >= 0 && all.indexOf("codex") >= 0, "fixture has both: " + all);
+            findChild(stats, "aiProviderFilter").selected("claude");
+            verify(stats.limitGroups.length > 0);
+            verify(stats.limitGroups.every(g => g.family === "claude"), "only Claude groups");
+            findChild(stats, "aiProviderFilter").selected("codex");
+            verify(stats.limitGroups.every(g => g.family === "codex"), "only Codex groups");
+            findChild(stats, "aiMetric").picked("cost");
+            verify(findChild(stats, "aiRange").visible);
+        }
+
+        // C5: Model/Day lists show 8 rows with a Show all (N) / Show less toggle.
+        function test_breakdown_show_all_toggle() {
+            const stats = mkStats({ range: "90d" });
+            waitForItemPolished(stats);
+            const bd = findChild(stats, "aiBreakdown");
+            findChild(stats, "aiBreakdownTabs").picked("day");
+            waitForItemPolished(stats);
+            const n = bd.allRows.length;
+            verify(n > 8, "fixture 90d has more than 8 day rows: " + n);
+            compare(bd.rows.length, 8);
+            const t = findChild(stats, "aiShowAll");
+            verify(t.visible);
+            compare(t.text, "Show all (" + n + ")");
+            bd.showAll = true;
+            compare(bd.rows.length, n);
+            compare(t.text, "Show less");
+            bd.showAll = false;
+            compare(bd.rows.length, 8);
+            findChild(stats, "aiBreakdownTabs").picked("model");
+            compare(bd.showAll, false, "tab change resets the toggle");
+        }
+
+        // F9: the 13-week Activity cost is flagged partial when sessions are unpriced.
+        function test_activity_cost_shows_lower_bound_when_partial() {
+            const stats = mkStats({ range: "90d" });
+            findChild(stats, "aiBreakdownTabs").picked("activity");
+            waitForItemPolished(stats);
+            const hs = findChild(stats, "aiBreakdown").model.heatSummary;
+            const txt = host.findText(findChild(stats, "aiBreakdown"), t => t.indexOf("$") >= 0 && t.length < 14 && t !== "");
+            if (hs.costPartial) verify(txt && txt.text.indexOf("≥") === 0, "partial cost needs ≥: " + (txt ? txt.text : "none"));
+            else verify(txt && txt.text.indexOf("≥") < 0);
+        }
+
+        // F11: the 90d x-axis labels the end date; the 7d axis is unchanged.
+        function test_90d_axis_includes_end_label() {
+            const stats = mkStats({ range: "90d" });
+            waitForItemPolished(stats);
+            const chart = findChild(stats, "aiHero");
+            const last = stats.model.buckets[89].label;
+            const hits = [];
+            (function walk(it) { if (typeof it.text === "string" && it.text === last && it.font && it.font.pixelSize === 10) hits.push(it); for (const c of it.children || []) walk(c); })(chart);
+            verify(hits.length >= 1, "end-date label '" + last + "' missing on the 90d axis");
+        }
+
+        // F11: Tokens hero shows a session count; Cost does not.
+        function test_tokens_hero_shows_session_count() {
+            const stats = mkStats({ metric: "tokens" });
+            waitForItemPolished(stats);
+            const t = findChild(stats, "aiHeroSessions");
+            verify(t.visible);
+            compare(t.text, stats.model.total.sessions + " session" + (stats.model.total.sessions === 1 ? "" : "s"));
+            stats.metric = "cost";
+            verify(!t.visible);
+        }
+
+        // F11: the pace marker never starts left of the bar even when the window has not begun.
+        function test_limit_pace_marker_is_clamped_to_zero() {
+            const now = Date.now();
+            const fx = Fx.ai(now);
+            fx.account.accounts.forEach(a => a.windows.forEach(w => { w.resets_at = new Date(now + 9e9).toISOString(); }));
+            const stats = mkStats({ fixture: fx, now });
+            findChild(stats, "aiMetric").picked("limits");
+            waitForItemPolished(stats);
+            let seen = 0;
+            (function walk(it) { if (it.objectName === "aiLimitPace") { seen++; verify(it.x >= 0, "pace x " + it.x); } for (const c of it.children || []) walk(c); })(stats);
+            verify(seen > 0, "no pace markers rendered");
+        }
+
+        // F3: refresh asks the backend to bypass the 60 s cache.
+        function test_refresh_requests_forced_poll() {
+            const stats = mkStats({ fixture: null });
+            const poll = stats.usagePollItem;
+            verify(poll, "usagePollItem alias");
+            compare(poll.args.force, undefined, "plain polls carry no force flag");
+            findChild(stats, "aiTopBar").refresh();
+            compare(poll.args.force, true);
+        }
+
+        // F1: Sessions tab title and project/env text keep a readable width.
+        function test_sessions_tab_renders_readable_title() {
+            const stats = mkStats({ range: "30d" });
+            findChild(stats, "aiBreakdownTabs").picked("sessions");
+            waitForItemPolished(stats);
+            tryVerify(() => { const t = host.findText(findChild(stats, "aiBreakdown"), x => x.indexOf("Fixture session") >= 0); return t && t.width > 0; }, 1000, "title never laid out");
+            const titleItem = host.findText(findChild(stats, "aiBreakdown"), t => t.indexOf("Fixture session") >= 0);
+            verify(titleItem, "Session title item must exist");
+            verify(titleItem.width > 40, "Session title width collapsed to " + titleItem.width + " px");
         }
     }
 }

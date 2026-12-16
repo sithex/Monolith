@@ -19,8 +19,8 @@ ColumnLayout {
     property string notice: ''
     property var fixture: null
     readonly property var usageData: fixture ?? usagePoll.value
-    readonly property var model: U.view(usageData, { env: envFilter, provider: providerFilter, range: range })
-    readonly property var limitGroups: U.limits(usageData, now)
+    readonly property var model: U.view(usageData, { env: envFilter, provider: providerFilter, range: range, metric: metric })
+    readonly property var limitGroups: U.limits(usageData, now).filter(g => providerFilter === 'all' || g.family === providerFilter)
     readonly property bool limitsView: metric === 'limits'
     readonly property bool usagePolling: usagePoll.active
     signal failure(string message)
@@ -29,18 +29,21 @@ ColumnLayout {
     readonly property real naturalHeight: topBar.implicitHeight + spacing + statsContent.implicitHeight
     spacing: 8
     onActiveChanged: if (active) now = Date.now()
+    readonly property alias usagePollItem: usagePoll
     P8Poll {
         id: usagePoll
         active: root.active && root.usage && Backend.test_mode === ''
         command: 'ai_usage'; interval: 60000
-        onValueChanged: root.now = Date.now()
+        onValueChanged: { root.now = Date.now(); args = {}; }
         onErrorChanged: if (error) root.failure(error)
     }
     P8LiveCall { id: bridge }
     Timer { interval: 1000; running: root.active; repeat: true; onTriggered: root.now = Date.now() }
     P8AiUsageBar {
         id: topBar
+        objectName: 'aiTopBar'
         Layout.fillWidth: true
+        Layout.minimumWidth: 0 // the bar wraps itself; its two-row form must not be held at the one-row width
         usage: root.usage
         env: root.envFilter
         provider: root.providerFilter
@@ -54,7 +57,7 @@ ColumnLayout {
         onPickedProvider: v => root.providerFilter = v
         onPickedRange: v => root.range = v
         onPickedMetric: v => root.metric = v
-        onRefresh: usagePoll.read()
+        onRefresh: { usagePoll.args = { force: true }; usagePoll.read(); }
     }
     AppScrollPane {
         id: viewport
@@ -116,12 +119,15 @@ ColumnLayout {
             P8AgentLive {
                 objectName: 'agentHistoryCards'
                 Layout.fillWidth: true
-                active: root.active && root.usage
+                Layout.preferredWidth: 0 // the windows chart must not widen the column past the viewport
+                // Only the 5-hour windows chart, only under Limits; Cost/Tokens do no agent polling.
+                active: root.active && root.usage && root.limitsView
                 historyPage: true
+                blocksOnly: true
                 now: root.now
                 fixture: root.fixture?.live ?? null
                 claudeFixture: root.fixture?.claude ?? null
-                visible: root.usage
+                visible: root.usage && root.limitsView
             }
             P8Text { visible: root.usage && text !== ''; Layout.fillWidth: true; wrapMode: Text.Wrap; text: root.notice }
         }

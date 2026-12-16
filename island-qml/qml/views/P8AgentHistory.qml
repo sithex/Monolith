@@ -13,6 +13,7 @@ ColumnLayout {
     required property var blocks
     required property var claude
     property string claudeError: ''
+    property bool blocksOnly: false
     property string source: 'all'
     readonly property var variants: active && claude?.sessions?.length ? Claude.buildHistoryVariants(result?.history ?? null, claude.sessions, blocks, claude.at) : null
     readonly property var chips: variants ? [['all','All'],['hermes','Hermes'],['desktop','Desktop'],['vscode','VS Code'],['cli','CLI']].filter(c => c[0] === 'all' || variants[c[0]]) : []
@@ -24,7 +25,7 @@ ColumnLayout {
     signal copy(string id)
     spacing: 10
     RowLayout {
-        visible: root.chips.length > 0
+        visible: root.chips.length > 0 && !root.blocksOnly
         Layout.alignment: Qt.AlignHCenter
         Repeater {
             model: root.chips.map(c => c[0])
@@ -39,6 +40,7 @@ ColumnLayout {
     }
     P8LiveCard {
         Layout.fillWidth: true
+        visible: !root.blocksOnly
         P8LiveHeader { title: 'Today / this week'; kind: 'spend'; P8LiveBadge { kind: 'estimate'; visible: !!root.history } }
         P8Text { text: root.result ? 'Session history unavailable' : 'Loading…'; muted: true; visible: !root.history?.today }
         RowLayout {
@@ -95,6 +97,7 @@ ColumnLayout {
         }
         P8LiveCard {
             Layout.fillWidth: true; Layout.preferredWidth: 1; Layout.fillHeight: true
+            visible: !root.blocksOnly
             P8LiveHeader { title: 'Top sessions this week'; kind: 'top' }
             P8Text { text: root.history ? 'No sessions this week' : root.result ? 'Session history unavailable' : 'Loading…'; muted: true; visible: root.topSessions.length === 0 }
             Repeater {

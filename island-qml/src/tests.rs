@@ -399,6 +399,7 @@ fn every_contract_command_is_routed_through_app_host() {
             "toggles_command" => json!({ "op": { "type": "micMute", "muted": false } }),
             "updates_install" => json!({ "manager": UpdateManager::Pacman }),
             "tiles_command" => json!({ "op": { "type": "refresh" } }),
+            "ai_usage" => json!({ "force": false }),
             "test_probe_reply" => json!({ "id": 1, "ok": true, "valueJson": "null" }),
             _ => json!({}),
         }

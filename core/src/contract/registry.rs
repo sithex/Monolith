@@ -150,7 +150,7 @@ pub const COMMANDS: &[CommandDef] = &[
     },
     CommandDef {
         name: "ai_usage",
-        args: &[],
+        args: &["force"],
     },
     CommandDef {
         name: "ai_connect",

@@ -5,7 +5,7 @@ import com.monolith.island 1.0
 import "settings"
 
 // One top bar for the Usage page: Live|Usage, Environment, Provider on the left; range, view and refresh on the right.
-RowLayout {
+GridLayout {
     id: root
     property bool usage: true
     property string env: "all"
@@ -21,7 +21,16 @@ RowLayout {
     signal pickedRange(string value)
     signal pickedMetric(string value)
     signal refresh()
-    spacing: 6
+    // One row when both groups fit, else two rows: [Live|Usage, env, provider] over [range, view, refresh].
+    readonly property bool wrapped: width > 0 && width < leftGroup.implicitWidth + rightGroup.implicitWidth + columnSpacing
+    columns: wrapped ? 1 : 2
+    rowSpacing: 6
+    columnSpacing: 6
+
+    RowLayout {
+        id: leftGroup
+        Layout.fillWidth: true
+        spacing: 6
 
     Rectangle {
         id: topTabs
@@ -65,7 +74,8 @@ RowLayout {
         objectName: 'aiEnvFilter'
         visible: root.usage
         compact: true
-        implicitWidth: 90
+        implicitWidth: 100
+        menuMinWidth: 150
         options: [{ value: 'all', label: 'All envs' }].concat(root.envOptions)
         value: root.env
         onSelected: v => root.pickedEnv(v)
@@ -74,15 +84,21 @@ RowLayout {
         objectName: 'aiProviderFilter'
         visible: root.usage
         compact: true
-        implicitWidth: 98
+        implicitWidth: 120
+        menuMinWidth: 160
         options: [{ value: 'all', label: 'All providers' }].concat(root.providerOptions)
         value: root.provider
         onSelected: v => root.pickedProvider(v)
     }
-    Item { Layout.fillWidth: true }
+    }
+    RowLayout {
+        id: rightGroup
+        Layout.alignment: root.wrapped ? Qt.AlignLeft : Qt.AlignRight
+        spacing: 6
     Segmented {
         objectName: 'aiRange'
-        visible: root.usage
+        // The 5-hour/weekly windows have their own clocks: the range does not apply to Limits.
+        visible: root.usage && root.metric !== 'limits'
         options: [['24h', '24h'], ['7d', '7d'], ['30d', '30d'], ['90d', '90d']]
         value: root.range
         onPicked: v => root.pickedRange(v)
@@ -111,5 +127,6 @@ RowLayout {
             cursorShape: Qt.PointingHandCursor
             onClicked: root.refresh()
         }
+    }
     }
 }

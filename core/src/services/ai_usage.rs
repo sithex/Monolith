@@ -95,22 +95,37 @@ impl AiUsageService {
     }
 
     fn cached(&self) -> Option<AiUsage> {
+        self.cached_since(|_| true)
+    }
+
+    fn cached_since(&self, accept: impl Fn(Instant) -> bool) -> Option<AiUsage> {
         let cache = self.cache.lock().ok()?;
         cache
             .as_ref()
-            .filter(|(when, _)| when.elapsed() < CACHE_TTL)
+            .filter(|(when, _)| when.elapsed() < CACHE_TTL && accept(*when))
             .map(|(_, usage)| usage.clone())
     }
 
     pub fn usage(&self) -> Result<AiUsage, IslandError> {
-        if let Some(hit) = self.cached() {
-            return Ok(hit);
+        self.usage_with(false)
+    }
+
+    /// `force` skips the 60 s cache (the Refresh button); it still takes its turn behind a
+    /// running refresh, then reads fresh data only if that refresh did not just do so.
+    pub fn usage_with(&self, force: bool) -> Result<AiUsage, IslandError> {
+        let started = Instant::now();
+        if !force {
+            if let Some(hit) = self.cached() {
+                return Ok(hit);
+            }
         }
         let _turn = self
             .refresh
             .lock()
             .map_err(|_| IslandError::internal("usage refresh is poisoned"))?;
-        if let Some(hit) = self.cached() {
+        // A forced call that waited for another refresh may reuse the data that refresh stored.
+        let fresh = |when: Instant| !force || when >= started;
+        if let Some(hit) = self.cached_since(fresh) {
             return Ok(hit);
         }
         let launcher = hermes_launcher(&self.home);
@@ -270,11 +285,44 @@ exit 1
         // A refresh would lose the provider details after the launcher disappears.
         fs::remove_file(hermes_launcher(&dir)).unwrap();
         assert_eq!(svc.usage().unwrap(), usage);
+        assert_eq!(svc.usage_with(false).unwrap(), usage);
         // The wire shape is camelCase with exactly these four keys.
         let wire = serde_json::to_value(&usage).unwrap();
         let mut keys: Vec<_> = wire.as_object().unwrap().keys().cloned().collect();
         keys.sort();
         assert_eq!(keys, ["account", "fetchedAt", "local", "providers"]);
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn forced_usage_bypasses_the_sixty_second_cache() {
+        let dir = fixture();
+        let launcher = hermes_launcher(&dir);
+        let count = dir.join("calls");
+        fs::write(
+            &launcher,
+            format!(
+                "#!/bin/sh\necho x >> '{}'\nprintf '%s\\n' '{{\"windows\":[]}}'\n",
+                count.display()
+            ),
+        )
+        .unwrap();
+        let svc = service(&dir);
+        let calls = || fs::read_to_string(&count).map_or(0, |t| t.lines().count());
+        svc.usage().unwrap();
+        let first = calls();
+        assert_eq!(first, 2, "one `hermes usage` per provider");
+        svc.usage().unwrap();
+        svc.usage_with(false).unwrap();
+        assert_eq!(calls(), first, "plain polls inside 60 s hit the cache");
+        svc.usage_with(true).unwrap();
+        assert_eq!(
+            calls(),
+            2 * first,
+            "force re-reads even inside the cache window"
+        );
+        svc.usage().unwrap();
+        assert_eq!(calls(), 2 * first, "a forced read refreshes the cache");
         fs::remove_dir_all(dir).unwrap();
     }
 

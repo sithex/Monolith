@@ -69,9 +69,14 @@ function acc() {
     return { input: 0, cacheRead: 0, cacheWrite: 0, output: 0, calls: 0, sessions: 0, cost: null, priced: 0, included: 0,
         savings: null, cachedUnpriced: 0 }
 }
-function add(a, r) {
+// `perModel` selects the per-model session counts (model rows); otherwise the distinct counts, which sum without
+// double counting multi-model sessions. Fixtures without the model* fields fall back to the plain ones.
+function add(a, r, perModel) {
     a.input += num(r.input); a.cacheRead += num(r.cacheRead); a.cacheWrite += num(r.cacheWrite); a.output += num(r.output)
-    a.calls += num(r.calls); a.sessions += num(r.sessions); a.priced += num(r.priced); a.included += num(r.included)
+    a.calls += num(r.calls)
+    a.sessions += num(perModel && r.modelSessions !== undefined ? r.modelSessions : r.sessions)
+    a.priced += num(perModel && r.modelPriced !== undefined ? r.modelPriced : r.priced)
+    a.included += num(perModel && r.modelIncluded !== undefined ? r.modelIncluded : r.included)
     if (nn(r.costUsd) !== null) a.cost = (a.cost === null ? 0 : a.cost) + r.costUsd
     if (nn(r.cacheSavingsUsd) !== null) a.savings = (a.savings === null ? 0 : a.savings) + r.cacheSavingsUsd
     else if (num(r.cacheRead) > 0) a.cachedUnpriced++
@@ -92,6 +97,14 @@ function pass(r, f) {
     return (f.env === "all" || r.env === f.env) && (f.provider === "all" || r.provider === f.provider)
 }
 
+/** Descending by the active metric (cost, then tokens as the tie-break; tokens, then cost). */
+function byMetric(metric) {
+    return function (x, y) {
+        var c = (y.a.cost || 0) - (x.a.cost || 0), t = y.a.tokens - x.a.tokens
+        return metric === "tokens" ? t || c : c || t
+    }
+}
+
 function pctChange(cur, prev) { return cur === null || prev === null || prev <= 0 ? null : (cur - prev) / prev * 100 }
 
 function pad2(v) { return v < 10 ? "0" + v : String(v) }
@@ -99,14 +112,15 @@ function dayLabel(date) { return MONTHS[Number(date.slice(5, 7)) - 1] + " " + Nu
 function hourLabel(startS) { return pad2(new Date(startS * 1000).getHours()) + ":00" }
 
 // ---- the projection ----------------------------------------------------------------------------
-/** filter: {env:"all"|…, provider:"all"|…, range:"24h"|"7d"|"30d"|"90d"}. Returns null with no usable payload. */
+/** filter: {env:"all"|…, provider:"all"|…, range:"24h"|"7d"|"30d"|"90d", metric:"cost"|"tokens"}. Returns null with no usable payload. */
 function view(payload, filter) {
     var u = usageOf(payload)
     if (!u) return null
     var n = normalized(u)
-    var f = { env: filter && filter.env || "all", provider: filter && filter.provider || "all", range: filter && filter.range || "7d" }
+    var f = { env: filter && filter.env || "all", provider: filter && filter.provider || "all", range: filter && filter.range || "7d",
+        metric: filter && filter.metric === "tokens" ? "tokens" : "cost" }
     if (RANGES.indexOf(f.range) < 0) f.range = "7d"
-    var key = f.env + "|" + f.provider + "|" + f.range
+    var key = f.env + "|" + f.provider + "|" + f.range + "|" + f.metric
     if (_views[key]) return _views[key]
 
     var hourlyMode = f.range === "24h"
@@ -135,7 +149,7 @@ function view(payload, filter) {
         add(byProv[r.provider] || (byProv[r.provider] = acc()), r)
         var mk = r.provider + "|" + r.model
         var m = byModel[mk] || (byModel[mk] = { model: r.model, provider: r.provider, a: acc() })
-        add(m.a, r)
+        add(m.a, r, true)
     })
     buckets.forEach(function (bk) { finish(bk.total); Object.keys(bk.parts).forEach(function (k) { finish(bk.parts[k]) }) })
     finish(total)
@@ -145,12 +159,12 @@ function view(payload, filter) {
         var a = finish(byProv[k])
         return { key: k, label: providerLabel(k), a: a, shareCost: costSum > 0 && a.cost !== null ? a.cost / costSum : 0,
             shareTokens: tokSum > 0 ? a.tokens / tokSum : 0 }
-    }).sort(function (x, y) { return y.a.tokens - x.a.tokens })
+    }).sort(byMetric(f.metric))
     var models = Object.keys(byModel).map(function (k) {
         var m = byModel[k], a = finish(m.a)
         return { model: m.model, provider: m.provider, a: a, shareCost: costSum > 0 && a.cost !== null ? a.cost / costSum : 0,
             shareTokens: tokSum > 0 ? a.tokens / tokSum : 0 }
-    }).sort(function (x, y) { return (y.a.cost || 0) - (x.a.cost || 0) || y.a.tokens - x.a.tokens })
+    }).sort(byMetric(f.metric))
 
     // previous period for the 7d/30d deltas (daily rows only; 24h and 90d have none)
     var prev = null, delta = { cost: null, tokens: null }
@@ -165,7 +179,7 @@ function view(payload, filter) {
     var since = hourlyMode ? num(n.hours[0]) : num(n.days[lo] && n.days[lo].startS)
     var sessions = n.sessions.filter(function (s) { return num(s.startedAtS) >= since && pass(s, f) }).map(function (s) {
         return { title: s.title || "", project: s.project || "", env: s.env, envLabel: envLabel(s.env), provider: s.provider,
-            model: s.model || "", cost: nn(s.costUsd), tokens: num(s.input) + num(s.cacheRead) + num(s.cacheWrite) + num(s.output),
+            model: s.model || "", cost: nn(s.costUsd), costPartial: s.costPartial === true, included: s.included === true, tokens: num(s.input) + num(s.cacheRead) + num(s.cacheWrite) + num(s.output),
             calls: num(s.calls), durationS: nn(s.durationS), startedAtS: num(s.startedAtS) }
     }).sort(function (x, y) { return y.startedAtS - x.startedAtS })
 
@@ -174,11 +188,12 @@ function view(payload, filter) {
     var dayAcc = []
     for (var d = 0; d < DAYS; d++) dayAcc.push(acc())
     n.daily.forEach(function (r) { if (r.b >= 0 && r.b < DAYS && pass(r, f)) add(dayAcc[r.b], r) })
-    var activeDays = 0, busiest = null, streak = 0, heatCost = 0
+    var activeDays = 0, busiest = null, streak = 0, heatCost = 0, heatUnpriced = 0
     dayAcc.forEach(function (a, d2) {
         finish(a)
         var day = n.days[d2] || {}
         heat.push({ date: day.date || "", label: day.date ? dayLabel(day.date) : "", cost: a.cost, tokens: a.tokens, sessions: a.sessions })
+        heatUnpriced += a.unpriced
         if (a.tokens > 0) activeDays++
         heatCost += a.cost || 0
         if (a.tokens > 0 && (!busiest || a.tokens > busiest.tokens)) busiest = heat[d2]
@@ -191,7 +206,7 @@ function view(payload, filter) {
         filter: f, range: f.range, hourly: hourlyMode, buckets: buckets, total: total, providers: providers, models: models,
         prev: prev, delta: delta, sessions: sessions, sessionsTruncated: u.sessionsTruncated === true,
         rowsTruncated: u.rowsTruncated === true, empty: rows.length === 0,
-        heat: heat, heatSummary: { activeDays: activeDays, busiest: busiest, streak: streak, cost: heatCost,
+        heat: heat, heatSummary: { activeDays: activeDays, busiest: busiest, streak: streak, cost: heatCost, unpriced: heatUnpriced, costPartial: heatCost > 0 && heatUnpriced > 0,
             maxCost: maxHeatCost, maxTokens: maxHeatTokens },
         generatedAtS: num(u.generatedAtS), emptySessions: num(u.emptySessions)
     }
@@ -205,13 +220,24 @@ function view(payload, filter) {
 /** Cost of an aggregate: "$1.20", "≥ $1.20" when some sessions are unpriced, "included", or "—". Never "$0.00" for unknown. */
 function costText(a) {
     if (!a) return F.DASH
-    if (a.cost !== null) return (a.costPartial ? "≥ " : "") + F.usd(a.cost)
+    if (a.cost !== null) return (a.costPartial ? "≥ " : "") + usd(a.cost)
     return a.onlyIncluded ? "included" : F.DASH
+}
+/** Money for the Usage page: thousands separators, cents under $100 (the Live formatter F.usd is left alone). */
+function usd(n) {
+    if (!F.isNum(n)) return F.DASH
+    if (n >= 100) return "$" + n.toFixed(0).replace(/\B(?=(\d{3})+(?!\d))/g, ",")
+    return "$" + n.toFixed(2)
+}
+/** Session list cost: "< $0.01" for sub-cent, "included", "≥" when partial, "—" when unknown. */
+function sessionCostText(s) {
+    if (s.cost === null || s.cost === undefined) return s.included ? "included" : F.DASH
+    return (s.costPartial ? "≥ " : "") + (s.cost > 0 && s.cost < 0.01 ? "< $0.01" : usd(s.cost))
 }
 function valueText(a, metric) { return metric === "tokens" ? F.tok(a && a.tokens) : costText(a) }
 function share(item, metric) { return metric === "tokens" ? item.shareTokens : item.shareCost }
 function deltaText(pct) { return pct === null || pct === undefined ? "" : (pct >= 0 ? "▲ " : "▼ ") + Math.abs(pct).toFixed(0) + "%" }
-function savingsText(a) { return a.savings === null ? F.DASH : F.usd(a.savings) }
+function savingsText(a) { return a.savings === null ? F.DASH : usd(a.savings) }
 function hitText(a) { return a.cacheHit === null ? F.DASH : (a.cacheHit * 100).toFixed(a.cacheHit >= 0.995 ? 1 : 0) + "%" }
 function durText(s) { return s === null || s === undefined ? F.DASH : F.dur(s * 1000) }
 

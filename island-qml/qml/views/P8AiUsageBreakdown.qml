@@ -11,24 +11,32 @@ P8Card {
     property var model: null
     property string metric: "cost"
     property string tab: "model"
+    onTabChanged: showAll = false
     readonly property int maxSessions: 50
+    readonly property int collapsedRows: 8
+    // Model and Day lists show the top rows and a "Show all (N)" toggle.
+    property bool showAll: false
     function colorOf(key) { return U.providerColor(key) || Qt.alpha(Theme.text, .6) }
-    // Normalised rows for the Model and Day tabs: {name, color, value, share, sessions, tokens}
-    readonly property var rows: {
+    // Normalised rows for the Model and Day tabs: {name, color, value, share, sessions, tokens, cost, secondary}
+    // `secondary` is the other metric: cost when the view shows tokens, tokens when it shows cost.
+    function row(name, color, a, share, sessions) {
+        const tokens = F.tok(a.tokens), cost = U.costText(a)
+        return { name, color, value: U.valueText(a, metric), share, sessions, tokens, cost, secondary: metric === "tokens" ? cost : tokens }
+    }
+    readonly property var allRows: {
         const m = root.model
         if (!m) return []
         const peak = metric === "tokens" ? m.total.tokens : (m.total.cost || 0)
         if (tab === "model")
-            return m.models.slice(0, 40).map(x => ({ name: x.model || 'unknown', color: colorOf(x.provider), value: U.valueText(x.a, metric),
-                share: U.share(x, metric), sessions: x.a.sessions, tokens: F.tok(x.a.tokens) }))
+            return m.models.slice(0, 40).map(x => row(x.model || 'unknown', colorOf(x.provider), x.a, U.share(x, metric), x.a.sessions))
         if (tab === "day") {
             const dmax = m.buckets.reduce((a, b) => Math.max(a, metric === "tokens" ? b.total.tokens : (b.total.cost || 0)), 0)
-            return m.buckets.filter(b => b.total.sessions > 0).reverse().map(b => ({ name: b.label, color: Qt.alpha(Theme.text, .6),
-                value: U.valueText(b.total, metric), share: dmax > 0 ? (metric === "tokens" ? b.total.tokens : (b.total.cost || 0)) / dmax : 0,
-                sessions: b.total.sessions, tokens: F.tok(b.total.tokens) }))
+            return m.buckets.filter(b => b.total.sessions > 0).reverse().map(b => row(b.label, Qt.alpha(Theme.text, .6), b.total,
+                dmax > 0 ? (metric === "tokens" ? b.total.tokens : (b.total.cost || 0)) / dmax : 0, b.total.sessions))
         }
         return []
     }
+    readonly property var rows: showAll ? allRows : allRows.slice(0, collapsedRows)
     RowLayout {
         Layout.fillWidth: true
         P8Text { text: 'Breakdown'; font.weight: Font.DemiBold; Layout.fillWidth: true }
@@ -55,7 +63,7 @@ P8Card {
         RowLayout {
             id: r
             required property int index
-            readonly property var modelData: root.rows[index] ?? ({ name: '', color: 'transparent', value: '', share: 0, sessions: 0, tokens: '' })
+            readonly property var modelData: root.rows[index] ?? ({ name: '', color: 'transparent', value: '', share: 0, sessions: 0, tokens: '', cost: '', secondary: '' })
             Layout.fillWidth: true
             spacing: 8
             RowLayout {
@@ -69,9 +77,16 @@ P8Card {
                 Layout.preferredWidth: 90; height: 4; radius: 2; color: Theme.v_track
                 Rectangle { width: parent.width * Math.max(0, Math.min(1, r.modelData.share)); height: parent.height; radius: 2; color: r.modelData.color }
             }
-            P8Text { text: r.modelData.tokens; muted: true; font.pixelSize: 12; Layout.preferredWidth: 60; horizontalAlignment: Text.AlignRight }
+            P8Text { text: r.modelData.secondary; muted: true; font.pixelSize: 12; Layout.preferredWidth: 60; horizontalAlignment: Text.AlignRight }
             P8Text { text: String(r.modelData.sessions); muted: true; font.pixelSize: 12; Layout.preferredWidth: 56; horizontalAlignment: Text.AlignRight }
         }
+    }
+    P8Text {
+        objectName: 'aiShowAll'
+        visible: (root.tab === 'model' || root.tab === 'day') && root.allRows.length > root.collapsedRows
+        text: root.showAll ? 'Show less' : 'Show all (' + root.allRows.length + ')'
+        font.pixelSize: 12; color: Theme.accent
+        MouseArea { anchors.fill: parent; anchors.margins: -4; cursorShape: Qt.PointingHandCursor; onClicked: root.showAll = !root.showAll }
     }
     P8Text { visible: (root.tab === 'model' || root.tab === 'day') && root.rows.length === 0; text: 'No usage in this range'; muted: true }
 
@@ -82,7 +97,7 @@ P8Card {
         spacing: 8
         P8Text { text: 'Session'; muted: true; font.pixelSize: 11; Layout.fillWidth: true }
         P8Text { text: 'Model'; muted: true; font.pixelSize: 11; Layout.preferredWidth: 120 }
-        P8Text { text: 'Cost'; muted: true; font.pixelSize: 11; Layout.preferredWidth: 60; horizontalAlignment: Text.AlignRight }
+        P8Text { text: 'Cost'; muted: true; font.pixelSize: 11; Layout.preferredWidth: 72; horizontalAlignment: Text.AlignRight }
         P8Text { text: 'Tokens'; muted: true; font.pixelSize: 11; Layout.preferredWidth: 56; horizontalAlignment: Text.AlignRight }
         P8Text { text: 'Calls'; muted: true; font.pixelSize: 11; Layout.preferredWidth: 40; horizontalAlignment: Text.AlignRight }
         P8Text { text: 'Time'; muted: true; font.pixelSize: 11; Layout.preferredWidth: 50; horizontalAlignment: Text.AlignRight }
@@ -96,18 +111,18 @@ P8Card {
             Layout.fillWidth: true
             spacing: 8
             ColumnLayout {
-                Layout.fillWidth: true
+                Layout.fillWidth: true; Layout.preferredWidth: 0
                 spacing: 0
                 P8Text { text: s.modelData.title || '(untitled)'; Layout.fillWidth: true; Layout.preferredWidth: 0; elide: Text.ElideRight; font.pixelSize: 12 }
                 P8Text { text: [s.modelData.project, s.modelData.envLabel].filter(x => x).join(' · '); muted: true; font.pixelSize: 10; Layout.fillWidth: true; Layout.preferredWidth: 0; elide: Text.ElideRight }
             }
             RowLayout {
-                Layout.preferredWidth: 120
+                Layout.preferredWidth: 120; Layout.minimumWidth: 80; Layout.maximumWidth: 120
                 spacing: 5
                 Rectangle { width: 7; height: 7; radius: 3.5; color: root.colorOf(s.modelData.provider) }
                 P8Text { text: s.modelData.model; Layout.fillWidth: true; Layout.preferredWidth: 0; elide: Text.ElideRight; font.pixelSize: 11; muted: true }
             }
-            P8Text { text: F.usd(s.modelData.cost); font.pixelSize: 12; Layout.preferredWidth: 60; horizontalAlignment: Text.AlignRight }
+            P8Text { text: U.sessionCostText(s.modelData); font.pixelSize: 12; Layout.preferredWidth: 72; horizontalAlignment: Text.AlignRight }
             P8Text { text: F.tok(s.modelData.tokens); muted: true; font.pixelSize: 12; Layout.preferredWidth: 56; horizontalAlignment: Text.AlignRight }
             P8Text { text: String(s.modelData.calls); muted: true; font.pixelSize: 12; Layout.preferredWidth: 40; horizontalAlignment: Text.AlignRight }
             P8Text { text: U.durText(s.modelData.durationS); muted: true; font.pixelSize: 12; Layout.preferredWidth: 50; horizontalAlignment: Text.AlignRight }
@@ -152,7 +167,7 @@ P8Card {
             Layout.fillWidth: true
             spacing: 2
             P8Text {
-                text: root.model ? U.costText({ cost: root.model.heatSummary.cost > 0 ? root.model.heatSummary.cost : null, costPartial: false, onlyIncluded: false }) : F.DASH
+                text: root.model ? U.costText({ cost: root.model.heatSummary.cost > 0 ? root.model.heatSummary.cost : null, costPartial: root.model.heatSummary.costPartial, onlyIncluded: false }) : F.DASH
                 font.pixelSize: 18; font.weight: Font.DemiBold
             }
             P8Text { text: '13 weeks'; muted: true; font.pixelSize: 11; Layout.bottomMargin: 6 }

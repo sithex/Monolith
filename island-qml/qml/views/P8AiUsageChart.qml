@@ -138,7 +138,7 @@ Item {
                 id: tipCol
                 x: 10; y: 8
                 spacing: 3
-                P8Text { text: root.hoverBucket ? (root.hoverBucket.date ? root.hoverBucket.label : root.hoverBucket.label) : ''; font.pixelSize: 11; muted: true }
+                P8Text { text: root.hoverBucket ? root.hoverBucket.label : ''; font.pixelSize: 11; muted: true }
                 Repeater {
                     model: root.tooltipRows()
                     Row {
@@ -161,7 +161,12 @@ Item {
         model: {
             const n = root.buckets.length, out = []
             if (n < 1) return out
-            const step = n <= 7 ? 1 : n <= 24 ? 6 : Math.ceil(n / 4)
+            if (n > 24) {
+                // long ranges: five evenly spaced labels, the last one on the end date
+                for (let k = 0; k <= 4; k++) out.push(Math.round(k * (n - 1) / 4))
+                return out
+            }
+            const step = n <= 7 ? 1 : 6
             for (let i = 0; i < n; i += step) out.push(i)
             return out
         }

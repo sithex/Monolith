@@ -45,6 +45,12 @@ P8Card {
                 text: root.total ? root.total.unpriced + ' unpriced session' + (root.total.unpriced === 1 ? '' : 's') : ''
                 muted: true; font.pixelSize: 11
             }
+            P8Text {
+                objectName: 'aiHeroSessions'
+                visible: root.total && root.metric === 'tokens'
+                text: root.total ? root.total.sessions + ' session' + (root.total.sessions === 1 ? '' : 's') : ''
+                muted: true; font.pixelSize: 11
+            }
             Item { Layout.preferredHeight: 8 }
             Repeater {
                 model: root.model ? root.model.providers.length : 0

@@ -150,17 +150,17 @@ Item {
             if (phase === 11) ai.usage = true;
             break;
         case 11:
-            if (!history.visible || live.active || ai.dashboard.cost !== 2.44 || ai.insights.cache !== '82%') { fail('AI usage projection, account tabs or visibility'); return; }
+            if (history.visible || history.active || live.active || !ai.model || ai.model.total.cost === null || ai.metric !== 'cost') { fail('AI usage model, breakdown or polling visibility'); return; }
             grab('ai-overview-light', 12);
             if (phase === 12) Theme.select_scheme(darkScheme);
             break;
         case 12:
             if (Theme.scheme_id !== darkScheme) return;
             grab('ai-overview-dark', 13);
-            if (phase === 13) { ai.sessions = true; ai.periodIndex = 1; }
+            if (phase === 13) { ai.range = '30d'; child(ai, 'aiBreakdownTabs').picked('sessions'); }
             break;
         case 13:
-            if (ai.dashboard.cost !== 9.05 || ai.insights.used !== 12) { fail('AI sessions or period selection'); return; }
+            if (ai.range !== '30d' || child(ai, 'aiBreakdown').tab !== 'sessions' || ai.model.sessions.length === 0) { fail('AI sessions tab or range selection'); return; }
             grab('ai-sessions-dark', 14);
             if (phase === 14) Theme.select_scheme('catppuccin-latte');
             break;

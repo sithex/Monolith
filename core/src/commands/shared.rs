@@ -356,9 +356,9 @@ pub async fn process_kill(
     let stats = Arc::clone(&services.stats);
     blocking(move || stats.kill(pid, start_ticks, signal)).await
 }
-pub async fn ai_usage(services: &Services) -> Result<AiUsage, IslandError> {
+pub async fn ai_usage(services: &Services, force: bool) -> Result<AiUsage, IslandError> {
     let ai = Arc::clone(&services.ai);
-    blocking(move || ai.usage()).await
+    blocking(move || ai.usage_with(force)).await
 }
 pub async fn ai_connect(
     services: &Services,

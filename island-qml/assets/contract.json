@@ -162,7 +162,9 @@
       "name": "process_kill"
     },
     {
-      "args": [],
+      "args": [
+        "force"
+      ],
       "name": "ai_usage"
     },
     {

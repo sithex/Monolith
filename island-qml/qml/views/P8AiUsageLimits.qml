@@ -70,7 +70,7 @@ ColumnLayout {
                             Rectangle {
                                 objectName: 'aiLimitPace'
                                 visible: w.win.elapsed !== null
-                                x: w.win.elapsed === null ? 0 : Math.min(parent.width - width, parent.width * w.win.elapsed - width / 2)
+                                x: w.win.elapsed === null ? 0 : Math.max(0, Math.min(parent.width - width, parent.width * w.win.elapsed - width / 2))
                                 y: -3; width: 2; height: 14; radius: 1; color: Theme.text
                             }
                         }

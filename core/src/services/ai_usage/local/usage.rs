@@ -75,7 +75,14 @@ fn billing(status: Option<&str>, cost: Option<f64>) -> Billing {
 
 #[derive(Default)]
 struct Cell {
+    /// Distinct sessions: 1 on the session's first part only, so sums over rows never inflate.
     sessions: u64,
+    priced: u64,
+    included: u64,
+    /// Per-model counts for the model rows (a multi-model session is in each of its model rows).
+    model_sessions: u64,
+    model_priced: u64,
+    model_included: u64,
     calls: f64,
     input: f64,
     cache_read: f64,
@@ -83,8 +90,6 @@ struct Cell {
     output: f64,
     reasoning: f64,
     cost: f64,
-    priced: u64,
-    included: u64,
 }
 
 struct Brief {
@@ -96,6 +101,10 @@ struct Brief {
     title: String,
     project: String,
     cost: Option<f64>,
+    /// Some part has a price and some part has none.
+    partial: bool,
+    /// No part is priced or unpriced; every part is billed as included in a plan.
+    included: bool,
     tokens: [f64; 4],
     calls: f64,
 }
@@ -114,7 +123,9 @@ fn cell(row: &Row<'_>, status: Option<&str>) -> rusqlite::Result<Option<Cell>> {
         .or(real(row, "estimated_cost_usd")?);
     let kind = billing(status, cost);
     Ok(Some(Cell {
-        sessions: 1,
+        model_sessions: 1,
+        model_priced: u64::from(kind == Billing::Priced),
+        model_included: u64::from(kind == Billing::Included),
         calls,
         input: real(row, "input_tokens")?.unwrap_or(0.0),
         cache_read: real(row, "cache_read_tokens")?.unwrap_or(0.0),
@@ -126,8 +137,7 @@ fn cell(row: &Row<'_>, status: Option<&str>) -> rusqlite::Result<Option<Cell>> {
         } else {
             0.0
         },
-        priced: u64::from(kind == Billing::Priced),
-        included: u64::from(kind == Billing::Included),
+        ..Cell::default()
     }))
 }
 
@@ -139,6 +149,9 @@ fn add(cells: &mut BTreeMap<Key, Cell>, key: Key, c: &Cell) {
     t.sessions += c.sessions;
     t.priced += c.priced;
     t.included += c.included;
+    t.model_sessions += c.model_sessions;
+    t.model_priced += c.model_priced;
+    t.model_included += c.model_included;
     t.calls += c.calls;
     t.input += c.input;
     t.cache_read += c.cache_read;
@@ -159,11 +172,12 @@ fn round(value: f64) -> Value {
 fn row_json(key: &Key, c: &Cell) -> Value {
     let savings = price(&key.3).map(|(input, read)| c.cache_read * (input - read) / 1e6);
     json!({"b": key.0, "env": key.1, "provider": key.2, "model": key.3,
-        "sessions": c.sessions, "calls": round(c.calls), "input": round(c.input),
+        "sessions": c.sessions, "modelSessions": c.model_sessions, "calls": round(c.calls), "input": round(c.input),
         "cacheRead": round(c.cache_read), "cacheWrite": round(c.cache_write),
         "output": round(c.output), "reasoning": round(c.reasoning),
-        "costUsd": if c.priced > 0 { round(c.cost) } else { Value::Null },
+        "costUsd": if c.model_priced > 0 { round(c.cost) } else { Value::Null },
         "priced": c.priced, "included": c.included,
+        "modelPriced": c.model_priced, "modelIncluded": c.model_included,
         "cacheSavingsUsd": savings.map_or(Value::Null, round)})
 }
 
@@ -257,10 +271,17 @@ pub(super) fn build(
         };
         let model = text(row, "model", "Unknown model")?;
         let billing_name = text(row, "billing_provider", "")?;
-        let parts: Vec<Part> = match id.as_ref().and_then(|i| details.remove(i)) {
+        let mut parts: Vec<Part> = match id.as_ref().and_then(|i| details.remove(i)) {
             Some(rows) => rows,
             None => vec![(model.clone(), billing_name.clone(), whole)],
         };
+        // Count the session once, on its first part: priced if any part is, else included.
+        let any = |f: fn(&Cell) -> u64| parts.iter().any(|(_, _, c)| f(c) > 0);
+        let (priced, included) = (any(|c| c.model_priced), any(|c| c.model_included));
+        let owner = &mut parts[0].2;
+        owner.sessions = 1;
+        owner.priced = u64::from(priced);
+        owner.included = u64::from(!priced && included);
         let day = local_date(start, tz)?;
         let day_index = (day - first).get_days();
         // The window is (now-24h, now]; a session starting exactly now belongs to the last bin.
@@ -280,9 +301,12 @@ pub(super) fn build(
             let sum = |f: fn(&Cell) -> f64| parts.iter().map(|(_, _, c)| f(c)).sum::<f64>();
             let cost = parts
                 .iter()
-                .filter(|(_, _, c)| c.priced > 0)
+                .filter(|(_, _, c)| c.model_priced > 0)
                 .map(|(_, _, c)| c.cost)
                 .reduce(|a, b| a + b);
+            let unknown = parts
+                .iter()
+                .any(|(_, _, c)| c.model_priced == 0 && c.model_included == 0);
             // The session row carries the dominant model; detail rows only refine totals.
             briefs.push(Brief {
                 start,
@@ -293,6 +317,8 @@ pub(super) fn build(
                 project: project(row)?,
                 model,
                 cost,
+                partial: cost.is_some() && unknown,
+                included: cost.is_none() && !unknown,
                 tokens: [
                     sum(|c| c.input),
                     sum(|c| c.output),
@@ -338,6 +364,7 @@ pub(super) fn build(
             let s = &briefs[i];
             json!({"startedAtS": s.start, "env": s.env, "provider": s.provider, "model": s.model,
                 "title": s.title, "project": s.project, "costUsd": s.cost.map_or(Value::Null, round),
+                "costPartial": s.partial, "included": s.included,
                 "input": round(s.tokens[0]), "output": round(s.tokens[1]),
                 "cacheRead": round(s.tokens[2]), "cacheWrite": round(s.tokens[3]),
                 "calls": round(s.calls),

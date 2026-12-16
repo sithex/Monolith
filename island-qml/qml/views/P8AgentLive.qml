@@ -10,6 +10,8 @@ ColumnLayout {
     id: root
     required property bool active
     required property bool historyPage
+    // History page showing only the 5-hour windows chart (AI Stats > Limits).
+    property bool blocksOnly: false
     required property real now
     property var fixture: null
     property var claudeFixture: null
@@ -188,11 +190,12 @@ ColumnLayout {
             }
         }
     }
-    P8ClaudeCode { id: claudeCard; Layout.fillWidth: true; active: root.active; historyPage: root.historyPage; now: root.now; fixture: root.claudeFixture }
+    P8ClaudeCode { id: claudeCard; Layout.fillWidth: true; active: root.active && !root.blocksOnly; historyPage: root.historyPage; now: root.now; fixture: root.claudeFixture }
     P8AgentHistory {
         Layout.fillWidth: true
         visible: root.historyPage
         active: root.active && root.historyPage
+        blocksOnly: root.blocksOnly
         now: root.now
         result: root.snapshot
         blocks: root.fixture?.blocks ?? (root.result ? Store.blocks() : [])

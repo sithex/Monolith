@@ -794,6 +794,72 @@ fn usage_output_is_bounded() {
 }
 
 #[test]
+fn usage_non_utc_dst_day_boundaries() {
+    // 2026-11-01 is US fall-back (25-hour local day) in America/New_York.
+    let tz = TimeZone::get("America/New_York").unwrap();
+    let f = Fixture::new();
+    let now = at("2026-11-02T12:00:00", &tz);
+    let fall_back_start = at("2026-11-01T00:00:00", &tz);
+    let oct_31_last = fall_back_start - 1.0;
+    f.add("nov1", Some(1.0), "");
+    f.add("oct31", Some(1.0), "");
+    f.conn
+        .execute(
+            "UPDATE sessions SET started_at=?2 WHERE id=?1",
+            params!["nov1", fall_back_start],
+        )
+        .unwrap();
+    f.conn
+        .execute(
+            "UPDATE sessions SET started_at=?2 WHERE id=?1",
+            params!["oct31", oct_31_last],
+        )
+        .unwrap();
+    let u = read(&f.path(), &tz, || now, deadline()).unwrap()["usage"].clone();
+    let days = u["days"].as_array().unwrap();
+    assert_eq!(days[88]["date"], "2026-11-01");
+    assert_eq!(days[89]["date"], "2026-11-02");
+    assert_eq!(
+        days[89]["startS"].as_f64().unwrap() - days[88]["startS"].as_f64().unwrap(),
+        90_000.0
+    );
+    let daily = rows(&u, "daily");
+    let mut b_idx: Vec<_> = daily.iter().map(|r| r["b"].as_u64().unwrap()).collect();
+    b_idx.sort();
+    assert_eq!(b_idx, vec![87, 88]);
+}
+
+#[test]
+fn usage_multi_model_session_counts_once_across_rows() {
+    // `sessions` is distinct (carried by a session's first model row), so sums never inflate;
+    // `modelSessions` keeps the per-model count for the model rows.
+    let f = Fixture::new();
+    f.add("s", Some(3.0), "");
+    for (m, b) in [
+        ("claude-opus-5-5", "anthropic"),
+        ("gpt-6.1-sol", "openai-codex"),
+    ] {
+        f.conn
+            .execute(
+                "INSERT INTO session_model_usage (session_id, model, billing_provider, input_tokens,
+                 output_tokens, cache_read_tokens, cache_write_tokens, reasoning_tokens,
+                 api_call_count, estimated_cost_usd) VALUES ('s', ?1, ?2, 10, 5, 0, 0, 0, 2, 1.5)",
+                params![m, b],
+            )
+            .unwrap();
+    }
+    let u = f.usage();
+    let sum_sessions: u64 = rows(&u, "daily")
+        .iter()
+        .map(|r| r["sessions"].as_u64().unwrap())
+        .sum();
+    assert_eq!(
+        sum_sessions, 1,
+        "1 real session must not sum to {sum_sessions} sessions across daily rows"
+    );
+}
+
+#[test]
 #[ignore = "manual read-only sample; requires MONOLITH_AI_USAGE_DB"]
 fn print_usage_sample() {
     let path = PathBuf::from(std::env::var_os("MONOLITH_AI_USAGE_DB").unwrap());
@@ -801,4 +867,63 @@ fn print_usage_sample() {
     println!("USAGE_BYTES={}", python_json_len(&v["usage"]));
     println!("TOTAL_BYTES={}", python_json_len(&v));
     println!("USAGE_JSON={}", v["usage"]);
+}
+
+fn add_usage(f: &Fixture, model: &str, billing: &str, cost: Option<f64>) {
+    f.conn
+        .execute(
+            "INSERT INTO session_model_usage (session_id, model, billing_provider, input_tokens,
+             output_tokens, cache_read_tokens, cache_write_tokens, reasoning_tokens,
+             api_call_count, estimated_cost_usd) VALUES ('s', ?1, ?2, 10, 5, 0, 0, 0, 2, ?3)",
+            params![model, billing, cost],
+        )
+        .unwrap();
+}
+
+#[test]
+fn usage_distinct_session_counts_per_bucket_env_provider() {
+    let f = Fixture::new();
+    f.add("s", Some(3.0), "");
+    f.add("t", Some(3.0), "");
+    // Session s: three models over two providers; priced opus + unpriced custom + codex.
+    add_usage(&f, "claude-opus-5-5", "anthropic", Some(1.5));
+    add_usage(&f, "claude-haiku-5-5", "anthropic", None);
+    add_usage(&f, "gpt-6.1-sol", "openai-codex", None);
+    let u = f.usage();
+    let daily = rows(&u, "daily");
+    let sum = |key: &str| daily.iter().map(|r| r[key].as_u64().unwrap()).sum::<u64>();
+    // s counts once in total (its first part owns it); t has no model rows and counts once.
+    assert_eq!(sum("sessions"), 2);
+    assert_eq!(
+        sum("priced"),
+        2,
+        "s is priced because one of its parts is; t is priced"
+    );
+    assert_eq!(sum("included"), 0);
+    // Model rows keep one session per model the session used.
+    assert_eq!(sum("modelSessions"), 4);
+    let per_model: Vec<_> = daily
+        .iter()
+        .filter(|r| r["model"] == "claude-haiku-5-5")
+        .map(|r| {
+            (
+                r["modelSessions"].as_u64().unwrap(),
+                r["modelPriced"].as_u64().unwrap(),
+            )
+        })
+        .collect();
+    assert_eq!(per_model, vec![(1, 0)]);
+    // The session list says whether a cost is partial (F6): s has an unpriced part, t does not.
+    let sessions = u["sessions"].as_array().unwrap();
+    assert_eq!(
+        sessions.iter().filter(|s| s["costPartial"] == true).count(),
+        1
+    );
+    assert!(sessions.iter().all(|s| s["included"] == false));
+    // Hourly rows follow the same rule.
+    let hourly: u64 = rows(&u, "hourly")
+        .iter()
+        .map(|r| r["sessions"].as_u64().unwrap())
+        .sum();
+    assert_eq!(hourly, 2);
 }

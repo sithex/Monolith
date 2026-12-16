@@ -388,7 +388,6 @@ fn coverage(daily: &BTreeMap<Key<Date>, Cell>, archive_gap: bool, recorded: Opti
         let last = dates.next_back().or(first);
         let note = match name {
             _ if first.is_none() => Some("not found"),
-            "claude-code" => Some("Claude Code keeps ~30 days of logs by default"),
             "codex" if archive_gap => Some("Some compressed Codex logs could not be read"),
             _ => None,
         };
@@ -405,7 +404,7 @@ fn coverage(daily: &BTreeMap<Key<Date>, Cell>, archive_gap: bool, recorded: Opti
         "monolith".into(),
         json!({
             "firstDay": recorded.map(|d| d.to_string()),
-            "note": recorded.map(|d| format!("History kept by Monolith since {d}"))
+            "note": recorded.map(|_| "Monolith keeps all history from here on")
         }),
     );
     Value::Object(result)

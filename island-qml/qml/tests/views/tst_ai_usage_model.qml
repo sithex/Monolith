@@ -306,6 +306,11 @@ TestCase {
             antigravity: { firstDay: null, lastDay: null, note: "not found" },
             "claude-code": { firstDay: "2023-06-20", lastDay: "2023-07-20", note: "Claude Code keeps ~30 days of logs" } }));
         compare(t, "Since Jan 2 · Hermes since Mar 1 · Claude Code since Jun 20 (keeps ~30 days of logs)");
+        // Monolith's own ledger start closes the line and never counts as the earliest source.
+        compare(U.coverageText(longPayload(200, [], { hermes: { firstDay: "2023-03-01", lastDay: "2023-07-20", note: null },
+            monolith: { firstDay: "2023-07-01", note: "Monolith keeps all history from here on" } })),
+            "Since Mar 1 · Monolith keeps all of it from Jul 1 on");
+        compare(U.coverageText(longPayload(200, [], { monolith: { firstDay: "2023-07-01", note: null } })), "", "ledger alone is not coverage");
         verify(t.indexOf("undefined") < 0 && t.indexOf("null") < 0);
         compare(U.coverageText(longPayload(800, [], { hermes: { firstDay: "2023-01-02", lastDay: "x", note: "" } })), "Since Jan 2, 2023", "older year spelled out");
     }

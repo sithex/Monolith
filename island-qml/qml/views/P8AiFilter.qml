@@ -18,7 +18,8 @@ Item {
     implicitHeight: 26
     Rectangle {
         anchors.fill: parent; radius: 8
-        color: popup.visible || ma.containsMouse ? Theme.v_hover : "transparent"
+        color: popup.visible || ma.containsMouse ? Theme.v_hover : Qt.alpha(Theme.v_hover, 0)
+        Behavior on color { enabled: !Theme.reduce_motion; ColorAnimation { duration: 200; easing.type: Easing.BezierSpline; easing.bezierCurve: [0.23, 1, 0.32, 1, 1, 1] } }
     }
     Row {
         anchors.centerIn: parent

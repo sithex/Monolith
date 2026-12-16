@@ -146,7 +146,7 @@ function dateText(date, refYear) {
     return dayLabel(date) + (refYear && date.slice(0, 4) !== refYear ? ", " + date.slice(0, 4) : "")
 }
 
-/** One muted line for "All time": "Since Oct 1 · Claude Code since Nov 13 (keeps ~30 days)". "" when the payload carries
+/** One muted line for "All time": "Since Oct 1 · Claude Code since Nov 13 · Monolith keeps all of it from Dec 16 on". "" when the payload carries
  *  no usable `coverage` (pre-r3 cores), so the caller can hide the line. Sources that were not found are left out. */
 function coverageText(payload) {
     var u = usageOf(payload)
@@ -158,6 +158,10 @@ function coverageText(payload) {
     var found = keys.map(function (k) { var c = obj(cov[k]); return { key: k, first: isDate(c.firstDay) ? c.firstDay : "", note: typeof c.note === "string" ? c.note.trim() : "" } })
         .filter(function (c) { return c.first !== "" })
     if (!found.length) return ""
+    // "monolith" is when Monolith's own ledger started recording, not a data source: it closes the line.
+    var kept = found.filter(function (c) { return c.key === "monolith" })[0]
+    found = found.filter(function (c) { return c.key !== "monolith" })
+    if (!found.length) return ""
     var earliest = found.reduce(function (m, c) { return c.first < m ? c.first : m }, found[0].first)
     var parts = ["Since " + dateText(earliest, refYear)]
     found.forEach(function (c) {
@@ -167,6 +171,7 @@ function coverageText(payload) {
         var note = c.note.indexOf(label + " ") === 0 ? c.note.slice(label.length + 1) : c.note
         parts.push(label + " since " + dateText(c.first, refYear) + (note ? " (" + note + ")" : ""))
     })
+    if (kept) parts.push("Monolith keeps all of it from " + dateText(kept.first, refYear) + " on")
     return parts.join(" · ")
 }
 

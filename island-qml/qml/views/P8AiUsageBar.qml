@@ -36,10 +36,8 @@ GridLayout {
 
     RowLayout {
         id: leftGroup
-        Layout.fillWidth: true
-        // Live mode: let the (tabs-only) left row fill so the Pause button reaches the right edge; a fill
-        // RowLayout is otherwise capped at its children's maximum. Usage mode keeps the filters snug.
-        Layout.maximumWidth: root.usage ? implicitWidth : Number.POSITIVE_INFINITY
+        // Snug on the left; the right group takes the rest of the row and pins its controls to the right edge.
+        Layout.alignment: Qt.AlignLeft
         spacing: 2
         P8AiSeg {
             objectName: 'aiTopTabs'
@@ -69,8 +67,10 @@ GridLayout {
     }
     RowLayout {
         id: rightGroup
-        Layout.alignment: root.wrapped ? Qt.AlignLeft : Qt.AlignRight
+        Layout.fillWidth: true
         spacing: 6
+        // Pushes everything after it to the right edge, on one row or when wrapped to a second one.
+        Item { Layout.fillWidth: true }
         P8Text {
             id: statusLabel
             objectName: 'aiStatus'
@@ -82,13 +82,24 @@ GridLayout {
         RowLayout {
             id: rightCore
             spacing: 6
-            P8AiSeg {
-                objectName: 'aiRange'
-                // The 5-hour/weekly windows have their own clocks: the range does not apply to Limits.
-                visible: root.usage && root.metric !== 'limits'
-                options: [['24h', '24h'], ['7d', '7d'], ['30d', '30d'], ['90d', '90d'], ['all', 'All']]
-                value: root.range
-                onPicked: v => root.pickedRange(v)
+            // The 5-hour/weekly windows have their own clocks, so the range does not apply to Limits. Its slot
+            // keeps its width and the chips fade out: Cost / Tokens / Limits never shift when switching.
+            Item {
+                visible: root.usage
+                implicitWidth: rangeSeg.implicitWidth
+                implicitHeight: rangeSeg.implicitHeight
+                P8AiSeg {
+                    id: rangeSeg
+                    objectName: 'aiRange'
+                    readonly property bool applies: root.metric !== 'limits'
+                    opacity: applies ? 1 : 0
+                    visible: opacity > 0
+                    enabled: applies
+                    Behavior on opacity { enabled: !Theme.reduce_motion; NumberAnimation { duration: rangeSeg.duration; easing.type: Easing.OutCubic } }
+                    options: [['24h', '24h'], ['7d', '7d'], ['30d', '30d'], ['90d', '90d'], ['all', 'All']]
+                    value: root.range
+                    onPicked: v => root.pickedRange(v)
+                }
             }
             P8AiSeg {
                 objectName: 'aiMetric'
@@ -103,7 +114,8 @@ GridLayout {
                 implicitWidth: 26
                 implicitHeight: 26
                 radius: 8
-                color: refreshMa.containsMouse && !root.busy ? Theme.v_hover : "transparent"
+                color: refreshMa.containsMouse && !root.busy ? Theme.v_hover : Qt.alpha(Theme.v_hover, 0)
+                Behavior on color { enabled: !Theme.reduce_motion; ColorAnimation { duration: 200; easing.type: Easing.BezierSpline; easing.bezierCurve: [0.23, 1, 0.32, 1, 1, 1] } }
                 P8Text {
                     id: spinner
                     anchors.centerIn: parent
@@ -127,7 +139,8 @@ GridLayout {
                 implicitWidth: pauseRow.implicitWidth + 18
                 implicitHeight: 26
                 radius: 8
-                color: pauseMa.containsMouse ? Theme.v_hover : "transparent"
+                color: pauseMa.containsMouse ? Theme.v_hover : Qt.alpha(Theme.v_hover, 0)
+                Behavior on color { enabled: !Theme.reduce_motion; ColorAnimation { duration: 200; easing.type: Easing.BezierSpline; easing.bezierCurve: [0.23, 1, 0.32, 1, 1, 1] } }
                 border.width: 1
                 border.color: root.paused ? Qt.alpha(Theme.accent, .5) : Qt.alpha(Theme.text, .09)
                 Accessible.role: Accessible.Button

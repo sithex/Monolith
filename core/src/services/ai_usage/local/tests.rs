@@ -1923,7 +1923,7 @@ fn usage_all_time_coverage_uses_active_local_days_before_session_cap() {
     );
     assert_eq!(
         u["coverage"]["claude-code"],
-        json!({"firstDay":"2025-01-09","lastDay":"2025-01-09","note":"Claude Code keeps ~30 days of logs by default"})
+        json!({"firstDay":"2025-01-09","lastDay":"2025-01-09","note":null})
     );
     assert_eq!(u["coverage"]["codex"], missing);
     assert_eq!(rows(u, "daily").len(), 3);
@@ -2156,7 +2156,7 @@ fn ledger_coverage_dates_first_import_and_includes_pruned_history() {
     let mut f = Fixture::new();
     f.add("old", None, "started_at=:now-365*86400");
     let first = f.retained();
-    let since = json!({"firstDay":"2026-11-02","note":"History kept by Monolith since 2026-11-02"});
+    let since = json!({"firstDay":"2026-11-02","note":"Monolith keeps all history from here on"});
     assert_eq!(first["coverage"]["monolith"], since);
     f.conn.execute_batch("DELETE FROM sessions").unwrap();
     f.now += DAY;

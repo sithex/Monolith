@@ -272,6 +272,40 @@ Item {
             verify(metric.mapToItem(narrow, metric.width, 0).x <= narrow.width, "view selector clipped");
         }
 
+        // Switching Cost / Tokens / Limits never moves the bar: the view selector and refresh stay pinned to
+        // the right edge, the range slot keeps its width under Limits, and the row count never changes.
+        function test_top_bar_does_not_shift_between_views() {
+            [738, 498].forEach(w => {
+                const stats = mkStats({ width: w });
+                waitForItemPolished(stats);
+                const bar = findChild(stats, "aiTopBar"), metric = findChild(stats, "aiMetric"), refresh = findChild(stats, "aiRefresh");
+                const at = () => [metric.mapToItem(stats, 0, 0).x, metric.mapToItem(stats, 0, 0).y, refresh.mapToItem(stats, 0, 0).x, bar.wrapped, bar.implicitHeight].join(",");
+                const before = at();
+                verify(Math.abs(refresh.mapToItem(stats, refresh.width, 0).x - bar.mapToItem(stats, bar.width, 0).x) < 1, w + ": refresh pinned to the right edge");
+                ["tokens", "limits", "cost"].forEach(m => {
+                    metric.picked(m);
+                    wait(30);
+                    compare(at(), before, w + ": bar moved on " + m);
+                });
+            });
+        }
+
+        // The selection pill sits under the picked chip and follows a new pick.
+        function test_segment_pill_tracks_selection() {
+            const stats = mkStats({ width: 738, range: "7d" });
+            waitForItemPolished(stats);
+            const range = findChild(stats, "aiRange"), pill = findChild(range, "aiSegPill");
+            verify(pill && pill.visible, "pill shown");
+            const chipX = v => range.selectedChip.x;
+            compare(range.options[range.selectedIndex][0], "7d");
+            const x7 = pill.x;
+            range.picked("all");
+            waitForItemPolished(stats);
+            compare(range.options[range.selectedIndex][0], "all");
+            verify(pill.x > x7, "pill moved right to All: " + x7 + " -> " + pill.x);
+            compare(pill.width, range.selectedChip.width);
+        }
+
         // F4: dropdown menus are at least as wide as their longest label; triggers do not elide.
         function test_dropdown_menus_fit_labels() {
             const stats = mkStats({ width: 738 });

@@ -936,13 +936,22 @@ fn read(path: &Path, tz: &TimeZone, clock: impl Fn() -> f64, deadline: Instant) 
     let today = local_date(now, tz)?;
     let dashboard = dashboard(&conn, now, today, tz, &columns, detailed, deadline)?;
     let insights = insights(&conn, now, today, tz, &columns, deadline)?;
-    let value = json!({"available": true, "periodDays": 30, "periodBasis": BASIS,
-        "totals": totals, "models": models, "dashboard": dashboard, "insights": insights, "unavailableReason": null});
-    check_deadline(deadline)?;
-    if python_json_len(&value) + 1 > OUTPUT_LIMIT {
-        return Err(Unavailable::Read);
+    let mut value = json!({"available": true, "periodDays": 30, "periodBasis": BASIS,
+        "totals": totals, "models": models, "dashboard": dashboard, "insights": insights,
+        "usage": null, "unavailableReason": null});
+    // The usage block is the only unbounded-by-design part: halve its row limits until it fits.
+    let mut limits = (usage::ROW_LIMIT, usage::SESSION_LIMIT);
+    loop {
+        value["usage"] = usage::build(&conn, now, today, tz, &columns, detailed, deadline, limits)?;
+        check_deadline(deadline)?;
+        if python_json_len(&value) < OUTPUT_LIMIT {
+            return Ok(value);
+        }
+        if limits.0 < 8 {
+            return Err(Unavailable::Read);
+        }
+        limits = (limits.0 / 2, limits.1 / 2);
     }
-    Ok(value)
 }
 
 // Preserve the cap on the previous helper's stdout, including Python's ASCII escaping,
@@ -983,6 +992,8 @@ fn python_json_len(value: &Value) -> usize {
         Value::Bool(false) => 5,
     }
 }
+
+mod usage;
 
 #[cfg(test)]
 mod tests;

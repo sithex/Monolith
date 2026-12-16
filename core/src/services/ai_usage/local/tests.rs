@@ -554,3 +554,251 @@ fn dashboard_rounds_submicrosecond_session_start_into_the_next_day() {
 
     assert_eq!(f.dashboard()["periods"]["today"]["sessions"], 1);
 }
+
+// ---- local.usage ----
+
+impl Fixture {
+    fn extend(&self) {
+        self.conn
+            .execute_batch(
+                "ALTER TABLE sessions ADD COLUMN source TEXT;
+                 ALTER TABLE sessions ADD COLUMN cost_status TEXT;
+                 ALTER TABLE session_model_usage ADD COLUMN cost_status TEXT",
+            )
+            .unwrap();
+    }
+
+    fn usage(&self) -> Value {
+        self.read()["usage"].clone()
+    }
+}
+
+fn rows<'a>(usage: &'a Value, key: &str) -> &'a Vec<Value> {
+    usage[key].as_array().unwrap()
+}
+
+#[test]
+fn usage_daily_range_edges_are_local_midnights() {
+    let f = Fixture::new();
+    let first = at("2026-08-05T00:00:00", &TimeZone::UTC);
+    f.add("in", Some(1.0), "");
+    f.add("out", Some(1.0), "");
+    f.add("today", Some(1.0), "");
+    f.conn
+        .execute(
+            "UPDATE sessions SET started_at=?2 WHERE id=?1",
+            params!["in", first],
+        )
+        .unwrap();
+    f.conn
+        .execute(
+            "UPDATE sessions SET started_at=?2 WHERE id=?1",
+            params!["out", first - 1.0],
+        )
+        .unwrap();
+    let u = f.usage();
+    let daily = rows(&u, "daily");
+    assert_eq!(u["days"].as_array().unwrap().len(), 90);
+    assert_eq!(u["days"][0]["date"], "2026-08-05");
+    assert_eq!(u["days"][89]["date"], "2026-11-02");
+    let idx: Vec<_> = daily.iter().map(|r| r["b"].as_u64().unwrap()).collect();
+    assert_eq!(idx, vec![0, 89]);
+}
+
+#[test]
+fn usage_hourly_window_is_exact_rolling_24h() {
+    let f = Fixture::new();
+    f.add("edge", Some(1.0), "");
+    f.add("before", Some(1.0), "");
+    f.add("last", Some(1.0), "");
+    let from = f.now - 86_400.0;
+    for (id, t) in [("edge", from), ("before", from - 1.0), ("last", f.now)] {
+        f.conn
+            .execute(
+                "UPDATE sessions SET started_at=?2 WHERE id=?1",
+                params![id, t],
+            )
+            .unwrap();
+    }
+    let u = f.usage();
+    let hourly = rows(&u, "hourly");
+    let idx: Vec<_> = hourly.iter().map(|r| r["b"].as_u64().unwrap()).collect();
+    assert_eq!(idx, vec![0, 23]);
+    assert_eq!(u["hours"].as_array().unwrap().len(), 24);
+    assert_eq!(u["hours"][0], from);
+}
+
+#[test]
+fn usage_maps_environment_and_provider() {
+    let f = Fixture::new();
+    f.extend();
+    for (id, source, model, billing) in [
+        ("a", "tui", "claude-opus-5-5", "anthropic"),
+        ("b", "gui", "gpt-6.1-sol", "openai-codex"),
+        ("c", "subagent", "gemini-3", "google"),
+        ("d", "cron", "mercury-3", "custom"),
+    ] {
+        f.add(id, Some(1.0), "");
+        f.conn
+            .execute(
+                "UPDATE sessions SET source=?2, model=?3, billing_provider=?4 WHERE id=?1",
+                params![id, source, model, billing],
+            )
+            .unwrap();
+    }
+    let u = f.usage();
+    let got: Vec<(String, String)> = rows(&u, "daily")
+        .iter()
+        .map(|r| {
+            (
+                r["env"].as_str().unwrap().into(),
+                r["provider"].as_str().unwrap().into(),
+            )
+        })
+        .collect();
+    for want in [
+        ("cli", "claude"),
+        ("desktop", "codex"),
+        ("hermes", "antigravity"),
+        ("hermes", "other"),
+    ] {
+        assert!(got.contains(&(want.0.into(), want.1.into())), "{want:?}");
+    }
+}
+
+#[test]
+fn usage_cache_savings_null_when_unpriced() {
+    let f = Fixture::new();
+    f.add(
+        "opus",
+        Some(1.0),
+        "model='claude-opus-5-5', billing_provider='anthropic'",
+    );
+    f.add(
+        "new",
+        Some(1.0),
+        "model='claude-haiku-5-5', billing_provider='anthropic'",
+    );
+    f.add(
+        "son",
+        Some(1.0),
+        "model='claude-sonnet-5-5', billing_provider='anthropic'",
+    );
+    f.add(
+        "old",
+        Some(1.0),
+        "model='claude-opus-4-6', billing_provider='anthropic'",
+    );
+    let u = f.usage();
+    let by = |m: &str| {
+        rows(&u, "daily")
+            .iter()
+            .find(|r| r["model"] == m)
+            .unwrap()
+            .clone()
+    };
+    let close = |m: &str, want: f64| {
+        let got = by(m)["cacheSavingsUsd"].as_f64().unwrap();
+        assert!((got - want).abs() < 1e-12, "{m}: {got} != {want}");
+    };
+    // 90 cache-read tokens at (input - cache read) USD per million; longer ids win.
+    close("claude-opus-5-5", 90.0 * 3.8 / 1e6);
+    close("claude-sonnet-5-5", 90.0 * 1.9 / 1e6);
+    close("claude-opus-4-6", 90.0 * 4.5 / 1e6);
+    assert!(by("claude-haiku-5-5")["cacheSavingsUsd"].is_null());
+    assert_eq!(by("claude-haiku-5-5")["cacheRead"], 90);
+}
+
+#[test]
+fn usage_excludes_empty_sessions_and_unpriced_cost_is_null() {
+    let f = Fixture::new();
+    f.extend();
+    f.add("busy", Some(2.0), "cost_status='estimated'");
+    f.add("empty", Some(5.0), "api_call_count=0");
+    f.add(
+        "incl",
+        Some(0.0),
+        "cost_status='included', model='gpt-6-luna'",
+    );
+    f.add(
+        "unk",
+        Some(0.0),
+        "cost_status='unknown', model='mercury-3', billing_provider='custom'",
+    );
+    let u = f.usage();
+    assert_eq!(u["emptySessions"], 1);
+    assert_eq!(u["sessionCount"], 4);
+    assert_eq!(rows(&u, "sessions").len(), 3);
+    let daily = rows(&u, "daily");
+    let find = |m: &str| daily.iter().find(|r| r["model"] == m).unwrap();
+    assert_eq!(find("gpt-6.1-sol")["costUsd"], 2);
+    assert_eq!(find("gpt-6.1-sol")["calls"], 1);
+    assert!(find("gpt-6-luna")["costUsd"].is_null());
+    assert_eq!(find("gpt-6-luna")["included"], 1);
+    assert!(find("mercury-3")["costUsd"].is_null());
+    assert_eq!(find("mercury-3")["included"], 0);
+}
+
+#[test]
+fn usage_uses_model_detail_rows_and_works_without_optional_columns() {
+    let f = Fixture::new();
+    f.add("s", Some(3.0), "");
+    for (m, b) in [
+        ("claude-opus-5-5", "anthropic"),
+        ("gpt-6.1-sol", "openai-codex"),
+    ] {
+        f.conn
+            .execute(
+                "INSERT INTO session_model_usage (session_id, model, billing_provider, input_tokens,
+                 output_tokens, cache_read_tokens, cache_write_tokens, reasoning_tokens,
+                 api_call_count, estimated_cost_usd) VALUES ('s', ?1, ?2, 10, 5, 0, 0, 0, 2, 1.5)",
+                params![m, b],
+            )
+            .unwrap();
+    }
+    let u = f.usage();
+    let daily = rows(&u, "daily");
+    assert_eq!(daily.len(), 2);
+    assert!(daily.iter().all(|r| r["env"] == "hermes"));
+    assert_eq!(daily[0]["input"], 10);
+}
+
+#[test]
+fn usage_output_is_bounded() {
+    let f = Fixture::new();
+    f.conn.execute_batch("BEGIN").unwrap();
+    for i in 0..4000 {
+        f.add(&format!("s{i}"), Some(1.0), "");
+        f.conn
+            .execute(
+                "UPDATE sessions SET model=?2, started_at=?3, title=?4 WHERE id=?1",
+                params![
+                    format!("s{i}"),
+                    format!("model-{i}"),
+                    f.now - f64::from(i) * 1800.0,
+                    "t".repeat(500)
+                ],
+            )
+            .unwrap();
+    }
+    f.conn.execute_batch("COMMIT").unwrap();
+    let r = f.read();
+    let u = &r["usage"];
+    assert_eq!(u["rowsTruncated"], true);
+    assert!(rows(u, "daily").len() <= 3000);
+    assert!(rows(u, "hourly").len() <= 3000);
+    assert!(rows(u, "sessions").len() <= 500);
+    assert_eq!(u["sessionsTruncated"], true);
+    assert!(rows(u, "sessions")[0]["title"].as_str().unwrap().len() <= 80);
+    assert!(python_json_len(&r) < OUTPUT_LIMIT);
+}
+
+#[test]
+#[ignore = "manual read-only sample; requires MONOLITH_AI_USAGE_DB"]
+fn print_usage_sample() {
+    let path = PathBuf::from(std::env::var_os("MONOLITH_AI_USAGE_DB").unwrap());
+    let v = read(&path, &TimeZone::system(), unix_now, deadline()).unwrap_or_else(unavailable);
+    println!("USAGE_BYTES={}", python_json_len(&v["usage"]));
+    println!("TOTAL_BYTES={}", python_json_len(&v));
+    println!("USAGE_JSON={}", v["usage"]);
+}

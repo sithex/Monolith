@@ -598,11 +598,11 @@ fn usage_daily_range_edges_are_local_midnights() {
         .unwrap();
     let u = f.usage();
     let daily = rows(&u, "daily");
-    assert_eq!(u["days"].as_array().unwrap().len(), 90);
-    assert_eq!(u["days"][0]["date"], "2026-08-05");
-    assert_eq!(u["days"][89]["date"], "2026-11-02");
+    assert_eq!(u["days"].as_array().unwrap().len(), 91);
+    assert_eq!(u["days"][0]["date"], "2026-08-04");
+    assert_eq!(u["days"][90]["date"], "2026-11-02");
     let idx: Vec<_> = daily.iter().map(|r| r["b"].as_u64().unwrap()).collect();
-    assert_eq!(idx, vec![0, 89]);
+    assert_eq!(idx, vec![0, 1, 90]);
 }
 
 #[test]
@@ -878,16 +878,16 @@ fn usage_non_utc_dst_day_boundaries() {
         .unwrap();
     let u = read(&f.path(), &tz, || now, deadline()).unwrap()["usage"].clone();
     let days = u["days"].as_array().unwrap();
-    assert_eq!(days[88]["date"], "2026-11-01");
-    assert_eq!(days[89]["date"], "2026-11-02");
+    assert_eq!(days[1]["date"], "2026-11-01");
+    assert_eq!(days[2]["date"], "2026-11-02");
     assert_eq!(
-        days[89]["startS"].as_f64().unwrap() - days[88]["startS"].as_f64().unwrap(),
+        days[2]["startS"].as_f64().unwrap() - days[1]["startS"].as_f64().unwrap(),
         90_000.0
     );
     let daily = rows(&u, "daily");
     let mut b_idx: Vec<_> = daily.iter().map(|r| r["b"].as_u64().unwrap()).collect();
     b_idx.sort();
-    assert_eq!(b_idx, vec![87, 88]);
+    assert_eq!(b_idx, vec![0, 1]);
 }
 
 #[test]
@@ -994,7 +994,7 @@ fn usage_distinct_session_counts_per_bucket_env_provider() {
 impl Fixture {
     fn read_native(&self, cache: &mut NativeCache) -> Value {
         read_with_native(
-            &self.path(),
+            Some(&self.path()),
             &TimeZone::UTC,
             || self.now,
             deadline(),
@@ -1379,9 +1379,9 @@ fn codex_cumulative_cached_norm_model_env_project_and_unknown_price() {
 }
 
 #[test]
-fn codex_ninety_day_cutoff_and_malformed_lines_skipped() {
+fn codex_all_history_includes_older_rollouts_and_skips_malformed_lines() {
     let f = Fixture::new();
-    // Outside 90-day window (now is 2026-11-02; first day is 2026-08-05).
+    // Older than the former 90-day window.
     write_codex_rollout(
         &f.home,
         "2026/08/01",
@@ -1397,7 +1397,7 @@ fn codex_ninety_day_cutoff_and_malformed_lines_skipped() {
             token_count_line("2026-08-01T10:00:05Z", (1000, 0, 0, 100, 0), (1000, 0, 0, 100, 0)),
         ],
     );
-    // Inside 90d with malformed JSON, null info, and valid line.
+    // Recent rollout with malformed JSON, null info, and valid line.
     write_codex_rollout(
         &f.home,
         "2026/11/02",
@@ -1419,12 +1419,17 @@ fn codex_ninety_day_cutoff_and_malformed_lines_skipped() {
 
     let mut cache = NativeCache::default();
     let u = f.usage_native(&mut cache);
-    assert_eq!(u["sessionCount"], 1);
+    assert_eq!(u["sessionCount"], 2);
+    assert_eq!(
+        u["coverage"]["codex"],
+        json!({"firstDay":"2026-08-01","lastDay":"2026-11-02","note":null})
+    );
     let daily = rows(&u, "daily");
-    assert_eq!(daily.len(), 1);
-    assert_eq!(daily[0]["input"], 150);
-    assert_eq!(daily[0]["cacheRead"], 50);
-    assert_eq!(daily[0]["output"], 20);
+    assert_eq!(daily.len(), 2);
+    assert_eq!(daily[0]["input"], 1000);
+    assert_eq!(daily[1]["input"], 150);
+    assert_eq!(daily[1]["cacheRead"], 50);
+    assert_eq!(daily[1]["output"], 20);
 }
 
 #[test]
@@ -1491,8 +1496,8 @@ fn antigravity_reader_protobuf_dedup_envs_and_caching() {
     let agy_cli = f.home.join(".gemini/antigravity-cli");
     let agy_hub = f.home.join(".gemini/antigravity");
     let agy_ide = f.home.join(".gemini/antigravity-ide");
-    let started = f.now as u64 - 600;
-    let ended = f.now as u64 - 300;
+    let started = f.now as u64 - 120 * 86400;
+    let ended = started + 300;
 
     // CLI conversation with 1 gen_metadata call + 1 step_type=23 compaction call + duplicate step_type=15.
     let cid1 = "11111111-1111-1111-1111-111111111111";
@@ -1610,6 +1615,7 @@ fn antigravity_reader_protobuf_dedup_envs_and_caching() {
         .join(format!("conversations/{cid2}.db-wal"))
         .exists());
     assert_eq!(cache.antigravity.db_opens, 2);
+    assert_eq!(u["coverage"]["antigravity"]["firstDay"], "2026-07-05");
     assert_eq!(u["sessionCount"], 2);
     let daily = rows(&u, "daily");
     assert_eq!(daily.len(), 2);
@@ -1721,7 +1727,7 @@ fn measure_real_data_cold_warm_and_sample() {
 
     let t0 = Instant::now();
     let cold = read_with_native(
-        &db_path,
+        Some(&db_path),
         &TimeZone::system(),
         unix_now,
         Instant::now() + Duration::from_secs(30),
@@ -1733,7 +1739,7 @@ fn measure_real_data_cold_warm_and_sample() {
 
     let t1 = Instant::now();
     let warm = read_with_native(
-        &db_path,
+        Some(&db_path),
         &TimeZone::system(),
         unix_now,
         Instant::now() + Duration::from_secs(30),
@@ -1758,4 +1764,516 @@ fn measure_real_data_cold_warm_and_sample() {
         let pretty = serde_json::to_string_pretty(usage).unwrap();
         fs::write(out_path, pretty).unwrap();
     }
+}
+
+fn claude_entry(id: &str, request: &str, model: &str) -> Value {
+    json!({"type":"assistant", "timestamp":"2026-11-02T10:01:00Z", "sessionId":"parent",
+    "requestId":request, "cwd":"/work/Example", "message":{
+        "id":id, "model":model, "stop_reason":"end_turn", "content":"private-sentinel",
+        "usage":{"input_tokens":100,"output_tokens":50,"cache_read_input_tokens":200,
+            "cache_creation_input_tokens":70,
+            "cache_creation":{"ephemeral_5m_input_tokens":40,"ephemeral_1h_input_tokens":30}}
+    }})
+}
+
+fn write_claude(home: &Path, name: &str, lines: &[Value]) -> PathBuf {
+    let path = home.join(".claude/projects/example").join(name);
+    fs::create_dir_all(path.parent().unwrap()).unwrap();
+    fs::write(
+        &path,
+        lines.iter().map(|v| format!("{v}\n")).collect::<String>(),
+    )
+    .unwrap();
+    path
+}
+
+#[test]
+fn claude_code_deduplicates_resumes_streams_and_sidechains() {
+    let f = Fixture::new();
+    let model = "claude-opus-5-5";
+    let mut partial = claude_entry("m", "r", model);
+    partial["message"]["stop_reason"] = Value::Null;
+    partial["message"]["usage"]["output_tokens"] = json!(1);
+    let final_block = claude_entry("m", "r", model);
+    let mut copied = final_block.clone();
+    copied["sessionId"] = json!("resumed");
+    let mut side = claude_entry("m2", "r", model);
+    side["isSidechain"] = json!(true);
+    let user = json!({"type":"user","sessionId":"parent","timestamp":"2026-11-02T10:00:00Z"});
+    write_claude(
+        &f.home,
+        "a.jsonl",
+        &[user, partial, final_block, side.clone()],
+    );
+    write_claude(&f.home, "b.jsonl", &[copied]);
+    write_claude(
+        &f.home,
+        "parent/subagents/agent.jsonl",
+        &[side, claude_entry("m", "r2", model)],
+    );
+    let u = f.usage_native(&mut NativeCache::default());
+    assert_eq!(u["sessionCount"], 1);
+    assert_eq!(rows(&u, "daily").len(), 1);
+    let row = &u["daily"][0];
+    assert_eq!(row["calls"], 3);
+    assert_eq!(row["output"], 150);
+    assert_eq!(row["sessions"], 1);
+    assert_eq!(row["input"], 300);
+    assert_eq!(row["source"], "claude-code");
+    assert_eq!(row["env"], "cli");
+    assert_eq!(row["provider"], "claude");
+    assert_eq!(u["hourly"][0]["calls"], 3);
+    assert_eq!(u["sessions"][0]["project"], "Example");
+    assert_eq!(u["sessions"][0]["durationS"], 60);
+    assert!(!u.to_string().contains("private-sentinel"));
+}
+
+#[test]
+fn claude_code_prices_both_cache_tiers_and_preserves_unknowns() {
+    let f = Fixture::new();
+    let known = claude_entry("a", "r", "claude-opus-5-5");
+    let mut unknown = claude_entry("b", "s", "claude-opus-5-99");
+    unknown["sessionId"] = json!("unpriced");
+    let mut short = claude_entry("c", "t", "claude-sonnet-5-5");
+    short["message"]["usage"]
+        .as_object_mut()
+        .unwrap()
+        .remove("cache_creation");
+    write_claude(&f.home, "pricing.jsonl", &[known, unknown, short]);
+    let u = f.usage_native(&mut NativeCache::default());
+    let by = |m: &str| rows(&u, "daily").iter().find(|r| r["model"] == m).unwrap();
+    let opus = by("claude-opus-5-5");
+    assert_eq!(opus["cacheWrite"], 70);
+    assert_eq!(opus["cacheRead"], 200);
+    // USD per million: 100*4 + 50*20 + 200*0.2 + 40*5 + 30*8
+    assert_eq!(opus["costUsd"], 0.00188);
+    assert_eq!(opus["cacheSavingsUsd"], 0.00076);
+    assert_eq!(opus["modelPriced"], 1);
+    assert_eq!(by("claude-sonnet-5-5")["costUsd"], 0.000895);
+    let unpriced = by("claude-opus-5-99");
+    assert!(unpriced["costUsd"].is_null());
+    assert!(unpriced["cacheSavingsUsd"].is_null());
+    assert_eq!(unpriced["modelPriced"], 0);
+    assert_eq!(unpriced["modelIncluded"], 0);
+    assert_eq!(unpriced["output"], 50);
+}
+
+#[test]
+fn claude_code_cursor_appends_only_complete_new_lines() {
+    use std::io::Write;
+    let f = Fixture::new();
+    let mut cache = NativeCache::default();
+    let mut zero = claude_entry("zero", "z", "claude-opus-5-5");
+    zero["message"]["usage"] = json!({"input_tokens":0,"output_tokens":0});
+    let path = write_claude(
+        &f.home,
+        "main.jsonl",
+        &[
+            zero,
+            claude_entry("fake", "s", "<synthetic>"),
+            claude_entry("a", "r", "claude-opus-5-5"),
+        ],
+    );
+    let mut file = fs::OpenOptions::new().append(true).open(&path).unwrap();
+    let next = claude_entry("b", "r2", "claude-opus-5-5").to_string();
+    write!(file, "malformed\n{}", &next[..20]).unwrap();
+    assert_eq!(f.usage_native(&mut cache)["daily"][0]["calls"], 1);
+    assert_eq!(cache.claude_code.lines_read, 4);
+    f.usage_native(&mut cache);
+    assert_eq!(cache.claude_code.lines_read, 4);
+    writeln!(file, "{}", &next[20..]).unwrap();
+    assert_eq!(f.usage_native(&mut cache)["daily"][0]["calls"], 2);
+    assert_eq!(cache.claude_code.lines_read, 5);
+    fs::write(&path, b"{}\n").unwrap();
+    assert!(rows(&f.usage_native(&mut cache), "daily").is_empty());
+    assert_eq!(cache.claude_code.lines_read, 6);
+}
+
+#[test]
+fn usage_all_time_coverage_uses_active_local_days_before_session_cap() {
+    let f = Fixture::new();
+    let missing = json!({"firstDay":null,"lastDay":null,"note":"not found"});
+    let empty = f.usage();
+    assert_eq!(empty["coverage"].as_object().unwrap().len(), 5);
+    for source in ["hermes", "codex", "antigravity", "claude-code"] {
+        assert_eq!(empty["coverage"][source], missing);
+    }
+    f.add("empty", None, "started_at=:now-900*86400, api_call_count=0");
+    f.add("old", Some(0.01), "started_at=:now-365*86400");
+    for i in 0..505 {
+        f.add(&format!("recent-{i}"), Some(1.0), "");
+    }
+    let mut old = claude_entry("m", "r", "claude-opus-5-5");
+    old["timestamp"] = json!("2025-01-10T01:00:00Z");
+    write_claude(&f.home, "old.jsonl", &[old]);
+    let tz = TimeZone::get("America/New_York").unwrap();
+    let u = &read_with_native(
+        Some(&f.path()),
+        &tz,
+        || f.now,
+        deadline(),
+        Some(&f.home),
+        None,
+    )
+    .unwrap()["usage"];
+    assert_eq!(u["days"][0]["date"], "2025-01-09");
+    assert_eq!(
+        u["coverage"]["hermes"],
+        json!({"firstDay":"2025-11-02","lastDay":"2026-11-02","note":null})
+    );
+    assert_eq!(
+        u["coverage"]["claude-code"],
+        json!({"firstDay":"2025-01-09","lastDay":"2025-01-09","note":"Claude Code keeps ~30 days of logs by default"})
+    );
+    assert_eq!(u["coverage"]["codex"], missing);
+    assert_eq!(rows(u, "daily").len(), 3);
+    assert_eq!(rows(u, "hours").len(), 24);
+    assert_eq!(rows(u, "hourly").len(), 1);
+    assert_eq!(rows(u, "sessions").len(), 500);
+    assert_eq!(u["sessionsTruncated"], true);
+}
+
+#[test]
+fn claude_code_rotation_deletion_and_symlinks_do_not_leave_phantom_calls() {
+    use std::os::unix::fs::symlink;
+    let f = Fixture::new();
+    let mut cache = NativeCache::default();
+    let one = claude_entry("one", "request", "claude-opus-5-5");
+    let two = claude_entry("two", "request", "claude-opus-5-5");
+    let original = write_claude(&f.home, "parent.jsonl", &[one.clone(), two.clone()]);
+    let side = write_claude(&f.home, "subagents/side.jsonl", &[one]);
+    let outside = f.home.join("outside.jsonl");
+    fs::write(
+        &outside,
+        format!("{}\n", claude_entry("skip", "r", "claude-opus-5-5")),
+    )
+    .unwrap();
+    symlink(&outside, original.with_file_name("link.jsonl")).unwrap();
+    symlink(original.parent().unwrap(), original.with_file_name("cycle")).unwrap();
+    assert_eq!(f.usage_native(&mut cache)["daily"][0]["calls"], 2);
+    fs::remove_file(original).unwrap();
+    assert_eq!(f.usage_native(&mut cache)["daily"][0]["calls"], 1);
+    let replacement = write_claude(&f.home, "replacement.jsonl", &[two]);
+    fs::rename(replacement, &side).unwrap();
+    assert_eq!(f.usage_native(&mut cache)["daily"][0]["calls"], 1);
+    assert_eq!(cache.claude_code.lines_read, 4);
+    fs::remove_file(side).unwrap();
+    assert_eq!(
+        f.usage_native(&mut cache)["coverage"]["claude-code"]["note"],
+        "not found"
+    );
+}
+
+#[test]
+fn codex_archive_prefers_plain_sibling_and_flags_invalid_compressed_history() {
+    let f = Fixture::new();
+    let mut cache = NativeCache::default();
+    let line = token_count_line(
+        "2026-01-03T01:02:03Z",
+        (100, 20, 0, 5, 0),
+        (100, 20, 0, 5, 0),
+    );
+    let plain = write_codex_rollout(&f.home, "2026/01/03", "rollout-test.jsonl", &[line]);
+    let archive = plain.with_extension("jsonl.zst");
+    fs::write(&archive, b"invalid").unwrap();
+    let u = f.usage_native(&mut cache);
+    assert_eq!(u["daily"][0]["calls"], 1);
+    assert!(u["coverage"]["codex"]["note"].is_null());
+    let extra = plain.with_file_name("rollout-extra.jsonl.zst");
+    fs::rename(&archive, &extra).unwrap();
+    assert!(f.usage_native(&mut cache)["coverage"]["codex"]["note"]
+        .as_str()
+        .unwrap()
+        .contains("compressed"));
+    if !Path::new("/usr/bin/zstd").is_file() {
+        return;
+    }
+    let encoded = std::process::Command::new("/usr/bin/zstd")
+        .args(["-cq"])
+        .arg(&plain)
+        .output()
+        .unwrap();
+    assert!(encoded.status.success());
+    fs::write(&archive, encoded.stdout).unwrap();
+    fs::remove_file(extra).unwrap();
+    fs::remove_file(plain).unwrap();
+    let restored = f.usage_native(&mut cache);
+    assert_eq!(restored["daily"], u["daily"]);
+    assert_eq!(restored["coverage"], u["coverage"]);
+    cache.codex.reset_stats();
+    f.usage_native(&mut cache);
+    assert_eq!(cache.codex.cache_hits, 1);
+}
+
+impl Fixture {
+    fn ledger_path(&self) -> PathBuf {
+        self.home.join("ai-usage-ledger.json")
+    }
+
+    // Fresh cache on every invocation so replay must come from disk.
+    fn retained(&self) -> Value {
+        self.usage_native(&mut NativeCache::with_ledger(self.ledger_path()))
+    }
+}
+
+#[test]
+fn ledger_replays_all_four_sources_with_colliding_ids_and_no_prompts() {
+    let f = Fixture::new();
+    f.extend();
+    f.add(
+        "parent",
+        Some(0.25),
+        "billing_provider='openrouter', cost_status='actual', started_at=:now-600",
+    );
+    f.add("plan", None, "cost_status='included', started_at=:now-400");
+    f.add("empty", None, "api_call_count=0");
+    f.add("s", Some(1.0), "started_at=:now-123");
+    add_usage(&f, "claude-opus-5-5", "anthropic", Some(1.5));
+    add_usage(&f, "unknown", "custom", None);
+    let transcript = write_claude(
+        &f.home,
+        "parent.jsonl",
+        &[claude_entry("m", "r", "claude-opus-5-5")],
+    );
+    let ts = "2026-11-02T14:30:00Z";
+    let rollout = write_codex_rollout(&f.home, "2026/11/02", "rollout-test.jsonl", &[
+        json!({"timestamp":ts,"type":"session_meta","payload":{"id":"parent","cwd":"/private/example"}}).to_string(),
+        json!({"timestamp":ts,"type":"turn_context","payload":{"model":"gpt-6.2-sol"}}).to_string(),
+        token_count_line(ts,(300,100,0,25,2),(300,100,0,25,2)),
+    ]);
+    let agy = f.home.join(".gemini/antigravity-cli");
+    let conversation = create_synthetic_agy_db(
+        &agy,
+        &AgySpec {
+            cid: "parent",
+            started_s: f.now as u64 - 120,
+            last_s: f.now as u64 - 60,
+            workspace_uri: "file:///tmp/proj",
+            source_enum: 17,
+            generations: &[AgyGen {
+                m_enum: 1525,
+                model: "gemini-4-hydrogen",
+                traj_src: "CORTEX_TRAJECTORY_SOURCE_CLI",
+                input: 400,
+                output: 30,
+                cache_read: 100,
+                reasoning: 5,
+                rid: "rid-ag",
+            }],
+            extra_steps: &[],
+        },
+    );
+    Connection::open(agy.join("conversation_summaries.db")).unwrap().execute_batch(
+        "CREATE TABLE conversation_summaries (conversation_id TEXT, title TEXT, preview TEXT, workspace_uris TEXT, source TEXT, raw_summary BLOB);
+         INSERT INTO conversation_summaries VALUES ('parent','','preview-sentinel','[]','CLI',NULL)").unwrap();
+
+    let mut live = f.retained();
+    assert_eq!(live["sessionCount"], 7);
+    assert_eq!(live["emptySessions"], 1);
+    assert!(rows(&live, "sessions")
+        .iter()
+        .any(|s| s["costPartial"] == true));
+    assert!(rows(&live, "daily")
+        .iter()
+        .any(|r| r["provider"] == "openrouter" && r["costUsd"] == 0.25));
+    let text = fs::read_to_string(f.ledger_path()).unwrap();
+    for forbidden in [
+        "private-sentinel",
+        "preview-sentinel",
+        "/private/",
+        "requestId",
+        "content",
+    ] {
+        assert!(!text.contains(forbidden));
+    }
+    let file: Value = serde_json::from_str(&text).unwrap();
+    assert_eq!(file["version"], 1);
+    assert_eq!(
+        rows(&file, "entries")
+            .iter()
+            .filter(|e| e["sessionId"] == "parent")
+            .count(),
+        4
+    );
+    let agy = live["sessions"]
+        .as_array_mut()
+        .unwrap()
+        .iter_mut()
+        .find(|s| s["source"] == "antigravity")
+        .unwrap();
+    assert_eq!(agy["title"], "preview-sentinel");
+    agy["title"] = json!("");
+    fs::remove_file(transcript).unwrap();
+    fs::remove_file(rollout).unwrap();
+    fs::remove_file(conversation).unwrap();
+    f.conn
+        .execute_batch("DELETE FROM sessions; DELETE FROM session_model_usage")
+        .unwrap();
+    assert_eq!(f.retained(), live);
+    let replay = read_with_native(
+        None,
+        &TimeZone::UTC,
+        || f.now,
+        deadline(),
+        None,
+        Some(&mut NativeCache::with_ledger(f.ledger_path())),
+    )
+    .unwrap();
+    assert_eq!(replay["available"], true);
+    assert_eq!(replay["usage"], live);
+}
+
+#[test]
+fn ledger_live_wins_partial_refresh_and_changed_cohort_replace_all_parts() {
+    let f = Fixture::new();
+    f.add("s", Some(0.25), "started_at=:now-3600");
+    assert_eq!(f.retained()["daily"][0]["calls"], 1);
+    f.conn
+        .execute_batch(
+            "UPDATE sessions SET api_call_count=4, input_tokens=800, estimated_cost_usd=0.75",
+        )
+        .unwrap();
+    let update = f.retained();
+    assert_eq!(update["sessionCount"], 1);
+    assert_eq!(update["daily"][0]["calls"], 4);
+    assert_eq!(update["daily"][0]["input"], 800);
+    assert_eq!(update["hourly"][0]["costUsd"], 0.75);
+    assert_eq!(update["sessions"][0]["calls"], 4);
+    // A correction can lower totals, move day and replace the model set.
+    f.conn.execute_batch("UPDATE sessions SET started_at=started_at-86400, api_call_count=2, model='corrected', estimated_cost_usd=NULL").unwrap();
+    let corrected = f.retained();
+    assert_eq!(rows(&corrected, "daily").len(), 1);
+    assert_eq!(corrected["daily"][0]["calls"], 2);
+    assert_eq!(corrected["daily"][0]["model"], "corrected");
+    assert!(corrected["daily"][0]["costUsd"].is_null());
+    assert!(rows(&corrected, "hourly").is_empty());
+    f.conn.execute_batch("DELETE FROM sessions").unwrap();
+    assert_eq!(f.retained(), corrected);
+}
+
+#[test]
+fn ledger_coverage_dates_first_import_and_includes_pruned_history() {
+    let mut f = Fixture::new();
+    f.add("old", None, "started_at=:now-365*86400");
+    let first = f.retained();
+    let since = json!({"firstDay":"2026-11-02","note":"History kept by Monolith since 2026-11-02"});
+    assert_eq!(first["coverage"]["monolith"], since);
+    f.conn.execute_batch("DELETE FROM sessions").unwrap();
+    f.now += DAY;
+    f.add("recent", Some(1.0), "");
+    let second = f.retained();
+    assert_eq!(second["coverage"]["monolith"], since);
+    assert_eq!(
+        second["coverage"]["hermes"],
+        json!({"firstDay":"2025-11-02","lastDay":"2026-11-03","note":null})
+    );
+    assert_eq!(second["sessionCount"], 2);
+    assert_eq!(second["days"][0]["date"], "2025-11-02");
+}
+
+#[test]
+fn ledger_unchanged_preserves_inode_mtime_and_private_permissions() {
+    use std::os::unix::fs::MetadataExt;
+    let f = Fixture::new();
+    f.add("s", Some(0.12345678912345678), "started_at=:now-0.123456");
+    let stamp = || {
+        let m = fs::metadata(f.ledger_path()).unwrap();
+        assert_eq!(m.mode() & 0o777, 0o600);
+        (m.ino(), m.modified().unwrap())
+    };
+    let original = f.retained();
+    let before = stamp();
+    assert_eq!(f.retained(), original);
+    assert_eq!(stamp(), before);
+    f.conn.execute_batch("DELETE FROM sessions").unwrap();
+    assert_eq!(f.retained(), original);
+    assert_eq!(stamp(), before);
+}
+
+#[test]
+fn ledger_atomic_failure_keeps_previous_file_and_serves_live_changes() {
+    let f = Fixture::new();
+    f.add("s", None, "");
+    f.retained();
+    let original = fs::read(f.ledger_path()).unwrap();
+    // The destination is legal, but adding the atomic writer's .pid-seq.new
+    // suffix exceeds NAME_MAX. A truncating in-place writer would succeed.
+    let path = f.home.join("x".repeat(255));
+    fs::rename(f.ledger_path(), &path).unwrap();
+    f.conn
+        .execute_batch("UPDATE sessions SET api_call_count=7")
+        .unwrap();
+    let live = f.usage_native(&mut NativeCache::with_ledger(path.clone()));
+    assert_eq!(live["daily"][0]["calls"], 7);
+    assert_eq!(fs::read(path).unwrap(), original);
+}
+
+fn assert_recovered(bytes: &[u8]) {
+    let f = Fixture::new();
+    f.add("s", None, "");
+    fs::write(f.ledger_path(), bytes).unwrap();
+    assert_eq!(f.retained()["sessionCount"], 1);
+    let backups: Vec<_> = fs::read_dir(&f.home)
+        .unwrap()
+        .flatten()
+        .filter(|e| {
+            e.file_name()
+                .to_string_lossy()
+                .starts_with("ai-usage-ledger.json.bad-")
+        })
+        .collect();
+    assert_eq!(backups.len(), 1);
+    assert_eq!(fs::read(backups[0].path()).unwrap(), bytes);
+    let fresh: Value = serde_json::from_slice(&fs::read(f.ledger_path()).unwrap()).unwrap();
+    assert_eq!(fresh["version"], 1);
+    assert_eq!(fresh["entries"][0]["sessionId"], "s");
+}
+
+#[test]
+fn ledger_corrupt_bytes_are_preserved_before_recovery() {
+    assert_recovered(b"invalid json");
+}
+
+#[test]
+fn ledger_unknown_version_is_preserved_before_recovery() {
+    assert_recovered(br#"{"version":99,"firstDay":"2026-10-01","entries":[]}"#);
+}
+
+#[test]
+fn ledger_read_error_does_not_replace_unreadable_data_or_hide_live_usage() {
+    let f = Fixture::new();
+    f.add("s", None, "");
+    std::os::unix::fs::symlink(f.path(), f.ledger_path()).unwrap();
+    let live = f.retained();
+    assert_eq!(live["daily"][0]["calls"], 1);
+    assert!(live["coverage"]["monolith"]["firstDay"].is_null());
+    assert_eq!(fs::read_link(f.ledger_path()).unwrap(), f.path());
+}
+
+#[test]
+fn ledger_codex_archive_replaces_plain_rollout_and_survives_pruning() {
+    if !Path::new("/usr/bin/zstd").is_file() {
+        return;
+    }
+    let f = Fixture::new();
+    let totals = (120, 20, 0, 8, 0);
+    let plain = write_codex_rollout(
+        &f.home,
+        "2026/01/03",
+        "rollout-test.jsonl",
+        &[token_count_line("2026-01-03T01:02:03Z", totals, totals)],
+    );
+    let first = f.retained();
+    let encoded = std::process::Command::new("/usr/bin/zstd")
+        .args(["-cq"])
+        .arg(&plain)
+        .output()
+        .unwrap();
+    assert!(encoded.status.success());
+    let archive = plain.with_extension("jsonl.zst");
+    fs::write(&archive, encoded.stdout).unwrap();
+    fs::remove_file(plain).unwrap();
+    assert_eq!(f.retained(), first);
+    fs::remove_file(archive).unwrap();
+    assert_eq!(f.retained(), first);
 }

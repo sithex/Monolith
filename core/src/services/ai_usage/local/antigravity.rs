@@ -11,12 +11,10 @@
 //!   whose `metadata` field 9 carries the same usage protobuf (capturing compaction calls absent
 //!   from `gen_metadata`, deduplicated by `response_id`).
 //!
-//! Only databases modified within the 90-day window (+2 day slack) are opened, and unchanged
-//! `(db + wal)` stamps are served straight from the in-memory cache with zero SQLite opens.
+//! Unchanged `(db + wal)` stamps are served from memory without opening SQLite.
 
-use super::{check_deadline, local_date, truncate, NativePart, NativeSession, Result};
+use super::{check_deadline, truncate, NativePart, NativeSession, Result};
 use crate::services::read_only_sqlite;
-use jiff::{civil::Date, tz::TimeZone};
 use serde_json::Value;
 use std::{
     collections::{BTreeMap, HashMap, HashSet},
@@ -55,10 +53,6 @@ impl FileStamp {
             mtime_nsec: m.mtime_nsec(),
         })
     }
-
-    fn mtime_f64(&self) -> f64 {
-        self.mtime_sec as f64 + (self.mtime_nsec as f64) / 1e9
-    }
 }
 
 #[derive(Clone, PartialEq, Eq)]
@@ -75,16 +69,12 @@ impl DbStamp {
         let wal = FileStamp::from_path(Path::new(&wal_os));
         Some(Self { main, wal })
     }
-
-    fn max_mtime_f64(&self) -> f64 {
-        let m = self.main.mtime_f64();
-        self.wal.as_ref().map_or(m, |w| m.max(w.mtime_f64()))
-    }
 }
 
 #[derive(Clone, Default)]
 struct SummaryInfo {
     title: String,
+    preview: Option<String>,
     project: Option<String>,
     source: String,
     last_modified: Option<f64>,
@@ -409,7 +399,7 @@ fn load_summaries(dir: &Path, cache: &mut AntigravityCache) -> HashMap<String, S
     };
     let _ = conn.execute_batch("PRAGMA temp_store=MEMORY");
     let Ok(mut stmt) = conn.prepare(
-        "SELECT conversation_id, title, preview, workspace_uris, source, raw_summary FROM conversation_summaries",
+        "SELECT conversation_id, title, workspace_uris, source, raw_summary, preview FROM conversation_summaries",
     ) else {
         return HashMap::new();
     };
@@ -424,31 +414,31 @@ fn load_summaries(dir: &Path, cache: &mut AntigravityCache) -> HashMap<String, S
                 .ok()
                 .flatten()
                 .unwrap_or_default();
-            let preview: String = row
+            let ws_json: String = row
                 .get::<_, Option<String>>(2)
                 .ok()
                 .flatten()
                 .unwrap_or_default();
-            let ws_json: String = row
+            let source: String = row
                 .get::<_, Option<String>>(3)
                 .ok()
                 .flatten()
                 .unwrap_or_default();
-            let source: String = row
-                .get::<_, Option<String>>(4)
-                .ok()
-                .flatten()
-                .unwrap_or_default();
-            let raw: Option<Vec<u8>> = row.get(5).ok().flatten();
-            let picked_title = if !title.trim().is_empty() {
-                clean_title(&title)
+            let raw: Option<Vec<u8>> = row.get(4).ok().flatten();
+            // Keep the live fallback distinct from the persistable title.
+            let preview = if title.trim().is_empty() {
+                row.get::<_, String>(5)
+                    .ok()
+                    .map(|text| clean_title(&text))
+                    .filter(|text| !text.is_empty())
             } else {
-                clean_title(&preview)
+                None
             };
             entries.insert(
                 cid,
                 SummaryInfo {
-                    title: picked_title,
+                    title: clean_title(&title),
+                    preview,
                     project: parse_workspace_uris_json(&ws_json),
                     source,
                     last_modified: raw.as_deref().and_then(parse_summary_timestamp),
@@ -755,12 +745,9 @@ fn real_dir(dir: &Path) -> bool {
 pub(super) fn read_sessions(
     home: &Path,
     now: f64,
-    first_day: Date,
-    tz: &TimeZone,
     cache: &mut AntigravityCache,
     deadline: Instant,
 ) -> Result<Vec<NativeSession>> {
-    let mtime_cutoff = super::midnight(first_day, tz)? - 2.0 * super::DAY;
     // Deduplicate across profile folders by conversation_id, preferring PROFILE_DIRS order
     // (antigravity-cli / antigravity-ide before antigravity).
     struct Candidate {
@@ -822,7 +809,7 @@ pub(super) fn read_sessions(
     cache.convs.retain(|k, _| seen_paths.contains(k));
 
     let mut sessions = Vec::with_capacity(by_id.len());
-    for (_, cand) in by_id {
+    for (id, cand) in by_id {
         check_deadline(deadline)?;
         let cached_hit = cache
             .convs
@@ -839,9 +826,6 @@ pub(super) fn read_sessions(
                 p
             }
             None => {
-                if cand.stamp.max_mtime_f64() < mtime_cutoff {
-                    continue;
-                }
                 #[cfg(test)]
                 {
                     cache.db_opens += 1;
@@ -868,10 +852,6 @@ pub(super) fn read_sessions(
         if start > now {
             continue;
         }
-        if local_date(start, tz)? < first_day {
-            continue;
-        }
-
         let summary = cand.summary.as_ref();
         let env = if let Some(s) = summary.filter(|s| !s.source.is_empty()) {
             if s.source.to_uppercase().contains("CLI") {
@@ -907,16 +887,19 @@ pub(super) fn read_sessions(
                 input: m.input as f64,
                 cache_read: m.cache_read as f64,
                 cache_write: 0.0,
+                cache_write_1h: 0.0,
                 output: m.output as f64,
                 reasoning: m.reasoning as f64,
             })
             .collect();
         sessions.push(NativeSession {
+            id,
             start,
             last,
             env,
             provider: "antigravity",
             source: "antigravity",
+            preview: summary.and_then(|s| s.preview.clone()),
             title,
             project,
             parts,

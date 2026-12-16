@@ -4,7 +4,7 @@ import QtQuick.Shapes
 import com.monolith.island 1.0
 import "P8AiUsageModel.js" as U
 
-// Monochrome provider mark for the AI Usage page. Static vector (Shape +
+// Provider mark for the AI Usage page. Static vector (Shape +
 // PathSvg, CurveRenderer): resolution independent, no animation, no repaint
 // until a property changes. Unknown providers draw a neutral ring.
 //
@@ -16,7 +16,7 @@ import "P8AiUsageModel.js" as U
 //  antigravity lobe-icons packages/static-svg/icons/antigravity.svg, MIT (c) 2023 LobeHub
 //              (same commit). simple-icons has no OpenAI/Codex or Antigravity mark.
 //  openrouter  simple-icons icons/openrouter.svg, CC0-1.0 (same simple-icons commit as claude).
-// Colours come from U.providerColor (one table for icon, chart, bars and rows).
+// Monochrome by default. The accordion supplies a shared gradient for the Antigravity arch.
 // Brand marks remain trademarks of their owners; used here only to label data.
 Item {
     id: root
@@ -24,6 +24,7 @@ Item {
     property real size: 12
     // Override; default is the provider's brand colour.
     property color color: _brand
+    property alias gradient: glyph.fillGradient
 
     readonly property string _key: provider === "claude" || provider === "codex" || provider === "antigravity" || provider === "openrouter" ? provider : "other"
     readonly property color _brand: U.providerColor(_key, Theme.is_light) ?? Qt.alpha(Theme.text, .6)
@@ -49,6 +50,7 @@ Item {
         preferredRendererType: Shape.CurveRenderer
 
         ShapePath {
+            id: glyph
             fillColor: root._glyph ? root.color : "transparent"
             strokeColor: "transparent"
             strokeWidth: 0

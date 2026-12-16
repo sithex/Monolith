@@ -15,6 +15,78 @@ TestCase {
             days, daily, hourly: hourly || [], sessions: sessions || [], sessionsTruncated: false, rowsTruncated: false } } };
     }
 
+    function test_panel_history_is_cached_cohort_not_session_or_model_sum() {
+        const p = payload([
+            row({ b: 89, calls: 3, cacheRead: 40, cacheWrite: 5, reasoning: 12, modelSessions: 1 }),
+            row({ b: 89, calls: 7, model: "second", sessions: 0, modelSessions: 1 }),
+            row({ b: 89, env: "cli", provider: "antigravity", input: 21, calls: 5, sessions: 2 }),
+            row({ b: 83, provider: "codex", input: 35, calls: 9, sessions: 3 }),
+            row({ b: 82, provider: "codex", input: 45 }),
+            row({ b: 89, provider: "openrouter", model: "claude", input: 70 }),
+            row({ b: 89, provider: "other", input: 11 })
+        ], [row({ b: 23, provider: "antigravity", input: 200 })], [{ provider: "claude", input: 9999 }]);
+        p.local.usage.sessionsTruncated = true;
+        const groups = U.limits(p, 0);
+        const history = f => U.providerSummaries(p, f, groups);
+        const panels = history({ range: "7d", provider: "codex", metric: "tokens" });
+        compare(panels.map(s => s.name).join(), "Claude,Antigravity,Codex");
+        compare(panels.map(s => s.tokens), [75, 26, 40]);
+        compare(panels.map(s => s.calls), [10, 5, 9]);
+        compare(panels.map(s => s.sessions), [1, 2, 3]);
+        compare(history({ range: "all" })[2].tokens, 90);
+        compare(history({ range: "24h" }).map(s => s.tokens), [null, 205, null]);
+        compare(history({ env: "cli" }).map(s => s.tokens), [null, 26, null]);
+        compare(U.view(p, {}).total.tokens, 232, "overall history still includes routed and other providers");
+        compare(U.view(p, { provider: "openrouter" }).total.tokens, 75);
+        compare(U.view(p, { provider: "codex" }).total.tokens, 40);
+    }
+
+    function test_panel_windows_preserve_models_resets_and_missing_values() {
+        const now = Date.UTC(2026, 9, 2);
+        const win = (label, detail, used, mins) => ({ label, detail, used_percent: used,
+            resets_at: mins === null ? null : new Date(now + mins * 60000).toISOString() });
+        const p = { local: { available: false }, account: { accounts: [
+            { provider: "openai-codex", windows: [win("Weekly", "", 100, 3000)] },
+            { provider: "antigravity", windows: [win("Current session", "Group A", 80, 75),
+                win("Current session", "Group B", 35, 40), win("Current week", "Group A", 20, 1440),
+                win("Current week", "Group B", null, 1500), win("Daily", "Group C", 0, null)] },
+            { provider: "anthropic", windows: [win("Session", "", 0, -1)] }
+        ] } };
+        const groups = U.limits(p, now);
+        const panels = U.providerSummaries(p, { env: "cli", provider: "openrouter" }, groups);
+        compare(panels.map(s => s.tokens), [null, null, null]);
+        verify(panels[0].windows[0].expired);
+        const wins = panels[1].windows;
+        compare(wins.map(w => w.leftPct), [20, 65, 80, null, 100]);
+        compare(wins.map(w => w.resetText), ["1h 15m", "40m", "1d 0h", "1d 1h", "—"]);
+        compare(wins[0].label, "Group A · Current session");
+        compare(wins[1].label, "Group B · Current session");
+        const pace = U.paceRows(groups, now).filter(r => r.family === "antigravity");
+        verify(pace[0].key !== pace[1].key);
+        compare(panels[2].windows[0].leftPct, 0);
+        compare(panels[2].windows[0].resetText, "2d 2h");
+        compare([null, 0, 0.1, 80, 99.99, 100].map(U.remainingText), ["—", "0%", "<1%", "80%", ">99%", "100%"]);
+    }
+
+    function test_panel_missing_and_partial_are_not_zero() {
+        const empty = U.providerSummaries(null, {}, U.limits(null, 0));
+        compare(empty.length, 3);
+        verify(empty.every(s => s.windows.length === 0 && s.sessions === null && s.tokens === null && s.calls === null));
+        const p = payload([row({ b: 89, input: 0, output: 0, calls: 0, sessions: 0 }),
+            row({ b: 89, provider: "codex" }), row({ b: 89, provider: "codex", cacheWrite: null, calls: null }),
+            row({ b: 89, provider: "antigravity", sessions: null })]);
+        const panels = U.providerSummaries(p, {}, []);
+        compare(panels.map(s => s.tokens), [0, 15, null]);
+        compare(panels.map(s => s.sessions), [0, null, 2]);
+        compare(panels.map(s => s.calls), [0, 1, null]);
+        const cut = payload([row({ b: 89 })]);
+        cut.local.usage.rowsTruncated = true;
+        const s = U.providerSummaries(cut, {}, [])[0];
+        compare(s.tokens, null);
+        compare(s.sessions, null);
+        compare(s.calls, null);
+    }
+
     function test_range_windows() {
         const p = payload([row({ b: 89 }), row({ b: 83 }), row({ b: 82 }), row({ b: 60 }), row({ b: 59 }), row({ b: 0 })]);
         compare(U.view(p, { range: "7d" }).total.sessions, 2, "7d = b >= 83");

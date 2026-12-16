@@ -18,6 +18,7 @@ var COVERAGE_ORDER = ["hermes", "codex", "antigravity", "claude-code"]
 var SOURCE_LABEL = { hermes: "Hermes", codex: "Codex", antigravity: "Antigravity", "claude-code": "Claude Code" }
 var PROVIDER_LABEL = { claude: "Claude", codex: "Codex", antigravity: "Antigravity", openrouter: "OpenRouter", other: "Other" }
 var PROVIDER_ORDER = ["claude", "codex", "antigravity", "openrouter", "other"]
+var PANEL_ORDER = ["claude", "antigravity", "codex"]
 var ENV_LABEL = { hermes: "Hermes", desktop: "Desktop", cli: "CLI", ide: "IDE", vscode: "VS Code" }
 var ENV_ORDER = ["hermes", "desktop", "cli", "ide", "vscode"]
 var MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
@@ -228,7 +229,13 @@ function view(payload, filter) {
         var p = bk.parts[r.provider] || (bk.parts[r.provider] = acc())
         add(p, r)
         add(total, r)
-        add(byProv[r.provider] || (byProv[r.provider] = acc()), r)
+        var provider = byProv[r.provider] || (byProv[r.provider] = acc())
+        add(provider, r)
+        // add() tolerates sparse old rows. A panel must never present an incomplete sum as a measured zero.
+        if (nn(r.input) === null || nn(r.cacheRead) === null || nn(r.cacheWrite) === null || nn(r.output) === null)
+            provider.missingTokens = true
+        if (nn(r.calls) === null) provider.missingCalls = true
+        if (nn(r.sessions) === null) provider.missingSessions = true
         var mk = r.provider + "|" + r.model
         var m = byModel[mk] || (byModel[mk] = { model: r.model, provider: r.provider, a: acc() })
         add(m.a, r, true)
@@ -352,16 +359,43 @@ function limits(payload, nowMs) {
         var row = rows.filter(function (r) { return r.provider === id })[0] || {}
         var fam = known[id] || ["other", id]
         return { id: id, name: fam[1], family: fam[0], plan: typeof row.plan === "string" ? row.plan : "",
-            windows: arr(row.windows).slice(0, 4).map(function (w) {
+            windows: arr(row.windows).map(function (w) {
                 w = obj(w)
-                var label = typeof w.label === "string" ? w.label : "Window"
-                var used = nn(w.used_percent), reset = Date.parse(w.resets_at), len = windowSeconds(label)
+                var label = typeof w.label === "string" && w.label.trim() ? w.label.trim() : "Window"
+                var detail = typeof w.detail === "string" ? w.detail.trim() : ""
+                var used = nn(w.used_percent), reset = typeof w.resets_at === "string" ? Date.parse(w.resets_at) : NaN
+                var len = windowSeconds(label)
                 var left = used === null ? null : Math.max(0, Math.min(100, 100 - used))
                 var secs = (reset - nowMs) / 1000
-                return { label: label, leftPct: left, usedPct: used, resetText: resetIn(reset, nowMs), resetMs: isFinite(reset) ? reset : null,
+                // Antigravity repeats the same window names for each model group.
+                return { label: detail ? detail + " · " + label : label, detail: detail, window: label,
+                    leftPct: left, usedPct: used, resetText: resetIn(reset, nowMs), resetMs: isFinite(reset) ? reset : null,
+                    expired: secs <= 0,
                     lenS: len, elapsed: len && isFinite(secs) ? Math.max(0, Math.min(1, 1 - secs / len)) : null }
             }) }
     })
+}
+
+// Compare the same cohort for all three panels, even while the chart is narrowed to one provider.
+// Reuse view's cached provider aggregates, never the capped session list or per-model counts.
+function providerSummaries(payload, filter, groups) {
+    var v = view(payload, { range: filter.range, env: filter.env, metric: filter.metric })
+    return PANEL_ORDER.map(function (key) {
+        var p = v && v.providers.find(function (item) { return item.key === key })
+        var a = p && !v.rowsTruncated ? p.a : null
+        var group = groups.find(function (item) { return item.family === key })
+        return { key: key, name: providerLabel(key), accountId: group ? group.id : "", plan: group ? group.plan : "", windows: group ? group.windows : [],
+            tokens: a && !a.missingTokens ? a.tokens : null,
+            calls: a && !a.missingCalls ? a.calls : null,
+            sessions: a && !a.missingSessions ? a.sessions : null }
+    })
+}
+
+function remainingText(left) {
+    if (nn(left) === null) return F.DASH
+    if (left > 0 && left < 1) return "<1%"
+    if (left < 100 && left > 99) return ">99%"
+    return Math.round(left) + "%"
 }
 
 // ---- pace (replaces the round-1 "5-hour windows" chart) ----------------------------------------------

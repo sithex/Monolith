@@ -53,10 +53,10 @@ GridLayout {
                 dim: true; font.pixelSize: 10
             }
         }
-        Item { Layout.preferredHeight: 14 }
+        Item { Layout.preferredHeight: 6 }
         ColumnLayout {
             Layout.fillWidth: true
-            spacing: 12
+            spacing: 6
             Repeater {
                 model: root.model ? root.model.providers.length : 0
                 RowLayout {
@@ -66,22 +66,35 @@ GridLayout {
                     Layout.fillWidth: true
                     spacing: 8
                     P8ProviderIcon { provider: prow.modelData.key; size: 12; Layout.alignment: Qt.AlignTop; Layout.topMargin: 2 }
-                    ColumnLayout {
+                    // The stacked card has room for one compact line per provider.
+                    GridLayout {
                         Layout.fillWidth: true; Layout.preferredWidth: 0
-                        spacing: 1
+                        columns: root.stacked ? 2 : 1
+                        rowSpacing: 1; columnSpacing: 8
                         Row {
+                            Layout.preferredWidth: root.stacked ? 168 : -1
                             spacing: 6
                             P8AiText { text: prow.modelData.label; font.pixelSize: 12; font.weight: Font.DemiBold }
                             P8AiText { text: prow.modelData.a ? prow.modelData.a.sessions + ' sessions' : ''; dim: true; font.pixelSize: 10; anchors.baseline: undefined; y: 2 }
                         }
                         P8AiText {
-                            text: (root.metric === 'tokens' ? root.pctOf(U.share(prow.modelData, 'tokens')) + ' of tokens · ' + U.costText(prow.modelData.a)
-                                : root.pctOf(U.share(prow.modelData, 'cost')) + ' of cost · ' + F.tok(prow.modelData.a ? prow.modelData.a.tokens : 0))
-                            dim: true; font.pixelSize: 10; num: true
+                            text: {
+                                const a = prow.modelData.a
+                                if (!a) return F.DASH
+                                if (root.metric === 'cost' && a.cost === null) return F.tok(a.tokens) + ' tokens'
+                                const share = root.pctOf(U.share(prow.modelData, root.metric))
+                                const other = root.metric === 'tokens' ? U.costText(a) : F.tok(a.tokens)
+                                return share + (root.stacked ? ' of ' + root.metric : '') + ' · ' + other
+                            }
+                            muted: true; font.pixelSize: 10; num: true
                             Layout.fillWidth: true; elide: Text.ElideRight
                         }
                     }
-                    P8AiText { text: U.valueText(prow.modelData.a, root.metric); num: true; font.pixelSize: 12; font.weight: Font.DemiBold; Layout.alignment: Qt.AlignTop }
+                    P8AiText {
+                        text: U.valueText(prow.modelData.a, root.metric)
+                        num: true; font.pixelSize: 12; font.weight: Font.DemiBold
+                        Layout.alignment: Qt.AlignTop
+                    }
                 }
             }
         }

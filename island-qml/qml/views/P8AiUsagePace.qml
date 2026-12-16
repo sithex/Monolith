@@ -39,7 +39,7 @@ P8AiCard {
                 text: line.row.name + ' · ' + line.row.label
                 font.pixelSize: 11; muted: true
                 Layout.fillWidth: root.width < 520
-                Layout.preferredWidth: 184; Layout.maximumWidth: root.width < 520 ? -1 : 184; elide: Text.ElideRight
+                Layout.preferredWidth: 184; Layout.maximumWidth: root.width < 520 ? -1 : 184; wrapMode: Text.Wrap
             }
             P8AiText {
                 text: line.row.detail

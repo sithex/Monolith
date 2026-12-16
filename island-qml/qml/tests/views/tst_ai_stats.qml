@@ -89,13 +89,13 @@ Item {
         function test_view_switch_and_breakdown_tabs() {
             const stats = mkStats();
             const metric = findChild(stats, "aiMetric");
-            const limits = findChild(stats, "aiLimits");
+            const limits = findChild(stats, "aiProviders");
             verify(!limits.visible);
             metric.picked("limits");
             verify(limits.visible);
             verify(!findChild(stats, "aiHero").visible);
             verify(!findChild(stats, "aiBreakdown").visible);
-            compare(findChild(stats, "aiLimitWindow", 0) !== null, true);
+            compare(findChild(stats, "aiQuotaTrack", 0) !== null, true);
             metric.picked("tokens");
             verify(findChild(stats, "aiHero").visible);
             const tabs = findChild(stats, "aiBreakdownTabs");

@@ -12,7 +12,50 @@ P8AiCard {
     property var model: null
     property string metric: "cost"
     property string tab: "model"
-    onTabChanged: showAll = false
+    onTabChanged: { showAll = false; sortKey = "" }
+    property string sortKey: ""
+    property bool descending: true
+    function order(list) {
+        const key = sortKey, direction = descending ? -1 : 1
+        if (!key) return list
+        return list.slice().sort((a,b) => {
+            const x = (a.raw ?? a)[key], y = (b.raw ?? b)[key]
+            if (!F.isNum(x)) return F.isNum(y) ? 1 : 0
+            if (!F.isNum(y)) return -1
+            return direction * (x - y)
+        })
+    }
+    readonly property var sessionRows: tab === 'sessions' && model ? order(model.sessions) : []
+    component SortHeader: P8AiText {
+        required property string field
+        required property string label
+        required property string scope
+        readonly property bool chosen: root.sortKey === field
+        objectName: 'sort-' + scope + '-' + field
+        text: label + (chosen ? (root.descending ? ' ↓' : ' ↑') : ' ↕')
+        font.pixelSize: 10
+        horizontalAlignment: Text.AlignRight
+        verticalAlignment: Text.AlignVCenter
+        Layout.preferredHeight: 24
+        color: chosen || hit.containsMouse || activeFocus ? Theme.accent : Qt.alpha(Theme.text, .7)
+        activeFocusOnTab: true
+        Accessible.role: Accessible.Button
+        Accessible.name: 'Sort by ' + label + (chosen ? (root.descending ? ', descending' : ', ascending') : '')
+        function toggle() {
+            root.descending = !chosen || !root.descending
+            root.sortKey = field
+        }
+        Accessible.onPressAction: toggle()
+        Keys.onSpacePressed: toggle()
+        Keys.onReturnPressed: toggle()
+        MouseArea {
+            id: hit
+            anchors.fill: parent
+            hoverEnabled: true
+            cursorShape: Qt.PointingHandCursor
+            onClicked: parent.toggle()
+        }
+    }
     readonly property int maxSessions: 50
     readonly property int collapsedRows: 8
     // Model and Day lists show the top rows and a "Show all (N)" toggle.
@@ -22,13 +65,13 @@ P8AiCard {
     readonly property real wCost: 68
     readonly property real wShare: 52
     readonly property real wTok: 58
-    readonly property real wSess: 52
+    readonly property real wSess: 62
     function colorOf(key) { return U.providerColor(key, Theme.is_light) ?? Qt.alpha(Theme.text, .5) }
     // Normalised rows for the Model and Day tabs: {name, provider, color, value, share, sessions, tokens, cost, secondary}
     // `secondary` is the other metric: cost when the view shows tokens, tokens when it shows cost.
     function row(name, provider, color, a, share, sessions, pct) {
         const tokens = F.tok(a.tokens), cost = U.costText(a)
-        return { name, provider, color, value: U.valueText(a, metric), share, pct, sessions, tokens, cost, secondary: metric === "tokens" ? cost : tokens }
+        return { raw: a, name, provider, color, value: U.valueText(a, metric), share, pct, sessions, tokens, cost, secondary: metric === "tokens" ? cost : tokens }
     }
     // v is a fraction (0.06 = 6%); anything under 0.1% reads "<0.1%".
     function pctText(v) { return v > 0 ? (v >= 0.001 ? (v * 100).toFixed(1) : '<0.1') + '%' : '—' }
@@ -36,14 +79,14 @@ P8AiCard {
         const m = root.model
         if (!m) return []
         if (tab === "model")
-            return m.models.slice(0, 40).map(x => row(x.model || 'unknown', x.provider, colorOf(x.provider), x.a, U.share(x, metric), x.a.sessions, U.share(x, metric)))
+            return order(m.models.map(x => row(x.model || 'unknown', x.provider, colorOf(x.provider), x.a, U.share(x, metric), x.a.sessions, U.share(x, metric))))
         if (tab === "day") {
             const dmax = m.buckets.reduce((a, b) => Math.max(a, metric === "tokens" ? b.total.tokens : (b.total.cost || 0)), 0)
             const tot = metric === "tokens" ? m.total.tokens : (m.total.cost || 0)
-            return m.buckets.filter(b => b.total.sessions > 0).reverse().map(b => {
+            return order(m.buckets.filter(b => b.total.sessions > 0).reverse().map(b => {
                 const v = metric === "tokens" ? b.total.tokens : (b.total.cost || 0)
                 return row(b.label, '', Qt.alpha(Theme.text, .5), b.total, dmax > 0 ? v / dmax : 0, b.total.sessions, tot > 0 ? v / tot : 0)
-            })
+            }))
         }
         return []
     }
@@ -71,10 +114,11 @@ P8AiCard {
         spacing: 8
         P8AiText { text: '#'; visible: root.tab === 'model'; dim: true; font.pixelSize: 10; Layout.preferredWidth: 14 }
         P8AiText { text: root.tab === 'model' ? 'Model' : root.grainWord; dim: true; font.pixelSize: 10; Layout.fillWidth: true }
-        P8AiText { text: root.metric === 'tokens' ? 'Tokens' : 'Cost'; dim: true; font.pixelSize: 10; Layout.preferredWidth: root.wCost; horizontalAlignment: Text.AlignRight }
+        SortHeader { scope: 'aggregate'; field: root.metric; label: root.metric === 'tokens' ? 'Tokens' : 'Cost'; Layout.preferredWidth: root.wCost }
         P8AiText { text: 'Share'; dim: true; font.pixelSize: 10; Layout.preferredWidth: root.wShare; horizontalAlignment: Text.AlignRight }
-        P8AiText { text: root.metric === 'tokens' ? 'Cost' : 'Tokens'; dim: true; font.pixelSize: 10; Layout.preferredWidth: root.wTok; horizontalAlignment: Text.AlignRight }
-        P8AiText { text: 'Sessions'; visible: root.wide; dim: true; font.pixelSize: 10; Layout.preferredWidth: root.wSess; horizontalAlignment: Text.AlignRight }
+        SortHeader { scope: 'aggregate'; field: root.metric === 'tokens' ? 'cost' : 'tokens'; label: root.metric === 'tokens' ? 'Cost' : 'Tokens'; Layout.preferredWidth: root.wTok }
+        SortHeader { scope: 'aggregate'; field: 'sessions'; label: 'Sessions'; Layout.preferredWidth: root.wSess; visible: root.wide }
+        SortHeader { scope: 'aggregate'; field: 'calls'; label: 'Calls'; Layout.preferredWidth: 46 }
     }
     Repeater {
         model: root.tab === 'model' || root.tab === 'day' ? root.rows.length : 0
@@ -109,6 +153,7 @@ P8AiCard {
                 P8AiText { text: root.pctText(r.modelData.pct); dim: true; num: true; font.pixelSize: 10; Layout.preferredWidth: root.wShare; horizontalAlignment: Text.AlignRight }
                 P8AiText { text: r.modelData.secondary; dim: true; num: true; font.pixelSize: 10; Layout.preferredWidth: root.wTok; horizontalAlignment: Text.AlignRight }
                 P8AiText { text: String(r.modelData.sessions); visible: root.wide; dim: true; num: true; font.pixelSize: 10; Layout.preferredWidth: root.wSess; horizontalAlignment: Text.AlignRight }
+                P8AiText { text: String(r.modelData.raw?.calls ?? '—'); dim: true; num: true; font.pixelSize: 10; Layout.preferredWidth: 46; horizontalAlignment: Text.AlignRight }
             }
         }
     }
@@ -128,19 +173,19 @@ P8AiCard {
         Layout.fillWidth: true
         Layout.bottomMargin: 4
         spacing: 8
-        P8AiText { text: 'Session'; dim: true; font.pixelSize: 10; Layout.fillWidth: true }
-        P8AiText { text: 'Model'; dim: true; font.pixelSize: 10; Layout.preferredWidth: root.narrow ? 92 : 124 }
-        P8AiText { text: 'Cost'; dim: true; font.pixelSize: 10; Layout.preferredWidth: 62; horizontalAlignment: Text.AlignRight }
-        P8AiText { text: 'Tokens'; dim: true; font.pixelSize: 10; Layout.preferredWidth: 52; horizontalAlignment: Text.AlignRight }
-        P8AiText { text: 'Calls'; visible: !root.narrow; dim: true; font.pixelSize: 10; Layout.preferredWidth: 36; horizontalAlignment: Text.AlignRight }
-        P8AiText { text: 'Time'; dim: true; font.pixelSize: 10; Layout.preferredWidth: 44; horizontalAlignment: Text.AlignRight }
+        SortHeader { scope: 'sessions'; field: 'startedAtS'; label: 'Session'; horizontalAlignment: Text.AlignLeft; Layout.fillWidth: true }
+        P8AiText { text: 'Model'; dim: true; font.pixelSize: 10; Layout.preferredWidth: root.narrow ? 76 : 124 }
+        SortHeader { scope: 'sessions'; field: 'cost'; label: 'Cost'; Layout.preferredWidth: 62 }
+        SortHeader { scope: 'sessions'; field: 'tokens'; label: 'Tokens'; Layout.preferredWidth: 56 }
+        SortHeader { scope: 'sessions'; field: 'calls'; label: 'Calls'; Layout.preferredWidth: 44 }
+        SortHeader { scope: 'sessions'; field: 'durationS'; label: 'Time'; Layout.preferredWidth: 48 }
     }
     Repeater {
         model: root.tab === 'sessions' && root.model ? Math.min(root.maxSessions, root.model.sessions.length) : 0
         Item {
             id: s
             required property int index
-            readonly property var modelData: root.model.sessions[index] ?? ({ title: '', project: '', envLabel: '', provider: '', model: '', cost: null, tokens: 0, calls: 0, durationS: null })
+            readonly property var modelData: root.sessionRows[index] ?? ({ title: '', project: '', envLabel: '', provider: '', model: '', cost: null, tokens: 0, calls: 0, durationS: null })
             Layout.fillWidth: true
             implicitHeight: 40
             Rectangle { anchors.left: parent.left; anchors.right: parent.right; anchors.top: parent.top; height: 1; color: Qt.alpha(Theme.text, .06) }
@@ -154,15 +199,15 @@ P8AiCard {
                     P8AiText { text: [s.modelData.project, s.modelData.envLabel, s.modelData.source && s.modelData.source !== s.modelData.provider ? s.modelData.source : ''].filter(x => x).join(' · '); dim: true; font.pixelSize: 10; Layout.fillWidth: true; Layout.preferredWidth: 0; elide: Text.ElideRight }
                 }
                 RowLayout {
-                    Layout.preferredWidth: root.narrow ? 92 : 124; Layout.maximumWidth: root.narrow ? 92 : 124
+                    Layout.preferredWidth: root.narrow ? 76 : 124; Layout.maximumWidth: root.narrow ? 76 : 124
                     spacing: 5
                     P8ProviderIcon { provider: s.modelData.provider; size: 10 }
                     P8AiText { text: s.modelData.model; num: true; Layout.fillWidth: true; Layout.preferredWidth: 0; elide: Text.ElideRight; font.pixelSize: 10; dim: true }
                 }
                 P8AiText { text: U.sessionCostText(s.modelData); num: true; font.pixelSize: 11; font.weight: Font.Bold; Layout.preferredWidth: 62; horizontalAlignment: Text.AlignRight }
-                P8AiText { text: F.tok(s.modelData.tokens); dim: true; num: true; font.pixelSize: 10; Layout.preferredWidth: 52; horizontalAlignment: Text.AlignRight }
-                P8AiText { text: String(s.modelData.calls); visible: !root.narrow; dim: true; num: true; font.pixelSize: 10; Layout.preferredWidth: 36; horizontalAlignment: Text.AlignRight }
-                P8AiText { text: U.durText(s.modelData.durationS); dim: true; num: true; font.pixelSize: 10; Layout.preferredWidth: 44; horizontalAlignment: Text.AlignRight }
+                P8AiText { text: F.tok(s.modelData.tokens); dim: true; num: true; font.pixelSize: 10; Layout.preferredWidth: 56; horizontalAlignment: Text.AlignRight }
+                P8AiText { text: String(s.modelData.calls); dim: true; num: true; font.pixelSize: 10; Layout.preferredWidth: 44; horizontalAlignment: Text.AlignRight }
+                P8AiText { text: U.durText(s.modelData.durationS); dim: true; num: true; font.pixelSize: 10; Layout.preferredWidth: 48; horizontalAlignment: Text.AlignRight }
             }
         }
     }

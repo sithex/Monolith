@@ -25,7 +25,7 @@ ColumnLayout {
     readonly property var usageData: fixture ?? usagePoll.value ?? Store.get()
     readonly property string statusText: fixture ? '' : Store.statusText(usageData, usagePoll.busy, now)
     readonly property var model: U.view(usageData, { env: envFilter, provider: providerFilter, range: range, metric: metric })
-    readonly property var limitGroups: U.limits(usageData, now).filter(g => providerFilter === 'all' || g.family === providerFilter)
+    readonly property var limitGroups: liveAccounts.filter(g => providerFilter === 'all' || g.family === providerFilter)
     readonly property var liveAccounts: U.limits(usageData, now)
     readonly property bool limitsView: metric === 'limits'
     readonly property bool usagePolling: usagePoll.active
@@ -44,7 +44,13 @@ ColumnLayout {
         onErrorChanged: if (error) root.failure(error)
     }
     P8LiveCall { id: bridge }
-    Timer { interval: 1000; running: root.active && (root.usage || !root.paused); repeat: true; onTriggered: root.now = Date.now() }
+    Timer {
+        // The summary countdown has minute precision. Keep the fine clock for Live and Pace.
+        interval: root.usage && !root.limitsView ? 60000 : 1000
+        running: root.active && (root.usage || !root.paused)
+        repeat: true
+        onTriggered: root.now = Date.now()
+    }
     P8AiUsageBar {
         id: topBar
         objectName: 'aiTopBar'
@@ -91,6 +97,19 @@ ColumnLayout {
                 claudeFixture: root.fixture?.claude ?? null
                 visible: !root.usage
             }
+            P8AiProviders {
+                objectName: 'aiProviders'
+                Layout.fillWidth: true
+                visible: root.usage && root.limitsView && !!root.usageData
+                onConnectProvider: provider => bridge.call('ai_connect', {provider}).then(result => {
+                    root.notice = result.launched ? 'Complete sign-in in the secure Hermes terminal. Launch does not prove sign-in.' : result.error ?? 'Sign-in unavailable';
+                }, error => root.failure(String(error)))
+                provider: root.providerFilter
+                range: root.range
+                env: root.envFilter
+                summaries: visible ? U.providerSummaries(root.usageData,
+                    { range, env, metric: root.metric }, root.liveAccounts) : []
+            }
             P8Text { visible: root.usage && !root.model; Layout.fillWidth: true; muted: true; text: usagePoll.error || (root.usageData ? 'Local usage is unavailable' : 'Loading AI usage…') }
             P8Text { visible: root.usage && !!root.model && usagePoll.error !== ''; Layout.fillWidth: true; muted: true; text: 'Showing the last data · ' + usagePoll.error }
             P8AiText {
@@ -121,15 +140,6 @@ ColumnLayout {
                 model: root.model
                 metric: root.metric
             }
-            P8AiUsageLimits {
-                objectName: 'aiLimits'
-                visible: root.usage && !!root.usageData && root.limitsView
-                Layout.fillWidth: true
-                groups: root.limitGroups
-                onConnectProvider: provider => bridge.call('ai_connect', {provider}).then(result => {
-                    root.notice = result.launched ? 'Complete sign-in in the secure Hermes terminal. Launch does not prove sign-in.' : result.error ?? 'Sign-in unavailable';
-                }, error => root.failure(String(error)))
-            }
             P8Text {
                 visible: root.usage && !!root.model && !root.limitsView
                 Layout.fillWidth: true; Layout.leftMargin: 4; Layout.rightMargin: 4
@@ -146,7 +156,11 @@ ColumnLayout {
             P8Text { visible: root.usage && text !== ''; Layout.fillWidth: true; wrapMode: Text.Wrap; text: root.notice }
         }
     }
-    onUsageChanged: viewport.contentY = 0
+    onUsageChanged: {
+        viewport.contentY = 0
+        if (active && !fixture) now = Date.now()
+    }
+    onLimitsViewChanged: if (active && !fixture) now = Date.now()
     function scrollToStart() { viewport.contentY = 0; }
     function scrollToEnd() { viewport.contentY = Math.max(0, viewport.contentHeight - viewport.height); }
 }

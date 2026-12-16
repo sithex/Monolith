@@ -75,7 +75,25 @@ fn unavailable(reason: Unavailable) -> Value {
            "totals": null, "models": [], "unavailableReason": reason})
 }
 
+use std::sync::{Arc, Mutex};
+
+#[derive(Default)]
+pub(super) struct NativeCache {
+    codex: codex::CodexCache,
+    antigravity: antigravity::AntigravityCache,
+}
+
+#[cfg(test)]
 pub(super) fn read_bounded(home: PathBuf, profile: Option<OsString>, timeout: Duration) -> Value {
+    read_bounded_cached(home, profile, timeout, None)
+}
+
+pub(super) fn read_bounded_cached(
+    home: PathBuf,
+    profile: Option<OsString>,
+    timeout: Duration,
+    native_cache: Option<Arc<Mutex<NativeCache>>>,
+) -> Value {
     if timeout.is_zero() {
         return unavailable(Unavailable::Read);
     }
@@ -84,8 +102,28 @@ pub(super) fn read_bounded(home: PathBuf, profile: Option<OsString>, timeout: Du
     let worker = std::thread::Builder::new()
         .name("local-ai-usage".into())
         .spawn(move || {
-            let result = database_path(profile.as_deref(), &home)
-                .and_then(|path| read(&path, &TimeZone::system(), unix_now, deadline));
+            let result = database_path(profile.as_deref(), &home).and_then(|path| {
+                if let Some(cache_lock) = native_cache.as_ref() {
+                    let mut guard = cache_lock.lock().unwrap_or_else(|e| e.into_inner());
+                    read_with_native(
+                        &path,
+                        &TimeZone::system(),
+                        unix_now,
+                        deadline,
+                        Some(&home),
+                        Some(&mut guard),
+                    )
+                } else {
+                    read_with_native(
+                        &path,
+                        &TimeZone::system(),
+                        unix_now,
+                        deadline,
+                        Some(&home),
+                        None,
+                    )
+                }
+            });
             let _ = send.send(result);
         });
     let result = worker.ok().and_then(|_| {
@@ -911,7 +949,19 @@ unsafe extern "C" fn expired(data: *mut std::ffi::c_void) -> std::ffi::c_int {
     i32::from(check_deadline(unsafe { *data.cast::<Instant>() }).is_err())
 }
 
+#[cfg(test)]
 fn read(path: &Path, tz: &TimeZone, clock: impl Fn() -> f64, deadline: Instant) -> Result<Value> {
+    read_with_native(path, tz, clock, deadline, None, None)
+}
+
+fn read_with_native(
+    path: &Path,
+    tz: &TimeZone,
+    clock: impl Fn() -> f64,
+    deadline: Instant,
+    native_home: Option<&Path>,
+    native_cache: Option<&mut NativeCache>,
+) -> Result<Value> {
     check_deadline(deadline)?;
     let conn =
         read_only_sqlite::open(path, Duration::from_secs(2)).map_err(|_| Unavailable::Database)?;
@@ -936,13 +986,48 @@ fn read(path: &Path, tz: &TimeZone, clock: impl Fn() -> f64, deadline: Instant) 
     let today = local_date(now, tz)?;
     let dashboard = dashboard(&conn, now, today, tz, &columns, detailed, deadline)?;
     let insights = insights(&conn, now, today, tz, &columns, deadline)?;
+    let native_sessions = match native_home {
+        Some(home) => {
+            let first = first_day(today, usage::DAYS)?;
+            let mut fallback;
+            let cache = match native_cache {
+                Some(c) => c,
+                None => {
+                    fallback = NativeCache::default();
+                    &mut fallback
+                }
+            };
+            let mut combined =
+                codex::read_sessions(home, now, first, tz, &mut cache.codex, deadline)?;
+            combined.extend(antigravity::read_sessions(
+                home,
+                now,
+                first,
+                tz,
+                &mut cache.antigravity,
+                deadline,
+            )?);
+            combined
+        }
+        None => Vec::new(),
+    };
     let mut value = json!({"available": true, "periodDays": 30, "periodBasis": BASIS,
         "totals": totals, "models": models, "dashboard": dashboard, "insights": insights,
         "usage": null, "unavailableReason": null});
     // The usage block is the only unbounded-by-design part: halve its row limits until it fits.
     let mut limits = (usage::ROW_LIMIT, usage::SESSION_LIMIT);
     loop {
-        value["usage"] = usage::build(&conn, now, today, tz, &columns, detailed, deadline, limits)?;
+        value["usage"] = usage::build(
+            &conn,
+            now,
+            today,
+            tz,
+            &columns,
+            detailed,
+            &native_sessions,
+            deadline,
+            limits,
+        )?;
         check_deadline(deadline)?;
         if python_json_len(&value) < OUTPUT_LIMIT {
             return Ok(value);
@@ -993,7 +1078,10 @@ fn python_json_len(value: &Value) -> usize {
     }
 }
 
+mod antigravity;
+mod codex;
 mod usage;
+use usage::{NativePart, NativeSession};
 
 #[cfg(test)]
 mod tests;

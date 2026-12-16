@@ -30,6 +30,8 @@ struct FetchConfig {
     local_profile: Option<OsString>,
     /// Used when the launcher file does not exist (`hermes` from PATH).
     fallback_hermes: PathBuf,
+    /// Incremental per-file state of the native Codex CLI / Antigravity readers.
+    native_cache: Arc<Mutex<local::NativeCache>>,
 }
 
 /// Shared mutable state, behind an `Arc` so background threads can outlive a call.
@@ -166,7 +168,12 @@ fn fetch(cfg: &FetchConfig) -> AiUsage {
         primary["accounts"] = json!(accounts);
         primary
     });
-    let local = local::read_bounded(cfg.home.clone(), cfg.local_profile.clone(), POLL_TIMEOUT);
+    let local = local::read_bounded_cached(
+        cfg.home.clone(),
+        cfg.local_profile.clone(),
+        POLL_TIMEOUT,
+        Some(Arc::clone(&cfg.native_cache)),
+    );
     let account = account_or_unavailable(account.join());
     AiUsage {
         account,
@@ -190,6 +197,7 @@ impl AiUsageService {
                 home,
                 local_profile: std::env::var_os("HERMES_HOME"),
                 fallback_hermes: PathBuf::from("hermes"),
+                native_cache: Arc::new(Mutex::new(local::NativeCache::default())),
             },
             connect_program: PathBuf::from("konsole"),
             state: Arc::new(State {

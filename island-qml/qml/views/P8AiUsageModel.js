@@ -35,6 +35,7 @@ function envLabel(k) { return ENV_LABEL[k] || k }
 
 // ---- payload normalisation (memoised on the payload object) ------------------------------------
 var _src = null, _norm = null, _views = {}, _viewCount = 0
+var _limitCache = []
 
 function usageOf(payload) {
     var local = obj(obj(payload).local)
@@ -43,7 +44,18 @@ function usageOf(payload) {
     return u && typeof u === "object" && arr(u.days).length > 0 ? u : null
 }
 
-function normalized(usage) {
+function normalized(usage, payload) {
+    // Limits can be available even when local history is unavailable.
+    if (!usage) {
+        if (!payload || typeof payload !== "object") return normalizeAccounts(payload)
+        // Keep the current and previous payload during a refresh without retaining older history.
+        var cached = _limitCache.find(function (entry) { return entry.payload === payload })
+        if (cached) return cached.groups
+        var groups = normalizeAccounts(payload)
+        _limitCache.unshift({ payload: payload, groups: groups })
+        if (_limitCache.length > 2) _limitCache.pop()
+        return groups
+    }
     if (_src === usage && _norm) return _norm
     var daily = arr(usage.daily), hourly = arr(usage.hourly)
     var envs = {}, provs = {}
@@ -53,7 +65,8 @@ function normalized(usage) {
     _viewCount = 0
     _norm = {
         usage: usage, hours: arr(usage.hours), days: arr(usage.days), hourly: hourly, daily: daily,
-        sessions: arr(usage.sessions), envs: envs, provs: provs
+        sessions: arr(usage.sessions), envs: envs, provs: provs,
+        projects: arr(usage.projects), hourlyProjects: arr(usage.hourlyProjects)
     }
     return _norm
 }
@@ -76,13 +89,18 @@ function providerOptions(payload) {
 // ---- accumulation ------------------------------------------------------------------------------
 function acc() {
     return { input: 0, cacheRead: 0, cacheWrite: 0, output: 0, calls: 0, sessions: 0, cost: null, priced: 0, included: 0,
-        savings: null, cachedUnpriced: 0 }
+        reasoning: 0, subagents: 0, messages: 0, tools: 0, workSessions: 0, savings: null, cachedUnpriced: 0 }
 }
 // `perModel` selects the per-model session counts (model rows); otherwise the distinct counts, which sum without
 // double counting multi-model sessions. Fixtures without the model* fields fall back to the plain ones.
 function add(a, r, perModel) {
     a.input += num(r.input); a.cacheRead += num(r.cacheRead); a.cacheWrite += num(r.cacheWrite); a.output += num(r.output)
     a.calls += num(r.calls)
+    a.reasoning += num(r.reasoning)
+    a.subagents += num(r.subagents)
+    a.messages += num(r.messages)
+    a.tools += num(r.tools)
+    a.workSessions += num(r.workSessions)
     a.sessions += num(perModel && r.modelSessions !== undefined ? r.modelSessions : r.sessions)
     a.priced += num(perModel && r.modelPriced !== undefined ? r.modelPriced : r.priced)
     a.included += num(perModel && r.modelIncluded !== undefined ? r.modelIncluded : r.included)
@@ -100,6 +118,8 @@ function finish(a) {
     a.onlyIncluded = a.cost === null && a.included > 0 && a.unpriced === 0
     a.savingsPartial = a.savings !== null && a.cachedUnpriced > 0
     a.cacheHit = a.prompt > 0 ? a.cacheRead / a.prompt : null
+    a.workKnown = a.workSessions > 0
+    a.workPartial = a.workKnown && a.workSessions < a.sessions
     return a
 }
 function pass(r, f) {
@@ -174,6 +194,39 @@ function coverageText(payload) {
     })
     if (kept) parts.push("Monolith keeps all of it from " + dateText(kept.first, refYear) + " on")
     return parts.join(" · ")
+}
+
+function sessionRow(s) {
+    var id = typeof s.id === "string" && s.id ? s.id : null
+    var start = num(s.startedAtS), title = s.title || ""
+    var cost = nn(s.costUsd), calls = num(s.calls)
+    var input = num(s.input), output = num(s.output), cacheRead = num(s.cacheRead), cacheWrite = num(s.cacheWrite)
+    var prompt = input + cacheRead + cacheWrite
+    return { key: id || start + "|" + title, id: id, title: title, project: s.project || "",
+        env: s.env, envLabel: envLabel(s.env), provider: s.provider, model: s.model || "", source: s.source || "",
+        cost: cost, costPartial: s.costPartial === true, included: s.included === true,
+        tokens: prompt + output, input: input, output: output, cacheRead: cacheRead, cacheWrite: cacheWrite,
+        reasoning: num(s.reasoning), cacheSavings: nn(s.cacheSavingsUsd), cacheHit: prompt > 0 ? cacheRead / prompt : null,
+        calls: calls, costPerCall: cost !== null && calls > 0 ? cost / calls : null,
+        durationS: nn(s.durationS), startedAtS: start, models: arr(s.models),
+        subagent: s.subagent === true, messages: nn(s.messages), tools: nn(s.tools) }
+}
+
+function sessionSummary(sessions, total, usage) {
+    var priced = sessions.filter(function (s) { return s.cost !== null }).sort(function (a, b) { return b.cost - a.cost })
+    var durations = sessions.filter(function (s) { return s.durationS !== null })
+    var active = durations.length ? durations.reduce(function (sum, s) { return sum + s.durationS }, 0) : null
+    var mid = Math.floor(priced.length / 2)
+    var median = priced.length ? (priced[mid].cost + priced[Math.floor((priced.length - 1) / 2)].cost) / 2 : null
+    var costPerCall = total.cost !== null && total.calls > 0 ? total.cost / total.calls : null
+    return { count: sessions.length,
+        avgCost: priced.length ? priced.reduce(function (sum, s) { return sum + s.cost }, 0) / priced.length : null,
+        medianCost: median, maxCost: priced.length ? priced[0].cost : null, priciest: priced[0] || null,
+        avgDurationS: durations.length ? active / durations.length : null, totalActiveS: active,
+        costPerCall: costPerCall, costPerCallPartial: costPerCall !== null && total.costPartial,
+        callsPerSession: total.sessions > 0 ? total.calls / total.sessions : null,
+        priced: total.priced, included: total.included, unpriced: total.unpriced, empty: nn(usage.emptySessions),
+        subagents: total.subagents, truncated: usage.sessionsTruncated === true }
 }
 
 // ---- the projection ----------------------------------------------------------------------------
@@ -254,6 +307,19 @@ function view(payload, filter) {
         return { model: m.model, provider: m.provider, a: a, shareCost: costSum > 0 && a.cost !== null ? a.cost / costSum : 0,
             shareTokens: tokSum > 0 ? a.tokens / tokSum : 0 }
     }).sort(byMetric(f.metric))
+    var byProject = Object.create(null)
+    var projectRows = hourlyMode ? n.hourlyProjects : n.projects
+    projectRows.forEach(function (r) {
+        if (r.b < lo || r.b >= (hourlyMode ? 24 : D) || !pass(r, f)) return
+        var project = r.project || ""
+        add(byProject[project] || (byProject[project] = acc()), r)
+    })
+    var projects = Object.keys(byProject).map(function (k) {
+        var a = finish(byProject[k])
+        return { key: k, project: k, label: k || "No project", a: a,
+            shareCost: costSum > 0 && a.cost !== null ? a.cost / costSum : 0,
+            shareTokens: tokSum > 0 ? a.tokens / tokSum : 0 }
+    }).sort(byMetric(f.metric))
 
     // Previous period for the delta: only when it lies entirely inside recorded history (never for 24h or All time).
     var prev = null, delta = { cost: null, tokens: null }
@@ -266,11 +332,8 @@ function view(payload, filter) {
 
     // sessions in range (usage.sessions is capped; truncated flag is surfaced); All time keeps every listed session
     var since = hourlyMode ? num(n.hours[0]) : allMode ? -Infinity : num(dayAt(n, lo).startS)
-    var sessions = n.sessions.filter(function (s) { return num(s.startedAtS) >= since && pass(s, f) }).map(function (s) {
-        return { title: s.title || "", project: s.project || "", env: s.env, envLabel: envLabel(s.env), provider: s.provider,
-            model: s.model || "", source: s.source || "", cost: nn(s.costUsd), costPartial: s.costPartial === true, included: s.included === true, tokens: num(s.input) + num(s.cacheRead) + num(s.cacheWrite) + num(s.output),
-            calls: num(s.calls), durationS: nn(s.durationS), startedAtS: num(s.startedAtS) }
-    }).sort(function (x, y) { return y.startedAtS - x.startedAtS })
+    var sessions = n.sessions.filter(function (s) { return num(s.startedAtS) >= since && pass(s, f) })
+        .map(sessionRow).sort(function (x, y) { return y.startedAtS - x.startedAtS })
 
     // Activity heatmap: the last 13 weeks (90 days + one leading blank), always daily, filters applied, whatever the range.
     var heat = []
@@ -294,6 +357,8 @@ function view(payload, filter) {
     var out = {
         filter: f, range: f.range, hourly: hourlyMode, grain: grain, buckets: buckets, total: total, providers: providers, models: models,
         prev: prev, delta: delta, sessions: sessions, sessionsTruncated: u.sessionsTruncated === true,
+        sessionStats: sessionSummary(sessions, total, u), projects: projects,
+        projectsTruncated: u.projectRowsTruncated === true,
         rowsTruncated: u.rowsTruncated === true, empty: rows.length === 0,
         heat: heat, heatSummary: { activeDays: activeDays, busiest: busiest, streak: streak, cost: heatCost, unpriced: heatUnpriced, costPartial: heatCost > 0 && heatUnpriced > 0,
             maxCost: maxHeatCost, maxTokens: maxHeatTokens },
@@ -329,6 +394,11 @@ function deltaText(pct) { return pct === null || pct === undefined ? "" : (pct >
 function savingsText(a) { return a.savings === null ? F.DASH : usd(a.savings) }
 function hitText(a) { return a.cacheHit === null ? F.DASH : (a.cacheHit * 100).toFixed(a.cacheHit >= 0.995 ? 1 : 0) + "%" }
 function durText(s) { return s === null || s === undefined ? F.DASH : F.dur(s * 1000) }
+function medianRatioText(session, stats) {
+    return session && nn(session.cost) !== null && stats && stats.medianCost > 0
+        ? (session.cost / stats.medianCost).toFixed(1) + "× median" : ""
+}
+function workText(a, field) { return a && a.workKnown && nn(a[field]) !== null ? String(a[field]) : F.DASH }
 
 /** Nice axis maximum + gridline step for a series peak. */
 function niceMax(peak) {
@@ -348,8 +418,7 @@ function resetIn(resetsAtMs, nowMs) {
     var m = Math.max(0, Math.ceil((resetsAtMs - nowMs) / 60000))
     return m >= 1440 ? Math.floor(m / 1440) + "d " + (Math.floor(m / 60) % 24) + "h" : m >= 60 ? Math.floor(m / 60) + "h " + (m % 60) + "m" : m + "m"
 }
-/** Windows grouped by provider: leftPct = 100 - used, elapsed = fraction of the window already past (null when unknown). */
-function limits(payload, nowMs) {
+function normalizeAccounts(payload) {
     var account = obj(obj(payload).account)
     var rows = isList(account.accounts) ? arr(account.accounts).map(obj) : [account]
     var known = { anthropic: ["claude", "Claude"], "openai-codex": ["codex", "Codex"], antigravity: ["antigravity", "Antigravity"] }
@@ -363,16 +432,27 @@ function limits(payload, nowMs) {
                 w = obj(w)
                 var label = typeof w.label === "string" && w.label.trim() ? w.label.trim() : "Window"
                 var detail = typeof w.detail === "string" ? w.detail.trim() : ""
-                var used = nn(w.used_percent), reset = typeof w.resets_at === "string" ? Date.parse(w.resets_at) : NaN
+                var used = nn(w.used_percent), resetsAt = w.resets_at
+                var reset = typeof resetsAt === "string" ? Date.parse(resetsAt) : NaN
                 var len = windowSeconds(label)
                 var left = used === null ? null : Math.max(0, Math.min(100, 100 - used))
-                var secs = (reset - nowMs) / 1000
                 // Antigravity repeats the same window names for each model group.
                 return { label: detail ? detail + " · " + label : label, detail: detail, window: label,
-                    leftPct: left, usedPct: used, resetText: resetIn(reset, nowMs), resetMs: isFinite(reset) ? reset : null,
-                    expired: secs <= 0,
-                    lenS: len, elapsed: len && isFinite(secs) ? Math.max(0, Math.min(1, 1 - secs / len)) : null }
+                    leftPct: left, usedPct: used, resetMs: isFinite(reset) ? reset : null, lenS: len }
             }) }
+    })
+}
+
+/** Windows grouped by provider: leftPct = 100 - used, elapsed = fraction of the window already past (null when unknown). */
+function limits(payload, nowMs) {
+    return normalized(null, payload).map(function (group) {
+        var windows = group.windows.map(function (w) {
+            var reset = w.resetMs === null ? NaN : w.resetMs
+            var secs = (reset - nowMs) / 1000
+            return Object.assign({}, w, { resetText: resetIn(reset, nowMs), expired: secs <= 0,
+                elapsed: w.lenS && isFinite(secs) ? Math.max(0, Math.min(1, 1 - secs / w.lenS)) : null })
+        })
+        return Object.assign({}, group, { windows: windows })
     })
 }
 

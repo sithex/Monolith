@@ -832,7 +832,7 @@ fn usage_output_is_bounded() {
         f.add(&format!("s{i}"), Some(1.0), "");
         f.conn
             .execute(
-                "UPDATE sessions SET model=?2, started_at=?3, title=?4 WHERE id=?1",
+                "UPDATE sessions SET model=?2, started_at=?3, title=?4, cwd=?2 WHERE id=?1",
                 params![
                     format!("s{i}"),
                     format!("model-{i}"),
@@ -846,8 +846,10 @@ fn usage_output_is_bounded() {
     let r = f.read();
     let u = &r["usage"];
     assert_eq!(u["rowsTruncated"], true);
+    assert_eq!(u["projectRowsTruncated"], true);
     assert!(rows(u, "daily").len() <= 3000);
     assert!(rows(u, "hourly").len() <= 3000);
+    assert!(rows(u, "projects").len() <= 3000);
     assert!(rows(u, "sessions").len() <= 500);
     assert_eq!(u["sessionsTruncated"], true);
     assert!(rows(u, "sessions")[0]["title"].as_str().unwrap().len() <= 80);
@@ -987,6 +989,72 @@ fn usage_distinct_session_counts_per_bucket_env_provider() {
         .map(|r| r["sessions"].as_u64().unwrap())
         .sum();
     assert_eq!(hourly, 2);
+}
+
+#[test]
+fn usage_hermes_workload_and_model_details_follow_distinct_session_owner() {
+    let f = Fixture::new();
+    f.conn
+        .execute_batch(
+            "ALTER TABLE sessions ADD COLUMN parent_session_id TEXT;
+             ALTER TABLE sessions ADD COLUMN message_count INTEGER;
+             ALTER TABLE sessions ADD COLUMN tool_call_count INTEGER",
+        )
+        .unwrap();
+    f.add(
+        "s",
+        Some(2.0),
+        "parent_session_id='parent', message_count=12, tool_call_count=4",
+    );
+    f.add("t", None, "message_count=0, tool_call_count=0");
+    f.add("u", None, "message_count=8, tool_call_count=NULL");
+    f.add("anonymous", None, "id=NULL, cwd=NULL, title=NULL");
+    add_usage(&f, "claude-opus-5-5", "anthropic", Some(2.0));
+    add_usage(&f, "gpt-6.1-sol", "openai-codex", None);
+    f.conn
+        .execute_batch(
+            "UPDATE session_model_usage SET reasoning_tokens=7, cache_read_tokens=90
+             WHERE model='claude-opus-5-5';
+             UPDATE session_model_usage SET output_tokens=120
+             WHERE model='gpt-6.1-sol'",
+        )
+        .unwrap();
+    let u = f.usage();
+    let sessions = rows(&u, "sessions");
+    let s = sessions.iter().find(|r| r["id"] == "s").unwrap();
+    assert_eq!(s["subagent"], true);
+    assert_eq!(s["messages"], 12);
+    assert_eq!(s["tools"], 4);
+    assert_eq!(s["reasoning"], 7);
+    assert_eq!(s["cacheSavingsUsd"], 0.000342);
+    assert_eq!(
+        s["models"],
+        json!([
+            {"model":"gpt-6.1-sol","provider":"codex","calls":2,"tokens":130,"costUsd":null},
+            {"model":"claude-opus-5-5","provider":"claude","calls":2,"tokens":105,"costUsd":2},
+        ])
+    );
+    let t = sessions.iter().find(|r| r["id"] == "t").unwrap();
+    assert_eq!(t["subagent"], false);
+    assert_eq!(t["messages"], 0);
+    assert_eq!(t["tools"], 0);
+    let partial = sessions.iter().find(|r| r["id"] == "u").unwrap();
+    assert_eq!(partial["messages"], 8);
+    assert_eq!(partial["tools"], Value::Null);
+    assert!(sessions.iter().any(|r| r["id"].is_null()));
+    for key in ["daily", "hourly", "projects", "hourlyProjects"] {
+        let all = rows(&u, key);
+        let sum = |field: &str| all.iter().map(|r| r[field].as_u64().unwrap()).sum::<u64>();
+        assert_eq!(sum("sessions"), 4, "{key}");
+        assert_eq!(sum("subagents"), 1, "{key}");
+        assert_eq!(sum("messages"), 12, "{key}");
+        assert_eq!(sum("tools"), 4, "{key}");
+        assert_eq!(sum("workSessions"), 2, "{key}");
+        let owner = all.iter().find(|r| r["subagents"] == 1).unwrap();
+        assert_eq!(owner["provider"], "claude");
+        assert_eq!(owner["sessions"], 1);
+    }
+    assert!(rows(&u, "projects").iter().any(|r| r["project"] == ""));
 }
 
 // ---- Round 2: Codex CLI & Antigravity native readers ----
@@ -1376,6 +1444,7 @@ fn codex_cumulative_cached_norm_model_env_project_and_unknown_price() {
         .unwrap();
     assert_eq!(s2["env"], "vscode");
     assert!(s2["costUsd"].is_null());
+    assert!(s1["id"].is_null(), "a fallback file key is not a resume ID");
 }
 
 #[test]
@@ -1723,7 +1792,9 @@ fn dedup_hermes_codex_and_antigravity_stay_disjoint() {
 fn measure_real_data_cold_warm_and_sample() {
     let db_path = PathBuf::from(std::env::var_os("MONOLITH_AI_USAGE_DB").unwrap());
     let home_path = PathBuf::from(std::env::var_os("MONOLITH_AI_USAGE_HOME").unwrap());
-    let mut cache = NativeCache::default();
+    let mut cache = std::env::var_os("MONOLITH_AI_USAGE_LEDGER_COPY")
+        .map(PathBuf::from)
+        .map_or_else(NativeCache::default, NativeCache::with_ledger);
 
     let t0 = Instant::now();
     let cold = read_with_native(
@@ -1899,7 +1970,11 @@ fn usage_all_time_coverage_uses_active_local_days_before_session_cap() {
         assert_eq!(empty["coverage"][source], missing);
     }
     f.add("empty", None, "started_at=:now-900*86400, api_call_count=0");
-    f.add("old", Some(0.01), "started_at=:now-365*86400");
+    f.add(
+        "old",
+        Some(0.01),
+        "started_at=:now-365*86400, cwd='/tmp/historic'",
+    );
     for i in 0..505 {
         f.add(&format!("recent-{i}"), Some(1.0), "");
     }
@@ -1931,6 +2006,26 @@ fn usage_all_time_coverage_uses_active_local_days_before_session_cap() {
     assert_eq!(rows(u, "hourly").len(), 1);
     assert_eq!(rows(u, "sessions").len(), 500);
     assert_eq!(u["sessionsTruncated"], true);
+    assert_eq!(u["projectRowsTruncated"], false);
+    assert!(!rows(u, "sessions").iter().any(|r| r["id"] == "old"));
+    let projects = rows(u, "projects");
+    let historic = projects
+        .iter()
+        .find(|r| r["project"] == "historic")
+        .unwrap();
+    assert_eq!(
+        u["days"][historic["b"].as_u64().unwrap() as usize]["date"],
+        "2025-11-02"
+    );
+    assert_eq!(historic["costUsd"], 0.01);
+    assert_eq!(historic["sessions"], 1);
+    assert_eq!(historic["calls"], 1);
+    assert_eq!(historic["reasoning"], 5);
+    let recent = projects.iter().find(|r| r["project"] == "project").unwrap();
+    assert_eq!(recent["sessions"], 505);
+    assert_eq!(recent["costUsd"], 505);
+    assert_eq!(rows(u, "hourlyProjects").len(), 1);
+    assert_eq!(u["hourlyProjects"][0]["sessions"], 505);
 }
 
 #[test]
@@ -2076,6 +2171,25 @@ fn ledger_replays_all_four_sources_with_colliding_ids_and_no_prompts() {
     assert!(rows(&live, "daily")
         .iter()
         .any(|r| r["provider"] == "openrouter" && r["costUsd"] == 0.25));
+    for (source, reasoning) in [
+        ("hermes", 5),
+        ("codex-cli", 2),
+        ("antigravity", 5),
+        ("claude-code", 0),
+    ] {
+        let session = rows(&live, "sessions")
+            .iter()
+            .find(|s| s["id"] == "parent" && s["source"] == source)
+            .unwrap();
+        assert_eq!(session["reasoning"], reasoning, "{source}");
+        assert_eq!(session["subagent"], false, "{source}");
+        assert_eq!(session["messages"], Value::Null, "{source}");
+        assert_eq!(session["tools"], Value::Null, "{source}");
+        let model = &rows(session, "models")[0];
+        assert_eq!(model["calls"], session["calls"], "{source}");
+        assert_eq!(model["costUsd"], session["costUsd"], "{source}");
+        assert_eq!(model["provider"], session["provider"], "{source}");
+    }
     let text = fs::read_to_string(f.ledger_path()).unwrap();
     for forbidden in [
         "private-sentinel",
@@ -2121,6 +2235,37 @@ fn ledger_replays_all_four_sources_with_colliding_ids_and_no_prompts() {
     .unwrap();
     assert_eq!(replay["available"], true);
     assert_eq!(replay["usage"], live);
+}
+
+#[test]
+fn ledger_babc157_format_loads_without_quarantine() {
+    let f = Fixture::new();
+    // Version 1 written before the workload fields were added. The string encoding
+    // for the day, timestamps and cost matches the writer at babc157.
+    let old = br#"{"version":1,"firstDay":"2026-11-01","entries":[
+        {"source":"hermes","sessionId":"retained","day":"2026-11-01",
+         "start":"1793548800","last":"1793548860","env":"hermes","provider":"claude",
+         "model":"claude-opus-5-5","title":"Synthetic session","project":"retained-project",
+         "parts":[{"model":"claude-opus-5-5","provider":"claude","billing":"priced","cost":"1.25",
+                   "calls":2,"input":100,"cacheRead":90,"cacheWrite":0,"output":20,"reasoning":5}]}]}"#;
+    fs::write(f.ledger_path(), old).unwrap();
+    let u = f.retained();
+    assert_eq!(u["sessionCount"], 1);
+    let session = &u["sessions"][0];
+    assert_eq!(session["id"], "retained");
+    assert_eq!(session["subagent"], false);
+    assert_eq!(session["messages"], Value::Null);
+    assert_eq!(session["tools"], Value::Null);
+    assert_eq!(session["costUsd"], 1.25);
+    assert_eq!(u["daily"][0]["workSessions"], 0);
+    assert_eq!(u["projects"][0]["project"], "retained-project");
+    assert_eq!(u["projects"][0]["sessions"], 1);
+    assert_eq!(fs::read(f.ledger_path()).unwrap(), old);
+    assert!(fs::read_dir(&f.home).unwrap().all(|entry| !entry
+        .unwrap()
+        .file_name()
+        .to_string_lossy()
+        .contains(".bad-")));
 }
 
 #[test]

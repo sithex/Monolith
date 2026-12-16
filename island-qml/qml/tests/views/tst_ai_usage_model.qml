@@ -296,6 +296,138 @@ TestCase {
         compare(v.models[0].a.sessions, 1);
         compare(v.models[1].a.sessions, 1, "each model row shows the sessions that used it");
     }
+    function test_reasoning_and_work_coverage_follow_the_aggregates() {
+        const p = payload([
+            row({ b: 89, model: "first", reasoning: 20, subagents: 1, messages: 8, tools: 0, workSessions: 1 }),
+            row({ b: 89, model: "second", reasoning: 7, sessions: 0, modelSessions: 1 }),
+            row({ b: 89, provider: "codex", env: "cli", reasoning: 13 })
+        ]);
+        const v = U.view(p, {});
+        compare(v.total.reasoning, 40);
+        compare(v.buckets[6].total.reasoning, 40);
+        compare(v.buckets[6].parts.claude.reasoning, 27);
+        compare(v.models.find(m => m.model === "second").a.reasoning, 7);
+        compare(v.total.subagents, 1);
+        compare(v.total.workSessions, 1);
+        compare(v.total.workKnown, true);
+        compare(v.total.workPartial, true);
+        compare(U.workText(v.total, "messages"), "8");
+        compare(U.workText(v.total, "tools"), "0");
+        const hermes = U.view(p, { env: "hermes" }).providers[0].a;
+        compare(hermes.reasoning, 27);
+        compare(hermes.workKnown, true);
+        compare(hermes.workPartial, false);
+        const codex = U.view(p, { provider: "codex" }).total;
+        compare(codex.workKnown, false);
+        compare(codex.workPartial, false);
+        compare(U.workText(codex, "messages"), "—");
+        compare(U.workText(codex, "subagents"), "—");
+    }
+    function test_session_rows_and_summary_distinguish_list_from_full_history() {
+        const p = payload([
+            row({ b: 89, sessions: 10, priced: 6, included: 2, calls: 42, costUsd: 84, subagents: 4 })
+        ]);
+        const u = p.local.usage;
+        const t = u.days[89].startS;
+        const models = [{ model: "m", provider: "claude", calls: 4, tokens: 100, costUsd: 8 }];
+        u.sessions = [
+            { id: "session-a", startedAtS: t + 1, env: "hermes", provider: "claude", title: "A", durationS: 10,
+                costUsd: 8, calls: 4, input: 30, output: 20, cacheRead: 40, cacheWrite: 10, reasoning: 7,
+                cacheSavingsUsd: 0.12, models, subagent: true, messages: 9, tools: 0 },
+            { startedAtS: t + 2, env: "hermes", provider: "claude", title: "Legacy", costUsd: 2, durationS: 20 },
+            { startedAtS: t + 3, env: "hermes", provider: "claude", costUsd: null, durationS: null, included: true },
+            { startedAtS: t + 4, env: "hermes", provider: "codex", costUsd: 100, durationS: 100 },
+            { startedAtS: u.days[70].startS, env: "hermes", provider: "claude", costUsd: 200, durationS: 200 }
+        ];
+        u.emptySessions = 5;
+        u.sessionsTruncated = true;
+        const v = U.view(p, { provider: "claude" });
+        const s = v.sessions[2];
+        compare(s.key, "session-a");
+        compare(s.id, "session-a");
+        compare([s.input, s.output, s.cacheRead, s.cacheWrite, s.reasoning, s.tokens], [30, 20, 40, 10, 7, 100]);
+        compare(s.cacheSavings, 0.12);
+        compare(s.cacheHit, 0.5);
+        compare(s.costPerCall, 2);
+        compare(s.models, models);
+        compare(s.subagent, true);
+        compare(s.messages, 9);
+        compare(s.tools, 0);
+        const legacy = v.sessions[1];
+        compare(legacy.id, null);
+        compare(legacy.key, (t + 2) + "|Legacy");
+        compare([legacy.cacheSavings, legacy.cacheHit, legacy.costPerCall, legacy.messages, legacy.tools], [null, null, null, null, null]);
+        compare(legacy.models, []);
+        compare(legacy.subagent, false);
+        const stats = v.sessionStats;
+        compare([stats.count, stats.avgCost, stats.medianCost, stats.maxCost], [3, 5, 5, 8]);
+        compare(stats.priciest.key, s.key);
+        compare([stats.avgDurationS, stats.totalActiveS, stats.costPerCall, stats.callsPerSession], [15, 30, 2, 4.2]);
+        compare([stats.priced, stats.included, stats.unpriced, stats.empty, stats.subagents], [6, 2, 2, 5, 4]);
+        compare(stats.costPerCallPartial, true);
+        compare(stats.truncated, true);
+        compare(U.medianRatioText(s, stats), "1.6× median");
+        compare(U.medianRatioText(v.sessions[0], stats), "");
+        compare(U.medianRatioText(s, { medianCost: 0 }), "");
+        const all = U.view(p, { range: "all", provider: "claude" }).sessionStats;
+        compare(all.medianCost, 8, "odd sample uses the middle priced session");
+        compare(all.maxCost, 200);
+        const missing = U.view(payload([row({ b: 89, costUsd: null, priced: 0 })]), {}).sessionStats;
+        compare([missing.avgCost, missing.medianCost, missing.maxCost, missing.priciest, missing.avgDurationS,
+            missing.totalActiveS, missing.costPerCall, missing.empty], [null, null, null, null, null, null, null, null]);
+        compare(missing.costPerCallPartial, false);
+        compare(U.view(payload([]), {}).sessionStats.callsPerSession, null);
+    }
+    function test_project_filter_sort_shares_and_rolling_window() {
+        const alpha = row({ b: 89, project: "Alpha", costUsd: 8, input: 10, reasoning: 4, messages: 2, workSessions: 1 });
+        const unnamed = row({ b: 88, project: "", costUsd: 2, input: 40 });
+        const old = row({ b: 20, project: "Old", costUsd: 100 });
+        const cli = row({ b: 89, env: "cli", project: "CLI", costUsd: 20 });
+        const codex = row({ b: 89, provider: "codex", project: "__proto__", costUsd: 10 });
+        const p = payload([alpha, unnamed, old, cli, codex]);
+        p.local.usage.projects = [alpha, unnamed, old, cli, codex];
+        p.local.usage.hourlyProjects = [row({ b: 23, project: "Alpha", sessions: 2 })];
+        p.local.usage.projectRowsTruncated = true;
+        const cost = U.view(p, { env: "hermes", provider: "claude" });
+        compare(cost.projects.map(r => r.label), ["Alpha", "No project"]);
+        compare(cost.projects[0].shareCost, 0.8);
+        compare(cost.projects[0].a.reasoning, 4);
+        compare(cost.projects[0].a.workKnown, true);
+        compare(cost.projects[0].a.messages, 2);
+        compare(cost.projects[1].key, "");
+        compare(cost.projects[1].shareTokens, 0.75);
+        compare(cost.projectsTruncated, true);
+        compare(U.view(p, { env: "hermes", provider: "claude", metric: "tokens" }).projects[0].label, "No project");
+        compare(U.view(p, { range: "all" }).projects[0].label, "Old");
+        compare(U.view(p, { provider: "codex" }).projects[0].key, "__proto__");
+        const hourly = U.view(p, { range: "24h" });
+        compare(hourly.projects.map(r => r.label), ["Alpha"]);
+        compare(hourly.projects[0].a.sessions, 2);
+        verify(U.view(p, { env: "hermes", provider: "claude" }) === cost, "project projection is cached with the view");
+    }
+    function test_limits_reads_reset_once_per_payload_even_after_another_payload() {
+        const now = Date.UTC(2026, 10, 2);
+        let reads = 0;
+        let next = new Date(now + 60 * 60000).toISOString();
+        const window = { label: "Session", used_percent: 25, get resets_at() { ++reads; return next; } };
+        const p = { account: { provider: "anthropic", windows: [window] } };
+        const w = U.limits(p, now)[0].windows[0];
+        compare(w.resetMs, now + 60 * 60000);
+        const initialReads = reads;
+        verify(initialReads > 0);
+        compare(U.limits(p, now + 1000)[0].windows[0].resetText, w.resetText);
+        compare(reads, initialReads);
+        next = new Date(now + 120 * 60000).toISOString();
+        const other = { account: p.account };
+        compare(U.limits(other, now)[0].windows[0].resetMs, now + 120 * 60000);
+        const readsAfterRefresh = reads;
+        verify(readsAfterRefresh > initialReads);
+        const tick = U.limits(p, now + 60000)[0].windows[0];
+        compare(tick.resetMs, w.resetMs);
+        compare(tick.resetText, "59m");
+        verify(tick.elapsed > w.elapsed);
+        compare(reads, readsAfterRefresh);
+    }
     function test_session_cost_text_rules() {
         compare(U.sessionCostText({ cost: 0.004 }), "< $0.01");
         compare(U.sessionCostText({ cost: 0.5 }), "$0.50");

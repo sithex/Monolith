@@ -57,7 +57,7 @@ pub fn view_label(view: IslandView) -> &'static str {
     match view {
         IslandView::Terminal => "Hermes",
         IslandView::Monitor => "System monitor",
-        IslandView::Ai => "AI Agents",
+        IslandView::Ai => "AI Stats",
         IslandView::Settings => "Settings",
         IslandView::Launcher => "Apps",
         IslandView::Notifications => "Notifications",

@@ -185,6 +185,10 @@ struct Cell {
     sessions: u64,
     priced: u64,
     included: u64,
+    subagents: u64,
+    messages: f64,
+    tools: f64,
+    work_sessions: u64,
     /// Per-model counts for the model rows (a multi-model session is in each of its model rows).
     model_sessions: u64,
     model_priced: u64,
@@ -217,11 +221,28 @@ pub(super) struct Session {
     title: String,
     project: String,
     parts: Vec<Part>,
+    #[serde(default)]
+    subagent: bool,
+    #[serde(default)]
+    messages: Option<f64>,
+    #[serde(default)]
+    tools: Option<f64>,
+    #[serde(skip, default)]
+    preview: Option<String>,
 }
 
 impl Session {
     fn key(&self) -> (&str, &str) {
         (&self.source, &self.session_id)
+    }
+
+    fn resume_id(&self) -> Option<&str> {
+        if (self.source == "hermes" && self.session_id.starts_with("anonymous:"))
+            || (self.source == "codex-cli" && self.session_id.starts_with("file:"))
+        {
+            return None;
+        }
+        Some(&self.session_id)
     }
 
     fn valid(&self) -> bool {
@@ -303,29 +324,42 @@ fn part(row: &Row<'_>, status: Option<&str>) -> rusqlite::Result<Option<Part>> {
 }
 
 type Key<'a, B = usize> = (B, &'a str, &'a str, &'a str, &'a str);
+type ProjectKey<'a, B> = (B, &'a str, &'a str, &'a str);
 
-fn add<'a, B: Ord>(
-    cells: &mut BTreeMap<Key<'a, B>, Cell>,
-    key: Key<'a, B>,
-    p: &Part,
-    owner: bool,
-    priced: bool,
-    included: bool,
-) {
-    let t = cells.entry(key).or_default();
-    t.sessions += u64::from(owner);
-    t.priced += u64::from(owner && priced);
-    t.included += u64::from(owner && !priced && included);
-    t.model_sessions += 1;
-    t.model_priced += u64::from(p.billing == Billing::Priced);
-    t.model_included += u64::from(p.billing == Billing::Included);
-    t.calls += p.calls;
-    t.input += p.input;
-    t.cache_read += p.cache_read;
-    t.cache_write += p.cache_write;
-    t.output += p.output;
-    t.reasoning += p.reasoning;
-    t.cost += p.cost.as_ref().map_or(0.0, |v| v.0);
+impl Cell {
+    fn add_part(&mut self, part: &Part) {
+        self.model_sessions += 1;
+        self.model_priced += u64::from(part.billing == Billing::Priced);
+        self.model_included += u64::from(part.billing == Billing::Included);
+        self.calls += part.calls;
+        self.input += part.input;
+        self.cache_read += part.cache_read;
+        self.cache_write += part.cache_write;
+        self.output += part.output;
+        self.reasoning += part.reasoning;
+        self.cost += part.cost.as_ref().map_or(0.0, |v| v.0);
+    }
+
+    fn add_session(&mut self, session: &Session, priced: bool, included: bool) {
+        self.sessions += 1;
+        self.priced += u64::from(priced);
+        self.included += u64::from(!priced && included);
+        self.subagents += u64::from(session.subagent);
+        // A single coverage count describes both workload metrics.
+        if let (Some(messages), Some(tools)) = (session.messages, session.tools) {
+            self.work_sessions += 1;
+            self.messages += messages;
+            self.tools += tools;
+        }
+    }
+
+    fn cost_json(&self) -> Value {
+        if self.model_priced > 0 {
+            round(self.cost)
+        } else {
+            Value::Null
+        }
+    }
 }
 
 fn round(value: f64) -> Value {
@@ -336,27 +370,40 @@ fn round(value: f64) -> Value {
     }
 }
 
-fn row_json<B>(key: &Key<B>, c: &Cell, bucket: usize) -> Value {
+fn cache_savings(source: &str, provider: &str, model: &str, cache_read: f64) -> Option<f64> {
     // OpenRouter routes are priced by the gateway's recorded cost, never by the direct list table.
-    let savings = if key.2 == "openrouter" {
+    if provider == "openrouter" {
         None
     } else {
-        model_price(key.3, key.4).map(|p| c.cache_read * (p.input - p.cache_read) / 1e6)
-    };
+        model_price(source, model).map(|p| cache_read * (p.input - p.cache_read) / 1e6)
+    }
+}
+
+fn row_json<B>(key: &Key<B>, c: &Cell, bucket: usize) -> Value {
     json!({"b": bucket, "env": key.1, "provider": key.2, "source": key.3, "model": key.4,
         "sessions": c.sessions, "modelSessions": c.model_sessions, "calls": round(c.calls), "input": round(c.input),
         "cacheRead": round(c.cache_read), "cacheWrite": round(c.cache_write),
         "output": round(c.output), "reasoning": round(c.reasoning),
-        "costUsd": if c.model_priced > 0 { round(c.cost) } else { Value::Null },
+        "costUsd": c.cost_json(),
         "priced": c.priced, "included": c.included,
+        "subagents": c.subagents, "messages": round(c.messages), "tools": round(c.tools), "workSessions": c.work_sessions,
         "modelPriced": c.model_priced, "modelIncluded": c.model_included,
-        "cacheSavingsUsd": savings.map_or(Value::Null, round)})
+        "cacheSavingsUsd": cache_savings(key.3, key.2, key.4, c.cache_read).map_or(Value::Null, round)})
 }
 
-fn rows_json<B: Ord + Copy>(
-    cells: &BTreeMap<Key<B>, Cell>,
+fn project_json<B>(key: &ProjectKey<B>, c: &Cell, bucket: usize) -> Value {
+    json!({"b": bucket, "env": key.1, "provider": key.2, "project": key.3,
+        "sessions": c.sessions, "calls": round(c.calls), "input": round(c.input),
+        "cacheRead": round(c.cache_read), "cacheWrite": round(c.cache_write),
+        "output": round(c.output), "reasoning": round(c.reasoning), "costUsd": c.cost_json(),
+        "priced": c.priced, "included": c.included,
+        "subagents": c.subagents, "messages": round(c.messages), "tools": round(c.tools), "workSessions": c.work_sessions})
+}
+
+fn rows_json<K: Ord>(
+    cells: &BTreeMap<K, Cell>,
     limit: usize,
-    index: impl Fn(B) -> usize,
+    to_json: impl Fn(&K, &Cell) -> Value,
 ) -> (Vec<Value>, bool) {
     let mut keys: Vec<_> = cells.iter().collect();
     // On overflow keep the rows with the most output, then restore bucket order.
@@ -367,11 +414,37 @@ fn rows_json<B: Ord + Copy>(
         keys.sort_by(|a, b| a.0.cmp(b.0));
     }
     (
-        keys.iter()
-            .map(|(k, c)| row_json(k, c, index(k.0)))
-            .collect(),
+        keys.into_iter().map(|(k, c)| to_json(k, c)).collect(),
         truncated,
     )
+}
+
+fn session_models(session: &Session) -> Vec<Value> {
+    let mut models = BTreeMap::new();
+    for part in &session.parts {
+        let tokens = part.input + part.output + part.cache_read + part.cache_write;
+        let (cell, primary, primary_tokens) = models
+            .entry(part.model.as_str())
+            .or_insert_with(|| (Cell::default(), part.provider.as_str(), tokens));
+        cell.add_part(part);
+        if tokens > *primary_tokens {
+            *primary = &part.provider;
+            *primary_tokens = tokens;
+        }
+    }
+    let mut rows: Vec<_> = models
+        .into_iter()
+        .map(|(model, (cell, provider, _))| {
+            let tokens = cell.input + cell.output + cell.cache_read + cell.cache_write;
+            (
+                tokens,
+                json!({"model": model, "provider": provider, "calls": round(cell.calls),
+            "tokens": round(tokens), "costUsd": cell.cost_json()}),
+            )
+        })
+        .collect();
+    rows.sort_by(|a, b| descending(a.0, b.0));
+    rows.into_iter().map(|(_, row)| row).collect()
 }
 
 // Read the complete date-ordered keys before applying the IPC safety limits.
@@ -420,7 +493,16 @@ pub(super) fn hermes_sessions(
 ) -> Result<Vec<Session>> {
     let optional = optional_columns(
         columns,
-        &["source", "cost_status", "cwd", "title", "last_activity_at"],
+        &[
+            "source",
+            "cost_status",
+            "cwd",
+            "title",
+            "last_activity_at",
+            "parent_session_id",
+            "message_count",
+            "tool_call_count",
+        ],
     );
     let mut stmt = conn.prepare(&format!(
         "SELECT id, rowid AS fallback_id, model, billing_provider, started_at, {optional}, {} FROM sessions
@@ -487,6 +569,10 @@ pub(super) fn hermes_sessions(
             title: truncate(&text(row, "title", "")?, TITLE_LIMIT),
             project: project(row)?,
             parts,
+            subagent: !matches!(row.get_ref("parent_session_id")?, ValueRef::Null),
+            messages: real(row, "message_count")?,
+            tools: real(row, "tool_call_count")?,
+            preview: None,
         });
     }
     Ok(sessions)
@@ -546,6 +632,10 @@ pub(super) fn collect(
             title: truncate(&ns.title, TITLE_LIMIT),
             project: ns.project,
             parts,
+            subagent: false,
+            messages: None,
+            tools: None,
+            preview: None,
         });
     }
     // Deterministic on disk despite native directory and HashMap iteration order.
@@ -561,11 +651,7 @@ pub(super) fn collect(
     // Message previews may only fill the live view, after persistence.
     for (source, id, preview) in previews {
         if let Ok(i) = sessions.binary_search_by(|s| s.key().cmp(&(source, &id))) {
-            let session = &mut sessions[i];
-            if session.project == "Unknown project" {
-                session.project.clone_from(&preview);
-            }
-            session.title = preview;
+            sessions[i].preview = Some(preview);
         }
     }
     Ok(recorded)
@@ -585,6 +671,8 @@ pub(super) fn build(
     let hour_cutoff = now - DAY;
     let mut hourly: BTreeMap<Key, Cell> = BTreeMap::new();
     let mut daily: BTreeMap<Key<Date>, Cell> = BTreeMap::new();
+    let mut hourly_projects: BTreeMap<ProjectKey<usize>, Cell> = BTreeMap::new();
+    let mut projects: BTreeMap<ProjectKey<Date>, Cell> = BTreeMap::new();
     let mut briefs = Vec::new();
     let mut empty_sessions = 0;
     for s in sessions {
@@ -600,28 +688,35 @@ pub(super) fn build(
             .reduce(|a, b| a + b);
         let included = s.parts.iter().any(|p| p.billing == Billing::Included);
         let unknown = s.parts.iter().any(|p| p.billing == Billing::Unpriced);
-        let hour = ((s.start - hour_cutoff) / 3600.0)
-            .floor()
-            .min(HOURS as f64 - 1.0);
+        let hour = (s.start >= hour_cutoff && s.start <= now)
+            .then(|| ((s.start - hour_cutoff) / 3600.0).floor() as usize)
+            .map(|h| h.min(HOURS - 1));
+        let project = if s.project == "Unknown project" {
+            ""
+        } else {
+            &s.project
+        };
         for (i, p) in s.parts.iter().enumerate() {
             // The first model owns the distinct session count, even for mixed billing.
-            add(
-                &mut daily,
-                (s.day, &s.env, &p.provider, &s.source, &p.model),
-                p,
-                i == 0,
-                cost.is_some(),
-                included,
-            );
-            if s.start >= hour_cutoff && s.start <= now {
-                add(
-                    &mut hourly,
-                    (hour as usize, &s.env, &p.provider, &s.source, &p.model),
-                    p,
-                    i == 0,
-                    cost.is_some(),
-                    included,
-                );
+            let add = |cell: &mut Cell| {
+                cell.add_part(p);
+                if i == 0 {
+                    cell.add_session(s, cost.is_some(), included);
+                }
+            };
+            add(daily
+                .entry((s.day, &s.env, &p.provider, &s.source, &p.model))
+                .or_default());
+            add(projects
+                .entry((s.day, &s.env, &p.provider, project))
+                .or_default());
+            if let Some(h) = hour {
+                add(hourly
+                    .entry((h, &s.env, &p.provider, &s.source, &p.model))
+                    .or_default());
+                add(hourly_projects
+                    .entry((h, &s.env, &p.provider, project))
+                    .or_default());
             }
         }
         let sum = |f: fn(&Part) -> f64| s.parts.iter().map(f).sum::<f64>();
@@ -641,9 +736,15 @@ pub(super) fn build(
     }
     let sessions_seen = sessions.len();
     let first = daily.keys().next().map_or(today, |key| key.0);
-    let (hourly_rows, hourly_truncated) = rows_json(&hourly, row_limit, |hour| hour);
+    let day_index = |date: Date| (date - first).get_days() as usize;
+    let (hourly_rows, hourly_truncated) = rows_json(&hourly, row_limit, |k, c| row_json(k, c, k.0));
     let (daily_rows, daily_truncated) =
-        rows_json(&daily, row_limit, |date| (date - first).get_days() as usize);
+        rows_json(&daily, row_limit, |k, c| row_json(k, c, day_index(k.0)));
+    let (project_rows, projects_truncated) = rows_json(&projects, row_limit, |k, c| {
+        project_json(k, c, day_index(k.0))
+    });
+    let (hourly_project_rows, hourly_projects_truncated) =
+        rows_json(&hourly_projects, row_limit, |k, c| project_json(k, c, k.0));
     let hours: Vec<Value> = (0..HOURS)
         .map(|i| json!(hour_cutoff + i as f64 * 3600.0))
         .collect();
@@ -679,9 +780,15 @@ pub(super) fn build(
         .map(|&i| {
             let brief = &briefs[i];
             let s = brief.session;
+            let savings = s.parts.iter().filter_map(|p| cache_savings(&s.source, &p.provider, &p.model, p.cache_read)).reduce(|a, b| a + b);
+            let title = s.preview.as_deref().unwrap_or(&s.title);
+            let project = if s.project == "Unknown project" { s.preview.as_deref().unwrap_or(&s.project) } else { &s.project };
             json!({"startedAtS": s.start, "env": s.env, "provider": s.provider, "source": s.source, "model": s.model,
-                "title": s.title, "project": s.project, "costUsd": brief.cost.map_or(Value::Null, round),
+                "title": title, "project": project, "costUsd": brief.cost.map_or(Value::Null, round),
                 "costPartial": brief.partial, "included": brief.included,
+                "id": s.resume_id(), "reasoning": round(s.parts.iter().map(|p| p.reasoning).sum()),
+                "cacheSavingsUsd": savings.map_or(Value::Null, round), "models": session_models(s),
+                "subagent": s.subagent, "messages": s.messages.map_or(Value::Null, round), "tools": s.tools.map_or(Value::Null, round),
                 "input": round(brief.tokens[0]), "output": round(brief.tokens[1]),
                 "cacheRead": round(brief.tokens[2]), "cacheWrite": round(brief.tokens[3]),
                 "calls": round(brief.calls),
@@ -696,6 +803,9 @@ pub(super) fn build(
         "coverage": coverage(&daily, coverage_info.0, coverage_info.1),
         "hourly": hourly_rows,
         "daily": daily_rows,
+        "projects": project_rows,
+        "hourlyProjects": hourly_project_rows,
+        "projectRowsTruncated": projects_truncated || hourly_projects_truncated,
         "sessions": sessions,
         "sessionsTruncated": total_sessions > sessions.len(),
         "rowsTruncated": hourly_truncated || daily_truncated,

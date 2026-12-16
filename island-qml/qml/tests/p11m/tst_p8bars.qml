@@ -1,9 +1,10 @@
 pragma ComponentBehavior: Bound
 import QtQuick
 import QtTest
+import QtQuick.Layouts
 import com.monolith.island 1.0
 import "../../views"
-import "../../views/P8AiModel.js" as Ai
+import "../../views/P8AiUsageModel.js" as U
 import "../../views/P8Fixtures.js" as Fx
 
 // P11-M / P12-M: three poll cycles (equal data, brand-new objects, new clock) must keep every card, bar,
@@ -22,19 +23,12 @@ Item {
     }
     property var usage: poll(now)
 
-    P8AiOverview {
+    ColumnLayout {
         id: ov
         width: 700
-        projection: Ai.dashboard(host.usage, "today", host.now)
-        periodLabel: "Today"
-        now: host.now
-    }
-
-    P8AiSessions {
-        id: sess
-        width: 700
-        projection: Ai.insights(host.usage, "today")
-        periodLabel: "Today"
+        P8AiUsageHero { Layout.fillWidth: true; model: U.view(host.usage, { env: "all", provider: "all", range: "30d" }) }
+        P8AiUsageTotals { Layout.fillWidth: true; model: U.view(host.usage, { env: "all", provider: "all", range: "30d" }) }
+        P8AiUsageBreakdown { Layout.fillWidth: true; model: U.view(host.usage, { env: "all", provider: "all", range: "30d" }); tab: "activity" }
     }
 
     P8ClaudeCode {
@@ -137,18 +131,17 @@ Item {
         function test_no_regeneration_over_three_polls() {
             Theme.reduce_motion = true;
             wait(50);
-            checkThreePolls("P8AiOverview", ov);
-            checkThreePolls("P8AiSessions", sess);
+            checkThreePolls("P8AiUsage", ov);
             checkThreePolls("P8ClaudeCode", cc);
             checkThreePolls("P8AgentLive", agLive);
             checkThreePolls("P8AgentHistory", agHist);
 
-            // Verify P8AiOverview Activity 91-day heatmap cells are populated (catches string/object modelData bug).
+            // The Activity heatmap renders one cell per day bin with real intensities.
             const all = host.items(ov, []);
             const coloredCells = all.filter(it => it.width === 8 && it.height === 8 && it.radius === 2 && it.color !== undefined);
-            compare(coloredCells.length, 91, "all 91 activity heatmap cells rendered");
-            const activeCells = coloredCells.filter(c => !Qt.colorEqual(c.color, Theme.v_fill_soft));
-            verify(activeCells.length > 20, "heatmap cells carry real day cost colors (" + activeCells.length + ")");
+            compare(coloredCells.length, 90, "all 90 activity heatmap cells rendered");
+            const activeCells = coloredCells.filter(c => c.opacity < 1);
+            verify(activeCells.length > 20, "heatmap cells carry real day colors (" + activeCells.length + ")");
         }
 
         function test_meter_and_gauge_animate_only_value_changes() {

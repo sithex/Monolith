@@ -4,11 +4,12 @@ import QtQuick.Layouts
 import com.monolith.island 1.0
 import "P8AiUsageModel.js" as U
 
-// One compact top bar for the Usage page: [Live|Usage] / env ▾ / provider ▾ on the left;
-// range, view and refresh on the right. Wraps to two rows when the groups do not fit.
+// One compact top bar: [Live|Stats|Limits] on the left, plus / env ▾ / provider ▾ on Stats;
+// range, Cost|Tokens and refresh on the right (Stats), refresh only on Limits, pause on Live. Wraps to two rows when the groups do not fit.
 GridLayout {
     id: root
-    property bool usage: true
+    // "live" | "stats" | "limits"
+    property string page: "stats"
     property string env: "all"
     property string provider: "all"
     property string range: "7d"
@@ -19,7 +20,7 @@ GridLayout {
     property bool paused: false
     // Small muted freshness text ("updated 2m ago" / "Refreshing…"); shown only when there is room.
     property string statusText: ""
-    signal pickedTab(bool usage)
+    signal pickedPage(string page)
     signal pickedEnv(string value)
     signal pickedProvider(string value)
     signal pickedRange(string value)
@@ -28,7 +29,7 @@ GridLayout {
     signal togglePause()
     readonly property real statusWidth: statusLabel.implicitWidth + 8
     readonly property bool wrapped: width > 0 && width < leftGroup.implicitWidth + rightCore.implicitWidth + columnSpacing
-    readonly property bool statusShown: statusText !== '' && usage && width > 0
+    readonly property bool statusShown: statusText !== '' && page !== 'live' && width > 0
         && (wrapped ? width > rightCore.implicitWidth + statusWidth : width > leftGroup.implicitWidth + rightCore.implicitWidth + columnSpacing + statusWidth)
     columns: wrapped ? 1 : 2
     rowSpacing: 6
@@ -42,23 +43,23 @@ GridLayout {
         P8AiSeg {
             objectName: 'aiTopTabs'
             Layout.rightMargin: 4
-            options: [['live', 'Live', '#e88c72'], ['usage', 'Usage']]
-            value: root.usage ? 'usage' : 'live'
-            onPicked: v => root.pickedTab(v === 'usage')
+            options: [['live', 'Live', '#e88c72'], ['stats', 'Stats'], ['limits', 'Limits']]
+            value: root.page
+            onPicked: v => root.pickedPage(v)
         }
-        P8Text { visible: root.usage; text: '/'; muted: true; opacity: .6; font.pixelSize: 12 }
+        P8Text { visible: root.page === 'stats'; text: '/'; muted: true; opacity: .6; font.pixelSize: 12 }
         P8AiFilter {
             objectName: 'aiEnvFilter'
-            visible: root.usage
+            visible: root.page === 'stats'
             menuMinWidth: 150
             options: [{ value: 'all', label: 'All envs' }].concat(root.envOptions)
             value: root.env
             onSelected: v => root.pickedEnv(v)
         }
-        P8Text { visible: root.usage; text: '/'; muted: true; opacity: .6; font.pixelSize: 12 }
+        P8Text { visible: root.page === 'stats'; text: '/'; muted: true; opacity: .6; font.pixelSize: 12 }
         P8AiFilter {
             objectName: 'aiProviderFilter'
-            visible: root.usage
+            visible: root.page === 'stats'
             menuMinWidth: 160
             options: [{ value: 'all', label: 'All providers' }].concat(root.providerOptions.map(o => ({ value: o.value, label: o.label, provider: o.value })))
             value: root.provider
@@ -76,41 +77,30 @@ GridLayout {
             objectName: 'aiStatus'
             visible: root.statusShown
             text: root.statusText
-            muted: true; font.pixelSize: 10; opacity: .8
+            muted: true; font.pixelSize: 11; opacity: .8
             Layout.rightMargin: 2
         }
         RowLayout {
             id: rightCore
             spacing: 6
-            // The 5-hour/weekly windows have their own clocks, so the range does not apply to Limits. Its slot
-            // keeps its width and the chips fade out: Cost / Tokens / Limits never shift when switching.
-            Item {
-                visible: root.usage
-                implicitWidth: rangeSeg.implicitWidth
-                implicitHeight: rangeSeg.implicitHeight
-                P8AiSeg {
-                    id: rangeSeg
-                    objectName: 'aiRange'
-                    readonly property bool applies: root.metric !== 'limits'
-                    opacity: applies ? 1 : 0
-                    visible: opacity > 0
-                    enabled: applies
-                    Behavior on opacity { enabled: !Theme.reduce_motion; NumberAnimation { duration: rangeSeg.duration; easing.type: Easing.OutCubic } }
-                    options: [['24h', '24h'], ['7d', '7d'], ['30d', '30d'], ['90d', '90d'], ['all', 'All']]
-                    value: root.range
-                    onPicked: v => root.pickedRange(v)
-                }
+            P8AiSeg {
+                id: rangeSeg
+                objectName: 'aiRange'
+                visible: root.page === 'stats'
+                options: [['24h', '24h'], ['7d', '7d'], ['30d', '30d'], ['90d', '90d'], ['all', 'All']]
+                value: root.range
+                onPicked: v => root.pickedRange(v)
             }
             P8AiSeg {
                 objectName: 'aiMetric'
-                visible: root.usage
-                options: [['cost', 'Cost'], ['tokens', 'Tokens'], ['limits', 'Limits']]
+                visible: root.page === 'stats'
+                options: [['cost', 'Cost'], ['tokens', 'Tokens']]
                 value: root.metric
                 onPicked: v => root.pickedMetric(v)
             }
             Rectangle {
                 objectName: 'aiRefresh'
-                visible: root.usage
+                visible: root.page !== 'live'
                 implicitWidth: 26
                 implicitHeight: 26
                 radius: 8
@@ -135,7 +125,7 @@ GridLayout {
             }
             Rectangle {
                 objectName: 'aiPause'
-                visible: !root.usage
+                visible: root.page === 'live'
                 implicitWidth: pauseRow.implicitWidth + 18
                 implicitHeight: 26
                 radius: 8

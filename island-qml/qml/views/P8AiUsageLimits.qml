@@ -7,8 +7,10 @@ Rectangle {
     required property var leftPct
     required property var elapsed
     required property color ink
+    // `mini` = the thinner collapsed-preview bar (4 px, 1.5 px tick).
+    property bool mini: false
     objectName: "aiQuotaTrack"
-    height: 5; radius: 3
+    height: mini ? 4 : 5; radius: 3
     color: Qt.alpha(Theme.text, .11)
     visible: leftPct !== null
     Rectangle {
@@ -19,9 +21,10 @@ Rectangle {
     Rectangle {
         objectName: "aiLimitPace"
         visible: root.elapsed !== null
-        x: Math.max(0, Math.min(parent.width - width, parent.width * (root.elapsed ?? 0) - width / 2))
+        // Ideal remaining share at this point of the window (1 - elapsed): a bar ending left of the tick burns faster than pace.
+        x: Math.max(0, Math.min(parent.width - width, parent.width * (1 - (root.elapsed ?? 0)) - width / 2))
         anchors.verticalCenter: parent.verticalCenter
-        width: 2; height: 9; radius: 1
+        width: root.mini ? 1.5 : 2; height: root.mini ? 8 : 9; radius: 1
         color: Theme.text
         Accessible.name: "Elapsed window time"
     }

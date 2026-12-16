@@ -16,6 +16,7 @@ GridLayout {
     property var envOptions: []
     property var providerOptions: []
     property bool busy: false
+    property bool paused: false
     // Small muted freshness text ("updated 2m ago" / "Refreshing…"); shown only when there is room.
     property string statusText: ""
     signal pickedTab(bool usage)
@@ -24,6 +25,7 @@ GridLayout {
     signal pickedRange(string value)
     signal pickedMetric(string value)
     signal refresh()
+    signal togglePause()
     readonly property real statusWidth: statusLabel.implicitWidth + 8
     readonly property bool wrapped: width > 0 && width < leftGroup.implicitWidth + rightCore.implicitWidth + columnSpacing
     readonly property bool statusShown: statusText !== '' && usage && width > 0
@@ -35,6 +37,7 @@ GridLayout {
     RowLayout {
         id: leftGroup
         Layout.fillWidth: true
+        Layout.maximumWidth: Number.POSITIVE_INFINITY // a fill row is otherwise capped at its widest fixed child, which pinned the right group next to the tabs
         spacing: 2
         P8AiSeg {
             objectName: 'aiTopTabs'
@@ -114,6 +117,32 @@ GridLayout {
                     enabled: !root.busy
                     cursorShape: Qt.PointingHandCursor
                     onClicked: root.refresh()
+                }
+            }
+            Rectangle {
+                objectName: 'aiPause'
+                visible: !root.usage
+                implicitWidth: pauseRow.implicitWidth + 18
+                implicitHeight: 26
+                radius: 8
+                color: pauseMa.containsMouse ? Theme.v_hover : "transparent"
+                border.width: 1
+                border.color: root.paused ? Qt.alpha(Theme.accent, .5) : Qt.alpha(Theme.text, .09)
+                Accessible.role: Accessible.Button
+                Accessible.name: root.paused ? 'Resume stream' : 'Pause stream'
+                Row {
+                    id: pauseRow
+                    anchors.centerIn: parent
+                    spacing: 6
+                    P8Text { text: root.paused ? '\u25b6' : '\u23f8'; font.pixelSize: 10; muted: true; anchors.verticalCenter: parent.verticalCenter }
+                    P8Text { objectName: 'aiPauseLabel'; text: root.paused ? 'Resume stream' : 'Pause stream'; font.pixelSize: 11; muted: true; anchors.verticalCenter: parent.verticalCenter }
+                }
+                MouseArea {
+                    id: pauseMa
+                    anchors.fill: parent
+                    hoverEnabled: true
+                    cursorShape: Qt.PointingHandCursor
+                    onClicked: root.togglePause()
                 }
             }
         }

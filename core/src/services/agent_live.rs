@@ -111,6 +111,12 @@ impl AgentLiveService {
                 }
             }
         }
+        // No resolvable session: one cheap read of the newest session for the empty state.
+        let last_session = if req.session_id.is_none() && !req.history {
+            db::last_session(&db_path)
+        } else {
+            None
+        };
         let (history, history_error) = if req.history {
             if !db_busy
                 && cache
@@ -149,6 +155,7 @@ impl AgentLiveService {
             db,
             db_error,
             db_busy,
+            last_session,
             history,
             history_error,
         }

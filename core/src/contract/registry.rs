@@ -1053,6 +1053,8 @@ pub fn check_contract_types_clean() -> Result<(), String> {
         ("DbSession", "endedAt"),
         ("DbSession", "lastActivityAt"),
         ("DbSession", "lastSeen"),
+        ("DbLastTool", "at"),
+        ("DbLastTool", "ms"),
         ("DbTask", "cost"),
         ("DbDelegation", "dispatchedAt"),
         ("DbDelegation", "completedAt"),

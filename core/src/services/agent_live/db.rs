@@ -3,11 +3,11 @@
 //! writes, VACUUMs or checkpoints. A missing optional table/column leaves that field null/empty.
 
 use crate::contract::agent_live::{
-    DbData, DbDelegation, DbSession, DbTask, DbToolCount, HistoryDay, HistoryModel, HistoryRaw,
-    HistoryTop,
+    DbData, DbDelegation, DbLastTool, DbSession, DbTask, DbToolCount, HistoryDay, HistoryModel,
+    HistoryRaw, HistoryTop,
 };
 use crate::services::read_only_sqlite::{self, err_str};
-use rusqlite::{params_from_iter, types::Value, Connection, Row};
+use rusqlite::{params_from_iter, types::Value, Connection, OptionalExtension, Row};
 use std::os::unix::fs::MetadataExt;
 use std::{
     collections::HashSet,
@@ -514,7 +514,16 @@ fn placeholders(n: usize) -> String {
 
 /// Newest not-ended top-level session or compaction continuation.
 fn newest_top_level(db: &Connection, s: &Schema) -> rusqlite::Result<Option<String>> {
-    let ended = if s.session_cols.contains("ended_at") {
+    newest_top_level_where(db, s, true)
+}
+
+/// Same, but `open_only = false` also returns an ended session (the empty state's "last session").
+fn newest_top_level_where(
+    db: &Connection,
+    s: &Schema,
+    open_only: bool,
+) -> rusqlite::Result<Option<String>> {
+    let ended = if open_only && s.session_cols.contains("ended_at") {
         "s.ended_at IS NULL"
     } else {
         "1"
@@ -543,6 +552,28 @@ fn newest_top_level(db: &Connection, s: &Schema) -> rusqlite::Result<Option<Stri
     Ok(rows
         .next()?
         .and_then(|r| text(&r.get::<_, Value>(0).unwrap_or(Value::Null))))
+}
+
+/// The newest top-level session, ended or not, for the Live tab's empty state. `None` on any failure.
+pub fn last_session(path: &Path) -> Option<DbSession> {
+    let mut cache = live_cache_lock();
+    with_live_db(&mut cache, path, |db, s| {
+        if !(s.has("sessions") && s.session_cols.contains("id")) {
+            return Ok(None);
+        }
+        let Some(id) = newest_top_level_where(db, s, false)? else {
+            return Ok(None);
+        };
+        let cols = s.session_cols_sql();
+        let mut rows = sessions_where(
+            db,
+            &format!("SELECT {cols} FROM sessions s WHERE s.id = ?"),
+            &[id],
+        )?;
+        Ok(rows.pop())
+    })
+    .ok()
+    .flatten()
 }
 
 /// The compression continuation chain through `sid`, root first, newest last (bounded).
@@ -646,6 +677,8 @@ fn live_with_cache(
                 newest_top_level: None,
                 tools_by_name: vec![],
                 turns: None,
+                last_tool: None,
+                source: None,
             });
         }
         let chain = chain_of(db, s, sid)?;
@@ -758,6 +791,21 @@ fn live_with_cache(
             });
         }
         let cached = slow.as_ref().filter(|c| c.key == key);
+        let last_tool = match chain.last() {
+            Some(sid) if s.has("messages") => soft(last_tool(db, sid), None)?,
+            _ => None,
+        };
+        let source = match chain.last() {
+            Some(sid) if s.session_cols.contains("source") => soft(
+                db.query_row("SELECT source FROM sessions WHERE id = ?1", [sid], |r| {
+                    Ok(text(&val(r, "source")))
+                })
+                .optional()
+                .map(Option::flatten),
+                None,
+            )?,
+            _ => None,
+        };
         Ok(DbData {
             live,
             chain,
@@ -767,8 +815,65 @@ fn live_with_cache(
             newest_top_level: newest,
             tools_by_name: cached.map(|c| c.tools_by_name.clone()).unwrap_or_default(),
             turns: cached.and_then(|c| c.turns),
+            last_tool,
+            source,
         })
     })
+}
+
+/// Newest assistant tool call of one session, straight from `messages` (indexed by session; one row).
+/// The preview is the first of the usual argument keys; the duration is the gap to the matching tool result.
+fn last_tool(db: &Connection, sid: &str) -> rusqlite::Result<Option<DbLastTool>> {
+    const ARGS: &str = "json_extract(m.tool_calls, '$[#-1].function.arguments')";
+    let sql = format!(
+        "SELECT json_extract(m.tool_calls, '$[#-1].function.name') AS name,
+                json_extract(m.tool_calls, '$[#-1].id') AS call_id,
+                COALESCE(json_extract(CASE WHEN json_valid({ARGS}) THEN {ARGS} END, '$.command'),
+                         json_extract(CASE WHEN json_valid({ARGS}) THEN {ARGS} END, '$.path'),
+                         json_extract(CASE WHEN json_valid({ARGS}) THEN {ARGS} END, '$.query'),
+                         json_extract(CASE WHEN json_valid({ARGS}) THEN {ARGS} END, '$.pattern'),
+                         json_extract(CASE WHEN json_valid({ARGS}) THEN {ARGS} END, '$.url'),
+                         json_extract(CASE WHEN json_valid({ARGS}) THEN {ARGS} END, '$.name')) AS preview,
+                m.timestamp AS ts
+         FROM messages m
+         WHERE m.session_id = ?1 AND m.role = 'assistant' AND m.tool_calls IS NOT NULL AND m.tool_calls != ''
+         ORDER BY m.id DESC LIMIT 1"
+    );
+    let row = db
+        .query_row(&sql, [sid], |r| {
+            Ok((
+                text(&val(r, "name")),
+                text(&val(r, "call_id")),
+                text(&val(r, "preview")),
+                to_ms(&val(r, "ts")),
+            ))
+        })
+        .optional()?;
+    let Some((Some(name), call_id, preview, at)) = row else {
+        return Ok(None);
+    };
+    let answered: Option<f64> = match call_id {
+        Some(id) => db
+            .query_row(
+                "SELECT timestamp FROM messages WHERE session_id = ?1 AND role = 'tool' AND tool_call_id = ?2 LIMIT 1",
+                [sid, id.as_str()],
+                |r| r.get::<_, Value>(0),
+            )
+            .optional()?
+            .and_then(|v| to_ms(&v)),
+        None => None,
+    };
+    let ms = match (at, answered) {
+        (Some(a), Some(b)) if b >= a => Some(b - a),
+        _ => None,
+    };
+    Ok(Some(DbLastTool {
+        name: truncate(&name, 64),
+        preview: preview
+            .map(|p| truncate(&p.split_whitespace().collect::<Vec<_>>().join(" "), 160)),
+        at,
+        ms,
+    }))
 }
 
 /// Habby `DbReader.history`: 84 days by start day, 14 days of models, top 5 chains this week,
@@ -994,6 +1099,81 @@ pub(crate) mod tests {
         // 1M cache-read tokens of Opus 5.5: (4 - 0.2) $ saved
         assert!((h.savings.unwrap() - 3.8).abs() < 1e-9);
         assert_eq!(h.models.len(), 1);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn last_tool_reads_name_preview_duration_and_source() {
+        let dir = scratch("last-tool-db");
+        let path = dir.join("state.db");
+        let db = Connection::open(&path).unwrap();
+        db.execute_batch(
+            "CREATE TABLE sessions (id TEXT PRIMARY KEY, source TEXT, started_at REAL);
+             CREATE TABLE messages (id INTEGER PRIMARY KEY, session_id TEXT, role TEXT, tool_calls TEXT,
+                tool_call_id TEXT, timestamp REAL);
+             INSERT INTO sessions VALUES ('s','cli',1.0);",
+        )
+        .unwrap();
+        let call = |id: &str, name: &str, args: &str| {
+            serde_json::json!([{ "id": id, "function": { "name": name, "arguments": args } }])
+                .to_string()
+        };
+        db.execute(
+            "INSERT INTO messages VALUES (1,'s','assistant',?1,NULL,100.0)",
+            [call("a", "read_file", r#"{"path":"/x"}"#)],
+        )
+        .unwrap();
+        db.execute(
+            "INSERT INTO messages VALUES (2,'s','assistant',?1,NULL,200.0)",
+            [call(
+                "b",
+                "terminal",
+                &serde_json::json!({"command": "ls\n -la"}).to_string(),
+            )],
+        )
+        .unwrap();
+        let t = last_tool(&db, "s").unwrap().unwrap();
+        assert_eq!(
+            (t.name.as_str(), t.preview.as_deref()),
+            ("terminal", Some("ls -la"))
+        );
+        assert_eq!(
+            (t.at, t.ms),
+            (Some(200_000.0), None),
+            "no tool result yet = still running"
+        );
+        db.execute_batch("INSERT INTO messages VALUES (3,'s','tool',NULL,'b',203.5);")
+            .unwrap();
+        assert_eq!(last_tool(&db, "s").unwrap().unwrap().ms, Some(3500.0));
+        assert!(last_tool(&db, "none").unwrap().is_none());
+        let bad = Connection::open_in_memory().unwrap();
+        bad.execute_batch(
+            "CREATE TABLE messages (id INTEGER PRIMARY KEY, session_id TEXT, role TEXT);",
+        )
+        .unwrap();
+        assert!(
+            soft(last_tool(&bad, "s"), None).unwrap().is_none(),
+            "older schema without tool_calls is soft"
+        );
+    }
+
+    #[test]
+    fn last_session_returns_newest_top_level_even_when_ended() {
+        let dir = scratch("last-session-db");
+        let path = dir.join("state.db");
+        let db = Connection::open(&path).unwrap();
+        db.execute_batch(
+            "CREATE TABLE sessions (id TEXT PRIMARY KEY, parent_session_id TEXT, source TEXT, model TEXT,
+                title TEXT, started_at REAL, ended_at REAL);
+             INSERT INTO sessions VALUES ('old', NULL, 'cli', 'm1', 'Old', 1700000000, 1700000100);
+             INSERT INTO sessions VALUES ('new', NULL, 'cli', 'm2', 'Newest', 1700001000, 1700001500);
+             INSERT INTO sessions VALUES ('sub', 'new', 'cli', 'm2', 'Child', 1700002000, 1700002100);",
+        )
+        .unwrap();
+        drop(db);
+        let s = last_session(&path).expect("an ended session is still the last session");
+        assert_eq!(s.id, "new", "sub-agents never count as the last session");
+        assert!(last_session(&dir.join("missing.db")).is_none());
         std::fs::remove_dir_all(dir).unwrap();
     }
 

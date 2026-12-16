@@ -120,6 +120,22 @@ pub struct DbData {
     pub newest_top_level: Option<String>,
     pub tools_by_name: Vec<DbToolCount>,
     pub turns: Option<f64>,
+    /// Newest tool call of the live session (name, argument preview, start, duration once answered).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_tool: Option<DbLastTool>,
+    /// `sessions.source` of the live session (`local`, `tui`, `cli`, …).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source: Option<String>,
+}
+
+/// The newest assistant tool call in `messages`; `ms` is `None` while no tool result has landed yet.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct DbLastTool {
+    pub name: String,
+    pub preview: Option<String>,
+    pub at: Option<f64>,
+    pub ms: Option<f64>,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, specta::Type)]
@@ -187,6 +203,9 @@ pub struct AgentLiveRaw {
     pub db_error: Option<String>,
     /// sqlite busy/locked this call (`db` is `None` then; the UI keeps its last good copy).
     pub db_busy: bool,
+    /// Newest top-level session when none is live (the empty state's "last session"); `None` otherwise.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_session: Option<DbSession>,
     pub history: Option<HistoryRaw>,
     pub history_error: Option<String>,
 }

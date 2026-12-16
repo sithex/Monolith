@@ -37,7 +37,9 @@ GridLayout {
     RowLayout {
         id: leftGroup
         Layout.fillWidth: true
-        Layout.maximumWidth: Number.POSITIVE_INFINITY // a fill row is otherwise capped at its widest fixed child, which pinned the right group next to the tabs
+        // Live mode: let the (tabs-only) left row fill so the Pause button reaches the right edge; a fill
+        // RowLayout is otherwise capped at its children's maximum. Usage mode keeps the filters snug.
+        Layout.maximumWidth: root.usage ? implicitWidth : Number.POSITIVE_INFINITY
         spacing: 2
         P8AiSeg {
             objectName: 'aiTopTabs'

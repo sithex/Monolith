@@ -16,6 +16,8 @@ GridLayout {
     readonly property bool stacked: width < 560
     columns: stacked ? 1 : 2
     columnSpacing: 10; rowSpacing: 10
+    // Share as text: one decimal, "<0.1%" for tiny non-zero shares (OpenRouter's cents vs hundreds of dollars).
+    function pctOf(v) { return v > 0 && v < 0.001 ? '<0.1%' : Math.round(v * 1000) / 10 + '%' }
 
     P8AiCard {
         Layout.preferredWidth: root.stacked ? -1 : root.leftWidth
@@ -73,8 +75,8 @@ GridLayout {
                             P8AiText { text: prow.modelData.a ? prow.modelData.a.sessions + ' sessions' : ''; dim: true; font.pixelSize: 10; anchors.baseline: undefined; y: 2 }
                         }
                         P8AiText {
-                            text: (root.metric === 'tokens' ? Math.round(U.share(prow.modelData, 'tokens') * 1000) / 10 + '% of tokens · ' + U.costText(prow.modelData.a)
-                                : Math.round(U.share(prow.modelData, 'cost') * 1000) / 10 + '% of cost · ' + F.tok(prow.modelData.a ? prow.modelData.a.tokens : 0))
+                            text: (root.metric === 'tokens' ? root.pctOf(U.share(prow.modelData, 'tokens')) + ' of tokens · ' + U.costText(prow.modelData.a)
+                                : root.pctOf(U.share(prow.modelData, 'cost')) + ' of cost · ' + F.tok(prow.modelData.a ? prow.modelData.a.tokens : 0))
                             dim: true; font.pixelSize: 10; num: true
                             Layout.fillWidth: true; elide: Text.ElideRight
                         }

@@ -30,6 +30,8 @@ struct FetchConfig {
     local_profile: Option<OsString>,
     /// Used when the launcher file does not exist (`hermes` from PATH).
     fallback_hermes: PathBuf,
+    /// Antigravity CLI (`agy`) used for `agy usage --json`.
+    agy_program: PathBuf,
     /// Incremental per-file state of the native Codex CLI / Antigravity readers.
     native_cache: Arc<Mutex<local::NativeCache>>,
 }
@@ -96,6 +98,47 @@ fn json_object(bytes: &[u8]) -> Option<Value> {
         .filter(Value::is_object)
 }
 
+fn antigravity_unavailable() -> Value {
+    json!({"provider": "antigravity", "windows": [], "plan": null,
+        "unavailable_reason": "Not connected"})
+}
+
+/// Map `agy usage --json` into the shared account shape. Any failure returns `None`.
+fn antigravity_account(bytes: &[u8]) -> Option<Value> {
+    let root = json_object(bytes)?;
+    if root["status"].as_str() != Some("SUCCESS") {
+        return None;
+    }
+    let groups = root["command"]["data"]["groups"].as_array()?;
+    let mut windows = Vec::new();
+    for group in groups {
+        let detail = group["name"].as_str()?;
+        for bucket in group["buckets"].as_array()? {
+            let window = bucket["window"].as_str()?;
+            let label = match window.to_lowercase().as_str() {
+                "5h" => "Current session",
+                "weekly" => "Current week",
+                _ => bucket["name"].as_str()?,
+            };
+            let remaining = bucket["remaining_fraction"].as_f64()?;
+            let resets_at = bucket["reset_time"].as_str()?;
+            windows.push((
+                window.eq_ignore_ascii_case("5h"),
+                json!({
+                    "label": label,
+                    "used_percent": (1.0 - remaining) * 100.0,
+                    "resets_at": resets_at,
+                    "detail": detail,
+                }),
+            ));
+        }
+    }
+    // Five-hour windows first, keeping the CLI's order within each group.
+    windows.sort_by_key(|(is_5h, _)| !*is_5h);
+    let windows: Vec<Value> = windows.into_iter().map(|(_, w)| w).collect();
+    Some(json!({"provider": "antigravity", "windows": windows, "plan": null}))
+}
+
 /// `YYYY-MM-DDTHH:MM:SS.mmmZ` (UTC), 24 chars.
 pub fn iso_now() -> String {
     use std::time::{SystemTime, UNIX_EPOCH};
@@ -137,10 +180,11 @@ fn fetch(cfg: &FetchConfig) -> AiUsage {
     } else {
         cfg.fallback_hermes.clone()
     };
+    let agy = cfg.agy_program.clone();
     // Query both accounts, not just whichever provider is selected in Hermes.
     // Only the public usage command is read; credentials never enter Ripple.
     let account = std::thread::spawn(move || {
-        let workers: Vec<_> = ["anthropic", "openai-codex"]
+        let hermes_workers: Vec<_> = ["anthropic", "openai-codex"]
             .into_iter()
             .map(|provider| {
                 let executable = executable.clone();
@@ -159,7 +203,21 @@ fn fetch(cfg: &FetchConfig) -> AiUsage {
                 })
             })
             .collect();
-        let accounts: Vec<Value> = workers.into_iter().filter_map(|w| w.join().ok()).collect();
+        let agy_worker = std::thread::spawn(move || {
+            let mut command = Command::new(agy);
+            command.args(["usage", "--json"]);
+            run_bounded(command, POLL_TIMEOUT, 256 * 1024, true)
+                .ok()
+                .and_then(|bytes| antigravity_account(&bytes))
+                .unwrap_or_else(antigravity_unavailable)
+        });
+        let mut accounts: Vec<Value> = hermes_workers
+            .into_iter()
+            .filter_map(|w| w.join().ok())
+            .collect();
+        if let Ok(account) = agy_worker.join() {
+            accounts.push(account);
+        }
         let mut primary = accounts
             .iter()
             .find(|a| a["provider"] == "openai-codex")
@@ -197,6 +255,7 @@ impl AiUsageService {
                 home,
                 local_profile: std::env::var_os("HERMES_HOME"),
                 fallback_hermes: PathBuf::from("hermes"),
+                agy_program: PathBuf::from("agy"),
                 native_cache: Arc::new(Mutex::new(local::NativeCache::default())),
             },
             connect_program: PathBuf::from("konsole"),
@@ -219,6 +278,12 @@ impl AiUsageService {
     /// Trusted host/test configuration: the executable used when the launcher is missing.
     pub fn with_fallback_hermes(mut self, program: PathBuf) -> Self {
         self.cfg.fallback_hermes = program;
+        self
+    }
+
+    /// Trusted host/test configuration: the Antigravity CLI used for `agy usage --json`.
+    pub fn with_agy_program(mut self, program: PathBuf) -> Self {
+        self.cfg.agy_program = program;
         self
     }
 
@@ -384,7 +449,15 @@ exit 1
     fn service(home: &std::path::Path) -> AiUsageService {
         let mut svc = AiUsageService::new(home.to_owned(), home.to_owned());
         svc.cfg.local_profile = None;
-        svc
+        // Tests never invoke the real `agy`; the default is a missing file.
+        svc.with_agy_program(home.join("no-such-agy"))
+    }
+
+    fn fake_agy(dir: &std::path::Path, body: &str) -> PathBuf {
+        let program = dir.join("fake-agy");
+        fs::write(&program, body).unwrap();
+        fs::set_permissions(&program, fs::Permissions::from_mode(0o700)).unwrap();
+        program
     }
 
     /// Launcher that logs each call; sleeps 1 s while a `slow` marker file exists.
@@ -551,7 +624,7 @@ exit 1
             "cold read blocks"
         );
         assert!(!usage.stale);
-        assert_eq!(usage.account["accounts"].as_array().unwrap().len(), 2);
+        assert_eq!(usage.account["accounts"].as_array().unwrap().len(), 3);
         assert_eq!(calls(), 2);
         *svc.state.cache.lock().unwrap() = None;
         assert!(!svc.usage().unwrap().stale);
@@ -637,10 +710,66 @@ exit 1
             usage.account["accounts"],
             json!([
                 {"provider": "anthropic", "windows": [], "plan": null, "unavailable_reason": "Not connected"},
-                {"provider": "openai-codex", "windows": [], "plan": null, "unavailable_reason": "Not connected"}
+                {"provider": "openai-codex", "windows": [], "plan": null, "unavailable_reason": "Not connected"},
+                {"provider": "antigravity", "windows": [], "plan": null, "unavailable_reason": "Not connected"}
             ])
         );
         fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn antigravity_usage_maps_buckets_and_orders_five_hour_first() {
+        let dir = fixture();
+        let agy = fake_agy(
+            &dir,
+            r#"#!/bin/sh
+printf '%s\n' '{"status":"SUCCESS","command":{"name":"usage","data":{"groups":[{"name":"Gemini Models","buckets":[{"id":"gemini-weekly","name":"Weekly Limit Remaining","window":"weekly","remaining_fraction":0.878,"reset_time":"2026-12-23T01:35:17Z"},{"id":"gemini-5h","name":"Five Hour Limit Remaining","window":"5h","remaining_fraction":0.514,"reset_time":"2026-12-16T06:35:17Z"},{"id":"gemini-day","name":"Daily Limit","window":"daily","remaining_fraction":0.2,"reset_time":"2026-12-17T00:00:00Z"}]}]}}}'
+"#,
+        );
+        let usage = service(&dir).with_agy_program(agy).usage().unwrap();
+        let accounts = usage.account["accounts"].as_array().unwrap();
+        assert_eq!(accounts.len(), 3);
+        let ag = &accounts[2];
+        assert_eq!(ag["provider"], "antigravity");
+        assert!(ag["plan"].is_null());
+        assert!(ag.get("unavailable_reason").is_none());
+        let windows = ag["windows"].as_array().unwrap();
+        assert_eq!(windows.len(), 3);
+        assert_eq!(windows[0]["label"], "Current session");
+        assert_eq!(windows[0]["detail"], "Gemini Models");
+        assert_eq!(windows[0]["resets_at"], "2026-12-16T06:35:17Z");
+        assert!((windows[0]["used_percent"].as_f64().unwrap() - 48.6).abs() < 1e-9);
+        assert_eq!(windows[1]["label"], "Current week");
+        assert!((windows[1]["used_percent"].as_f64().unwrap() - 12.2).abs() < 1e-9);
+        assert_eq!(windows[2]["label"], "Daily Limit");
+        assert!((windows[2]["used_percent"].as_f64().unwrap() - 80.0).abs() < 1e-9);
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn antigravity_failures_degrade_to_not_connected() {
+        let cases = [
+            None,
+            Some("#!/bin/sh\nprintf 'not json\\n'\n"),
+            Some("#!/bin/sh\nprintf '%s\\n' '{\"status\":\"FAILURE\"}'\n"),
+            Some("#!/bin/sh\nexit 1\n"),
+        ];
+        for (i, body) in cases.into_iter().enumerate() {
+            let dir = fixture();
+            let program = match body {
+                Some(body) => fake_agy(&dir, body),
+                None => dir.join("missing-agy"),
+            };
+            let usage = service(&dir).with_agy_program(program).usage().unwrap();
+            let ag = &usage.account["accounts"][2];
+            assert_eq!(
+                ag,
+                &json!({"provider": "antigravity", "windows": [], "plan": null,
+                        "unavailable_reason": "Not connected"}),
+                "case {i}"
+            );
+            fs::remove_dir_all(dir).unwrap();
+        }
     }
 
     #[test]

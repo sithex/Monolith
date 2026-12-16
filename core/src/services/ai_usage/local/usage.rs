@@ -114,13 +114,16 @@ fn environment(source: &str) -> &'static str {
     }
 }
 
-/// Hermes `billing_provider + model` to provider family. Only explicit Antigravity entries map to
-/// `"antigravity"`; non-Antigravity Gemini endpoints (e.g. Google AI Studio, OpenRouter) fall
-/// through to `"other"` so they never mix with native Antigravity quota usage.
+/// Hermes `billing_provider + model` to provider family. Billing provider wins first so an
+/// OpenRouter-routed Claude/DeepSeek row stays `"openrouter"`. Only explicit Antigravity entries
+/// map to `"antigravity"`; non-Antigravity Gemini endpoints (e.g. Google AI Studio) fall through
+/// to `"other"` so they never mix with native Antigravity quota usage.
 fn provider(billing: &str, model: &str) -> &'static str {
     let b = billing.to_lowercase();
     let m = model.to_lowercase();
-    if b.contains("antigravity") || m.contains("antigravity") {
+    if b.contains("openrouter") {
+        "openrouter"
+    } else if b.contains("antigravity") || m.contains("antigravity") {
         "antigravity"
     } else {
         family(billing, model)
@@ -243,7 +246,12 @@ fn round(value: f64) -> Value {
 }
 
 fn row_json(key: &Key, c: &Cell) -> Value {
-    let savings = price(&key.4).map(|(input, read)| c.cache_read * (input - read) / 1e6);
+    // OpenRouter routes are priced by the gateway's recorded cost, never by the direct list table.
+    let savings = if key.2 == "openrouter" {
+        None
+    } else {
+        price(&key.4).map(|(input, read)| c.cache_read * (input - read) / 1e6)
+    };
     json!({"b": key.0, "env": key.1, "provider": key.2, "source": key.3, "model": key.4,
         "sessions": c.sessions, "modelSessions": c.model_sessions, "calls": round(c.calls), "input": round(c.input),
         "cacheRead": round(c.cache_read), "cacheWrite": round(c.cache_write),

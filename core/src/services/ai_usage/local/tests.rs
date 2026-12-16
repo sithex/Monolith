@@ -675,6 +675,59 @@ fn usage_maps_environment_and_provider() {
 }
 
 #[test]
+fn usage_openrouter_is_its_own_provider_with_recorded_cost() {
+    let f = Fixture::new();
+    f.add(
+        "or-claude",
+        Some(7.0),
+        "model='anthropic/claude-opus-5-5', billing_provider='openrouter', actual_cost_usd=1.25, cache_read_tokens=1000000",
+    );
+    f.add(
+        "or-deepseek",
+        Some(2.5),
+        "model='deepseek/deepseek-chat', billing_provider='OpenRouter'",
+    );
+    f.add(
+        "direct",
+        Some(3.0),
+        "model='claude-opus-5-5', billing_provider='anthropic'",
+    );
+    let u = f.usage();
+    let daily = rows(&u, "daily");
+    let by = |m: &str| daily.iter().find(|r| r["model"] == m).unwrap();
+    assert_eq!(by("anthropic/claude-opus-5-5")["provider"], "openrouter");
+    assert_eq!(by("deepseek/deepseek-chat")["provider"], "openrouter");
+    assert_eq!(by("claude-opus-5-5")["provider"], "claude");
+    // Recorded actual cost wins over Hermes's estimate; the built-in list table is never applied.
+    assert_eq!(by("anthropic/claude-opus-5-5")["costUsd"], 1.25);
+    assert_eq!(by("deepseek/deepseek-chat")["costUsd"], 2.5);
+    // No direct-price cache savings for gateway-priced OpenRouter rows.
+    assert!(by("anthropic/claude-opus-5-5")["cacheSavingsUsd"].is_null());
+    assert_eq!(by("claude-opus-5-5")["costUsd"], 3);
+    let today = &f.dashboard()["periods"]["today"];
+    assert_eq!(today["byProvider"]["openrouter"]["tokens"], 240.0);
+    assert_eq!(today["byProvider"]["claude"]["tokens"], 120.0);
+}
+
+#[test]
+fn usage_openrouter_never_falls_back_to_the_price_table() {
+    let f = Fixture::new();
+    f.add(
+        "or-unpriced",
+        None,
+        "model='claude-opus-5-5', billing_provider='openrouter'",
+    );
+    let u = f.usage();
+    let row = rows(&u, "daily")
+        .iter()
+        .find(|r| r["model"] == "claude-opus-5-5")
+        .unwrap();
+    assert_eq!(row["provider"], "openrouter");
+    assert!(row["costUsd"].is_null(), "no table estimate for OpenRouter");
+    assert!(row["cacheSavingsUsd"].is_null());
+}
+
+#[test]
 fn usage_cache_savings_null_when_unpriced() {
     let f = Fixture::new();
     f.add(

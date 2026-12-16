@@ -16,7 +16,7 @@ use std::{
 const BASIS: &str = "session_started_at";
 const DAY: f64 = 86_400.0;
 const PERIODS: [(i64, &str); 3] = [(1, "today"), (7, "week"), (30, "month")];
-const FAMILIES: [&str; 3] = ["claude", "codex", "other"];
+const FAMILIES: [&str; 4] = ["claude", "codex", "openrouter", "other"];
 const RECENCY: f64 = 180.0;
 const OUTPUT_LIMIT: usize = 1024 * 1024;
 const FIELDS: [(&str, &str); 8] = [
@@ -436,6 +436,11 @@ impl Model {
 }
 
 fn family(provider: &str, model: &str) -> &'static str {
+    // The billing provider is checked first so OpenRouter-routed models keep their own family.
+    let provider = provider.to_lowercase();
+    if provider.contains("openrouter") {
+        return "openrouter";
+    }
     let name = format!("{provider} {model}").to_lowercase();
     if name.contains("anthropic") || name.contains("claude") {
         "claude"

@@ -6,6 +6,7 @@ import com.monolith.island 1.0
 P8Text {
     property bool dim: false
     property bool num: false
-    color: dim ? Qt.alpha(Theme.text, .5) : (muted ? Theme.text_secondary : Theme.text)
+    renderType: Text.NativeRendering
+    color: dim ? Qt.alpha(Theme.text, Theme.is_light ? .58 : .64) : (muted ? Theme.text_secondary : Theme.text)
     mono: num
 }

@@ -133,7 +133,7 @@ Item {
             Backend.test_mode = "";
             const comp = Qt.createComponent("../../views/P8AiStats.qml");
             compare(comp.status, Component.Ready, comp.errorString());
-            const stats = createTemporaryObject(comp, host, { width: 700, height: 900, active: true, usage: false });
+            const stats = createTemporaryObject(comp, host, { width: 700, height: 900, active: true, page: "live" });
             const live = findChild(stats, "agentLiveCards");
             const btn = findChild(stats, "aiPause");
             verify(btn.visible);
@@ -148,7 +148,7 @@ Item {
             mouseClick(btn);
             verify(!stats.paused);
             verify(live.polling);
-            stats.usage = true;
+            stats.page = "stats";
             verify(!findChild(stats, "aiPause").visible, "Pause belongs to the Live tab only");
             stats.paused = true;
             verify(stats.usagePolling, "Usage tab is not frozen by a paused Live stream");

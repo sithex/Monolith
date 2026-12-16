@@ -13,14 +13,34 @@ Item {
     required property string provider
     required property string range
     required property string env
-    implicitHeight: 164
-    readonly property int gap: 8
-    readonly property int rail: Math.round(Math.min(78, width * .115))
-    readonly property real wide: width - 2 * (rail + gap)
+    // Stats supplies the full page height (Math.max(340, viewport.height - 8)); 340 is the floor for tests and Spacious mode.
+    implicitHeight: 340
+    property real now: Date.now()
+    readonly property int gap: 10
+    // Collapsed rail ~21 % of the width, open panel the rest (≈ 55–58 %): the pointer travels little, previews have room.
+    readonly property int rail: Math.round(Math.max(108, Math.min(165, width * 0.21)))
+    readonly property real wide: Math.max(rail, width - 2 * (rail + gap))
     readonly property bool animated: visible && ready && !Theme.reduce_motion
     property bool ready: false
     property int current: 0
-    readonly property int duration: Math.round(200 / Math.max(.5, Math.min(2, Theme.animation_speed / 100)))
+    // Pointer must dwell this long over another panel before it opens (clicks and keys are instant).
+    readonly property int hoverIntentMs: 70
+    readonly property int duration: Math.round(500 / Math.max(.5, Math.min(2, Theme.animation_speed / 100)))
+
+    function shortLabel(w) {
+        if (!w) return ""
+        return w.detail ? w.detail : (w.window === "Current session" ? "Session" : w.window === "Current week" ? "Weekly" : w.window)
+    }
+    /** One-line pace hint for the collapsed preview: the first window that has a projection. */
+    function paceHint(summary) {
+        const ws = summary?.windows ?? []
+        for (const w of ws) {
+            const p = U.pace(w, now)
+            if (p.state === "unknown" || p.state === "reset" || p.state === "early") continue
+            return { text: p.text.split(" · ")[0].replace("runs out in ", "runs out "), warn: p.state === "over" || p.state === "out" }
+        }
+        return { text: F.DASH, warn: false }
+    }
 
     // The existing Antigravity path takes a single shared fill at both sizes.
     property LinearGradient arch: LinearGradient {
@@ -46,12 +66,13 @@ Item {
         target: root; property: "progress"
         from: 0; to: 1; duration: root.duration
         easing.type: Easing.BezierSpline
-        // Reserve the first few pixels for the outgoing text before accelerating.
-        easing.bezierCurve: [.07, .01, .12, .02, .17, .04, .35, .9, .50, 1, 1, 1]
+        // One ease-out segment: fast start, long soft landing.
+        easing.bezierCurve: [.22, 1, .36, 1, 1, 1]
     }
     onAnimatedChanged: if (!animated) glide.complete()
     function expand(i) {
         if (i < 0 || i === current) return;
+        intent.stop();
         glide.stop();
         const l = leftShare, r = rightShare;
         fromLeft = l;
@@ -72,20 +93,38 @@ Item {
     onProviderChanged: if (ready) expand(U.PANEL_ORDER.indexOf(provider))
 
     MouseArea {
+        id: pointer
         anchors.fill: parent
         hoverEnabled: true
         cursorShape: Qt.PointingHandCursor
-        function pick(px) {
+        property int pending: -1
+        function indexAt(px) {
             for (let i = 0; i < panels.count; ++i) {
                 const panel = panels.itemAt(i);
-                if (px >= panel.x && px < panel.x + panel.width) {
-                    root.expand(i);
-                    return;
-                }
+                if (px >= panel.x && px < panel.x + panel.width) return i;
             }
+            return -1;
         }
-        onPositionChanged: mouse => { if (!pressed && containsMouse) pick(mouse.x); }
+        function pick(px) {
+            intent.stop();
+            pending = -1;
+            root.expand(indexAt(px));
+        }
+        // Hover intent: the pointer must rest on a different panel for 70 ms, so sweeping across to the toolbar never switches.
+        onPositionChanged: mouse => {
+            if (pressed || !containsMouse) return;
+            const i = indexAt(mouse.x);
+            if (i < 0 || i === root.current) { intent.stop(); pending = -1; return; }
+            if (i !== pending) { pending = i; intent.restart(); }
+        }
+        onExited: { intent.stop(); pending = -1; }
         onClicked: mouse => pick(mouse.x)
+        Timer {
+            id: intent
+            objectName: "aiHoverIntent"
+            interval: root.hoverIntentMs
+            onTriggered: { if (pointer.pending >= 0) root.expand(pointer.pending); pointer.pending = -1; }
+        }
     }
     Repeater {
         id: panels
@@ -98,15 +137,24 @@ Item {
             readonly property color ink: index === 0 ? (Theme.is_light ? "#c55e40" : F.CLAUDE)
                 : index === 1 ? (Theme.is_light ? "#705bd8" : "#a294ff")
                 : (Theme.is_light ? "#2865bb" : "#7db9ff")
+            readonly property var summary: root.summaries[index] ?? null
+            // Matte "off" tint when collapsed, richer "on" tint when open (dark: fixed surfaces; light: the ink over the page).
+            readonly property var darkTints: [["#1d1410", "#33231b", "#291b14", "#543829"],
+                ["#181626", "#2c2845", "#221e38", "#4b4278"], ["#161f29", "#283747", "#1e2c3c", "#3f5b7a"]]
             objectName: "aiPanel-" + modelData
             x: index === 0 ? 0 : index === 1 ? root.firstWidth + root.gap : root.width - root.lastWidth
             width: index === 0 ? root.firstWidth : index === 2 ? root.lastWidth
                 : root.width - root.firstWidth - root.lastWidth - 2 * root.gap
             height: root.height
             radius: 12
-            color: Qt.tint(Theme.is_light ? Theme.background : Theme.raised, Qt.alpha(ink, Theme.is_light ? .065 : .085))
+            clip: true
+            color: Theme.is_light ? Qt.tint(Theme.background, Qt.alpha(ink, selected ? .11 : .045))
+                : darkTints[index][selected ? 2 : 0]
             border.width: activeFocus ? 2 : 1
-            border.color: activeFocus ? Theme.accent : Qt.alpha(ink, .27)
+            border.color: activeFocus ? Theme.accent : Theme.is_light ? Qt.alpha(ink, selected ? .38 : .18)
+                : darkTints[index][selected ? 3 : 1]
+            Behavior on color { enabled: root.animated; ColorAnimation { duration: root.duration; easing.type: Easing.OutCubic } }
+            Behavior on border.color { enabled: root.animated; ColorAnimation { duration: root.duration; easing.type: Easing.OutCubic } }
             activeFocusOnTab: true
             Accessible.role: Accessible.Button
             Accessible.name: U.providerLabel(modelData)
@@ -119,30 +167,105 @@ Item {
             Keys.onEnterPressed: root.expand(index)
             Keys.onSpacePressed: root.expand(index)
 
-            P8ProviderIcon {
-                objectName: "aiMark-" + panel.modelData
-                anchors.centerIn: parent
-                size: Math.round(root.rail * .54)
-                provider: panel.modelData
-                color: panel.ink
-                gradient: panel.modelData === "antigravity" ? root.arch : null
-                opacity: .86 * Math.max(0, Math.min(1, (root.wide - panel.width - 24) / 46))
+            // Collapsed preview: name + pace hint, raw official mark, Session/Weekly mini bars. Fixed to the rail width
+            // so nothing reflows while the panel grows; it fades out over the first ~35 % of the expansion.
+            Item {
+                id: preview
+                objectName: "aiPreview-" + panel.modelData
+                width: root.rail; height: panel.height
+                opacity: Math.max(0, Math.min(1, 1 - (panel.width - root.rail) / Math.max(1, (root.wide - root.rail) * .35)))
                 visible: opacity > 0
+                readonly property var hint: root.paceHint(panel.summary)
+                readonly property var wins: (panel.summary?.windows ?? []).slice(0, 2)
+                Column {
+                    x: 11; y: 12
+                    width: parent.width - 22
+                    spacing: 2
+                    P8AiText {
+                        objectName: "aiPreviewName"
+                        width: parent.width
+                        text: panel.summary?.name ?? ""
+                        font.pixelSize: 13; font.weight: Font.DemiBold
+                        elide: Text.ElideRight
+                    }
+                    P8AiText {
+                        objectName: "aiPreviewHint"
+                        width: parent.width
+                        text: preview.hint.text
+                        font.pixelSize: 11
+                        num: true
+                        color: preview.hint.warn ? F.AMBER : Qt.alpha(Theme.text, Theme.is_light ? .58 : .64)
+                        elide: Text.ElideRight
+                    }
+                }
+                P8ProviderIcon {
+                    objectName: "aiMark-" + panel.modelData
+                    x: Math.round((parent.width - width) / 2)
+                    y: Math.round((parent.height - height) / 2)
+                    size: Math.round(Math.max(64, Math.min(72, root.rail * .5)))
+                    provider: panel.modelData
+                    color: panel.ink
+                    gradient: panel.modelData === "antigravity" ? root.arch : null
+                    opacity: .9
+                }
+                Column {
+                    x: 11
+                    width: parent.width - 22
+                    anchors.bottom: parent.bottom; anchors.bottomMargin: 12
+                    spacing: 8
+                    Repeater {
+                        model: preview.wins.length
+                        Item {
+                            id: mini
+                            required property int index
+                            readonly property var win: preview.wins[index]
+                            readonly property var leftPct: win && !win.expired ? win.leftPct : null
+                            objectName: "aiMini-" + panel.modelData + "-" + index
+                            width: parent.width; height: 26
+                            P8AiText {
+                                objectName: "aiMiniLabel"
+                                anchors.left: parent.left
+                                anchors.right: pct.left; anchors.rightMargin: 4
+                                text: root.shortLabel(mini.win)
+                                font.pixelSize: 11; muted: true
+                                elide: Text.ElideRight
+                            }
+                            P8AiText {
+                                id: pct
+                                objectName: "aiMiniPct"
+                                anchors.right: parent.right
+                                text: mini.leftPct === null ? F.DASH : U.remainingText(mini.leftPct)
+                                font.pixelSize: 11; num: true; font.weight: Font.DemiBold
+                            }
+                            P8AiUsageLimits {
+                                objectName: "aiMiniBar"
+                                mini: true
+                                anchors.left: parent.left; anchors.right: parent.right
+                                anchors.bottom: parent.bottom; anchors.bottomMargin: 3
+                                leftPct: mini.leftPct
+                                elapsed: mini.win?.elapsed ?? null
+                                ink: panel.ink
+                            }
+                        }
+                    }
+                }
             }
             P8AiProviderDetails {
                 objectName: "aiDetails-" + panel.modelData
-                anchors.centerIn: parent
-                // Fixed final text geometry. Fade only inside the padding, never crop or wrap a moving line.
-                width: Math.max(0, root.wide - 32)
-                height: parent.height - 24
-                opacity: Math.max(0, Math.min(1, 1 - (root.wide - panel.width) / 24))
+                x: 18; y: 14
+                // Fixed final text geometry: it never wraps or reflows while the panel grows. It fades in over the
+                // last ~45 % of the expansion, after the collapsed preview is gone.
+                width: Math.max(0, root.wide - 36)
+                height: parent.height - 28
+                opacity: Math.max(0, Math.min(1, (panel.width - (root.rail + (root.wide - root.rail) * .55)) / Math.max(1, (root.wide - root.rail) * .45)))
                 visible: opacity > 0
                 onConnectProvider: provider => root.connectProvider(provider)
-                summary: root.summaries[panel.index] ?? null
+                summary: panel.summary
                 markGradient: panel.modelData === "antigravity" ? root.arch : null
                 ink: panel.ink
                 range: root.range
                 env: root.env
+                now: root.now
             }
         }
     }

@@ -37,20 +37,20 @@ GridLayout {
             P8AiText {
                 objectName: 'aiHeroSessions'
                 text: root.total ? root.total.sessions + ' session' + (root.total.sessions === 1 ? '' : 's') : ''
-                dim: true; font.pixelSize: 11
+                dim: true; font.pixelSize: 12
             }
             P8AiText {
                 objectName: 'aiHeroDelta'
                 readonly property var pct: root.model ? (root.metric === 'tokens' ? root.model.delta.tokens : root.model.delta.cost) : null
                 visible: text !== ''
                 text: U.deltaText(pct)
-                font.pixelSize: 10
+                font.pixelSize: 11
                 color: pct === null ? Theme.text_secondary : (pct > 0 ? F.AMBER : F.GREEN)
             }
             P8AiText {
                 visible: root.total && root.metric === 'cost' && root.total.costPartial
                 text: root.total ? root.total.unpriced + ' unpriced' : ''
-                dim: true; font.pixelSize: 10
+                dim: true; font.pixelSize: 11
             }
         }
         Item { Layout.preferredHeight: 6 }
@@ -75,7 +75,7 @@ GridLayout {
                             Layout.preferredWidth: root.stacked ? 168 : -1
                             spacing: 6
                             P8AiText { text: prow.modelData.label; font.pixelSize: 12; font.weight: Font.DemiBold }
-                            P8AiText { text: prow.modelData.a ? prow.modelData.a.sessions + ' sessions' : ''; dim: true; font.pixelSize: 10; anchors.baseline: undefined; y: 2 }
+                            P8AiText { text: prow.modelData.a ? prow.modelData.a.sessions + ' sessions' : ''; dim: true; font.pixelSize: 11; anchors.baseline: undefined; y: 2 }
                         }
                         P8AiText {
                             text: {
@@ -86,7 +86,7 @@ GridLayout {
                                 const other = root.metric === 'tokens' ? U.costText(a) : F.tok(a.tokens)
                                 return share + (root.stacked ? ' of ' + root.metric : '') + ' · ' + other
                             }
-                            muted: true; font.pixelSize: 10; num: true
+                            muted: true; font.pixelSize: 11; num: true
                             Layout.fillWidth: true; elide: Text.ElideRight
                         }
                     }
@@ -114,7 +114,7 @@ GridLayout {
                 font.pixelSize: 12; font.weight: Font.DemiBold
                 Layout.fillWidth: true; elide: Text.ElideRight
             }
-            P8AiText { text: root.metric === 'tokens' ? 'processed' : 'API-equivalent'; dim: true; font.pixelSize: 10; visible: !root.stacked || true }
+            P8AiText { text: root.metric === 'tokens' ? 'processed' : 'API-equivalent'; dim: true; font.pixelSize: 11; visible: !root.stacked || true }
         }
         P8AiUsageChart {
             objectName: 'aiChart'

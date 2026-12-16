@@ -54,6 +54,7 @@ Item {
         }
         return m
     }
+    Timer { id: paintDebounce; objectName: "aiChartPaintDebounce"; interval: 32; onTriggered: canvas.requestPaint() }
     onSeriesChanged: canvas.requestPaint()
     onPeakChanged: canvas.requestPaint()
     Connections { target: Theme; function onIs_lightChanged() { canvas.requestPaint() } }
@@ -67,7 +68,7 @@ Item {
             x: 0; width: root.gutter - 8
             y: plot.y + root.yAt(root.step * index) - height / 2
             horizontalAlignment: Text.AlignRight
-            font.pixelSize: 9; dim: true; num: true
+            font.pixelSize: 10; dim: true; num: true
             text: index === 0 ? '0' : root.fmt(root.step * index)
         }
     }
@@ -80,9 +81,12 @@ Item {
             id: canvas
             anchors.fill: parent
             renderTarget: Canvas.Image
-            onWidthChanged: requestPaint()
-            onHeightChanged: requestPaint()
+            // Resizes (the island opening animates its width) repaint once after they settle; data/theme repaints are immediate.
+            onWidthChanged: paintDebounce.restart()
+            onHeightChanged: paintDebounce.restart()
+            onVisibleChanged: if (visible) requestPaint()
             onPaint: {
+                if (!visible || width <= 0 || height <= 0) return
                 const ctx = getContext("2d")
                 ctx.reset()
                 const w = width, h = height
@@ -175,20 +179,20 @@ Item {
                 id: tipCol
                 x: 10; y: 8
                 spacing: 3
-                P8AiText { text: root.hoverBucket ? root.hoverBucket.label : ''; font.pixelSize: 10; dim: true }
+                P8AiText { text: root.hoverBucket ? root.hoverBucket.label : ''; font.pixelSize: 11; dim: true }
                 Repeater {
                     model: root.tooltipRows()
                     Row {
                         required property var modelData
                         spacing: 6
                         P8ProviderIcon { provider: parent.modelData.key; size: 10; anchors.verticalCenter: parent.verticalCenter }
-                        P8AiText { text: parent.modelData.label; font.pixelSize: 11; muted: true }
-                        P8AiText { text: parent.modelData.text; font.pixelSize: 11; num: true }
+                        P8AiText { text: parent.modelData.label; font.pixelSize: 12; muted: true }
+                        P8AiText { text: parent.modelData.text; font.pixelSize: 12; num: true }
                     }
                 }
                 P8AiText {
                     visible: root.providers.length > 1
-                    font.pixelSize: 11; font.weight: Font.DemiBold; num: true
+                    font.pixelSize: 12; font.weight: Font.DemiBold; num: true
                     text: root.hoverBucket ? 'Total  ' + (root.metric === 'tokens' ? F.tok(root.hoverBucket.total.tokens) : U.costText(root.hoverBucket.total)) : ''
                 }
             }
@@ -199,7 +203,7 @@ Item {
         model: root.buckets.length < 1 ? [] : root.buckets.length === 1 ? [0] : root.buckets.length === 2 ? [0, 1] : [0, Math.round((root.buckets.length - 1) / 2), root.buckets.length - 1]
         P8AiText {
             required property int modelData
-            font.pixelSize: 9; dim: true; font.letterSpacing: .4
+            font.pixelSize: 10; dim: true; font.letterSpacing: .4
             text: (root.buckets[modelData]?.axis ?? root.buckets[modelData]?.label ?? '').toUpperCase()
             x: Math.max(root.gutter - 4, Math.min(root.width - width, root.gutter + root.xAt(modelData) - width / 2))
             y: root.height - height

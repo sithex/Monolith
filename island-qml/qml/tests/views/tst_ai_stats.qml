@@ -6,6 +6,7 @@ import "../../views"
 import "../../views/P8Fixtures.js" as Fx
 import "../../views/P8AgentLiveModel.js" as Live
 import "../../views/P8LiveFormat.js" as F
+import "../../views/P8AiUsageStore.js" as Store
 
 Item {
     id: host
@@ -61,7 +62,7 @@ Item {
             const comp = Qt.createComponent("../../views/P8AiStats.qml");
             compare(comp.status, Component.Ready, comp.errorString());
             return createTemporaryObject(comp, host, Object.assign({
-                width: 700, height: 800, active: true, usage: true, fixture: Fx.ai(Date.now()),
+                width: 700, height: 800, active: true, fixture: Fx.ai(Date.now()),
             }, extra || {}));
         }
 
@@ -88,35 +89,78 @@ Item {
 
         function test_view_switch_and_breakdown_tabs() {
             const stats = mkStats();
-            const metric = findChild(stats, "aiMetric");
             const limits = findChild(stats, "aiProviders");
-            verify(!limits.visible);
-            metric.picked("limits");
-            verify(limits.visible);
+            compare(stats.page, "stats", "cold default is Stats");
+            verify(!limits);
+            stats.page = "limits";
+            verify(findChild(stats, "aiProviders").visible);
             verify(!findChild(stats, "aiHero").visible);
             verify(!findChild(stats, "aiBreakdown").visible);
-            compare(findChild(stats, "aiQuotaTrack", 0) !== null, true);
-            metric.picked("tokens");
+            verify(findChild(stats, "aiPaceBar") !== null);
+            stats.page = "stats";
             verify(findChild(stats, "aiHero").visible);
+            findChild(stats, "aiMetric").picked("tokens");
+            compare(stats.metric, "tokens");
             const tabs = findChild(stats, "aiBreakdownTabs");
             ["day", "sessions", "activity", "model"].forEach(t => { tabs.picked(t); compare(findChild(stats, "aiBreakdown").tab, t); });
             tabs.picked("activity");
             compare(findChild(stats, "aiHeatmap").days.length, 90);
         }
 
-        function test_live_tab_keeps_only_the_switcher() {
-            const stats = mkStats({ usage: false });
-            verify(!findChild(stats, "aiRange").visible);
-            verify(!findChild(stats, "aiEnvFilter").visible);
-            verify(!findChild(stats, "aiHero").visible);
-            verify(findChild(stats, "agentLiveCards").visible);
+        function test_top_tabs_and_control_visibility_per_page() {
+            const stats = mkStats();
+            const tabs = findChild(stats, "aiTopTabs");
+            compare(tabs.options.map(o => o[0]).join(), "live,stats,limits");
+            compare(tabs.value, "stats");
+            compare(findChild(stats, "aiMetric").options.map(o => o[0]).join(), "cost,tokens", "metric is Cost | Tokens only");
+            const vis = n => findChild(stats, n).visible;
+            const row = () => ["aiMetric", "aiRange", "aiEnvFilter", "aiProviderFilter", "aiRefresh", "aiPause"].map(vis).join();
+            compare(row(), "true,true,true,true,true,false", "Stats");
+            tabs.picked("limits");
+            compare(stats.page, "limits");
+            compare(row(), "false,false,false,false,true,false", "Limits: only refresh");
+            tabs.picked("live");
+            compare(row(), "false,false,false,false,false,true", "Live: only pause");
+            tabs.picked("stats");
+            compare(row(), "true,true,true,true,true,false");
+        }
+
+        function test_page_change_refreshes_clock() {
+            const stats = mkStats({ fixture: null });
+            stats.now = 1;
+            stats.page = "limits";
+            verify(stats.now > 1000, "now refreshed on page change");
+        }
+
+        function test_first_visit_loaders() {
+            const stats = mkStats({ page: "stats" });
+            waitForItemPolished(stats);
+            verify(findChild(stats, "aiHero"), "stats built");
+            compare(findChild(stats, "aiProviders"), null, "Limits not built before the first visit");
+            compare(findChild(stats, "agentLiveCards"), null, "Live not built before the first visit");
+            stats.page = "limits";
+            verify(findChild(stats, "aiProviders").visible);
+            stats.page = "stats";
+            verify(findChild(stats, "aiProviders"), "kept after leaving");
+            verify(!findChild(stats, "aiProviders").visible);
+        }
+
+        function test_tick_interval_per_page() {
+            const stats = mkStats();
+            const clock = findChild(stats, "aiClock");
+            verify(clock, "aiClock timer");
+            compare(clock.interval, 30000);
+            stats.page = "live";
+            compare(clock.interval, 1000);
+            stats.page = "limits";
+            compare(clock.interval, 30000);
         }
 
         function test_limit_pace_marker_tracks_elapsed_fraction() {
             const now = Date.now();
             const fx = Fx.ai(now);
             const stats = mkStats({ fixture: fx, now });
-            findChild(stats, "aiMetric").picked("limits");
+            stats.page = "limits";
             const g = stats.limitGroups.find(x => x.id === "anthropic");
             const session = g.windows.find(w => w.label === "Session");
             verify(session.elapsed > 0.45 && session.elapsed < 0.55, "9.7ks left of 18ks is about 46% elapsed, got " + session.elapsed);
@@ -161,40 +205,24 @@ Item {
             compare(c0.secondary, c0.tokens);
         }
 
-        // r3: the round-1 "5-hour windows" chart (Live poller under Limits) is replaced by the Pace card, built from
-        // the same account windows as the bars; no agent-live poller is mounted on the Usage tab at all.
-        function test_limits_pace_replaces_5_hour_chart() {
+        // The Pace card is gone: pace lives inside each provider's Limits detail.
+        function test_pace_card_gone_and_pace_lines_in_details() {
             const now = Date.now();
-            const stats = mkStats({ fixture: Fx.ai(now), now, metric: "cost" });
+            const stats = mkStats({ fixture: Fx.ai(now), now, page: "limits" });
             waitForItemPolished(stats);
+            compare(findChild(stats, "aiPace"), null, "no Pace card");
             compare(findChild(stats, "agentHistoryCards"), null, "the old 5-hour windows mount is gone");
-            const old = host.findText(stats, t => t === "5-hour windows");
-            verify(!old || !old.visible, "no visible 5-hour windows chart");
-            const pace = findChild(stats, "aiPace");
-            verify(pace && !pace.visible, "no pace card on Cost");
-            compare(pace.rows.length, 0, "Cost computes no pace rows");
-            findChild(stats, "aiMetric").picked("limits");
-            waitForItemPolished(stats);
-            verify(pace.visible);
-            compare(pace.rows.length, 4, "Claude + Codex, Session + Weekly");
-            const byKey = {};
-            pace.rows.forEach(r => byKey[r.key] = r);
-            compare(byKey["anthropic|Session"].state, "ok");
-            compare(byKey["anthropic|Session"].text, "\u2248 93% at reset", "43% used with 46% gone");
-            compare(byKey["openai-codex|Session"].state, "over", "20% used with 19% gone runs out first");
-            verify(byKey["openai-codex|Session"].text.indexOf("runs out in ~") === 0, byKey["openai-codex|Session"].text);
-            const texts = [];
-            (function walk(it) { if (it.objectName === "aiPaceText" && it.visible) texts.push(it.text); for (const c of it.children || []) walk(c); })(pace);
-            compare(texts.length, 4);
-            findChild(stats, "aiProviderFilter").selected("codex");
-            verify(pace.rows.every(r => r.family === "codex"), "pace honours the provider filter");
+            const verdicts = [];
+            (function walk(it) { if (it.objectName === "aiPaceVerdict" && it.text !== "") verdicts.push(it.text); for (const c of it.children || []) walk(c); })(stats);
+            verify(verdicts.length >= 1, "verdicts: " + verdicts);
+            verify(verdicts.every(t => t.indexOf("resets in") < 0), "verdicts are trimmed: " + verdicts);
         }
 
         function test_live_tab_still_shows_agent_live() {
-            const stats = mkStats({ usage: false });
+            const stats = mkStats({ page: "live" });
             verify(findChild(stats, "agentLiveCards").visible);
-            verify(!findChild(stats, "aiPace").visible);
-            verify(!findChild(stats, "aiCoverage").visible);
+            const cov = findChild(stats, "aiCoverage");
+            verify(!cov || !cov.visible);
         }
 
         // r3 All time: the "All" chip, grain titles, coverage line present / absent without "undefined".
@@ -272,21 +300,27 @@ Item {
             verify(metric.mapToItem(narrow, metric.width, 0).x <= narrow.width, "view selector clipped");
         }
 
-        // Switching Cost / Tokens / Limits never moves the bar: the view selector and refresh stay pinned to
-        // the right edge, the range slot keeps its width under Limits, and the row count never changes.
+        // Switching Live / Stats / Limits and Cost / Tokens never moves the bar: tabs and refresh stay pinned right,
+        // and the row count never changes.
         function test_top_bar_does_not_shift_between_views() {
             [738, 498].forEach(w => {
                 const stats = mkStats({ width: w });
                 waitForItemPolished(stats);
-                const bar = findChild(stats, "aiTopBar"), metric = findChild(stats, "aiMetric"), refresh = findChild(stats, "aiRefresh");
-                const at = () => [metric.mapToItem(stats, 0, 0).x, metric.mapToItem(stats, 0, 0).y, refresh.mapToItem(stats, 0, 0).x, bar.wrapped, bar.implicitHeight].join(",");
+                const bar = findChild(stats, "aiTopBar"), tabs = findChild(stats, "aiTopTabs"), refresh = findChild(stats, "aiRefresh");
+                const at = () => [tabs.mapToItem(stats, 0, 0).x, tabs.mapToItem(stats, 0, 0).y, refresh.mapToItem(stats, 0, 0).x, bar.wrapped, bar.implicitHeight].join(",");
                 const before = at();
                 verify(Math.abs(refresh.mapToItem(stats, refresh.width, 0).x - bar.mapToItem(stats, bar.width, 0).x) < 1, w + ": refresh pinned to the right edge");
-                ["tokens", "limits", "cost"].forEach(m => {
-                    metric.picked(m);
-                    wait(30);
-                    compare(at(), before, w + ": bar moved on " + m);
-                });
+                findChild(stats, "aiMetric").picked("tokens");
+                wait(30);
+                compare(at(), before, w + ": bar moved on tokens");
+                const wrapped = bar.wrapped;
+                stats.page = "limits";
+                wait(30);
+                const lim = at().split(",");
+                compare(lim.slice(0, 3).join(), before.split(",").slice(0, 3).join(), w + ": tabs/refresh moved on limits");
+                stats.page = "stats";
+                wait(30);
+                compare(at(), before, w + ": bar moved back on stats");
             });
         }
 
@@ -325,7 +359,7 @@ Item {
         function test_limits_follow_provider_filter_and_hide_range() {
             const now = Date.now();
             const stats = mkStats({ fixture: Fx.ai(now), now });
-            findChild(stats, "aiMetric").picked("limits");
+            stats.page = "limits";
             verify(!findChild(stats, "aiRange").visible, "range does not apply to Limits");
             const all = stats.limitGroups.map(g => g.family);
             verify(all.indexOf("claude") >= 0 && all.indexOf("codex") >= 0, "fixture has both: " + all);
@@ -334,7 +368,7 @@ Item {
             verify(stats.limitGroups.every(g => g.family === "claude"), "only Claude groups");
             findChild(stats, "aiProviderFilter").selected("codex");
             verify(stats.limitGroups.every(g => g.family === "codex"), "only Codex groups");
-            findChild(stats, "aiMetric").picked("cost");
+            stats.page = "stats";
             verify(findChild(stats, "aiRange").visible);
         }
 
@@ -378,7 +412,7 @@ Item {
             const chart = findChild(stats, "aiHero");
             const last = stats.model.buckets[89].label;
             const hits = [];
-            (function walk(it) { if (typeof it.text === 'string' && it.text.toUpperCase() === last.toUpperCase() && it.font && it.font.pixelSize === 9) hits.push(it); for (const c of it.children || []) walk(c); })(chart);
+            (function walk(it) { if (typeof it.text === 'string' && it.text.toUpperCase() === last.toUpperCase() && it.font && it.font.pixelSize === 10) hits.push(it); for (const c of it.children || []) walk(c); })(chart);
             verify(hits.length >= 1, "end-date label '" + last + "' missing on the 90d axis");
         }
 
@@ -399,7 +433,7 @@ Item {
             const fx = Fx.ai(now);
             fx.account.accounts.forEach(a => a.windows.forEach(w => { w.resets_at = new Date(now + 9e9).toISOString(); }));
             const stats = mkStats({ fixture: fx, now });
-            findChild(stats, "aiMetric").picked("limits");
+            stats.page = "limits";
             waitForItemPolished(stats);
             let seen = 0;
             (function walk(it) { if (it.objectName === "aiLimitPace") { seen++; verify(it.x >= 0, "pace x " + it.x); } for (const c of it.children || []) walk(c); })(stats);
@@ -425,6 +459,73 @@ Item {
             const titleItem = host.findText(findChild(stats, "aiBreakdown"), t => t.indexOf("Fixture session") >= 0);
             verify(titleItem, "Session title item must exist");
             verify(titleItem.width > 40, "Session title width collapsed to " + titleItem.width + " px");
+        }
+    }
+
+    Component { id: pollComp; P8Poll { command: "ai_usage"; active: true; interval: 0 } }
+    TestCase {
+        name: "AiPoll"
+        when: windowShown
+        property var calls: []
+        function init() {
+            calls = [];
+            Backend.test_mode = "";
+            Backend.invokeHook = (id, cmd, args) => calls.push(id);
+        }
+        function cleanup() {
+            Backend.invokeHook = null;
+            Backend.test_mode = "p11m";
+            Store.payload = null;
+            Store.receivedMs = 0;
+        }
+        function test_identical_payload_keeps_value_identity() {
+            const poll = createTemporaryObject(pollComp, host);
+            compare(calls.length, 1);
+            const json = JSON.stringify({ a: 1 });
+            Backend.result(calls[0], true, json);
+            const first = poll.value;
+            verify(first !== null);
+            let changes = 0;
+            poll.valueChanged.connect(() => changes++);
+            poll.read();
+            compare(calls.length, 2);
+            Backend.result(calls[1], true, json);
+            verify(poll.value === first, "same payload: same object");
+            compare(changes, 0);
+            compare(poll.samples, 2);
+            poll.read();
+            Backend.result(calls[2], true, JSON.stringify({ a: 2 }));
+            verify(poll.value !== first);
+            compare(poll.value.a, 2);
+        }
+        function test_fresh_store_skips_open_invoke_and_force_bypasses() {
+            Store.put({ fetchedAt: new Date().toISOString() }, Date.now());
+            const comp = Qt.createComponent("../../views/P8AiStats.qml");
+            compare(comp.status, Component.Ready, comp.errorString());
+            const stats = createTemporaryObject(comp, host, { width: 700, height: 800, active: true, fixture: null });
+            wait(30);
+            compare(calls.length, 0, "fresh payload: no ai_usage invoke on open");
+            findChild(stats, "aiTopBar").refresh();
+            compare(calls.length, 1, "force refresh invokes");
+            compare(stats.usagePollItem.args.force, true);
+        }
+        function test_stale_store_invokes_on_open() {
+            Store.put({ fetchedAt: new Date(Date.now() - 120000).toISOString() }, Date.now());
+            const comp = Qt.createComponent("../../views/P8AiStats.qml");
+            const stats = createTemporaryObject(comp, host, { width: 700, height: 800, active: true, fixture: null });
+            wait(30);
+            compare(calls.length, 1, "stale payload: reads at once");
+        }
+        function test_reduce_motion_snaps_accordion() {
+            Theme.reduce_motion = true;
+            const comp = Qt.createComponent("../../views/P8AiStats.qml");
+            const stats = createTemporaryObject(comp, host, { width: 738, height: 700, active: false, fixture: Fx.ai(Date.now()), page: "limits" });
+            waitForItemPolished(stats);
+            const g = findChild(stats, "aiProviders");
+            compare(g.animated, false);
+            g.expand(2);
+            compare(g.progress, 1, "reduce motion snaps");
+            compare(g.current, 2);
         }
     }
 }

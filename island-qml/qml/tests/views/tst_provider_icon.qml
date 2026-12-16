@@ -67,6 +67,11 @@ Item {
             const m = measure(it);
             verify(near(m.c.g, 1) && near(m.c.r, 0), "override ignored");
         }
+        function test_openrouter_draws_in_its_orchid() {
+            const m = measure(make("openrouter", 32));
+            verify(m.n > 30, "openrouter pixels " + m.n);
+            verify(m.c.b > m.c.g, "orchid is blue/red heavy over green");
+        }
         function test_unknown_falls_back_to_other() {
             const u = make("nonsense", 12), o = make("other", 12);
             compare(u._key, "other");

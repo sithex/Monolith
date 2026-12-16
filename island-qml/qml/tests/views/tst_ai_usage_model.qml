@@ -23,6 +23,12 @@ TestCase {
         compare(U.view(p, { range: "7d" }).buckets.length, 7);
         compare(U.view(p, { range: "90d" }).buckets.length, 90);
     }
+    function test_openrouter_antigravity_provider_and_env_labels() {
+        const p = payload([row({ b: 89, provider: "openrouter", env: "vscode" }), row({ b: 89, provider: "antigravity", env: "ide" })]);
+        compare(U.providerOptions(p).map(o => o.label).join(), "Antigravity,OpenRouter");
+        compare(U.envOptions(p).map(o => o.label).join(), "IDE,VS Code");
+        verify(U.providerColor("openrouter", false) !== U.providerColor("claude", false));
+    }
     function test_24h_uses_hourly_rows() {
         const p = payload([row({ b: 89 })], [row({ b: 23, costUsd: 2 }), row({ b: 0, costUsd: 3 })]);
         const v = U.view(p, { range: "24h" });

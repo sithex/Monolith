@@ -4,6 +4,7 @@ import QtQuick.Controls.Basic
 import QtQuick.Layouts
 import com.monolith.island 1.0
 import "P8AiUsageModel.js" as U
+import "P8AiUsageStore.js" as Store
 
 ColumnLayout {
     id: root
@@ -18,7 +19,9 @@ ColumnLayout {
     property real now: Date.now()
     property string notice: ''
     property var fixture: null
-    readonly property var usageData: fixture ?? usagePoll.value
+    // Instant render: the poll's value, else the last good payload kept in the shared store (survives page recreation).
+    readonly property var usageData: fixture ?? usagePoll.value ?? Store.get()
+    readonly property string statusText: fixture ? '' : Store.statusText(usageData, usagePoll.busy, now)
     readonly property var model: U.view(usageData, { env: envFilter, provider: providerFilter, range: range, metric: metric })
     readonly property var limitGroups: U.limits(usageData, now).filter(g => providerFilter === 'all' || g.family === providerFilter)
     readonly property bool limitsView: metric === 'limits'
@@ -34,7 +37,7 @@ ColumnLayout {
         id: usagePoll
         active: root.active && root.usage && Backend.test_mode === ''
         command: 'ai_usage'; interval: 60000
-        onValueChanged: { root.now = Date.now(); args = {}; }
+        onValueChanged: { root.now = Date.now(); args = {}; Store.put(value, root.now); }
         onErrorChanged: if (error) root.failure(error)
     }
     P8LiveCall { id: bridge }
@@ -52,6 +55,7 @@ ColumnLayout {
         envOptions: U.envOptions(root.usageData)
         providerOptions: U.providerOptions(root.usageData)
         busy: usagePoll.busy
+        statusText: root.statusText
         onPickedTab: u => root.usage = u
         onPickedEnv: v => root.envFilter = v
         onPickedProvider: v => root.providerFilter = v
@@ -81,6 +85,7 @@ ColumnLayout {
                 visible: !root.usage
             }
             P8Text { visible: root.usage && !root.model; Layout.fillWidth: true; muted: true; text: usagePoll.error || (root.usageData ? 'Local usage is unavailable' : 'Loading AI usage…') }
+            P8Text { visible: root.usage && !!root.model && usagePoll.error !== ''; Layout.fillWidth: true; muted: true; text: 'Showing the last data · ' + usagePoll.error }
             P8AiUsageHero {
                 objectName: 'aiHero'
                 visible: root.usage && !!root.model && !root.limitsView

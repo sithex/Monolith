@@ -8,10 +8,10 @@
 var DAYS = 90
 var RANGES = ["24h", "7d", "30d", "90d"]
 var RANGE_LABEL = { "24h": "Past 24h", "7d": "7 days", "30d": "30 days", "90d": "90 days" }
-var PROVIDER_LABEL = { claude: "Claude", codex: "Codex", antigravity: "Antigravity", other: "Other" }
-var PROVIDER_ORDER = ["claude", "codex", "antigravity", "other"]
-var ENV_LABEL = { hermes: "Hermes", desktop: "Desktop", cli: "CLI", ide: "VS Code" }
-var ENV_ORDER = ["hermes", "desktop", "cli", "ide"]
+var PROVIDER_LABEL = { claude: "Claude", codex: "Codex", antigravity: "Antigravity", openrouter: "OpenRouter", other: "Other" }
+var PROVIDER_ORDER = ["claude", "codex", "antigravity", "openrouter", "other"]
+var ENV_LABEL = { hermes: "Hermes", desktop: "Desktop", cli: "CLI", ide: "IDE", vscode: "VS Code" }
+var ENV_ORDER = ["hermes", "desktop", "cli", "ide", "vscode"]
 var MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
 
 function num(v) { return typeof v === "number" && isFinite(v) ? v : 0 }
@@ -179,7 +179,7 @@ function view(payload, filter) {
     var since = hourlyMode ? num(n.hours[0]) : num(n.days[lo] && n.days[lo].startS)
     var sessions = n.sessions.filter(function (s) { return num(s.startedAtS) >= since && pass(s, f) }).map(function (s) {
         return { title: s.title || "", project: s.project || "", env: s.env, envLabel: envLabel(s.env), provider: s.provider,
-            model: s.model || "", cost: nn(s.costUsd), costPartial: s.costPartial === true, included: s.included === true, tokens: num(s.input) + num(s.cacheRead) + num(s.cacheWrite) + num(s.output),
+            model: s.model || "", source: s.source || "", cost: nn(s.costUsd), costPartial: s.costPartial === true, included: s.included === true, tokens: num(s.input) + num(s.cacheRead) + num(s.cacheWrite) + num(s.output),
             calls: num(s.calls), durationS: nn(s.durationS), startedAtS: num(s.startedAtS) }
     }).sort(function (x, y) { return y.startedAtS - x.startedAtS })
 
@@ -251,7 +251,7 @@ function niceMax(peak) {
 // ---- limits (clock-driven, separate from `view` so a tick never rebuilds the aggregates) ------------
 function windowSeconds(label) {
     if (/week/i.test(label)) return 604800
-    if (/^session$/i.test(label) || /5\s*-?\s*h(our)?/i.test(label)) return 18000
+    if (/session/i.test(label) || /5\s*-?\s*h(our)?/i.test(label)) return 18000
     return null
 }
 function resetIn(resetsAtMs, nowMs) {
@@ -263,8 +263,8 @@ function resetIn(resetsAtMs, nowMs) {
 function limits(payload, nowMs) {
     var account = obj(obj(payload).account)
     var rows = isList(account.accounts) ? arr(account.accounts).map(obj) : [account]
-    var known = { anthropic: ["claude", "Claude"], "openai-codex": ["codex", "Codex"] }
-    var ids = ["anthropic", "openai-codex"]
+    var known = { anthropic: ["claude", "Claude"], "openai-codex": ["codex", "Codex"], antigravity: ["antigravity", "Antigravity"] }
+    var ids = ["anthropic", "openai-codex", "antigravity"]
     rows.forEach(function (r) { if (typeof r.provider === "string" && ids.indexOf(r.provider) < 0 && arr(r.windows).length) ids.push(r.provider) })
     return ids.map(function (id) {
         var row = rows.filter(function (r) { return r.provider === id })[0] || {}
@@ -282,5 +282,9 @@ function limits(payload, nowMs) {
     })
 }
 
-/** Provider colour: the existing Live palette, else null (the caller derives a Theme colour). */
-function providerColor(k) { return k === "claude" ? F.CLAUDE : k === "codex" ? F.CODEX : null }
+/** Provider colours (concept: Antigravity periwinkle, Claude coral, Codex white/grey; OpenRouter is a muted orchid,
+ *  a desaturated shift of the OpenRouter indigo so it stays apart from Antigravity). Null = derive a Theme grey. */
+function providerColor(k, light) {
+    return k === "claude" ? "#e88c72" : k === "antigravity" ? "#929eff" : k === "openrouter" ? "#b58ad6"
+        : k === "codex" ? (light ? "#34343c" : "#f3f3f7") : null
+}

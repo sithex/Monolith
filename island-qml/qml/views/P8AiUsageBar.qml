@@ -48,7 +48,7 @@ GridLayout {
             objectName: 'aiEnvFilter'
             visible: root.usage
             menuMinWidth: 150
-            options: [{ value: 'all', label: 'All environments' }].concat(root.envOptions)
+            options: [{ value: 'all', label: 'All envs' }].concat(root.envOptions)
             value: root.env
             onSelected: v => root.pickedEnv(v)
         }
@@ -81,7 +81,7 @@ GridLayout {
                 objectName: 'aiRange'
                 // The 5-hour/weekly windows have their own clocks: the range does not apply to Limits.
                 visible: root.usage && root.metric !== 'limits'
-                options: [['24h', 'Past 24h'], ['7d', '7 days'], ['30d', '30 days'], ['90d', '90 days']]
+                options: [['24h', '24h'], ['7d', '7d'], ['30d', '30d'], ['90d', '90d']]
                 value: root.range
                 onPicked: v => root.pickedRange(v)
             }

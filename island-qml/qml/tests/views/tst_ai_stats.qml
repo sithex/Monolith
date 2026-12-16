@@ -279,7 +279,7 @@ Item {
             const chart = findChild(stats, "aiHero");
             const last = stats.model.buckets[89].label;
             const hits = [];
-            (function walk(it) { if (typeof it.text === "string" && it.text === last && it.font && it.font.pixelSize === 10) hits.push(it); for (const c of it.children || []) walk(c); })(chart);
+            (function walk(it) { if (typeof it.text === 'string' && it.text.toUpperCase() === last.toUpperCase() && it.font && it.font.pixelSize === 9) hits.push(it); for (const c of it.children || []) walk(c); })(chart);
             verify(hits.length >= 1, "end-date label '" + last + "' missing on the 90d axis");
         }
 
@@ -291,7 +291,7 @@ Item {
             verify(t.visible);
             compare(t.text, stats.model.total.sessions + " session" + (stats.model.total.sessions === 1 ? "" : "s"));
             stats.metric = "cost";
-            verify(!t.visible);
+            verify(t.visible, "the redesigned hero shows the session count for Cost too");
         }
 
         // F11: the pace marker never starts left of the bar even when the window has not begun.

@@ -611,6 +611,62 @@ exit 1
         fs::remove_dir_all(dir).unwrap();
     }
 
+    /// The spawn-failure path relies on dropping the unspawned closure (and its guard) clearing
+    /// the single-flight flag; a panicking refresh thread must clear it the same way.
+    #[test]
+    fn single_flight_flag_clears_when_the_guard_drops_even_by_panic() {
+        let dir = fixture();
+        let svc = service(&dir);
+        svc.state.bg_running.store(true, Ordering::Release);
+        drop(BgGuard(svc.state.clone()));
+        assert!(
+            bg_idle(&svc),
+            "dropping an unspawned closure's guard frees the flag"
+        );
+
+        svc.state.bg_running.store(true, Ordering::Release);
+        let guard = BgGuard(svc.state.clone());
+        let joined = std::thread::spawn(move || {
+            let _guard = guard;
+            panic!("refresh worker died");
+        })
+        .join();
+        assert!(joined.is_err());
+        assert!(bg_idle(&svc), "a panicking worker frees the flag");
+        // And a new refresh can start afterwards.
+        svc.revalidate();
+        wait_for("refresh after panic", || {
+            bg_idle(&svc) && svc.state.entry().is_some()
+        });
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    /// A stale read never blocks on, and never double-starts, a refresh while one is in flight.
+    #[test]
+    fn stale_read_while_refresh_in_flight_starts_no_second_refresh() {
+        let dir = fixture();
+        let (slow, calls) = counting_launcher(&dir);
+        let svc = service(&dir).with_cache_ttl(Duration::from_millis(30));
+        svc.usage().unwrap();
+        let base = calls();
+        wait_for("ttl expiry", || {
+            svc.state
+                .entry()
+                .is_some_and(|(w, _)| w.elapsed() > svc.state.ttl())
+        });
+        fs::write(&slow, "").unwrap();
+        for _ in 0..5 {
+            assert!(svc.usage().unwrap().stale);
+        }
+        wait_for("refresh done", || bg_idle(&svc));
+        assert_eq!(
+            calls() - base,
+            2,
+            "one refresh = one launcher + one reader call"
+        );
+        fs::remove_dir_all(dir).unwrap();
+    }
+
     #[test]
     fn cold_read_blocks_and_connect_clears_back_to_cold() {
         let dir = fixture();

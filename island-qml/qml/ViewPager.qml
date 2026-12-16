@@ -89,6 +89,8 @@ Item {
         property real pageMeasure: item ? (item as Item).implicitHeight : 0
         property bool pinActive: false
         property bool lingering: false
+        // Keep the page loaded once created (RAM for instant re-open). Its own `active` still gates every timer and poll.
+        property bool keepAlive: false
         property double _t0: 0
         readonly property bool shouldShow: (Shell.mode !== "still" && Shell.view === viewName) || pinActive
         visible: Shell.view === viewName || stage.outgoingPage === slot
@@ -105,7 +107,7 @@ Item {
                 lingering = true;
                 releaseTimer.stop();
                 root.cancelCacheTrim();
-            } else if (active) {
+            } else if (active && !keepAlive) {
                 releaseTimer.restart();
             }
         }
@@ -802,6 +804,7 @@ Item {
             ViewSlot {
                 id: aiSlot
                 viewName: "ai"
+                keepAlive: true
                 pageMeasure: 0
                 onItemChanged: if (!item) pageMeasure = 0
                 sourceComponent: Component {

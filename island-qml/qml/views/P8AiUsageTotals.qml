@@ -5,16 +5,16 @@ import com.monolith.island 1.0
 import "P8AiUsageModel.js" as U
 import "P8LiveFormat.js" as F
 
-// Flat five-column totals plus the stacked "Tokens by type" bar.
-P8Card {
+// Flat five-column totals plus the stacked "Tokens by type" bar (neutral greyscale segments, as in the concept).
+P8AiCard {
     id: root
     property var model: null
     readonly property var t: model ? model.total : null
     readonly property var parts: t ? [
-        { label: 'Input', value: t.input, color: Qt.alpha(Theme.text, .55) },
-        { label: 'Cache read', value: t.cacheRead, color: F.GREEN },
-        { label: 'Cache write', value: t.cacheWrite, color: F.AMBER },
-        { label: 'Output', value: t.output, color: F.BLUE }
+        { label: 'Input', value: t.input, color: Qt.alpha(Theme.text, .62) },
+        { label: 'Cache read', value: t.cacheRead, color: Qt.alpha(Theme.text, .28) },
+        { label: 'Cache write', value: t.cacheWrite, color: Qt.alpha(Theme.text, .78) },
+        { label: 'Output', value: t.output, color: Theme.text }
     ] : []
     readonly property var cells: t ? [
         { k: 'Processed tokens', v: F.tok(t.tokens), h: '' },
@@ -24,10 +24,12 @@ P8Card {
         { k: 'Cache savings', v: U.savingsText(t), h: savingsHint }
     ] : []
     readonly property string savingsHint: !t ? '' : t.savings === null ? (t.cachedUnpriced > 0 ? 'n/a · unpriced model' : '') : (t.savingsPartial ? 'partial' : '')
-    P8Text { text: 'Totals'; font.weight: Font.DemiBold }
-    RowLayout {
+    bodySpacing: 12
+    P8AiText { text: 'Totals'; font.pixelSize: 12; font.weight: Font.DemiBold }
+    GridLayout {
         Layout.fillWidth: true
-        spacing: 0
+        columns: root.width < 560 ? 3 : 5
+        columnSpacing: 8; rowSpacing: 10
         Repeater {
             model: root.t ? 5 : 0
             ColumnLayout {
@@ -36,26 +38,27 @@ P8Card {
                 readonly property var modelData: root.cells[index] ?? ({ k: '', v: '', h: '' })
                 Layout.fillWidth: true
                 Layout.preferredWidth: 1
-                spacing: 1
-                P8Text { text: cell.modelData.k; muted: true; font.pixelSize: 11; Layout.fillWidth: true; Layout.preferredWidth: 0; elide: Text.ElideRight }
-                P8Text { objectName: 'aiTotal' + cell.index; text: cell.modelData.v; font.pixelSize: 18; font.weight: Font.DemiBold }
-                P8Text { visible: cell.modelData.h !== ''; text: cell.modelData.h; muted: true; font.pixelSize: 10 }
+                Layout.alignment: Qt.AlignTop
+                spacing: 2
+                P8AiText { text: cell.modelData.k; dim: true; font.pixelSize: 10; Layout.fillWidth: true; Layout.preferredWidth: 0; elide: Text.ElideRight }
+                P8AiText { objectName: 'aiTotal' + cell.index; text: cell.modelData.v; num: true; font.pixelSize: 13; font.weight: Font.DemiBold }
+                P8AiText { visible: cell.modelData.h !== ''; text: cell.modelData.h; dim: true; font.pixelSize: 10 }
             }
         }
     }
-    Rectangle { Layout.fillWidth: true; height: 1; color: Theme.v_track }
+    Rectangle { Layout.fillWidth: true; height: 1; color: Qt.alpha(Theme.text, .07) }
     RowLayout {
         Layout.fillWidth: true
-        P8Text { text: 'Tokens by type'; font.weight: Font.DemiBold; Layout.fillWidth: true }
-        P8Text {
+        P8AiText { text: 'Tokens by type'; font.pixelSize: 12; font.weight: Font.DemiBold; Layout.fillWidth: true }
+        P8AiText {
             objectName: 'aiCacheHit'
             visible: root.t && root.t.cacheHit !== null
             text: root.t ? U.hitText(root.t) + ' cache hit' : ''
-            muted: true; font.pixelSize: 12
+            dim: true; num: true; font.pixelSize: 10
         }
     }
     Rectangle {
-        Layout.fillWidth: true; height: 10; radius: 5; color: Theme.v_track; clip: true
+        Layout.fillWidth: true; height: 6; radius: 3; color: Qt.alpha(Theme.text, .06); clip: true
         Row {
             anchors.fill: parent
             Repeater {
@@ -70,19 +73,20 @@ P8Card {
             }
         }
     }
-    RowLayout {
+    Flow {
         Layout.fillWidth: true
         spacing: 14
         Repeater {
             model: 4
-            RowLayout {
+            Row {
+                id: leg
                 required property int index
                 readonly property var modelData: root.parts[index] ?? ({ value: 0, color: 'transparent', label: '' })
                 spacing: 5
-                Rectangle { width: 8; height: 8; radius: 4; color: modelData.color }
-                P8Text { text: modelData.label + '  ' + F.tok(modelData.value); font.pixelSize: 11; muted: true }
+                Rectangle { width: 7; height: 7; radius: 2; color: leg.modelData.color; anchors.verticalCenter: parent.verticalCenter }
+                P8AiText { text: leg.modelData.label; dim: true; font.pixelSize: 10 }
+                P8AiText { text: F.tok(leg.modelData.value); num: true; font.pixelSize: 10 }
             }
         }
-        Item { Layout.fillWidth: true }
     }
 }

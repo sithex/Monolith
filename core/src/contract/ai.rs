@@ -97,6 +97,8 @@ pub struct AiUsage {
     pub local: serde_json::Value,
     pub providers: Vec<ProviderInfo>,
     pub fetched_at: String,
+    /// True when this is the previous snapshot, served while a background refresh runs.
+    pub stale: bool,
 }
 
 #[derive(Serialize, Clone, Debug, PartialEq, Eq, specta::Type)]

@@ -4,8 +4,10 @@ import com.monolith.island 1.0
 
 Rectangle {
     default property alias content: body.data
-    implicitHeight: body.implicitHeight + 28
-    implicitWidth: body.implicitWidth + 28
+    property real pad: 14
+    property real bodySpacing: 8
+    implicitHeight: body.implicitHeight + 2 * pad
+    implicitWidth: body.implicitWidth + 2 * pad
     radius: 16
     color: Theme.v_fill
     border.width: 0.5
@@ -13,7 +15,7 @@ Rectangle {
     ColumnLayout {
         id: body
         anchors.fill: parent
-        anchors.margins: 14
-        spacing: 8
+        anchors.margins: pad
+        spacing: bodySpacing
     }
 }

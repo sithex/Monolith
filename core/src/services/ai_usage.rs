@@ -13,22 +13,79 @@ use std::{
     os::unix::process::CommandExt,
     path::PathBuf,
     process::{Command, Stdio},
-    sync::Mutex,
+    sync::{
+        atomic::{AtomicBool, AtomicU64, Ordering},
+        Arc, Mutex,
+    },
     time::{Duration, Instant},
 };
 
 const CACHE_TTL: Duration = Duration::from_secs(60);
 const POLL_TIMEOUT: Duration = Duration::from_secs(30);
 
-pub struct AiUsageService {
+/// Everything a refresh needs; cloneable so a background thread can own a copy.
+#[derive(Clone)]
+struct FetchConfig {
     home: PathBuf,
     local_profile: Option<OsString>,
-    connect_program: PathBuf,
     /// Used when the launcher file does not exist (`hermes` from PATH).
     fallback_hermes: PathBuf,
+}
+
+/// Shared mutable state, behind an `Arc` so background threads can outlive a call.
+struct State {
     /// Serializes refreshes: concurrent callers wait, then find the fresh cache (coalescing).
     refresh: Mutex<()>,
     cache: Mutex<Option<(Instant, AiUsage)>>,
+    /// A stale-while-revalidate refresh is in flight (single-flight flag).
+    bg_running: AtomicBool,
+    prewarmed: AtomicBool,
+    ttl_ms: AtomicU64,
+}
+
+impl State {
+    fn ttl(&self) -> Duration {
+        Duration::from_millis(self.ttl_ms.load(Ordering::Relaxed))
+    }
+
+    fn entry(&self) -> Option<(Instant, AiUsage)> {
+        self.cache.lock().ok()?.clone()
+    }
+
+    /// Take the refresh turn, then return cached data `accept` allows, else fetch and store.
+    /// `since`: a forced call accepts only data stored at or after that instant.
+    fn read(&self, cfg: &FetchConfig, since: Option<Instant>) -> Result<AiUsage, IslandError> {
+        let _turn = self.refresh.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some((when, usage)) = self.entry() {
+            let ok = match since {
+                Some(since) => when >= since,
+                None => when.elapsed() < self.ttl(),
+            };
+            if ok {
+                return Ok(usage);
+            }
+        }
+        let usage = fetch(cfg);
+        if let Ok(mut cache) = self.cache.lock() {
+            *cache = Some((Instant::now(), usage.clone()));
+        }
+        Ok(usage)
+    }
+}
+
+/// Clears the single-flight flag when the background thread ends, even by panic.
+struct BgGuard(Arc<State>);
+
+impl Drop for BgGuard {
+    fn drop(&mut self) {
+        self.0.bg_running.store(false, Ordering::Release);
+    }
+}
+
+pub struct AiUsageService {
+    cfg: FetchConfig,
+    connect_program: PathBuf,
+    state: Arc<State>,
 }
 
 fn json_object(bytes: &[u8]) -> Option<Value> {
@@ -70,15 +127,78 @@ fn account_or_unavailable(account: std::thread::Result<Value>) -> Value {
     })
 }
 
+/// One full read of both accounts plus the local database. Never fails: sources degrade.
+fn fetch(cfg: &FetchConfig) -> AiUsage {
+    let launcher = hermes_launcher(&cfg.home);
+    let executable = if launcher.is_file() {
+        launcher
+    } else {
+        cfg.fallback_hermes.clone()
+    };
+    // Query both accounts, not just whichever provider is selected in Hermes.
+    // Only the public usage command is read; credentials never enter Ripple.
+    let account = std::thread::spawn(move || {
+        let workers: Vec<_> = ["anthropic", "openai-codex"]
+            .into_iter()
+            .map(|provider| {
+                let executable = executable.clone();
+                std::thread::spawn(move || {
+                    let mut command = Command::new(executable);
+                    command.args(["usage", "--provider", provider, "--json"]);
+                    let mut value = run_bounded(command, POLL_TIMEOUT, 256 * 1024, true)
+                        .ok()
+                        .and_then(|bytes| json_object(&bytes))
+                        .unwrap_or_else(|| {
+                            json!({"windows":[], "plan":null,
+                            "unavailable_reason":"Not connected"})
+                        });
+                    value["provider"] = json!(provider);
+                    value
+                })
+            })
+            .collect();
+        let accounts: Vec<Value> = workers.into_iter().filter_map(|w| w.join().ok()).collect();
+        let mut primary = accounts
+            .iter()
+            .find(|a| a["provider"] == "openai-codex")
+            .cloned()
+            .unwrap_or_else(|| json!({"windows":[]}));
+        primary["accounts"] = json!(accounts);
+        primary
+    });
+    let local = local::read_bounded(cfg.home.clone(), cfg.local_profile.clone(), POLL_TIMEOUT);
+    let account = account_or_unavailable(account.join());
+    AiUsage {
+        account,
+        local,
+        providers: AiProvider::ALL
+            .iter()
+            .map(|p| ProviderInfo {
+                id: p.id().to_owned(),
+                label: p.label().to_owned(),
+            })
+            .collect(),
+        fetched_at: iso_now(),
+        stale: false,
+    }
+}
+
 impl AiUsageService {
     pub fn new(_root: PathBuf, home: PathBuf) -> Self {
         Self {
-            home,
-            local_profile: std::env::var_os("HERMES_HOME"),
+            cfg: FetchConfig {
+                home,
+                local_profile: std::env::var_os("HERMES_HOME"),
+                fallback_hermes: PathBuf::from("hermes"),
+            },
             connect_program: PathBuf::from("konsole"),
-            fallback_hermes: PathBuf::from("hermes"),
-            refresh: Mutex::new(()),
-            cache: Mutex::new(None),
+            state: Arc::new(State {
+                refresh: Mutex::new(()),
+                cache: Mutex::new(None),
+                bg_running: AtomicBool::new(false),
+                prewarmed: AtomicBool::new(false),
+                ttl_ms: AtomicU64::new(CACHE_TTL.as_millis() as u64),
+            }),
         }
     }
 
@@ -90,100 +210,93 @@ impl AiUsageService {
 
     /// Trusted host/test configuration: the executable used when the launcher is missing.
     pub fn with_fallback_hermes(mut self, program: PathBuf) -> Self {
-        self.fallback_hermes = program;
+        self.cfg.fallback_hermes = program;
         self
     }
 
-    fn cached(&self) -> Option<AiUsage> {
-        self.cached_since(|_| true)
+    /// Cache lifetime before a read counts as stale (default 60 s).
+    pub fn with_cache_ttl(self, ttl: Duration) -> Self {
+        self.set_cache_ttl(ttl);
+        self
     }
 
-    fn cached_since(&self, accept: impl Fn(Instant) -> bool) -> Option<AiUsage> {
-        let cache = self.cache.lock().ok()?;
-        cache
-            .as_ref()
-            .filter(|(when, _)| when.elapsed() < CACHE_TTL && accept(*when))
-            .map(|(_, usage)| usage.clone())
+    fn set_cache_ttl(&self, ttl: Duration) {
+        self.state
+            .ttl_ms
+            .store(ttl.as_millis() as u64, Ordering::Relaxed);
+    }
+
+    /// Warm the cache once, off the caller's thread and at low priority, so the first page open
+    /// finds data. No timers: later refreshes are driven only by stale reads.
+    pub fn prewarm(&self) {
+        if self.state.prewarmed.swap(true, Ordering::AcqRel) {
+            return;
+        }
+        let (state, cfg) = (self.state.clone(), self.cfg.clone());
+        let spawned = std::thread::Builder::new()
+            .name("ai-usage-prewarm".into())
+            .spawn(move || {
+                // SAFETY: plain syscall; who=0 with PRIO_PROCESS is the calling thread on Linux,
+                // so the `hermes usage` children spawned from it inherit the niceness.
+                unsafe {
+                    libc::setpriority(libc::PRIO_PROCESS, 0, 10);
+                }
+                let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                    let _ = state.read(&cfg, None);
+                }));
+            });
+        if let Err(error) = spawned {
+            tracing::warn!(%error, "could not start the usage prewarm thread");
+        }
+    }
+
+    /// Start at most one background refresh.
+    fn revalidate(&self) {
+        if self
+            .state
+            .bg_running
+            .compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire)
+            .is_err()
+        {
+            return;
+        }
+        let guard = BgGuard(self.state.clone());
+        let cfg = self.cfg.clone();
+        let spawned = std::thread::Builder::new()
+            .name("ai-usage-refresh".into())
+            .spawn(move || {
+                let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                    let _ = guard.0.read(&cfg, None);
+                }));
+                drop(guard);
+            });
+        if let Err(error) = spawned {
+            // The closure (and its guard) was dropped, which cleared the flag.
+            tracing::warn!(%error, "could not start the usage refresh thread");
+        }
     }
 
     pub fn usage(&self) -> Result<AiUsage, IslandError> {
         self.usage_with(false)
     }
 
-    /// `force` skips the 60 s cache (the Refresh button); it still takes its turn behind a
-    /// running refresh, then reads fresh data only if that refresh did not just do so.
+    /// Fresh cache: returned as is. Older than the TTL: the old value is returned at once with
+    /// `stale: true` and one background refresh starts. No cache: block on a fetch (behind a
+    /// running prewarm). `force` (the Refresh button) waits for fresh data; it takes its turn
+    /// behind a running refresh and accepts what that refresh stored after this call began.
     pub fn usage_with(&self, force: bool) -> Result<AiUsage, IslandError> {
         let started = Instant::now();
         if !force {
-            if let Some(hit) = self.cached() {
-                return Ok(hit);
+            if let Some((when, mut usage)) = self.state.entry() {
+                if when.elapsed() < self.state.ttl() {
+                    return Ok(usage);
+                }
+                self.revalidate();
+                usage.stale = true;
+                return Ok(usage);
             }
         }
-        let _turn = self
-            .refresh
-            .lock()
-            .map_err(|_| IslandError::internal("usage refresh is poisoned"))?;
-        // A forced call that waited for another refresh may reuse the data that refresh stored.
-        let fresh = |when: Instant| !force || when >= started;
-        if let Some(hit) = self.cached_since(fresh) {
-            return Ok(hit);
-        }
-        let launcher = hermes_launcher(&self.home);
-        let executable = if launcher.is_file() {
-            launcher
-        } else {
-            self.fallback_hermes.clone()
-        };
-        // Query both accounts, not just whichever provider is selected in Hermes.
-        // Only the public usage command is read; credentials never enter Ripple.
-        let account = std::thread::spawn(move || {
-            let workers: Vec<_> = ["anthropic", "openai-codex"]
-                .into_iter()
-                .map(|provider| {
-                    let executable = executable.clone();
-                    std::thread::spawn(move || {
-                        let mut command = Command::new(executable);
-                        command.args(["usage", "--provider", provider, "--json"]);
-                        let mut value = run_bounded(command, POLL_TIMEOUT, 256 * 1024, true)
-                            .ok()
-                            .and_then(|bytes| json_object(&bytes))
-                            .unwrap_or_else(|| {
-                                json!({"windows":[], "plan":null,
-                                "unavailable_reason":"Not connected"})
-                            });
-                        value["provider"] = json!(provider);
-                        value
-                    })
-                })
-                .collect();
-            let accounts: Vec<Value> = workers.into_iter().filter_map(|w| w.join().ok()).collect();
-            let mut primary = accounts
-                .iter()
-                .find(|a| a["provider"] == "openai-codex")
-                .cloned()
-                .unwrap_or_else(|| json!({"windows":[]}));
-            primary["accounts"] = json!(accounts);
-            primary
-        });
-        let local =
-            local::read_bounded(self.home.clone(), self.local_profile.clone(), POLL_TIMEOUT);
-        let account = account_or_unavailable(account.join());
-        let usage = AiUsage {
-            account,
-            local,
-            providers: AiProvider::ALL
-                .iter()
-                .map(|p| ProviderInfo {
-                    id: p.id().to_owned(),
-                    label: p.label().to_owned(),
-                })
-                .collect(),
-            fetched_at: iso_now(),
-        };
-        if let Ok(mut cache) = self.cache.lock() {
-            *cache = Some((Instant::now(), usage.clone()));
-        }
-        Ok(usage)
+        self.state.read(&self.cfg, force.then_some(started))
     }
 
     /// Open an interactive sign-in (detached session). The provider is already an allow-listed
@@ -212,7 +325,7 @@ impl AiUsageService {
                         tracing::debug!(%error, "sign-in terminal wait failed");
                     }
                 });
-                if let Ok(mut cache) = self.cache.lock() {
+                if let Ok(mut cache) = self.state.cache.lock() {
                     *cache = None;
                 }
                 AiConnectResult {
@@ -261,10 +374,181 @@ exit 1
     }
 
     fn service(home: &std::path::Path) -> AiUsageService {
-        AiUsageService {
-            local_profile: None,
-            ..AiUsageService::new(home.to_owned(), home.to_owned())
+        let mut svc = AiUsageService::new(home.to_owned(), home.to_owned());
+        svc.cfg.local_profile = None;
+        svc
+    }
+
+    /// Launcher that logs each call; sleeps 1 s while a `slow` marker file exists.
+    fn counting_launcher(dir: &std::path::Path) -> (PathBuf, impl Fn() -> usize) {
+        let count = dir.join("calls");
+        let slow = dir.join("slow");
+        fs::write(
+            hermes_launcher(dir),
+            format!(
+                "#!/bin/sh\necho x >> '{}'\n[ -e '{}' ] && sleep 1\nprintf '%s\\n' '{{\"windows\":[]}}'\n",
+                count.display(),
+                slow.display()
+            ),
+        )
+        .unwrap();
+        let calls = move || fs::read_to_string(&count).map_or(0, |t| t.lines().count());
+        (slow, calls)
+    }
+
+    fn wait_for(what: &str, mut cond: impl FnMut() -> bool) {
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while !cond() {
+            assert!(Instant::now() < deadline, "timed out waiting for {what}");
+            std::thread::sleep(Duration::from_millis(10));
         }
+    }
+
+    fn bg_idle(svc: &AiUsageService) -> bool {
+        !svc.state.bg_running.load(Ordering::Acquire)
+    }
+
+    #[test]
+    fn stale_read_returns_immediately_then_a_later_read_is_fresh() {
+        let dir = fixture();
+        let (slow, calls) = counting_launcher(&dir);
+        let svc = service(&dir).with_cache_ttl(Duration::from_millis(50));
+        let first = svc.usage().unwrap();
+        assert!(!first.stale);
+        assert_eq!(calls(), 2);
+        wait_for("ttl expiry", || {
+            svc.state
+                .entry()
+                .is_some_and(|(w, _)| w.elapsed() > svc.state.ttl())
+        });
+        fs::write(&slow, "").unwrap();
+        let begun = Instant::now();
+        let stale = svc.usage().unwrap();
+        assert!(
+            begun.elapsed() < Duration::from_millis(500),
+            "stale read must not block"
+        );
+        assert!(stale.stale);
+        assert_eq!(stale.fetched_at, first.fetched_at);
+        assert_eq!(serde_json::to_value(&stale).unwrap()["stale"], true);
+        wait_for("background refresh", || {
+            bg_idle(&svc)
+                && svc
+                    .state
+                    .entry()
+                    .is_some_and(|(_, u)| u.fetched_at != first.fetched_at)
+        });
+        svc.set_cache_ttl(CACHE_TTL);
+        let fresh = svc.usage().unwrap();
+        assert!(!fresh.stale);
+        assert_ne!(fresh.fetched_at, first.fetched_at);
+        assert_eq!(calls(), 4);
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn concurrent_stale_reads_start_exactly_one_refresh() {
+        let dir = fixture();
+        let (slow, calls) = counting_launcher(&dir);
+        let svc = Arc::new(service(&dir).with_cache_ttl(Duration::from_millis(50)));
+        let first = svc.usage().unwrap();
+        wait_for("ttl expiry", || {
+            svc.state
+                .entry()
+                .is_some_and(|(w, _)| w.elapsed() > svc.state.ttl())
+        });
+        fs::write(&slow, "").unwrap();
+        let readers: Vec<_> = (0..8)
+            .map(|_| {
+                let svc = svc.clone();
+                std::thread::spawn(move || svc.usage().unwrap())
+            })
+            .collect();
+        for reader in readers {
+            assert!(reader.join().unwrap().stale);
+        }
+        wait_for("background refresh", || {
+            bg_idle(&svc)
+                && svc
+                    .state
+                    .entry()
+                    .is_some_and(|(_, u)| u.fetched_at != first.fetched_at)
+        });
+        assert_eq!(calls(), 4, "two launcher calls per refresh, one refresh");
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn prewarm_fills_the_cache_once() {
+        let dir = fixture();
+        let (_slow, calls) = counting_launcher(&dir);
+        let svc = service(&dir);
+        svc.prewarm();
+        svc.prewarm();
+        wait_for("prewarm", || svc.state.entry().is_some());
+        let first = svc.usage().unwrap();
+        assert!(!first.stale);
+        assert_eq!(
+            calls(),
+            2,
+            "the first read after prewarm adds no launcher calls"
+        );
+        svc.prewarm();
+        assert_eq!(svc.usage().unwrap(), first);
+        assert_eq!(calls(), 2, "prewarm runs once");
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn force_waits_for_fresh_data_even_when_stale() {
+        let dir = fixture();
+        let (slow, calls) = counting_launcher(&dir);
+        let svc = service(&dir).with_cache_ttl(Duration::from_millis(50));
+        let first = svc.usage().unwrap();
+        wait_for("ttl expiry", || {
+            svc.state
+                .entry()
+                .is_some_and(|(w, _)| w.elapsed() > svc.state.ttl())
+        });
+        fs::write(&slow, "").unwrap();
+        assert!(svc.usage().unwrap().stale);
+        svc.set_cache_ttl(CACHE_TTL);
+        let begun = Instant::now();
+        let forced = svc.usage_with(true).unwrap();
+        assert!(
+            begun.elapsed() >= Duration::from_millis(900),
+            "force waits for the fetch"
+        );
+        assert!(!forced.stale);
+        assert_ne!(forced.fetched_at, first.fetched_at);
+        wait_for("background idle", || bg_idle(&svc));
+        assert_eq!(
+            calls(),
+            4,
+            "the forced read and the background refresh share one fetch"
+        );
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn cold_read_blocks_and_connect_clears_back_to_cold() {
+        let dir = fixture();
+        let (slow, calls) = counting_launcher(&dir);
+        fs::write(&slow, "").unwrap();
+        let svc = service(&dir);
+        let begun = Instant::now();
+        let usage = svc.usage().unwrap();
+        assert!(
+            begun.elapsed() >= Duration::from_millis(900),
+            "cold read blocks"
+        );
+        assert!(!usage.stale);
+        assert_eq!(usage.account["accounts"].as_array().unwrap().len(), 2);
+        assert_eq!(calls(), 2);
+        *svc.state.cache.lock().unwrap() = None;
+        assert!(!svc.usage().unwrap().stale);
+        assert_eq!(calls(), 4);
+        fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]
@@ -286,11 +570,15 @@ exit 1
         fs::remove_file(hermes_launcher(&dir)).unwrap();
         assert_eq!(svc.usage().unwrap(), usage);
         assert_eq!(svc.usage_with(false).unwrap(), usage);
-        // The wire shape is camelCase with exactly these four keys.
+        assert!(!usage.stale);
+        // The wire shape is camelCase with exactly these five keys.
         let wire = serde_json::to_value(&usage).unwrap();
         let mut keys: Vec<_> = wire.as_object().unwrap().keys().cloned().collect();
         keys.sort();
-        assert_eq!(keys, ["account", "fetchedAt", "local", "providers"]);
+        assert_eq!(
+            keys,
+            ["account", "fetchedAt", "local", "providers", "stale"]
+        );
         fs::remove_dir_all(dir).unwrap();
     }
 

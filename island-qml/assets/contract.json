@@ -1210,6 +1210,10 @@
                   "unique": false
                 }
               }
+            },
+            "stale": {
+              "optional": false,
+              "ty": "bool"
             }
           }
         }

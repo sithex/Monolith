@@ -191,6 +191,8 @@ impl Services {
                 if cfg.test_instance {
                     ai.with_connect_program(cfg.home.join("no-sign-in-terminal-in-tests"))
                 } else {
+                    // Fill the cache once in the background at low priority; no timers.
+                    ai.prewarm();
                     ai
                 }
             }),

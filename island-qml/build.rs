@@ -370,6 +370,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         "qml/views/P8AiUsageTotals.qml",
         "qml/views/P8AiUsageBreakdown.qml",
         "qml/views/P8AiUsageLimits.qml",
+        "qml/views/P8ProviderIcon.qml",
         "qml/views/P8AgentRuns.qml",
         "qml/views/P8LiveBadge.qml",
         "qml/views/P8LiveCall.qml",

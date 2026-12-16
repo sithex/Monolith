@@ -637,6 +637,7 @@ fn usage_maps_environment_and_provider() {
         ("b", "gui", "gpt-6.1-sol", "openai-codex"),
         ("c", "subagent", "gemini-3", "google"),
         ("d", "cron", "mercury-3", "custom"),
+        ("e", "subagent", "gemini-4-hydrogen", "antigravity"),
     ] {
         f.add(id, Some(1.0), "");
         f.conn
@@ -647,23 +648,30 @@ fn usage_maps_environment_and_provider() {
             .unwrap();
     }
     let u = f.usage();
-    let got: Vec<(String, String)> = rows(&u, "daily")
+    let got: Vec<(String, String, String)> = rows(&u, "daily")
         .iter()
         .map(|r| {
             (
                 r["env"].as_str().unwrap().into(),
                 r["provider"].as_str().unwrap().into(),
+                r["model"].as_str().unwrap().into(),
             )
         })
         .collect();
     for want in [
-        ("cli", "claude"),
-        ("desktop", "codex"),
-        ("hermes", "antigravity"),
-        ("hermes", "other"),
+        ("cli", "claude", "claude-opus-5-5"),
+        ("desktop", "codex", "gpt-6.1-sol"),
+        ("hermes", "other", "gemini-3"),
+        ("hermes", "other", "mercury-3"),
+        ("hermes", "antigravity", "gemini-4-hydrogen"),
     ] {
-        assert!(got.contains(&(want.0.into(), want.1.into())), "{want:?}");
+        assert!(
+            got.contains(&(want.0.into(), want.1.into(), want.2.into())),
+            "{want:?} not in {got:?}"
+        );
     }
+    assert!(rows(&u, "daily").iter().all(|r| r["source"] == "hermes"));
+    assert!(rows(&u, "sessions").iter().all(|s| s["source"] == "hermes"));
 }
 
 #[test]
@@ -926,4 +934,775 @@ fn usage_distinct_session_counts_per_bucket_env_provider() {
         .map(|r| r["sessions"].as_u64().unwrap())
         .sum();
     assert_eq!(hourly, 2);
+}
+
+// ---- Round 2: Codex CLI & Antigravity native readers ----
+
+impl Fixture {
+    fn read_native(&self, cache: &mut NativeCache) -> Value {
+        read_with_native(
+            &self.path(),
+            &TimeZone::UTC,
+            || self.now,
+            deadline(),
+            Some(&self.home),
+            Some(cache),
+        )
+        .unwrap()
+    }
+
+    fn usage_native(&self, cache: &mut NativeCache) -> Value {
+        self.read_native(cache)["usage"].clone()
+    }
+}
+
+fn write_codex_rollout(home: &Path, date_dir: &str, name: &str, lines: &[String]) -> PathBuf {
+    let dir = home.join(".codex/sessions").join(date_dir);
+    fs::create_dir_all(&dir).unwrap();
+    let path = dir.join(name);
+    let mut body = lines.join("\n");
+    if !body.is_empty() {
+        body.push('\n');
+    }
+    fs::write(&path, body).unwrap();
+    path
+}
+
+fn token_count_line(
+    ts: &str,
+    tot: (u64, u64, u64, u64, u64),
+    last: (u64, u64, u64, u64, u64),
+) -> String {
+    json!({
+        "timestamp": ts,
+        "type": "event_msg",
+        "payload": {
+            "type": "token_count",
+            "info": {
+                "total_token_usage": {
+                    "input_tokens": tot.0,
+                    "cached_input_tokens": tot.1,
+                    "cache_write_input_tokens": tot.2,
+                    "output_tokens": tot.3,
+                    "reasoning_output_tokens": tot.4,
+                    "total_tokens": tot.0 + tot.3
+                },
+                "last_token_usage": {
+                    "input_tokens": last.0,
+                    "cached_input_tokens": last.1,
+                    "cache_write_input_tokens": last.2,
+                    "output_tokens": last.3,
+                    "reasoning_output_tokens": last.4,
+                    "total_tokens": last.0 + last.3
+                }
+            }
+        }
+    })
+    .to_string()
+}
+
+fn pb_varint(out: &mut Vec<u8>, mut v: u64) {
+    loop {
+        let mut b = (v & 0x7f) as u8;
+        v >>= 7;
+        if v != 0 {
+            b |= 0x80;
+        }
+        out.push(b);
+        if v == 0 {
+            break;
+        }
+    }
+}
+
+fn pb_f_varint(out: &mut Vec<u8>, field: u32, v: u64) {
+    pb_varint(out, u64::from(field) << 3);
+    pb_varint(out, v);
+}
+
+fn pb_f_bytes(out: &mut Vec<u8>, field: u32, data: &[u8]) {
+    pb_varint(out, (u64::from(field) << 3) | 2);
+    pb_varint(out, data.len() as u64);
+    out.extend_from_slice(data);
+}
+
+fn pb_timestamp(secs: u64, nanos: u64) -> Vec<u8> {
+    let mut b = Vec::new();
+    pb_f_varint(&mut b, 1, secs);
+    if nanos > 0 {
+        pb_f_varint(&mut b, 2, nanos);
+    }
+    b
+}
+
+fn pb_usage(
+    model_enum: u64,
+    input: u64,
+    output: u64,
+    cache_read: u64,
+    reasoning: u64,
+    rid: &str,
+) -> Vec<u8> {
+    let mut u = Vec::new();
+    pb_f_varint(&mut u, 1, model_enum);
+    pb_f_varint(&mut u, 2, input);
+    pb_f_varint(&mut u, 3, output);
+    if cache_read > 0 {
+        pb_f_varint(&mut u, 5, cache_read);
+    }
+    pb_f_bytes(&mut u, 7, rid.as_bytes());
+    if reasoning > 0 {
+        pb_f_varint(&mut u, 9, reasoning);
+    }
+    pb_f_varint(&mut u, 10, output.saturating_sub(reasoning));
+    u
+}
+
+fn pb_kv(k: &str, v: &str) -> Vec<u8> {
+    let mut b = Vec::new();
+    pb_f_bytes(&mut b, 1, k.as_bytes());
+    pb_f_bytes(&mut b, 2, v.as_bytes());
+    b
+}
+
+struct AgyGen<'a> {
+    m_enum: u64,
+    model: &'a str,
+    traj_src: &'a str,
+    input: u64,
+    output: u64,
+    cache_read: u64,
+    reasoning: u64,
+    rid: &'a str,
+}
+
+struct AgyStep<'a> {
+    step_type: i64,
+    m_enum: u64,
+    input: u64,
+    output: u64,
+    cache_read: u64,
+    reasoning: u64,
+    rid: &'a str,
+}
+
+struct AgySpec<'a> {
+    cid: &'a str,
+    started_s: u64,
+    last_s: u64,
+    workspace_uri: &'a str,
+    source_enum: i64,
+    generations: &'a [AgyGen<'a>],
+    extra_steps: &'a [AgyStep<'a>],
+}
+
+fn create_synthetic_agy_db(profile_dir: &Path, spec: &AgySpec<'_>) -> PathBuf {
+    let conv_dir = profile_dir.join("conversations");
+    fs::create_dir_all(&conv_dir).unwrap();
+    let db_path = conv_dir.join(format!("{}.db", spec.cid));
+    let conn = Connection::open(&db_path).unwrap();
+    conn.execute_batch(
+        "CREATE TABLE trajectory_meta (trajectory_id TEXT PRIMARY KEY, cascade_id TEXT, trajectory_type INTEGER, source INTEGER);
+         CREATE TABLE trajectory_metadata_blob (id TEXT PRIMARY KEY, data BLOB);
+         CREATE TABLE gen_metadata (idx INTEGER PRIMARY KEY, data BLOB, size INTEGER DEFAULT 0);
+         CREATE TABLE steps (idx INTEGER PRIMARY KEY, step_type INTEGER NOT NULL, status INTEGER NOT NULL DEFAULT 3, metadata BLOB);",
+    )
+    .unwrap();
+    conn.execute(
+        "INSERT INTO trajectory_meta (trajectory_id, cascade_id, trajectory_type, source) VALUES (?1, ?1, 4, ?2)",
+        params![spec.cid, spec.source_enum],
+    )
+    .unwrap();
+
+    let mut tblob = Vec::new();
+    let mut ws_msg = Vec::new();
+    pb_f_bytes(&mut ws_msg, 1, spec.workspace_uri.as_bytes());
+    pb_f_bytes(&mut tblob, 1, &ws_msg);
+    pb_f_bytes(&mut tblob, 2, &pb_timestamp(spec.started_s, 0));
+    pb_f_bytes(&mut tblob, 7, spec.workspace_uri.as_bytes());
+    conn.execute(
+        "INSERT INTO trajectory_metadata_blob (id, data) VALUES ('main', ?1)",
+        params![tblob],
+    )
+    .unwrap();
+
+    for (idx, g) in spec.generations.iter().enumerate() {
+        let mut inner = Vec::new();
+        pb_f_bytes(
+            &mut inner,
+            4,
+            &pb_usage(
+                g.m_enum,
+                g.input,
+                g.output,
+                g.cache_read,
+                g.reasoning,
+                g.rid,
+            ),
+        );
+        pb_f_bytes(&mut inner, 19, g.model.as_bytes());
+        pb_f_bytes(&mut inner, 20, &pb_kv("trajectory_source", g.traj_src));
+        let mut outer = Vec::new();
+        pb_f_bytes(&mut outer, 1, &inner);
+        conn.execute(
+            "INSERT INTO gen_metadata (idx, data) VALUES (?1, ?2)",
+            params![idx as i64, outer],
+        )
+        .unwrap();
+    }
+
+    for (idx, s) in spec.extra_steps.iter().enumerate() {
+        let mut smeta = Vec::new();
+        pb_f_bytes(&mut smeta, 1, &pb_timestamp(spec.started_s + idx as u64, 0));
+        pb_f_bytes(&mut smeta, 8, &pb_timestamp(spec.last_s, 0));
+        pb_f_bytes(
+            &mut smeta,
+            9,
+            &pb_usage(
+                s.m_enum,
+                s.input,
+                s.output,
+                s.cache_read,
+                s.reasoning,
+                s.rid,
+            ),
+        );
+        pb_f_varint(&mut smeta, 11, s.m_enum);
+        conn.execute(
+            "INSERT INTO steps (idx, step_type, metadata) VALUES (?1, ?2, ?3)",
+            params![idx as i64, s.step_type, smeta],
+        )
+        .unwrap();
+    }
+    db_path
+}
+
+#[test]
+fn codex_cumulative_cached_norm_model_env_project_and_unknown_price() {
+    let f = Fixture::new();
+    // Session 1: CLI exec, duplicate token_count snapshot, model switch, cached-input normalization.
+    write_codex_rollout(
+        &f.home,
+        "2026/11/02",
+        "rollout-2026-11-02T14-00-00-aaa.jsonl",
+        &[
+            json!({
+                "timestamp": "2026-11-02T14:00:00Z",
+                "type": "session_meta",
+                "payload": {
+                    "timestamp": "2026-11-02T14:00:00Z",
+                    "cwd": "/tmp/workspace/alpha-proj",
+                    "originator": "codex_exec",
+                    "source": "exec"
+                }
+            })
+            .to_string(),
+            json!({
+                "timestamp": "2026-11-02T14:00:01Z",
+                "type": "turn_context",
+                "payload": {"model": "gpt-6.2-sol"}
+            })
+            .to_string(),
+            token_count_line(
+                "2026-11-02T14:00:05Z",
+                (1000, 600, 0, 200, 50),
+                (1000, 600, 0, 200, 50),
+            ),
+            // Duplicate snapshot (rate-limit update) must NOT be double counted!
+            token_count_line(
+                "2026-11-02T14:00:06Z",
+                (1000, 600, 0, 200, 50),
+                (1000, 600, 0, 200, 50),
+            ),
+            // Model switch to gpt-6.3-astra: delta is (500 total in, 200 cached, 0, 100 out, 40 reason).
+            json!({
+                "timestamp": "2026-11-02T14:00:10Z",
+                "type": "turn_context",
+                "payload": {"model": "gpt-6.3-astra"}
+            })
+            .to_string(),
+            token_count_line(
+                "2026-11-02T14:01:00Z",
+                (1500, 800, 0, 300, 90),
+                (500, 200, 0, 100, 40),
+            ),
+        ],
+    );
+    // Session 2: VS Code originator/source, unknown model -> costUsd null.
+    write_codex_rollout(
+        &f.home,
+        "2026/11/02",
+        "rollout-2026-11-02T14-10-00-bbb.jsonl",
+        &[
+            json!({
+                "timestamp": "2026-11-02T14:10:00Z",
+                "type": "session_meta",
+                "payload": {
+                    "timestamp": "2026-11-02T14:10:00Z",
+                    "cwd": "/tmp/workspace/beta-proj",
+                    "originator": "codex-tui",
+                    "source": "vscode"
+                }
+            })
+            .to_string(),
+            json!({
+                "timestamp": "2026-11-02T14:10:01Z",
+                "type": "turn_context",
+                "payload": {"model": "gpt-experimental-99"}
+            })
+            .to_string(),
+            token_count_line(
+                "2026-11-02T14:10:15Z",
+                (500, 100, 0, 50, 10),
+                (500, 100, 0, 50, 10),
+            ),
+        ],
+    );
+
+    let mut cache = NativeCache::default();
+    let u = f.usage_native(&mut cache);
+    assert_eq!(u["sessionCount"], 2);
+    assert_eq!(u["emptySessions"], 0);
+    let daily = rows(&u, "daily");
+    assert_eq!(daily.len(), 3);
+
+    let sol = daily.iter().find(|r| r["model"] == "gpt-6.2-sol").unwrap();
+    assert_eq!(sol["env"], "cli");
+    assert_eq!(sol["provider"], "codex");
+    assert_eq!(sol["source"], "codex-cli");
+    assert_eq!(sol["sessions"], 1);
+    assert_eq!(sol["calls"], 1);
+    assert_eq!(sol["input"], 400); // 1000 - 600 cached
+    assert_eq!(sol["cacheRead"], 600);
+    assert_eq!(sol["output"], 200);
+    assert_eq!(sol["reasoning"], 50);
+    // (400 * 2.0 + 600 * 0.1 + 200 * 10.0) / 1e6 = 0.00286
+    assert!((sol["costUsd"].as_f64().unwrap() - 0.00286).abs() < 1e-9);
+    // cacheSavingsUsd: 600 * (2.0 - 0.1) / 1e6 = 0.00114
+    assert!((sol["cacheSavingsUsd"].as_f64().unwrap() - 0.00114).abs() < 1e-9);
+
+    let astra = daily
+        .iter()
+        .find(|r| r["model"] == "gpt-6.3-astra")
+        .unwrap();
+    assert_eq!(astra["sessions"], 0); // second model of same session
+    assert_eq!(astra["modelSessions"], 1);
+    assert_eq!(astra["calls"], 1);
+    assert_eq!(astra["input"], 300); // 500 - 200 cached
+    assert_eq!(astra["cacheRead"], 200);
+    assert_eq!(astra["output"], 100);
+    assert_eq!(astra["reasoning"], 40);
+    // (300 * 8.0 + 200 * 0.4 + 100 * 40.0) / 1e6 = 0.00648
+    assert!((astra["costUsd"].as_f64().unwrap() - 0.00648).abs() < 1e-9);
+
+    let exp = daily
+        .iter()
+        .find(|r| r["model"] == "gpt-experimental-99")
+        .unwrap();
+    assert_eq!(exp["env"], "vscode");
+    assert_eq!(exp["provider"], "codex");
+    assert_eq!(exp["source"], "codex-cli");
+    assert!(exp["costUsd"].is_null());
+    assert!(exp["cacheSavingsUsd"].is_null());
+    assert_eq!(exp["priced"], 0);
+    assert_eq!(exp["included"], 0);
+    assert_eq!(exp["input"], 400);
+    assert_eq!(exp["cacheRead"], 100);
+
+    let sessions = rows(&u, "sessions");
+    assert_eq!(sessions.len(), 2);
+    let s1 = sessions
+        .iter()
+        .find(|s| s["project"] == "alpha-proj")
+        .unwrap();
+    assert_eq!(s1["durationS"], 60);
+    assert_eq!(s1["source"], "codex-cli");
+    let s2 = sessions
+        .iter()
+        .find(|s| s["project"] == "beta-proj")
+        .unwrap();
+    assert_eq!(s2["env"], "vscode");
+    assert!(s2["costUsd"].is_null());
+}
+
+#[test]
+fn codex_ninety_day_cutoff_and_malformed_lines_skipped() {
+    let f = Fixture::new();
+    // Outside 90-day window (now is 2026-11-02; first day is 2026-08-05).
+    write_codex_rollout(
+        &f.home,
+        "2026/08/01",
+        "rollout-2026-08-01T10-00-00-old.jsonl",
+        &[
+            json!({
+                "timestamp": "2026-08-01T10:00:00Z",
+                "type": "session_meta",
+                "payload": {"timestamp": "2026-08-01T10:00:00Z", "cwd": "/tmp/old", "originator": "codex_exec"}
+            })
+            .to_string(),
+            json!({"timestamp": "2026-08-01T10:00:01Z", "type": "turn_context", "payload": {"model": "gpt-6.2-sol"}}).to_string(),
+            token_count_line("2026-08-01T10:00:05Z", (1000, 0, 0, 100, 0), (1000, 0, 0, 100, 0)),
+        ],
+    );
+    // Inside 90d with malformed JSON, null info, and valid line.
+    write_codex_rollout(
+        &f.home,
+        "2026/11/02",
+        "rollout-2026-11-02T12-00-00-cur.jsonl",
+        &[
+            "{not valid json".to_owned(),
+            json!({
+                "timestamp": "2026-11-02T12:00:00Z",
+                "type": "session_meta",
+                "payload": {"timestamp": "2026-11-02T12:00:00Z", "cwd": "/tmp/cur", "originator": "codex_exec"}
+            })
+            .to_string(),
+            json!({"timestamp": "2026-11-02T12:00:01Z", "type": "turn_context", "payload": {"model": "gpt-6.2-sol"}}).to_string(),
+            json!({"timestamp": "2026-11-02T12:00:02Z", "type": "event_msg", "payload": {"type": "token_count", "info": null}}).to_string(),
+            "\"token_count\" truncated line".to_owned(),
+            token_count_line("2026-11-02T12:00:05Z", (200, 50, 0, 20, 0), (200, 50, 0, 20, 0)),
+        ],
+    );
+
+    let mut cache = NativeCache::default();
+    let u = f.usage_native(&mut cache);
+    assert_eq!(u["sessionCount"], 1);
+    let daily = rows(&u, "daily");
+    assert_eq!(daily.len(), 1);
+    assert_eq!(daily[0]["input"], 150);
+    assert_eq!(daily[0]["cacheRead"], 50);
+    assert_eq!(daily[0]["output"], 20);
+}
+
+#[test]
+fn codex_incremental_append_parses_only_new_lines() {
+    let f = Fixture::new();
+    let path = write_codex_rollout(
+        &f.home,
+        "2026/11/02",
+        "rollout-2026-11-02T13-00-00-inc.jsonl",
+        &[
+            json!({
+                "timestamp": "2026-11-02T13:00:00Z",
+                "type": "session_meta",
+                "payload": {"timestamp": "2026-11-02T13:00:00Z", "cwd": "/tmp/inc", "originator": "codex_exec"}
+            })
+            .to_string(),
+            json!({"timestamp": "2026-11-02T13:00:01Z", "type": "turn_context", "payload": {"model": "gpt-6.2-sol"}}).to_string(),
+            token_count_line("2026-11-02T13:00:05Z", (1000, 200, 0, 50, 0), (1000, 200, 0, 50, 0)),
+        ],
+    );
+
+    let mut cache = NativeCache::default();
+    let u1 = f.usage_native(&mut cache);
+    assert_eq!(cache.codex.full_parses, 1);
+    assert_eq!(cache.codex.incremental_appends, 0);
+    assert_eq!(rows(&u1, "daily")[0]["calls"], 1);
+    assert_eq!(rows(&u1, "daily")[0]["input"], 800);
+
+    // Warm re-read with unchanged file: pure cache hit, zero reads/parses.
+    cache.codex.reset_stats();
+    let u2 = f.usage_native(&mut cache);
+    assert_eq!(cache.codex.full_parses, 0);
+    assert_eq!(cache.codex.incremental_appends, 0);
+    assert_eq!(cache.codex.cache_hits, 1);
+    assert_eq!(rows(&u2, "daily")[0]["input"], 800);
+
+    // Append one new token_count line: incremental append only!
+    cache.codex.reset_stats();
+    let extra = token_count_line(
+        "2026-11-02T13:01:00Z",
+        (1600, 500, 0, 150, 10),
+        (600, 300, 0, 100, 10),
+    );
+    let mut file = fs::OpenOptions::new().append(true).open(&path).unwrap();
+    use std::io::Write;
+    writeln!(file, "{extra}").unwrap();
+    drop(file);
+
+    let u3 = f.usage_native(&mut cache);
+    assert_eq!(cache.codex.full_parses, 0);
+    assert_eq!(cache.codex.incremental_appends, 1);
+    assert_eq!(cache.codex.cache_hits, 0);
+    let r = &rows(&u3, "daily")[0];
+    assert_eq!(r["calls"], 2);
+    assert_eq!(r["input"], 1100); // (1000-200) + (600-300)
+    assert_eq!(r["cacheRead"], 500);
+    assert_eq!(r["output"], 150);
+    assert_eq!(r["reasoning"], 10);
+}
+
+#[test]
+fn antigravity_reader_protobuf_dedup_envs_and_caching() {
+    let f = Fixture::new();
+    let agy_cli = f.home.join(".gemini/antigravity-cli");
+    let agy_hub = f.home.join(".gemini/antigravity");
+    let agy_ide = f.home.join(".gemini/antigravity-ide");
+    let started = f.now as u64 - 600;
+    let ended = f.now as u64 - 300;
+
+    // CLI conversation with 1 gen_metadata call + 1 step_type=23 compaction call + duplicate step_type=15.
+    let cid1 = "11111111-1111-1111-1111-111111111111";
+    create_synthetic_agy_db(
+        &agy_cli,
+        &AgySpec {
+            cid: cid1,
+            started_s: started,
+            last_s: ended,
+            workspace_uri: "file:///tmp/workspace/monolith-cli",
+            source_enum: 17,
+            generations: &[AgyGen {
+                m_enum: 1525,
+                model: "gemini-4-hydrogen",
+                traj_src: "CORTEX_TRAJECTORY_SOURCE_CLI",
+                input: 1000,
+                output: 250,
+                cache_read: 400,
+                reasoning: 100,
+                rid: "rid-1",
+            }],
+            extra_steps: &[
+                // Same rid-1 as gen_metadata -> must NOT be double counted!
+                AgyStep {
+                    step_type: 15,
+                    m_enum: 1525,
+                    input: 1000,
+                    output: 250,
+                    cache_read: 400,
+                    reasoning: 100,
+                    rid: "rid-1",
+                },
+                // Compaction step absent from gen_metadata -> MUST be counted!
+                AgyStep {
+                    step_type: 23,
+                    m_enum: 1525,
+                    input: 200,
+                    output: 50,
+                    cache_read: 800,
+                    reasoning: 10,
+                    rid: "rid-comp",
+                },
+            ],
+        },
+    );
+    // Same UUID duplicated under ~/.gemini/antigravity/ -> deduplicated!
+    create_synthetic_agy_db(
+        &agy_hub,
+        &AgySpec {
+            cid: cid1,
+            started_s: started,
+            last_s: ended,
+            workspace_uri: "file:///tmp/workspace/monolith-cli",
+            source_enum: 17,
+            generations: &[AgyGen {
+                m_enum: 1525,
+                model: "gemini-4-hydrogen",
+                traj_src: "CORTEX_TRAJECTORY_SOURCE_CLI",
+                input: 1000,
+                output: 250,
+                cache_read: 400,
+                reasoning: 100,
+                rid: "rid-1",
+            }],
+            extra_steps: &[],
+        },
+    );
+    // IDE conversation using Claude inside Antigravity -> env = "desktop", provider = "antigravity".
+    // Also put this DB in WAL mode and close cleanly (no -wal/-shm) to verify immutable RO open.
+    let cid2 = "22222222-2222-2222-2222-222222222222";
+    let db2 = create_synthetic_agy_db(
+        &agy_ide,
+        &AgySpec {
+            cid: cid2,
+            started_s: started,
+            last_s: ended,
+            workspace_uri: "file:///tmp/workspace/monolith-ide",
+            source_enum: 1,
+            generations: &[AgyGen {
+                m_enum: 1026,
+                model: "claude-opus-4-6-thinking",
+                traj_src: "CORTEX_TRAJECTORY_SOURCE_IDE",
+                input: 2000,
+                output: 100,
+                cache_read: 1000,
+                reasoning: 0,
+                rid: "rid-2",
+            }],
+            extra_steps: &[AgyStep {
+                step_type: 15,
+                m_enum: 1026,
+                input: 2000,
+                output: 100,
+                cache_read: 1000,
+                reasoning: 0,
+                rid: "rid-2",
+            }],
+        },
+    );
+    {
+        let c = Connection::open(&db2).unwrap();
+        c.execute_batch("PRAGMA journal_mode=WAL; PRAGMA wal_checkpoint(TRUNCATE);")
+            .unwrap();
+    }
+    assert!(!agy_ide
+        .join(format!("conversations/{cid2}.db-shm"))
+        .exists());
+
+    let mut cache = NativeCache::default();
+    let u = f.usage_native(&mut cache);
+    assert!(!agy_ide
+        .join(format!("conversations/{cid2}.db-shm"))
+        .exists());
+    assert!(!agy_ide
+        .join(format!("conversations/{cid2}.db-wal"))
+        .exists());
+    assert_eq!(cache.antigravity.db_opens, 2);
+    assert_eq!(u["sessionCount"], 2);
+    let daily = rows(&u, "daily");
+    assert_eq!(daily.len(), 2);
+
+    let cli_row = daily
+        .iter()
+        .find(|r| r["model"] == "gemini-4-hydrogen")
+        .unwrap();
+    assert_eq!(cli_row["env"], "cli");
+    assert_eq!(cli_row["provider"], "antigravity");
+    assert_eq!(cli_row["source"], "antigravity");
+    assert_eq!(cli_row["sessions"], 1);
+    assert_eq!(cli_row["calls"], 2); // rid-1 + rid-comp
+    assert_eq!(cli_row["input"], 1200);
+    assert_eq!(cli_row["cacheRead"], 1200);
+    assert_eq!(cli_row["output"], 300);
+    assert_eq!(cli_row["reasoning"], 110);
+    // (1200 * 1.50 + 1200 * 0.075 + 300 * 7.50) / 1e6 = 0.00414
+    assert!((cli_row["costUsd"].as_f64().unwrap() - 0.00414).abs() < 1e-9);
+
+    let ide_row = daily
+        .iter()
+        .find(|r| r["model"] == "claude-opus-4-6-thinking")
+        .unwrap();
+    assert_eq!(ide_row["env"], "desktop");
+    assert_eq!(ide_row["provider"], "antigravity");
+    assert_eq!(ide_row["source"], "antigravity");
+    assert_eq!(ide_row["sessions"], 1);
+    // (2000 * 5.0 + 1000 * 0.5 + 100 * 25.0) / 1e6 = 0.013
+    assert!((ide_row["costUsd"].as_f64().unwrap() - 0.013).abs() < 1e-9);
+
+    // Warm re-read hits AntigravityCache with 0 SQLite opens.
+    cache.antigravity.reset_stats();
+    let _u2 = f.usage_native(&mut cache);
+    assert_eq!(cache.antigravity.db_opens, 0);
+    assert_eq!(cache.antigravity.cache_hits, 2);
+}
+
+#[test]
+fn dedup_hermes_codex_and_antigravity_stay_disjoint() {
+    let f = Fixture::new();
+    f.extend();
+    // Hermes session using openai-codex OAuth with source='cli' and model='gpt-6.2-sol'.
+    f.add("hermes-codex", Some(0.0), "source='cli', cost_status='included', model='gpt-6.2-sol', billing_provider='openai-codex'");
+    // Native Codex CLI session with the exact same (env='cli', provider='codex', model='gpt-6.2-sol').
+    write_codex_rollout(
+        &f.home,
+        "2026/11/02",
+        "rollout-2026-11-02T14-30-00-native.jsonl",
+        &[
+            json!({
+                "timestamp": "2026-11-02T14:30:00Z",
+                "type": "session_meta",
+                "payload": {"timestamp": "2026-11-02T14:30:00Z", "cwd": "/tmp/proj", "originator": "codex_exec"}
+            })
+            .to_string(),
+            json!({"timestamp": "2026-11-02T14:30:01Z", "type": "turn_context", "payload": {"model": "gpt-6.2-sol"}}).to_string(),
+            token_count_line("2026-11-02T14:30:05Z", (300, 100, 0, 25, 0), (300, 100, 0, 25, 0)),
+        ],
+    );
+    // Native Antigravity session.
+    create_synthetic_agy_db(
+        &f.home.join(".gemini/antigravity-cli"),
+        &AgySpec {
+            cid: "33333333-3333-3333-3333-333333333333",
+            started_s: f.now as u64 - 120,
+            last_s: f.now as u64 - 60,
+            workspace_uri: "file:///tmp/proj",
+            source_enum: 17,
+            generations: &[AgyGen {
+                m_enum: 1525,
+                model: "gemini-4-hydrogen",
+                traj_src: "CORTEX_TRAJECTORY_SOURCE_CLI",
+                input: 400,
+                output: 30,
+                cache_read: 100,
+                reasoning: 5,
+                rid: "rid-ag",
+            }],
+            extra_steps: &[],
+        },
+    );
+
+    let mut cache = NativeCache::default();
+    let u = f.usage_native(&mut cache);
+    assert_eq!(u["sessionCount"], 3);
+    let daily = rows(&u, "daily");
+    // Hermes gpt-6.2-sol and Codex CLI gpt-6.2-sol MUST remain separate rows via `source`.
+    assert_eq!(daily.len(), 3);
+    let total_sessions: u64 = daily.iter().map(|r| r["sessions"].as_u64().unwrap()).sum();
+    assert_eq!(total_sessions, 3);
+    let hermes_row = daily.iter().find(|r| r["source"] == "hermes").unwrap();
+    assert_eq!(hermes_row["included"], 1);
+    assert!(hermes_row["costUsd"].is_null());
+    let codex_row = daily.iter().find(|r| r["source"] == "codex-cli").unwrap();
+    assert_eq!(codex_row["input"], 200);
+    assert_eq!(codex_row["priced"], 1);
+    let agy_row = daily.iter().find(|r| r["source"] == "antigravity").unwrap();
+    assert_eq!(agy_row["input"], 400);
+    assert_eq!(agy_row["priced"], 1);
+}
+
+#[test]
+#[ignore = "manual timing & real-data sample; requires MONOLITH_AI_USAGE_DB and MONOLITH_AI_USAGE_HOME"]
+fn measure_real_data_cold_warm_and_sample() {
+    let db_path = PathBuf::from(std::env::var_os("MONOLITH_AI_USAGE_DB").unwrap());
+    let home_path = PathBuf::from(std::env::var_os("MONOLITH_AI_USAGE_HOME").unwrap());
+    let mut cache = NativeCache::default();
+
+    let t0 = Instant::now();
+    let cold = read_with_native(
+        &db_path,
+        &TimeZone::system(),
+        unix_now,
+        Instant::now() + Duration::from_secs(30),
+        Some(&home_path),
+        Some(&mut cache),
+    )
+    .unwrap();
+    let cold_ms = t0.elapsed().as_secs_f64() * 1000.0;
+
+    let t1 = Instant::now();
+    let warm = read_with_native(
+        &db_path,
+        &TimeZone::system(),
+        unix_now,
+        Instant::now() + Duration::from_secs(30),
+        Some(&home_path),
+        Some(&mut cache),
+    )
+    .unwrap();
+    let warm_ms = t1.elapsed().as_secs_f64() * 1000.0;
+
+    let usage = &warm["usage"];
+    let total_bytes = python_json_len(&warm);
+    let usage_bytes = python_json_len(usage);
+    println!(
+        "TIMING cold_ms={cold_ms:.2} warm_ms={warm_ms:.2} total_bytes={total_bytes} usage_bytes={usage_bytes} daily_rows={} hourly_rows={} sessions={}",
+        usage["daily"].as_array().map_or(0, Vec::len),
+        usage["hourly"].as_array().map_or(0, Vec::len),
+        usage["sessions"].as_array().map_or(0, Vec::len),
+    );
+    assert_eq!(cold["usage"]["sessionCount"], warm["usage"]["sessionCount"]);
+
+    if let Some(out_path) = std::env::var_os("MONOLITH_SAMPLE_OUT") {
+        let pretty = serde_json::to_string_pretty(usage).unwrap();
+        fs::write(out_path, pretty).unwrap();
+    }
 }

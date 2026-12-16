@@ -1,41 +1,108 @@
 //! `local.usage`: filterable fact rows for the AI Stats Usage view.
 //!
-//! Rows are keyed by (bucket, environment, provider, model) and are aggregated by one pure JS
-//! function in the front end, so changing a filter never needs a new poll. Buckets are
+//! Rows are keyed by (bucket, environment, provider, source, model) and are aggregated by one
+//! pure JS function in the front end, so changing a filter never needs a new poll. Buckets are
 //! session-start cohorts (the same basis as `dashboard`), not per-call ledgers.
 use super::*;
 
 const HOURS: usize = 24;
-const DAYS: i64 = 90;
+pub(super) const DAYS: i64 = 90;
 pub(super) const ROW_LIMIT: usize = 3000;
 pub(super) const SESSION_LIMIT: usize = 500;
 const TITLE_LIMIT: usize = 80;
 
-/// Flat list prices in USD per million tokens: (model substring, input, cache read), from
-/// the Anthropic pricing page (checked 2026-12). First match wins, so longer ids come first.
-/// Haiku 5.5 is priced by prompt length per request, which session totals cannot recover,
-/// so it stays unpriced; every model not listed is unpriced.
-const PRICES: [(&str, f64, f64); 12] = [
-    ("fable-5-2", 8.0, 0.2),
-    ("opus-5-5", 4.0, 0.2),
-    ("opus-5", 5.0, 0.5),
-    ("opus-4-8", 5.0, 0.5),
-    ("opus-4-7", 5.0, 0.5),
-    ("opus-4-6", 5.0, 0.5),
-    ("opus-4-5", 5.0, 0.5),
-    ("sonnet-5-5", 2.0, 0.1),
-    ("sonnet-5", 2.0, 0.2),
-    ("sonnet-4", 3.0, 0.3),
-    ("haiku-4-5", 1.0, 0.1),
-    ("3-5-sonnet", 3.0, 0.3),
+pub(super) struct NativePart {
+    pub(super) model: String,
+    pub(super) calls: f64,
+    pub(super) input: f64,
+    pub(super) cache_read: f64,
+    pub(super) cache_write: f64,
+    pub(super) output: f64,
+    pub(super) reasoning: f64,
+}
+
+pub(super) struct NativeSession {
+    pub(super) start: f64,
+    pub(super) last: Option<f64>,
+    pub(super) env: &'static str,
+    pub(super) provider: &'static str,
+    pub(super) source: &'static str,
+    pub(super) title: String,
+    pub(super) project: String,
+    pub(super) parts: Vec<NativePart>,
+}
+
+struct ModelPrice {
+    key: &'static str,
+    input: f64,
+    cache_read: f64,
+    output: Option<f64>,
+}
+
+const fn p(key: &'static str, input: f64, cache_read: f64, output: Option<f64>) -> ModelPrice {
+    ModelPrice {
+        key,
+        input,
+        cache_read,
+        output,
+    }
+}
+
+/// Flat list prices in USD per million tokens (checked 2026-12). First match wins, so longer ids
+/// come first. Every model not listed (or lacking a verified output price for native estimates)
+/// stays unpriced (`null`, never `0`).
+///
+/// Sources:
+/// - Anthropic: https://platform.claude.com/docs/en/about-claude/pricing (Haiku 5.5 is omitted
+///   because it is priced by per-request prompt length, which session totals cannot recover)
+/// - OpenAI: https://openai.com/api/pricing (standard-tier <= 272K context list prices)
+/// - Google Gemini: https://ai.google.dev/gemini-api/docs/pricing (`gemini-3.8-flash` uses
+///   2026-12 introductory rates; standard $1.50/$0.15/$7.50 takes effect 2027-01-01)
+const PRICES: [ModelPrice; 26] = [
+    // Anthropic
+    p("fable-5-2", 8.0, 0.2, None),
+    p("opus-5-5", 4.0, 0.2, None),
+    p("opus-5", 5.0, 0.5, None),
+    p("opus-4-8", 5.0, 0.5, None),
+    p("opus-4-7", 5.0, 0.5, None),
+    p("opus-4-6", 5.0, 0.5, Some(25.0)),
+    p("opus-4-5", 5.0, 0.5, None),
+    p("sonnet-5-5", 2.0, 0.1, None),
+    p("sonnet-5", 2.0, 0.2, None),
+    p("sonnet-4", 3.0, 0.3, Some(15.0)),
+    p("haiku-4-5", 1.0, 0.1, None),
+    p("3-5-sonnet", 3.0, 0.3, None),
+    // OpenAI
+    p("gpt-6.3-astra", 8.0, 0.4, Some(40.0)),
+    p("gpt-6.2-astra", 8.0, 0.4, Some(40.0)),
+    p("gpt-6.2-sol", 2.0, 0.1, Some(10.0)),
+    p("gpt-6.1-sol", 2.0, 0.1, Some(10.0)),
+    p("gpt-6.1-terra", 1.0, 0.05, Some(5.0)),
+    p("gpt-6-luna", 0.10, 0.01, Some(0.50)),
+    p("gpt-5.3-codex", 1.75, 0.175, Some(14.0)),
+    p("gpt-5-mini", 0.25, 0.025, Some(2.0)),
+    p("gpt-5-nano", 0.05, 0.005, Some(0.40)),
+    p("gpt-5", 1.25, 0.125, Some(10.0)),
+    p("gpt-4o-mini", 0.15, 0.075, Some(0.60)),
+    p("gpt-4.1", 2.0, 0.50, Some(8.0)),
+    // Google Gemini
+    p("gemini-4-hydrogen", 1.50, 0.075, Some(7.50)),
+    p("gemini-3.8-flash", 0.75, 0.075, Some(3.75)),
 ];
 
-fn price(model: &str) -> Option<(f64, f64)> {
+fn lookup_price(model: &str) -> Option<&'static ModelPrice> {
     let name = model.to_lowercase();
-    PRICES
-        .iter()
-        .find(|(key, ..)| name.contains(key))
-        .map(|&(_, input, read)| (input, read))
+    PRICES.iter().find(|entry| name.contains(entry.key))
+}
+
+fn price(model: &str) -> Option<(f64, f64)> {
+    lookup_price(model).map(|p| (p.input, p.cache_read))
+}
+
+fn estimate_cost(model: &str, input: f64, cache_read: f64, output: f64) -> Option<f64> {
+    let p = lookup_price(model)?;
+    let out = p.output?;
+    Some((input * p.input + cache_read * p.cache_read + output * out) / 1_000_000.0)
 }
 
 /// Hermes `sessions.source` to environment id.
@@ -47,9 +114,13 @@ fn environment(source: &str) -> &'static str {
     }
 }
 
+/// Hermes `billing_provider + model` to provider family. Only explicit Antigravity entries map to
+/// `"antigravity"`; non-Antigravity Gemini endpoints (e.g. Google AI Studio, OpenRouter) fall
+/// through to `"other"` so they never mix with native Antigravity quota usage.
 fn provider(billing: &str, model: &str) -> &'static str {
-    let name = format!("{billing} {model}").to_lowercase();
-    if name.contains("gemini") || name.contains("antigravity") {
+    let b = billing.to_lowercase();
+    let m = model.to_lowercase();
+    if b.contains("antigravity") || m.contains("antigravity") {
         "antigravity"
     } else {
         family(billing, model)
@@ -97,6 +168,7 @@ struct Brief {
     last: Option<f64>,
     env: &'static str,
     provider: &'static str,
+    source: &'static str,
     model: String,
     title: String,
     project: String,
@@ -141,8 +213,9 @@ fn cell(row: &Row<'_>, status: Option<&str>) -> rusqlite::Result<Option<Cell>> {
     }))
 }
 
-type Part = (String, String, Cell);
-type Key = (usize, &'static str, &'static str, String);
+/// Model part with resolved `(model, provider, cell)`.
+type Part = (String, &'static str, Cell);
+type Key = (usize, &'static str, &'static str, &'static str, String);
 
 fn add(cells: &mut BTreeMap<Key, Cell>, key: Key, c: &Cell) {
     let t = cells.entry(key).or_default();
@@ -170,8 +243,8 @@ fn round(value: f64) -> Value {
 }
 
 fn row_json(key: &Key, c: &Cell) -> Value {
-    let savings = price(&key.3).map(|(input, read)| c.cache_read * (input - read) / 1e6);
-    json!({"b": key.0, "env": key.1, "provider": key.2, "model": key.3,
+    let savings = price(&key.4).map(|(input, read)| c.cache_read * (input - read) / 1e6);
+    json!({"b": key.0, "env": key.1, "provider": key.2, "source": key.3, "model": key.4,
         "sessions": c.sessions, "modelSessions": c.model_sessions, "calls": round(c.calls), "input": round(c.input),
         "cacheRead": round(c.cache_read), "cacheWrite": round(c.cache_write),
         "output": round(c.output), "reasoning": round(c.reasoning),
@@ -197,6 +270,83 @@ fn rows_json(cells: &BTreeMap<Key, Cell>, limit: usize) -> (Vec<Value>, bool) {
 }
 
 #[allow(clippy::too_many_arguments)]
+fn record_session(
+    start: f64,
+    last: Option<f64>,
+    env: &'static str,
+    source: &'static str,
+    main_provider: &'static str,
+    main_model: String,
+    title: String,
+    project: String,
+    mut parts: Vec<Part>,
+    first: Date,
+    day_cutoff: f64,
+    hour_cutoff: f64,
+    tz: &TimeZone,
+    daily: &mut BTreeMap<Key, Cell>,
+    hourly: &mut BTreeMap<Key, Cell>,
+    briefs: &mut Vec<Brief>,
+) -> Result<()> {
+    if parts.is_empty() {
+        return Ok(());
+    }
+    // Count the session once, on its first part: priced if any part is, else included.
+    let any = |f: fn(&Cell) -> u64| parts.iter().any(|(_, _, c)| f(c) > 0);
+    let (priced, included) = (any(|c| c.model_priced), any(|c| c.model_included));
+    let owner = &mut parts[0].2;
+    owner.sessions = 1;
+    owner.priced = u64::from(priced);
+    owner.included = u64::from(!priced && included);
+    let day = local_date(start, tz)?;
+    let day_index = (day - first).get_days();
+    // The window is (now-24h, now]; a session starting exactly now belongs to the last bin.
+    let hour_index = ((start - hour_cutoff) / 3600.0)
+        .floor()
+        .min(HOURS as f64 - 1.0);
+    for (m, p, c) in &parts {
+        if start >= day_cutoff && (0..DAYS as i32).contains(&day_index) {
+            add(daily, (day_index as usize, env, *p, source, m.clone()), c);
+        }
+        if start >= hour_cutoff && (0.0..HOURS as f64).contains(&hour_index) {
+            add(hourly, (hour_index as usize, env, *p, source, m.clone()), c);
+        }
+    }
+    if start >= day_cutoff {
+        let sum = |f: fn(&Cell) -> f64| parts.iter().map(|(_, _, c)| f(c)).sum::<f64>();
+        let cost = parts
+            .iter()
+            .filter(|(_, _, c)| c.model_priced > 0)
+            .map(|(_, _, c)| c.cost)
+            .reduce(|a, b| a + b);
+        let unknown = parts
+            .iter()
+            .any(|(_, _, c)| c.model_priced == 0 && c.model_included == 0);
+        briefs.push(Brief {
+            start,
+            last,
+            env,
+            provider: main_provider,
+            source,
+            title,
+            project,
+            model: main_model,
+            cost,
+            partial: cost.is_some() && unknown,
+            included: cost.is_none() && !unknown,
+            tokens: [
+                sum(|c| c.input),
+                sum(|c| c.output),
+                sum(|c| c.cache_read),
+                sum(|c| c.cache_write),
+            ],
+            calls: sum(|c| c.calls),
+        });
+    }
+    Ok(())
+}
+
+#[allow(clippy::too_many_arguments)]
 pub(super) fn build(
     conn: &Connection,
     now: f64,
@@ -204,6 +354,7 @@ pub(super) fn build(
     tz: &TimeZone,
     columns: &HashSet<String>,
     detailed: bool,
+    native_sessions: &[NativeSession],
     deadline: Instant,
     limits: (usize, usize),
 ) -> Result<Value> {
@@ -243,11 +394,13 @@ pub(super) fn build(
         while let Some(row) = q.next()? {
             let status: Option<String> = row.get("cost_status")?;
             if let Some(c) = cell(row, status.as_deref())? {
-                details.entry(row.get("session_id")?).or_default().push((
-                    text(row, "model", "Unknown model")?,
-                    text(row, "billing_provider", "")?,
-                    c,
-                ));
+                let m = text(row, "model", "Unknown model")?;
+                let b = text(row, "billing_provider", "")?;
+                let p = provider(&b, &m);
+                details
+                    .entry(row.get("session_id")?)
+                    .or_default()
+                    .push((m, p, c));
             }
         }
     }
@@ -271,63 +424,84 @@ pub(super) fn build(
         };
         let model = text(row, "model", "Unknown model")?;
         let billing_name = text(row, "billing_provider", "")?;
-        let mut parts: Vec<Part> = match id.as_ref().and_then(|i| details.remove(i)) {
+        let main_provider = provider(&billing_name, &model);
+        let parts: Vec<Part> = match id.as_ref().and_then(|i| details.remove(i)) {
             Some(rows) => rows,
-            None => vec![(model.clone(), billing_name.clone(), whole)],
+            None => vec![(model.clone(), main_provider, whole)],
         };
-        // Count the session once, on its first part: priced if any part is, else included.
-        let any = |f: fn(&Cell) -> u64| parts.iter().any(|(_, _, c)| f(c) > 0);
-        let (priced, included) = (any(|c| c.model_priced), any(|c| c.model_included));
-        let owner = &mut parts[0].2;
-        owner.sessions = 1;
-        owner.priced = u64::from(priced);
-        owner.included = u64::from(!priced && included);
-        let day = local_date(start, tz)?;
-        let day_index = (day - first).get_days();
-        // The window is (now-24h, now]; a session starting exactly now belongs to the last bin.
-        let hour_index = ((start - hour_cutoff) / 3600.0)
-            .floor()
-            .min(HOURS as f64 - 1.0);
-        for (m, b, c) in &parts {
-            let p = provider(b, m);
-            if start >= day_cutoff && (0..DAYS as i32).contains(&day_index) {
-                add(&mut daily, (day_index as usize, env, p, m.clone()), c);
-            }
-            if start >= hour_cutoff && (0.0..HOURS as f64).contains(&hour_index) {
-                add(&mut hourly, (hour_index as usize, env, p, m.clone()), c);
-            }
+        record_session(
+            start,
+            real(row, "last_activity_at")?,
+            env,
+            "hermes",
+            main_provider,
+            model,
+            truncate(&text(row, "title", "")?, TITLE_LIMIT),
+            project(row)?,
+            parts,
+            first,
+            day_cutoff,
+            hour_cutoff,
+            tz,
+            &mut daily,
+            &mut hourly,
+            &mut briefs,
+        )?;
+    }
+    for ns in native_sessions {
+        check_deadline(deadline)?;
+        sessions_seen += 1;
+        if ns.parts.is_empty() {
+            empty_sessions += 1;
+            continue;
         }
-        if start >= day_cutoff {
-            let sum = |f: fn(&Cell) -> f64| parts.iter().map(|(_, _, c)| f(c)).sum::<f64>();
-            let cost = parts
-                .iter()
-                .filter(|(_, _, c)| c.model_priced > 0)
-                .map(|(_, _, c)| c.cost)
-                .reduce(|a, b| a + b);
-            let unknown = parts
-                .iter()
-                .any(|(_, _, c)| c.model_priced == 0 && c.model_included == 0);
-            // The session row carries the dominant model; detail rows only refine totals.
-            briefs.push(Brief {
-                start,
-                last: real(row, "last_activity_at")?,
-                env,
-                provider: provider(&billing_name, &model),
-                title: truncate(&text(row, "title", "")?, TITLE_LIMIT),
-                project: project(row)?,
-                model,
-                cost,
-                partial: cost.is_some() && unknown,
-                included: cost.is_none() && !unknown,
-                tokens: [
-                    sum(|c| c.input),
-                    sum(|c| c.output),
-                    sum(|c| c.cache_read),
-                    sum(|c| c.cache_write),
-                ],
-                calls: sum(|c| c.calls),
-            });
-        }
+        let parts: Vec<Part> = ns
+            .parts
+            .iter()
+            .map(|np| {
+                let cost = estimate_cost(&np.model, np.input, np.cache_read, np.output);
+                (
+                    np.model.clone(),
+                    ns.provider,
+                    Cell {
+                        model_sessions: 1,
+                        model_priced: u64::from(cost.is_some()),
+                        model_included: 0,
+                        calls: np.calls,
+                        input: np.input,
+                        cache_read: np.cache_read,
+                        cache_write: np.cache_write,
+                        output: np.output,
+                        reasoning: np.reasoning,
+                        cost: cost.unwrap_or(0.0),
+                        ..Cell::default()
+                    },
+                )
+            })
+            .collect();
+        let main_model = ns
+            .parts
+            .iter()
+            .max_by(|a, b| a.output.total_cmp(&b.output))
+            .map_or_else(|| "Unknown model".to_owned(), |p| p.model.clone());
+        record_session(
+            ns.start,
+            ns.last,
+            ns.env,
+            ns.source,
+            ns.provider,
+            main_model,
+            truncate(&ns.title, TITLE_LIMIT),
+            ns.project.clone(),
+            parts,
+            first,
+            day_cutoff,
+            hour_cutoff,
+            tz,
+            &mut daily,
+            &mut hourly,
+            &mut briefs,
+        )?;
     }
     let (hourly_rows, hourly_truncated) = rows_json(&hourly, row_limit);
     let (daily_rows, daily_truncated) = rows_json(&daily, row_limit);
@@ -362,7 +536,7 @@ pub(super) fn build(
         .iter()
         .map(|&i| {
             let s = &briefs[i];
-            json!({"startedAtS": s.start, "env": s.env, "provider": s.provider, "model": s.model,
+            json!({"startedAtS": s.start, "env": s.env, "provider": s.provider, "source": s.source, "model": s.model,
                 "title": s.title, "project": s.project, "costUsd": s.cost.map_or(Value::Null, round),
                 "costPartial": s.partial, "included": s.included,
                 "input": round(s.tokens[0]), "output": round(s.tokens[1]),

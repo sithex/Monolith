@@ -13,7 +13,7 @@ use std::{
     os::unix::process::CommandExt,
     path::PathBuf,
     process::{Command, Stdio},
-    sync::Mutex,
+    sync::{Arc, Mutex},
     time::{Duration, Instant},
 };
 
@@ -29,6 +29,7 @@ pub struct AiUsageService {
     /// Serializes refreshes: concurrent callers wait, then find the fresh cache (coalescing).
     refresh: Mutex<()>,
     cache: Mutex<Option<(Instant, AiUsage)>>,
+    native_cache: Arc<Mutex<local::NativeCache>>,
 }
 
 fn json_object(bytes: &[u8]) -> Option<Value> {
@@ -79,6 +80,7 @@ impl AiUsageService {
             fallback_hermes: PathBuf::from("hermes"),
             refresh: Mutex::new(()),
             cache: Mutex::new(None),
+            native_cache: Arc::new(Mutex::new(local::NativeCache::default())),
         }
     }
 
@@ -165,8 +167,12 @@ impl AiUsageService {
             primary["accounts"] = json!(accounts);
             primary
         });
-        let local =
-            local::read_bounded(self.home.clone(), self.local_profile.clone(), POLL_TIMEOUT);
+        let local = local::read_bounded_cached(
+            self.home.clone(),
+            self.local_profile.clone(),
+            POLL_TIMEOUT,
+            Some(Arc::clone(&self.native_cache)),
+        );
         let account = account_or_unavailable(account.join());
         let usage = AiUsage {
             account,

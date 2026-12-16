@@ -10,6 +10,8 @@ ColumnLayout {
     objectName: "aiStatsView"
     required property bool active
     property bool usage: false
+    // Pause stream (Live tab): stops the Live pollers and the 1 s clock; the Usage tab is unaffected.
+    property bool paused: false
     // Filters live here and are applied in P8AiUsageModel.js: changing one never calls IPC.
     property string envFilter: 'all'
     property string providerFilter: 'all'
@@ -21,6 +23,7 @@ ColumnLayout {
     readonly property var usageData: fixture ?? usagePoll.value
     readonly property var model: U.view(usageData, { env: envFilter, provider: providerFilter, range: range, metric: metric })
     readonly property var limitGroups: U.limits(usageData, now).filter(g => providerFilter === 'all' || g.family === providerFilter)
+    readonly property var liveAccounts: U.limits(usageData, now)
     readonly property bool limitsView: metric === 'limits'
     readonly property bool usagePolling: usagePoll.active
     signal failure(string message)
@@ -32,19 +35,20 @@ ColumnLayout {
     readonly property alias usagePollItem: usagePoll
     P8Poll {
         id: usagePoll
-        active: root.active && root.usage && Backend.test_mode === ''
+        active: root.active && (root.usage || !root.paused) && Backend.test_mode === ''
         command: 'ai_usage'; interval: 60000
         onValueChanged: { root.now = Date.now(); args = {}; }
         onErrorChanged: if (error) root.failure(error)
     }
     P8LiveCall { id: bridge }
-    Timer { interval: 1000; running: root.active; repeat: true; onTriggered: root.now = Date.now() }
+    Timer { interval: 1000; running: root.active && (root.usage || !root.paused); repeat: true; onTriggered: root.now = Date.now() }
     P8AiUsageBar {
         id: topBar
         objectName: 'aiTopBar'
         Layout.fillWidth: true
         Layout.minimumWidth: 0 // the bar wraps itself; its two-row form must not be held at the one-row width
         usage: root.usage
+        paused: root.paused
         env: root.envFilter
         provider: root.providerFilter
         range: root.range
@@ -53,6 +57,7 @@ ColumnLayout {
         providerOptions: U.providerOptions(root.usageData)
         busy: usagePoll.busy
         onPickedTab: u => root.usage = u
+        onTogglePause: root.paused = !root.paused
         onPickedEnv: v => root.envFilter = v
         onPickedProvider: v => root.providerFilter = v
         onPickedRange: v => root.range = v
@@ -74,6 +79,8 @@ ColumnLayout {
                 objectName: 'agentLiveCards'
                 Layout.fillWidth: true
                 active: root.active && !root.usage
+                paused: root.paused
+                accounts: root.liveAccounts
                 historyPage: false
                 now: root.now
                 fixture: root.fixture?.live ?? null

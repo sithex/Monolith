@@ -947,6 +947,14 @@
               "optional": false,
               "ty": "u32"
             },
+            "last_session": {
+              "optional": false,
+              "ty": {
+                "nullable": {
+                  "ref": "DbSession"
+                }
+              }
+            },
             "log": {
               "optional": false,
               "ty": {
@@ -3291,6 +3299,14 @@
                 }
               }
             },
+            "last_tool": {
+              "optional": false,
+              "ty": {
+                "nullable": {
+                  "ref": "DbLastTool"
+                }
+              }
+            },
             "live": {
               "optional": false,
               "ty": {
@@ -3300,6 +3316,14 @@
               }
             },
             "newest_top_level": {
+              "optional": false,
+              "ty": {
+                "nullable": {
+                  "inline": "str"
+                }
+              }
+            },
+            "source": {
               "optional": false,
               "ty": {
                 "nullable": {
@@ -3378,6 +3402,42 @@
               }
             },
             "state": {
+              "optional": false,
+              "ty": {
+                "nullable": {
+                  "inline": "str"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "generics": [],
+      "name": "DbLastTool",
+      "ty": {
+        "struct": {
+          "named": {
+            "at": {
+              "optional": false,
+              "ty": {
+                "nullable": "f64"
+              }
+            },
+            "ms": {
+              "optional": false,
+              "ty": {
+                "nullable": "f64"
+              }
+            },
+            "name": {
+              "optional": false,
+              "ty": {
+                "inline": "str"
+              }
+            },
+            "preview": {
               "optional": false,
               "ty": {
                 "nullable": {

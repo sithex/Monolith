@@ -21,13 +21,13 @@
         "model": "Opus 5.5",
         "family": "opus",
         "team": false,
-        "title": "Fixture 東京 summary",
+        "title": "Fixture \u6771\u4eac summary",
         "status": "tool",
         "statusProv": "exact",
         "turnStartedAt": 1793793570000
       },
       "activity": {
-        "text": "Running fixture.read: fixture ééééééééééééééééééééééééééééééééééééééééééééééééé🚀…",
+        "text": "Running fixture.read: fixture \u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\ud83d\ude80\u2026",
         "since": 1793793595000,
         "prov": "exact",
         "steps": [
@@ -98,6 +98,28 @@
         "prov": "exact",
         "tps": 96.77419354838709,
         "tpsGen": true,
+        "tpsSeries": [
+          333.3,
+          333.3,
+          333.3,
+          333.3,
+          333.3,
+          333.3,
+          333.3,
+          333.3,
+          333.3,
+          333.3,
+          333.3,
+          333.3,
+          333.3,
+          333.3,
+          333.3,
+          333.3,
+          333.3,
+          333.3,
+          333.3,
+          333.3
+        ],
         "latencies": [
           1.5,
           1.5,
@@ -152,14 +174,14 @@
           "id": "fixture-main",
           "kind": "main",
           "role": "main agent",
-          "goal": "Fixture 東京 summary",
+          "goal": "Fixture \u6771\u4eac summary",
           "model": "Opus 5.5",
           "family": "opus",
           "status": "tool",
           "prov": "exact",
           "tool": {
             "name": "fixture.read",
-            "preview": "fixture ééééééééééééééééééééééééééééééééééééééééééééééééé🚀…",
+            "preview": "fixture \u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\ud83d\ude80\u2026",
             "since": 1793793595000
           },
           "waiting": null,
@@ -239,7 +261,7 @@
             "fading": true,
             "tool": {
               "name": "fixture.read",
-              "preview": "fixture ééééééééééééééééééééééééééééééééééééééééééééééééé🚀…",
+              "preview": "fixture \u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\ud83d\ude80\u2026",
               "since": 1793793595000
             },
             "waiting": null,
@@ -323,17 +345,17 @@
       "alerts": [
         {
           "level": "warn",
-          "text": "Claude plan · Current session: 83 % of plan used (≥ 80 %)",
+          "text": "Claude plan \u00b7 Current session: 83 % of plan used (\u2265 80 %)",
           "validUntil": 1793794500000
         },
         {
           "level": "warn",
-          "text": "Codex plan · Weekly: 80 % of plan used (≥ 80 %)",
+          "text": "Codex plan \u00b7 Weekly: 80 % of plan used (\u2265 80 %)",
           "validUntil": 1793794500000
         },
         {
           "level": "warn",
-          "text": "Cost spike: this turn ≈ $0.50 (> 5× median $0.07)"
+          "text": "Cost spike: this turn \u2248 $0.50 (> 5\u00d7 median $0.07)"
         }
       ],
       "history": null,
@@ -370,13 +392,13 @@
         "model": "Opus 5.5",
         "family": "opus",
         "team": false,
-        "title": "Fixture 東京 summary",
+        "title": "Fixture \u6771\u4eac summary",
         "status": "tool",
         "statusProv": "exact",
         "turnStartedAt": 1793793570000
       },
       "activity": {
-        "text": "Running fixture.read: fixture ééééééééééééééééééééééééééééééééééééééééééééééééé🚀…",
+        "text": "Running fixture.read: fixture \u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\ud83d\ude80\u2026",
         "since": 1793793595000,
         "prov": "exact",
         "steps": [
@@ -447,6 +469,28 @@
         "prov": "exact",
         "tps": 96.77419354838709,
         "tpsGen": true,
+        "tpsSeries": [
+          333.3,
+          333.3,
+          333.3,
+          333.3,
+          333.3,
+          333.3,
+          333.3,
+          333.3,
+          333.3,
+          333.3,
+          333.3,
+          333.3,
+          333.3,
+          333.3,
+          333.3,
+          333.3,
+          333.3,
+          333.3,
+          333.3,
+          333.3
+        ],
         "latencies": [
           1.5,
           1.5,
@@ -501,14 +545,14 @@
           "id": "fixture-main",
           "kind": "main",
           "role": "main agent",
-          "goal": "Fixture 東京 summary",
+          "goal": "Fixture \u6771\u4eac summary",
           "model": "Opus 5.5",
           "family": "opus",
           "status": "tool",
           "prov": "exact",
           "tool": {
             "name": "fixture.read",
-            "preview": "fixture ééééééééééééééééééééééééééééééééééééééééééééééééé🚀…",
+            "preview": "fixture \u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\ud83d\ude80\u2026",
             "since": 1793793595000
           },
           "waiting": null,
@@ -588,7 +632,7 @@
             "fading": true,
             "tool": {
               "name": "fixture.read",
-              "preview": "fixture ééééééééééééééééééééééééééééééééééééééééééééééééé🚀…",
+              "preview": "fixture \u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\ud83d\ude80\u2026",
               "since": 1793793595000
             },
             "waiting": null,
@@ -672,17 +716,17 @@
       "alerts": [
         {
           "level": "warn",
-          "text": "Claude plan · Current session: 83 % of plan used (≥ 80 %)",
+          "text": "Claude plan \u00b7 Current session: 83 % of plan used (\u2265 80 %)",
           "validUntil": 1793794500000
         },
         {
           "level": "warn",
-          "text": "Codex plan · Weekly: 80 % of plan used (≥ 80 %)",
+          "text": "Codex plan \u00b7 Weekly: 80 % of plan used (\u2265 80 %)",
           "validUntil": 1793794500000
         },
         {
           "level": "warn",
-          "text": "Cost spike: this turn ≈ $0.50 (> 5× median $0.07)"
+          "text": "Cost spike: this turn \u2248 $0.50 (> 5\u00d7 median $0.07)"
         }
       ],
       "history": null,
@@ -719,13 +763,13 @@
         "model": "Opus 5.5",
         "family": "opus",
         "team": false,
-        "title": "Fixture 東京 summary",
+        "title": "Fixture \u6771\u4eac summary",
         "status": "tool",
         "statusProv": "exact",
         "turnStartedAt": 1793793570000
       },
       "activity": {
-        "text": "Running fixture.read: fixture ééééééééééééééééééééééééééééééééééééééééééééééééé🚀…",
+        "text": "Running fixture.read: fixture \u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\ud83d\ude80\u2026",
         "since": 1793793595000,
         "prov": "exact",
         "steps": [
@@ -796,6 +840,28 @@
         "prov": "exact",
         "tps": 96.77419354838709,
         "tpsGen": true,
+        "tpsSeries": [
+          333.3,
+          333.3,
+          333.3,
+          333.3,
+          333.3,
+          333.3,
+          333.3,
+          333.3,
+          333.3,
+          333.3,
+          333.3,
+          333.3,
+          333.3,
+          333.3,
+          333.3,
+          333.3,
+          333.3,
+          333.3,
+          333.3,
+          333.3
+        ],
         "latencies": [
           1.5,
           1.5,
@@ -850,14 +916,14 @@
           "id": "fixture-main",
           "kind": "main",
           "role": "main agent",
-          "goal": "Fixture 東京 summary",
+          "goal": "Fixture \u6771\u4eac summary",
           "model": "Opus 5.5",
           "family": "opus",
           "status": "tool",
           "prov": "exact",
           "tool": {
             "name": "fixture.read",
-            "preview": "fixture ééééééééééééééééééééééééééééééééééééééééééééééééé🚀…",
+            "preview": "fixture \u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\ud83d\ude80\u2026",
             "since": 1793793595000
           },
           "waiting": null,
@@ -937,7 +1003,7 @@
             "fading": true,
             "tool": {
               "name": "fixture.read",
-              "preview": "fixture ééééééééééééééééééééééééééééééééééééééééééééééééé🚀…",
+              "preview": "fixture \u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\ud83d\ude80\u2026",
               "since": 1793793595000
             },
             "waiting": null,
@@ -1021,17 +1087,17 @@
       "alerts": [
         {
           "level": "warn",
-          "text": "Claude plan · Current session: 83 % of plan used (≥ 80 %)",
+          "text": "Claude plan \u00b7 Current session: 83 % of plan used (\u2265 80 %)",
           "validUntil": 1793794500000
         },
         {
           "level": "warn",
-          "text": "Codex plan · Weekly: 80 % of plan used (≥ 80 %)",
+          "text": "Codex plan \u00b7 Weekly: 80 % of plan used (\u2265 80 %)",
           "validUntil": 1793794500000
         },
         {
           "level": "warn",
-          "text": "Cost spike: this turn ≈ $0.50 (> 5× median $0.07)"
+          "text": "Cost spike: this turn \u2248 $0.50 (> 5\u00d7 median $0.07)"
         }
       ],
       "history": null,
@@ -1068,13 +1134,13 @@
         "model": "Opus 5.5",
         "family": "opus",
         "team": false,
-        "title": "Fixture 東京 summary",
+        "title": "Fixture \u6771\u4eac summary",
         "status": "idle",
         "statusProv": "exact",
         "turnStartedAt": null
       },
       "activity": {
-        "text": "Running fixture.read: fixture ééééééééééééééééééééééééééééééééééééééééééééééééé🚀…",
+        "text": "Running fixture.read: fixture \u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\ud83d\ude80\u2026",
         "since": 1793793595000,
         "prov": "exact",
         "steps": [
@@ -1145,6 +1211,7 @@
         "prov": "exact",
         "tps": 96.77419354838709,
         "tpsGen": true,
+        "tpsSeries": [],
         "latencies": [],
         "ttfbMs": 900
       },
@@ -1178,14 +1245,14 @@
           "id": "fixture-1-0",
           "kind": "main",
           "role": "main agent",
-          "goal": "Fixture 東京 summary",
+          "goal": "Fixture \u6771\u4eac summary",
           "model": "Opus 5.5",
           "family": "opus",
           "status": "idle",
           "prov": "exact",
           "tool": {
             "name": "fixture.read",
-            "preview": "fixture ééééééééééééééééééééééééééééééééééééééééééééééééé🚀…",
+            "preview": "fixture \u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\ud83d\ude80\u2026",
             "since": 1793793595000
           },
           "waiting": null,
@@ -1229,7 +1296,7 @@
             "id": "fixture-child",
             "kind": "sub",
             "role": "reviewer",
-            "goal": "Review 仮Review 仮Review 仮Review 仮Review 仮Review 仮Review 仮Review 仮Review 仮Review …",
+            "goal": "Review \u4eeeReview \u4eeeReview \u4eeeReview \u4eeeReview \u4eeeReview \u4eeeReview \u4eeeReview \u4eeeReview \u4eeeReview \u2026",
             "model": "Opus 5.5",
             "family": "opus",
             "status": "running",
@@ -1298,12 +1365,12 @@
       "alerts": [
         {
           "level": "warn",
-          "text": "Claude plan · Current session: 83 % of plan used (≥ 80 %)",
+          "text": "Claude plan \u00b7 Current session: 83 % of plan used (\u2265 80 %)",
           "validUntil": 1793794500000
         },
         {
           "level": "warn",
-          "text": "Codex plan · Weekly: 80 % of plan used (≥ 80 %)",
+          "text": "Codex plan \u00b7 Weekly: 80 % of plan used (\u2265 80 %)",
           "validUntil": 1793794500000
         }
       ],
@@ -1341,13 +1408,13 @@
         "model": "Opus 5.5",
         "family": "opus",
         "team": false,
-        "title": "Fixture 東京 summary",
+        "title": "Fixture \u6771\u4eac summary",
         "status": "idle",
         "statusProv": "exact",
         "turnStartedAt": null
       },
       "activity": {
-        "text": "Running fixture.read: fixture ééééééééééééééééééééééééééééééééééééééééééééééééé🚀…",
+        "text": "Running fixture.read: fixture \u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\ud83d\ude80\u2026",
         "since": 1793793595000,
         "prov": "exact",
         "steps": [
@@ -1418,6 +1485,7 @@
         "prov": "exact",
         "tps": 96.77419354838709,
         "tpsGen": true,
+        "tpsSeries": [],
         "latencies": [],
         "ttfbMs": 900
       },
@@ -1451,14 +1519,14 @@
           "id": "fixture-1-0",
           "kind": "main",
           "role": "main agent",
-          "goal": "Fixture 東京 summary",
+          "goal": "Fixture \u6771\u4eac summary",
           "model": "Opus 5.5",
           "family": "opus",
           "status": "idle",
           "prov": "exact",
           "tool": {
             "name": "fixture.read",
-            "preview": "fixture ééééééééééééééééééééééééééééééééééééééééééééééééé🚀…",
+            "preview": "fixture \u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\ud83d\ude80\u2026",
             "since": 1793793595000
           },
           "waiting": null,
@@ -1502,7 +1570,7 @@
             "id": "fixture-child",
             "kind": "sub",
             "role": "reviewer",
-            "goal": "Review 仮Review 仮Review 仮Review 仮Review 仮Review 仮Review 仮Review 仮Review 仮Review …",
+            "goal": "Review \u4eeeReview \u4eeeReview \u4eeeReview \u4eeeReview \u4eeeReview \u4eeeReview \u4eeeReview \u4eeeReview \u4eeeReview \u2026",
             "model": "Opus 5.5",
             "family": "opus",
             "status": "running",
@@ -1571,12 +1639,12 @@
       "alerts": [
         {
           "level": "crit",
-          "text": "Claude plan · Current session: 95 % of plan used (≥ 95 %)",
+          "text": "Claude plan \u00b7 Current session: 95 % of plan used (\u2265 95 %)",
           "validUntil": 1793794500000
         },
         {
           "level": "warn",
-          "text": "Codex plan · Weekly: 80 % of plan used (≥ 80 %)",
+          "text": "Codex plan \u00b7 Weekly: 80 % of plan used (\u2265 80 %)",
           "validUntil": 1793794500000
         }
       ],
@@ -2247,7 +2315,7 @@
         ],
         "top": [
           {
-            "title": "Fixture 東京",
+            "title": "Fixture \u6771\u4eac",
             "cost": 2,
             "segments": 2,
             "src": null,
@@ -2293,13 +2361,13 @@
         "model": "Opus 5.5",
         "family": "opus",
         "team": false,
-        "title": "Fixture 東京 summary",
+        "title": "Fixture \u6771\u4eac summary",
         "status": "idle",
         "statusProv": "exact",
         "turnStartedAt": null
       },
       "activity": {
-        "text": "Running fixture.read: fixture ééééééééééééééééééééééééééééééééééééééééééééééééé🚀…",
+        "text": "Running fixture.read: fixture \u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\ud83d\ude80\u2026",
         "since": 1793793595000,
         "prov": "exact",
         "steps": [
@@ -2370,6 +2438,7 @@
         "prov": "exact",
         "tps": 96.77419354838709,
         "tpsGen": true,
+        "tpsSeries": [],
         "latencies": [],
         "ttfbMs": 900
       },
@@ -2403,14 +2472,14 @@
           "id": "fixture-1-0",
           "kind": "main",
           "role": "main agent",
-          "goal": "Fixture 東京 summary",
+          "goal": "Fixture \u6771\u4eac summary",
           "model": "Opus 5.5",
           "family": "opus",
           "status": "idle",
           "prov": "exact",
           "tool": {
             "name": "fixture.read",
-            "preview": "fixture ééééééééééééééééééééééééééééééééééééééééééééééééé🚀…",
+            "preview": "fixture \u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\ud83d\ude80\u2026",
             "since": 1793793595000
           },
           "waiting": null,
@@ -2454,7 +2523,7 @@
             "id": "fixture-child",
             "kind": "sub",
             "role": "reviewer",
-            "goal": "Review 仮Review 仮Review 仮Review 仮Review 仮Review 仮Review 仮Review 仮Review 仮Review …",
+            "goal": "Review \u4eeeReview \u4eeeReview \u4eeeReview \u4eeeReview \u4eeeReview \u4eeeReview \u4eeeReview \u4eeeReview \u4eeeReview \u2026",
             "model": "Opus 5.5",
             "family": "opus",
             "status": "running",
@@ -2523,12 +2592,12 @@
       "alerts": [
         {
           "level": "crit",
-          "text": "Claude plan · Current session: 95 % of plan used (≥ 95 %)",
+          "text": "Claude plan \u00b7 Current session: 95 % of plan used (\u2265 95 %)",
           "validUntil": 1793794500000
         },
         {
           "level": "warn",
-          "text": "Codex plan · Weekly: 80 % of plan used (≥ 80 %)",
+          "text": "Codex plan \u00b7 Weekly: 80 % of plan used (\u2265 80 %)",
           "validUntil": 1793794500000
         }
       ],
@@ -3199,7 +3268,7 @@
         ],
         "top": [
           {
-            "title": "Fixture 東京",
+            "title": "Fixture \u6771\u4eac",
             "cost": 2,
             "segments": 2,
             "src": null,
@@ -3245,13 +3314,13 @@
         "model": "Opus 5.5",
         "family": "opus",
         "team": false,
-        "title": "Fixture 東京 summary",
+        "title": "Fixture \u6771\u4eac summary",
         "status": "idle",
         "statusProv": "exact",
         "turnStartedAt": null
       },
       "activity": {
-        "text": "Running fixture.read: fixture ééééééééééééééééééééééééééééééééééééééééééééééééé🚀…",
+        "text": "Running fixture.read: fixture \u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\ud83d\ude80\u2026",
         "since": 1793793595000,
         "prov": "exact",
         "steps": [
@@ -3319,6 +3388,7 @@
         "prov": "exact",
         "tps": 96.77419354838709,
         "tpsGen": true,
+        "tpsSeries": [],
         "latencies": [],
         "ttfbMs": 900
       },
@@ -3352,14 +3422,14 @@
           "id": "fixture-1-0",
           "kind": "main",
           "role": "main agent",
-          "goal": "Fixture 東京 summary",
+          "goal": "Fixture \u6771\u4eac summary",
           "model": "Opus 5.5",
           "family": "opus",
           "status": "idle",
           "prov": "exact",
           "tool": {
             "name": "fixture.read",
-            "preview": "fixture ééééééééééééééééééééééééééééééééééééééééééééééééé🚀…",
+            "preview": "fixture \u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\ud83d\ude80\u2026",
             "since": 1793793595000
           },
           "waiting": null,
@@ -3403,7 +3473,7 @@
             "id": "fixture-child",
             "kind": "sub",
             "role": "reviewer",
-            "goal": "Review 仮Review 仮Review 仮Review 仮Review 仮Review 仮Review 仮Review 仮Review 仮Review …",
+            "goal": "Review \u4eeeReview \u4eeeReview \u4eeeReview \u4eeeReview \u4eeeReview \u4eeeReview \u4eeeReview \u4eeeReview \u4eeeReview \u2026",
             "model": "Opus 5.5",
             "family": "opus",
             "status": "running",
@@ -3504,7 +3574,7 @@
         "model": "Opus 5.5",
         "family": "opus",
         "team": false,
-        "title": "Fixture 東京 summary",
+        "title": "Fixture \u6771\u4eac summary",
         "status": null,
         "statusProv": "exact",
         "turnStartedAt": null
@@ -3582,7 +3652,7 @@
           "id": "fixture-1-0",
           "kind": "main",
           "role": "main agent",
-          "goal": "Fixture 東京 summary",
+          "goal": "Fixture \u6771\u4eac summary",
           "model": "Opus 5.5",
           "family": "opus",
           "status": null,
@@ -3611,7 +3681,7 @@
             "id": "fixture-child",
             "kind": "sub",
             "role": "subagent",
-            "goal": "Fixture 東京 summary",
+            "goal": "Fixture \u6771\u4eac summary",
             "model": "Opus 5.5",
             "family": "opus",
             "status": "running",
@@ -3676,12 +3746,12 @@
       "alerts": [
         {
           "level": "warn",
-          "text": "Claude plan · Current session: 83 % of plan used (≥ 80 %)",
+          "text": "Claude plan \u00b7 Current session: 83 % of plan used (\u2265 80 %)",
           "validUntil": 1793794500000
         },
         {
           "level": "warn",
-          "text": "Codex plan · Weekly: 80 % of plan used (≥ 80 %)",
+          "text": "Codex plan \u00b7 Weekly: 80 % of plan used (\u2265 80 %)",
           "validUntil": 1793794500000
         }
       ],
@@ -3810,7 +3880,7 @@
         "model": "Opus 5.5",
         "family": "opus",
         "team": false,
-        "title": "Fixture 東京 summary",
+        "title": "Fixture \u6771\u4eac summary",
         "status": null,
         "statusProv": "exact",
         "turnStartedAt": null
@@ -3888,7 +3958,7 @@
           "id": "fixture-1-0",
           "kind": "main",
           "role": "main agent",
-          "goal": "Fixture 東京 summary",
+          "goal": "Fixture \u6771\u4eac summary",
           "model": "Opus 5.5",
           "family": "opus",
           "status": null,
@@ -3917,7 +3987,7 @@
             "id": "fixture-child",
             "kind": "sub",
             "role": "subagent",
-            "goal": "Fixture 東京 summary",
+            "goal": "Fixture \u6771\u4eac summary",
             "model": "Opus 5.5",
             "family": "opus",
             "status": "running",
@@ -3982,12 +4052,12 @@
       "alerts": [
         {
           "level": "warn",
-          "text": "Claude plan · Current session: 83 % of plan used (≥ 80 %)",
+          "text": "Claude plan \u00b7 Current session: 83 % of plan used (\u2265 80 %)",
           "validUntil": 1793794500000
         },
         {
           "level": "warn",
-          "text": "Codex plan · Weekly: 80 % of plan used (≥ 80 %)",
+          "text": "Codex plan \u00b7 Weekly: 80 % of plan used (\u2265 80 %)",
           "validUntil": 1793794500000
         }
       ],
@@ -4025,7 +4095,7 @@
         "model": "Opus 5.5",
         "family": "opus",
         "team": false,
-        "title": "Fixture 東京 summary",
+        "title": "Fixture \u6771\u4eac summary",
         "status": "thinking",
         "statusProv": "estimate",
         "turnStartedAt": 1793793609500
@@ -4108,6 +4178,28 @@
         "prov": "estimate",
         "tps": 0,
         "tpsGen": false,
+        "tpsSeries": [
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
         "latencies": [
           1.5,
           1.5,
@@ -4162,7 +4254,7 @@
           "id": "fixture-main",
           "kind": "main",
           "role": "main agent",
-          "goal": "Fixture 東京 summary",
+          "goal": "Fixture \u6771\u4eac summary",
           "model": "Opus 5.5",
           "family": "opus",
           "status": "thinking",
@@ -4251,7 +4343,7 @@
             "id": "fixture-child",
             "kind": "sub",
             "role": "subagent",
-            "goal": "Fixture 東京 summary",
+            "goal": "Fixture \u6771\u4eac summary",
             "model": "Opus 5.5",
             "family": "opus",
             "status": "running",
@@ -4316,12 +4408,12 @@
       "alerts": [
         {
           "level": "warn",
-          "text": "Claude plan · Current session: 83 % of plan used (≥ 80 %)",
+          "text": "Claude plan \u00b7 Current session: 83 % of plan used (\u2265 80 %)",
           "validUntil": 1793794500000
         },
         {
           "level": "warn",
-          "text": "Codex plan · Weekly: 80 % of plan used (≥ 80 %)",
+          "text": "Codex plan \u00b7 Weekly: 80 % of plan used (\u2265 80 %)",
           "validUntil": 1793794500000
         }
       ],
@@ -4483,12 +4575,12 @@
       "alerts": [
         {
           "level": "warn",
-          "text": "Claude plan · Current session: 83 % of plan used (≥ 80 %)",
+          "text": "Claude plan \u00b7 Current session: 83 % of plan used (\u2265 80 %)",
           "validUntil": 1793794500000
         },
         {
           "level": "warn",
-          "text": "Codex plan · Weekly: 80 % of plan used (≥ 80 %)",
+          "text": "Codex plan \u00b7 Weekly: 80 % of plan used (\u2265 80 %)",
           "validUntil": 1793794500000
         }
       ],

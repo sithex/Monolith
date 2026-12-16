@@ -488,6 +488,8 @@ function buildView(inp, o) {
         turn.tps = gen !== null && gen !== void 0 ? gen : (tpsList.length ? tpsList[tpsList.length - 1] : null);
         turn.tpsGen = gen !== null;
         turn.latencies = latencies;
+        // per-call generation speed (output / latency) over the recent calls, for the This-turn sparkline
+        turn.tpsSeries = tpsList.map(x => Math.round(x * 10) / 10);
         turn.ttfbMs = (_11 = lc === null || lc === void 0 ? void 0 : lc.ttfbMs) !== null && _11 !== void 0 ? _11 : null;
     }
     // ---- session totals
@@ -670,7 +672,7 @@ function buildView(inp, o) {
     if (o.page === 'history' && inp.history) {
         history = buildHistory(inp.history, inp.blocks, now);
     }
-    return {
+    const out = {
         v: 1, at: now, page: o.page,
         who: { id: sid, short: sid ? sid.slice(-6) : null, matchedBy: inp.matchedBy },
         sources: {
@@ -683,6 +685,13 @@ function buildView(inp, o) {
         agents, totals, stats,
         alerts, history,
     };
+    // state.db extras, only when present (keeps pre-port parity views unchanged): newest tool call
+    // (fallback when the plugin has no live tool), the session source, and the newest ended session
+    // for the empty state (Rust sends it only when no session is live)
+    if (db && db.lastTool) out.lastTool = db.lastTool;
+    if (db && db.source) out.source = db.source;
+    if (inp.lastSession && !sid) out.lastSession = inp.lastSession;
+    return out;
 }
 function localDay(t) {
     const d = new Date(t);
@@ -956,7 +965,7 @@ class AgentLiveFeed {
                 db, dbError, dbBusy,
                 log: decodeLogSessions(raw.logSessions), logError: raw.logError,
                 history: this.history, blocks: (_e = this.blocks) !== null && _e !== void 0 ? _e : [],
-                bgProcs: this.bgProcs,
+                bgProcs: this.bgProcs, lastSession: raw.lastSession,
             }, Object.assign(Object.assign({ now }, this.opts), { page }));
             if (view.history === null && page === 'history') {
                 view.historyError = (_f = this.historyError) !== null && _f !== void 0 ? _f : 'loading';

@@ -15,12 +15,14 @@ GridLayout {
     property var envOptions: []
     property var providerOptions: []
     property bool busy: false
+    property bool paused: false
     signal pickedTab(bool usage)
     signal pickedEnv(string value)
     signal pickedProvider(string value)
     signal pickedRange(string value)
     signal pickedMetric(string value)
     signal refresh()
+    signal togglePause()
     // One row when both groups fit, else two rows: [Live|Usage, env, provider] over [range, view, refresh].
     readonly property bool wrapped: width > 0 && width < leftGroup.implicitWidth + rightGroup.implicitWidth + columnSpacing
     columns: wrapped ? 1 : 2
@@ -30,6 +32,7 @@ GridLayout {
     RowLayout {
         id: leftGroup
         Layout.fillWidth: true
+        Layout.maximumWidth: Number.POSITIVE_INFINITY // a fill row is otherwise capped at its widest fixed child, which pinned the right group next to the tabs
         spacing: 6
 
     Rectangle {
@@ -109,6 +112,32 @@ GridLayout {
         options: [['cost', 'Cost'], ['tokens', 'Tokens'], ['limits', 'Limits']]
         value: root.metric
         onPicked: v => root.pickedMetric(v)
+    }
+    Rectangle {
+        objectName: 'aiPause'
+        visible: !root.usage
+        implicitWidth: pauseRow.implicitWidth + 20
+        implicitHeight: 28
+        radius: 10
+        color: pauseMa.containsMouse ? Theme.v_fill_hi : Theme.v_fill
+        border.width: 1
+        border.color: root.paused ? Qt.alpha(Theme.accent, .5) : Qt.alpha(Theme.text, .09)
+        Accessible.role: Accessible.Button
+        Accessible.name: root.paused ? 'Resume stream' : 'Pause stream'
+        Row {
+            id: pauseRow
+            anchors.centerIn: parent
+            spacing: 6
+            P8Text { text: root.paused ? '\u25b6' : '\u23f8'; font.pixelSize: 10; muted: true; anchors.verticalCenter: parent.verticalCenter }
+            P8Text { objectName: 'aiPauseLabel'; text: root.paused ? 'Resume stream' : 'Pause stream'; font.pixelSize: 12; muted: true; anchors.verticalCenter: parent.verticalCenter }
+        }
+        MouseArea {
+            id: pauseMa
+            anchors.fill: parent
+            hoverEnabled: true
+            cursorShape: Qt.PointingHandCursor
+            onClicked: root.togglePause()
+        }
     }
     Rectangle {
         objectName: 'aiRefresh'

@@ -6,7 +6,7 @@ import "P8ClaudeCodeStore.js" as Store
 import "P8AgentLiveModel.js" as Feed
 import "P8LiveFormat.js" as F
 
-P8LiveCard {
+P8LiveTile {
     id: root
     objectName: 'claudeCodeCard'
     required property bool active
@@ -19,7 +19,9 @@ P8LiveCard {
     readonly property var sessions: live?.sessions ?? []
     readonly property bool polling: poller.running
     property string error: ''
-    visible: !historyPage
+    bodySpacing: 6
+    // Shown only when Claude Code has something to say (a session, or a failed read); hidden while history is shown.
+    visible: !historyPage && (sessions.length > 0 || (!!live && !!live.unavailable) || (!live && error !== ''))
     P8LiveCall { id: bridge }
     P8LivePoller {
         id: poller

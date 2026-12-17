@@ -80,7 +80,7 @@ ColumnLayout {
         providerOptions: U.providerOptions(root.usageData)
         busy: usagePoll.busy
         statusText: root.statusText
-        onPickedPage: v => root.page = v
+        onPickedPage: v => root.switchPage(v)
         onTogglePause: root.paused = !root.paused
         onPickedEnv: v => root.envFilter = v
         onPickedProvider: v => root.providerFilter = v
@@ -88,10 +88,14 @@ ColumnLayout {
         onPickedMetric: v => root.metric = v
         onRefresh: { usagePoll.args = { force: true }; usagePoll.read(); }
     }
-    AppScrollPane {
-        id: viewport
+    // Tab switches play the island's Page transition (style and speed from Settings → Appearance).
+    P8AiTabTransition {
+        id: tabStage
         Layout.fillWidth: true; Layout.fillHeight: true
         Layout.leftMargin: -6; Layout.rightMargin: -6
+    AppScrollPane {
+        id: viewport
+        anchors.fill: parent
         contentWidth: width
         contentHeight: statsContent.height
         ColumnLayout {
@@ -126,7 +130,6 @@ ColumnLayout {
                 sourceComponent: P8AiProviders {
                     objectName: 'aiProviders'
                     width: limitsLoader.width
-                    implicitHeight: Math.max(340, viewport.height - 8)
                     onConnectProvider: provider => bridge.call('ai_connect', {provider}).then(result => {
                         root.notice = result.launched ? 'Complete sign-in in the secure Hermes terminal. Launch does not prove sign-in.' : result.error ?? 'Sign-in unavailable';
                     }, error => root.failure(String(error)))
@@ -183,6 +186,17 @@ ColumnLayout {
             }
             P8Text { visible: root.usageActive && text !== ''; Layout.fillWidth: true; wrapMode: Text.Wrap; text: root.notice }
         }
+    }
+    }
+    readonly property var pageOrder: ['live', 'stats', 'limits']
+    // A user pick animates; programmatic `page` changes (restore, tests) stay instant.
+    function switchPage(v) {
+        if (v === page) return;
+        const side = pageOrder.indexOf(v) < pageOrder.indexOf(page) ? -1 : 1;
+        // Iris grows from the clicked tab, like the island's iris grows from the click point.
+        const chip = topBar.tabsItem ? topBar.tabsItem.chipFor(v) : null;
+        const origin = chip ? chip.mapToItem(null, chip.width / 2, chip.height / 2) : null;
+        tabStage.run(() => { root.page = v; }, side, origin);
     }
     onPageChanged: {
         if (page === 'live') liveSeen = true

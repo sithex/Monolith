@@ -23,6 +23,12 @@ Rectangle {
         return -1;
     }
     readonly property Item selectedChip: chips.count > 0 && selectedIndex >= 0 ? chips.itemAt(selectedIndex) : null
+    function chipFor(v) {
+        const o = options || [];
+        for (let i = 0; i < o.length; ++i)
+            if (o[i][0] === v) return chips.itemAt(i);
+        return null;
+    }
     implicitWidth: row.implicitWidth + 4
     implicitHeight: 26
     radius: 8

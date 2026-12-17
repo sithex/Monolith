@@ -21,6 +21,7 @@ GridLayout {
     // Small muted freshness text ("updated 2m ago" / "Refreshing…"); shown only when there is room.
     property string statusText: ""
     signal pickedPage(string page)
+    readonly property alias tabsItem: topTabs
     signal pickedEnv(string value)
     signal pickedProvider(string value)
     signal pickedRange(string value)
@@ -41,6 +42,7 @@ GridLayout {
         Layout.alignment: Qt.AlignLeft
         spacing: 2
         P8AiSeg {
+            id: topTabs
             objectName: 'aiTopTabs'
             Layout.rightMargin: 4
             options: [['live', 'Live', '#e88c72'], ['stats', 'Stats'], ['limits', 'Limits']]

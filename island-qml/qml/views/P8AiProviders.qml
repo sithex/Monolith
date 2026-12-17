@@ -13,8 +13,10 @@ Item {
     required property string provider
     required property string range
     required property string env
-    // Stats supplies the full page height (Math.max(340, viewport.height - 8)); 340 is the floor for tests and Spacious mode.
-    implicitHeight: 340
+    // Sized to its content, not the page: 14 px margins, 36 px header, 86 px per limit window (up to 3 per page of
+    // the pager), 62 px stats strip. The floor keeps the collapsed previews (name, mark, two mini bars) uncramped.
+    readonly property int rowsShown: Math.max(1, ...(summaries || []).map(s => Math.min(3, (s?.windows ?? []).length)))
+    implicitHeight: Math.max(280, 28 + 36 + 86 * rowsShown + 62)
     property real now: Date.now()
     readonly property int gap: 10
     // Collapsed rail ~21 % of the width, open panel the rest (≈ 55–58 %): the pointer travels little, previews have room.

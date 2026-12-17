@@ -36,7 +36,8 @@ Item {
         function panel(group, i) { return findChild(group, "aiPanel-" + ids[i]); }
         function checkLayout(group, w) {
             compare(group.width, w);
-            verify(group.height >= 340, 'full-height accordion');
+            tryCompare(group, "height", Math.max(280, 28 + 36 + 86 * group.rowsShown + 62), 1000, 'sized to its limit rows, not the page');
+            verify(group.rowsShown >= 1 && group.rowsShown <= 3);
             compare(group.rail, Math.round(Math.max(108, Math.min(165, w * .21))));
             compare(group.wide, Math.max(group.rail, w - 2 * (group.rail + group.gap)));
             let edge = 0;

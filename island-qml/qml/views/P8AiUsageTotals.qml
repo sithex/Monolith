@@ -44,7 +44,7 @@ P8AiCard {
     function countText(v) { return isNum(v) ? String(Math.round(v)) : F.DASH }
     function workVal(field) {
         if (!t || !workKnown) return F.DASH
-        if (typeof U.workText === 'function') return U.workText(t, field)
+        if (typeof U.workText === 'function' && U.workText(t, field) === F.DASH) return F.DASH
         return isNum(t[field]) ? F.tok(t[field]) : F.DASH
     }
     function costPerCallText() {
@@ -87,7 +87,7 @@ P8AiCard {
         { id: 'aiTotalsPriced', k: 'Priced', v: countText(ss?.priced), h: '' },
         { id: 'aiTotalsIncluded', k: 'Included', v: countText(ss?.included), h: '' },
         { id: 'aiTotalsUnpriced', k: 'Unpriced', v: countText(ss?.unpriced), h: '' },
-        { id: 'aiTotalsEmpty', k: 'Empty', v: countText(ss?.empty), h: '' },
+        { id: 'aiTotalsEmpty', k: 'Empty (all time)', v: countText(ss?.empty), h: '' },
         { id: 'aiTotalsSubagents', k: 'Sub-agents', v: workVal('subagents'), h: workQualifier }
     ] : []
 

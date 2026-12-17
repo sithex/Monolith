@@ -248,7 +248,8 @@ Item {
                 MetricCell {
                     objectName: "aiDetailReasoning"
                     label: "Reasoning"
-                    value: root.isNum(root.s.reasoning) ? F.tok(root.s.reasoning) : F.DASH
+                    // Claude Code logs no separate reasoning count (thinking is inside output): 0 there means unknown.
+                    value: !root.isNum(root.s.reasoning) || (root.s.reasoning === 0 && root.s.source === "claude-code") ? F.DASH : F.tok(root.s.reasoning)
                 }
                 MetricCell {
                     visible: root.hasWorkCounts

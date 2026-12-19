@@ -10,7 +10,11 @@ TestCase {
             output: 5, reasoning: 0, costUsd: 1, priced: 1, included: 0, cacheSavingsUsd: 0 }, o);
     }
     function payload(daily, hourly, sessions) {
-        const days = Array.from({ length: 90 }, (_, i) => ({ date: "2026-" + (i < 31 ? "10-" : i < 61 ? "11-" : "12-") + String(1 + i % 30).padStart(2, "0"), startS: 1000000 + i * 86400 }));
+        const days = Array.from({ length: 90 }, (_, i) => {
+            const d = new Date(Date.UTC(2026, 9, 1 + i));
+            const date = d.getUTCFullYear() + "-" + String(d.getUTCMonth() + 1).padStart(2, "0") + "-" + String(d.getUTCDate()).padStart(2, "0");
+            return { date, startS: 1000000 + i * 86400 };
+        });
         return { local: { available: true, usage: { basis: "session_started_at", generatedAtS: 1, hours: Array.from({ length: 24 }, (_, i) => 5000000 + i * 3600),
             days, daily, hourly: hourly || [], sessions: sessions || [], sessionsTruncated: false, rowsTruncated: false } } };
     }

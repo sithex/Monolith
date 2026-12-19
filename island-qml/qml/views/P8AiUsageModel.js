@@ -202,7 +202,10 @@ function sessionRow(s) {
     var cost = nn(s.costUsd), calls = num(s.calls)
     var input = num(s.input), output = num(s.output), cacheRead = num(s.cacheRead), cacheWrite = num(s.cacheWrite)
     var prompt = input + cacheRead + cacheWrite
-    return { key: id || start + "|" + title, id: id, title: title, project: s.project || "",
+    // Resume IDs are scoped to a source. Keep the drawer on the same session
+    // when equal IDs from different sources swap positions during a refresh.
+    var key = id || start + "|" + title
+    return { key: s.source ? s.source + "|" + key : key, id: id, title: title, project: s.project || "",
         env: s.env, envLabel: envLabel(s.env), provider: s.provider, model: s.model || "", source: s.source || "",
         cost: cost, costPartial: s.costPartial === true, included: s.included === true,
         tokens: prompt + output, input: input, output: output, cacheRead: cacheRead, cacheWrite: cacheWrite,

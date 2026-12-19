@@ -183,7 +183,7 @@ enum Billing {
 
 fn billing(status: Option<&str>, cost: Option<f64>) -> Billing {
     match status.map(str::to_lowercase).as_deref() {
-        Some("estimated" | "actual") => Billing::Priced,
+        Some("estimated" | "actual") if cost.is_some() => Billing::Priced,
         Some("included") => Billing::Included,
         Some(_) => Billing::Unpriced,
         None if cost.is_some_and(|c| c > 0.0) => Billing::Priced,
@@ -325,7 +325,7 @@ fn part(row: &Row<'_>, status: Option<&str>) -> rusqlite::Result<Option<Part>> {
         model,
         provider: provider.into(),
         billing: kind,
-        cost: (kind == Billing::Priced).then(|| Exact(cost.unwrap_or(0.0))),
+        cost: cost.filter(|_| kind == Billing::Priced).map(Exact),
         calls,
         input: real(row, "input_tokens")?.unwrap_or(0.0),
         cache_read: real(row, "cache_read_tokens")?.unwrap_or(0.0),

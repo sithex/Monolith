@@ -2454,3 +2454,25 @@ fn usage_prices_only_recognized_model_ids() {
     assert_eq!(by("claude-opus-5-99")["costUsd"], 0.5);
     assert_eq!(by("claude-opus-5-99")["cacheSavingsUsd"], Value::Null);
 }
+
+#[test]
+fn usage_missing_recorded_price_is_not_measured_zero() {
+    let f = Fixture::new();
+    f.extend();
+    f.add(
+        "missing",
+        None,
+        "cost_status='estimated', billing_provider='openrouter'",
+    );
+    f.add("zero", Some(0.0), "cost_status='estimated'");
+    let u = f.usage();
+    let by = |id: &str| rows(&u, "sessions").iter().find(|s| s["id"] == id).unwrap();
+    assert_eq!(by("missing")["costUsd"], Value::Null);
+    assert_eq!(by("zero")["costUsd"], 0);
+    let routed = rows(&u, "daily")
+        .iter()
+        .find(|r| r["provider"] == "openrouter")
+        .unwrap();
+    assert_eq!(routed["priced"], 0);
+    assert_eq!(routed["costUsd"], Value::Null);
+}

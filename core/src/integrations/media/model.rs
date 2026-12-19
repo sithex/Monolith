@@ -211,6 +211,8 @@ fn parse_length_ms(value: Option<&Value>) -> Option<u64> {
 /// at most 16 artists are kept. `mpris:length` must be a positive integer
 /// number of microseconds (else `length_ms` is `None`).
 pub fn parse_metadata(meta: &Map<String, Value>) -> Option<Track> {
+    #[cfg(test)]
+    METADATA_PARSES.set(METADATA_PARSES.get() + 1);
     let title = match meta.get("xesam:title") {
         Some(Value::String(s)) => trim_cap(s),
         _ => return None,
@@ -353,9 +355,15 @@ impl Players {
         if !valid_bus(bus) {
             return;
         }
-        let Some(track) = parse_metadata(meta) else {
+        if let Some(track) = parse_metadata(meta) {
+            self.set_track(bus, track, now);
+        }
+    }
+
+    pub(super) fn set_track(&mut self, bus: &str, track: Track, now: u64) {
+        if !valid_bus(bus) {
             return;
-        };
+        }
         let idx = ensure_player(&mut self.players, bus, now);
         let p = &mut self.players[idx];
         let changed = match &p.track {
@@ -449,6 +457,11 @@ impl Players {
             .filter(|p| p.track.is_some())
             .min_by(|a, b| a.bus_name.cmp(&b.bus_name))
     }
+}
+
+#[cfg(test)]
+thread_local! {
+    pub(super) static METADATA_PARSES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
 #[cfg(test)]

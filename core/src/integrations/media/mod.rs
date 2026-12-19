@@ -291,8 +291,11 @@ impl MediaService {
     fn apply(&self, shared: &mut Shared, bus: &str, props: &Map<String, Value>, initial: bool) {
         let now = self.now_ms();
         if let Some(Value::Object(meta)) = props.get("Metadata") {
-            shared.players.set_metadata(bus, meta, now);
-            let key = model::parse_metadata(meta).map(|t| (t.track_id, t.title));
+            let key = model::parse_metadata(meta).map(|track| {
+                let key = (track.track_id.clone(), track.title.clone());
+                shared.players.set_track(bus, track, now);
+                key
+            });
             if let Some(shadow) = shared.shadow.get_mut(bus) {
                 let art = meta
                     .get("mpris:artUrl")
@@ -637,6 +640,27 @@ mod tests {
         .as_object()
         .cloned()
         .unwrap_or_default()
+    }
+
+    #[test]
+    fn metadata_is_parsed_once_for_player_and_position_tracking() {
+        let svc = MediaService::new();
+        let mut p = props("Paused", " One ");
+        p.remove("Position");
+        model::METADATA_PARSES.set(0);
+        svc.player_loaded(A, ":1.1", None, &p);
+        assert_eq!(model::METADATA_PARSES.get(), 1);
+        p["Metadata"]["xesam:title"] = json!("One");
+        svc.player_props(A, &p);
+        assert_eq!(svc.current().now_playing.unwrap().position_ms, None);
+        p["Metadata"]["xesam:title"] = json!(" ");
+        svc.player_props(A, &p);
+        assert_eq!(svc.current().now_playing.unwrap().title, "One");
+        p["Metadata"]["mpris:trackid"] = json!("/t/2");
+        p["Metadata"]["xesam:title"] = json!("One");
+        svc.player_props(A, &p);
+        assert_eq!(model::METADATA_PARSES.get(), 4);
+        assert_eq!(svc.current().now_playing.unwrap().position_ms, Some(0.0));
     }
 
     #[test]

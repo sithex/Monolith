@@ -120,35 +120,40 @@ impl StatusFile {
             std::process::id(),
             NEXT.fetch_add(1, Ordering::Relaxed)
         ));
-        let publish = (|| -> Result<()> {
-            let mut file = OpenOptions::new()
-                .write(true)
-                .create_new(true)
-                .mode(0o600)
-                .custom_flags(libc::O_NOFOLLOW | libc::O_CLOEXEC)
-                .open(&temp)
-                .context("Creating pending status")?;
-            file.write_all(&bytes)?;
-            // No fsync: the snapshot is ephemeral (rebuilt every few seconds and removed on
-            // shutdown) and `rename` is already atomic for readers. Forcing it to disk made
-            // every heartbeat a filesystem commit.
-            fs::rename(&temp, &self.path).context("Publishing status")?;
-            Ok(())
-        })();
-        if publish.is_err() {
-            if let Err(error) = fs::remove_file(&temp) {
-                if error.kind() != std::io::ErrorKind::NotFound {
-                    tracing::warn!(%error, "Cannot remove own pending status snapshot");
-                }
-            }
-        }
-        publish?;
+        self.publish(&temp, &bytes)?;
         self.published = Some(Published {
             identity: Identity::at(&self.path)?,
             bytes,
         });
         Ok(())
     }
+
+    fn publish(&self, temp: &Path, bytes: &[u8]) -> Result<()> {
+        let mut file = OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .mode(0o600)
+            .custom_flags(libc::O_NOFOLLOW | libc::O_CLOEXEC)
+            .open(temp)
+            .context("Creating pending status")?;
+        let publish = (|| -> Result<()> {
+            file.write_all(bytes)?;
+            // No fsync: the snapshot is ephemeral (rebuilt every few seconds and removed on
+            // shutdown) and `rename` is already atomic for readers. Forcing it to disk made
+            // every heartbeat a filesystem commit.
+            fs::rename(temp, &self.path).context("Publishing status")?;
+            Ok(())
+        })();
+        if publish.is_err() {
+            if let Err(error) = fs::remove_file(temp) {
+                if error.kind() != std::io::ErrorKind::NotFound {
+                    tracing::warn!(%error, "Cannot remove own pending status snapshot");
+                }
+            }
+        }
+        publish
+    }
+
     /// Explicit shutdown reports errors; Drop also attempts cleanup and logs failures.
     /// Removes `status.json` only when it is byte-for-byte and inode-for-inode what this writer
     /// last published: a replacement (even one naming our PID) is never deleted.
@@ -177,6 +182,22 @@ mod tests {
     use crate::singleton::tests::Fixture;
     use serde_json::json;
     use std::os::unix::fs::symlink;
+
+    #[test]
+    fn status_temp_collision_preserves_existing_snapshot() {
+        let fixture = Fixture::new();
+        let mut writer = StatusFile::new(&fixture.0).unwrap();
+        let snapshot = json!({"pid":std::process::id(),"mode":"idle"});
+        writer.update(&snapshot).unwrap();
+        let temp = fixture.0.join("pending.tmp");
+        fs::write(&temp, b"pending").unwrap();
+        assert!(writer.publish(&temp, b"replacement").is_err());
+        assert_eq!(
+            fs::read(writer.path()).unwrap(),
+            serde_json::to_vec(&snapshot).unwrap()
+        );
+        assert_eq!(fs::read(&temp).ok().as_deref(), Some(b"pending".as_slice()));
+    }
 
     #[test]
     fn status_is_a_regular_private_file_updated_by_same_directory_rename() {

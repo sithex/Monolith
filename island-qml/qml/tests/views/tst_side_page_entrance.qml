@@ -326,6 +326,7 @@ Item {
         }
 
         function test_rapidAcrossStyles() {
+            failOnWarning(/Binding loop detected for property "currentSlot"/);
             Theme.page_transition_speed = 50;
             Theme.page_transition = "fade";
             Shell.view = "scratchpad";

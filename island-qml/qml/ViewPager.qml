@@ -614,8 +614,14 @@ Item {
                 property var fades: []
                 readonly property bool entranceActive: entrancePending || pageEntrance.running
                 readonly property real leadingOpacity: entrancePending ? 0 : fadeAt(0)
+                // Layer effects add and remove stage children while consulting
+                // currentSlot for stacking. Search only the permanent slots.
+                readonly property list<Item> pageSlots: [
+                    terminalSlot, monitorSlot, updatesSlot, aiSlot, agentsSlot,
+                    settingsSlot, calendarSlot, quickInfoSlot
+                ]
                 readonly property Item currentSlot: viewHost.handled ? viewHost.currentLoader
-                    : children.find(child => child.viewName === Shell.view) || paneCardLoader
+                    : pageSlots.find(child => child.viewName === Shell.view) || paneCardLoader
                 readonly property Item currentPage: {
                     if (viewHost.handled)
                         return viewHost.visible ? viewHost.currentPage : null;

@@ -273,6 +273,7 @@ Item {
         }
 
         function test_rapidMixedNavigationEndsClean() {
+            failOnWarning(/Binding loop detected for property "currentSlot"/);
             Theme.page_transition_speed = 50;
             for (const style of ["iris", "push", "wipe"]) {
                 Theme.page_transition = style;

@@ -54,8 +54,7 @@ const fn p(key: &'static str, input: f64, cache_read: f64, output: Option<f64>) 
     }
 }
 
-/// Flat list prices in USD per million tokens (checked 2026-12). First match wins, so longer ids
-/// come first. Every model not listed (or lacking a verified output price for native estimates)
+/// Flat list prices in USD per million tokens (checked 2026-12). Every model not listed (or lacking a verified output price for native estimates)
 /// stays unpriced (`null`, never `0`).
 ///
 /// Sources:
@@ -96,27 +95,40 @@ const PRICES: [ModelPrice; 26] = [
     p("gemini-3.8-flash", 0.75, 0.075, Some(3.75)),
 ];
 
-fn lookup_price(model: &str) -> Option<&'static ModelPrice> {
-    let name = model.to_lowercase();
-    PRICES.iter().find(|entry| name.contains(entry.key))
-}
-
-// Native Claude transcripts report direct model IDs. Do not let a substring
-// (e.g. "opus-5" in a future "opus-5-9") silently price an unknown model.
+// Match whole IDs after removing known provider and snapshot decorations.
+// A family prefix alone does not establish the rate for another variant.
 fn model_price(source: &str, model: &str) -> Option<&'static ModelPrice> {
-    if source != "claude-code" {
-        return lookup_price(model);
-    }
-    let name = model.strip_suffix("[1m]").unwrap_or(model);
-    let name = name.strip_prefix("claude-")?;
-    let name = match name.rsplit_once('-') {
-        Some((base, date)) if date.len() == 8 && date.bytes().all(|b| b.is_ascii_digit()) => base,
-        _ => name,
+    let lower = model.to_ascii_lowercase();
+    let name = match lower.split_once('/') {
+        Some(("anthropic" | "openai" | "google", id)) if source == "hermes" => id,
+        _ => lower.as_str(),
     };
-    let key = match name {
-        "sonnet-4-5" | "sonnet-4-6" => "sonnet-4",
-        _ if name.starts_with("gpt") || name.starts_with("gemini") => return None,
-        _ => name,
+    let name = name.strip_suffix("[1m]").unwrap_or(name);
+    let key = if let Some(claude) = name.strip_prefix("claude-") {
+        let base = match claude.rsplit_once('-') {
+            Some((base, date)) if date.len() == 8 && date.bytes().all(|b| b.is_ascii_digit()) => {
+                base
+            }
+            _ => claude.strip_suffix("-thinking").unwrap_or(claude),
+        };
+        match base {
+            "sonnet-4-5" | "sonnet-4-6" => "sonnet-4",
+            _ if base.starts_with("gpt") || base.starts_with("gemini") => return None,
+            _ => base,
+        }
+    } else if source == "claude-code" {
+        return None;
+    } else if name.starts_with("gpt-") {
+        name.split_at_checked(name.len().saturating_sub(11))
+            .and_then(|(base, suffix)| {
+                suffix.strip_prefix('-')?.parse::<Date>().ok()?;
+                Some(base)
+            })
+            .unwrap_or(name)
+    } else if name == "gemini-3.8-flash-n" {
+        "gemini-3.8-flash"
+    } else {
+        name
     };
     PRICES.iter().find(|p| p.key == key)
 }

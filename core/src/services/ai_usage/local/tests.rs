@@ -2422,3 +2422,35 @@ fn ledger_codex_archive_replaces_plain_rollout_and_survives_pruning() {
     fs::remove_file(archive).unwrap();
     assert_eq!(f.retained(), first);
 }
+
+#[test]
+fn usage_prices_only_recognized_model_ids() {
+    let f = Fixture::new();
+    f.add(
+        "custom",
+        Some(0.5),
+        "model='claude-opus-5-99', billing_provider='anthropic'",
+    );
+    let ts = "2026-11-02T10:00:00Z";
+    let counts = (100, 50, 0, 20, 5);
+    for model in ["gpt-5.99", "gpt-5-mini-2026-11-01", "custom-gpt-5-mini"] {
+        write_codex_rollout(
+            &f.home,
+            "2026/11/02",
+            &format!("rollout-{model}.jsonl"),
+            &[
+                json!({"timestamp":ts,"type":"turn_context","payload":{"model":model}}).to_string(),
+                token_count_line(ts, counts, counts),
+            ],
+        );
+    }
+    let u = f.usage_native(&mut NativeCache::default());
+    let by = |m: &str| rows(&u, "daily").iter().find(|r| r["model"] == m).unwrap();
+    for unknown in ["gpt-5.99", "custom-gpt-5-mini"] {
+        assert_eq!(by(unknown)["costUsd"], Value::Null, "{unknown}");
+        assert_eq!(by(unknown)["cacheSavingsUsd"], Value::Null);
+    }
+    assert_eq!(by("gpt-5-mini-2026-11-01")["costUsd"], 0.000054);
+    assert_eq!(by("claude-opus-5-99")["costUsd"], 0.5);
+    assert_eq!(by("claude-opus-5-99")["cacheSavingsUsd"], Value::Null);
+}

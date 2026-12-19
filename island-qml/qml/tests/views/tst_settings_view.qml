@@ -74,6 +74,7 @@ Item {
         }
 
         function test_controlKinds(data) {
+            failOnWarning(/Binding loop detected for property "active"/);
             const view = createTemporaryObject(settingsPage, host, { currentTab: data.tab });
             verify(view);
             view.syncLocalFromSettings(data.settings || {});
@@ -87,6 +88,20 @@ Item {
                 const control = findItem(row, data.control);
                 return control !== null && control.visible && control.width > 0 && control.height > 0;
             });
+            if (data.edit) {
+                const close = findItem(row, item => item instanceof Settings.SettingsButton && item.text === "Close");
+                verify(close);
+                close.clicked();
+                tryVerify(() => findItem(row, data.control) === null);
+                compare(close.text, "Edit");
+                close.clicked();
+                tryVerify(() => findItem(row, data.control)?.visible === true);
+            } else if (data.tag === "muted apps list") {
+                view.syncLocalFromSettings({ notificationAppRules: [] });
+                tryVerify(() => findItem(row, data.control) === null);
+                view.syncLocalFromSettings(data.settings);
+                tryVerify(() => findItem(row, data.control)?.visible === true);
+            }
         }
 
         function test_pageTransitionEditor() {

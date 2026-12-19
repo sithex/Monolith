@@ -98,7 +98,7 @@ Item {
                 // Inline control loaded on demand for this row's widget type
                 Loader {
                     id: inlineControlLoader
-                    active: rowItem.rId !== "scheme" && rowItem.rId !== "terminalCommand" && sourceComponent !== null
+                    active: rowItem.rId !== "scheme" && rowItem.rId !== "terminalCommand"
                     visible: status === Loader.Ready
                     Layout.minimumWidth: 0
                     Layout.maximumWidth: Math.max(0, innerCol.width - mainLine.spacing)
@@ -375,7 +375,8 @@ Item {
             Loader {
                 id: bodyEditorLoader
                 Layout.fillWidth: true
-                active: sourceComponent !== null
+                // A null source unloads the editor. Binding active to the source
+                // re-enters the Loader when an editor opens or closes.
                 visible: status === Loader.Ready
                 sourceComponent: {
                     if (rowItem.rId === "scheme") return schemePickerBodyComp;

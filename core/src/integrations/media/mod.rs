@@ -76,6 +76,7 @@ struct Shared {
     players: Players,
     shadow: HashMap<String, Shadow>,
     current: MediaChanged,
+    artwork_settled: bool,
 }
 
 pub struct MediaService {
@@ -134,6 +135,7 @@ impl MediaService {
                 players: Players::default(),
                 shadow: HashMap::new(),
                 current,
+                artwork_settled: false,
             }),
             origin: Instant::now(),
             epoch_origin_ms: epoch_ms(),
@@ -232,7 +234,7 @@ impl MediaService {
         );
         self.apply(&mut shared, bus, props, true);
         self.publish(&mut shared);
-        self.art_changes.send_replace(());
+        self.request_artwork(&mut shared);
     }
 
     pub(crate) fn player_props(&self, bus: &str, props: &Map<String, Value>) {
@@ -242,6 +244,18 @@ impl MediaService {
         }
         self.apply(&mut shared, bus, props, false);
         self.publish(&mut shared);
+        // Only metadata and playback status can change the selected track or player.
+        // Keep signalling during loads so cancellation and retry timing stay intact.
+        if !shared.artwork_settled
+            || props.contains_key("Metadata")
+            || props.contains_key("PlaybackStatus")
+        {
+            self.request_artwork(&mut shared);
+        }
+    }
+
+    fn request_artwork(&self, shared: &mut Shared) {
+        shared.artwork_settled = false;
         self.art_changes.send_replace(());
     }
 
@@ -276,7 +290,7 @@ impl MediaService {
         shared.players.remove(bus);
         shared.shadow.remove(bus);
         self.publish(&mut shared);
-        self.art_changes.send_replace(());
+        self.request_artwork(&mut shared);
     }
 
     /// The bus session ended: nothing is playing as far as we can know.
@@ -285,7 +299,7 @@ impl MediaService {
         shared.players = Players::default();
         shared.shadow.clear();
         self.publish(&mut shared);
-        self.art_changes.send_replace(());
+        self.request_artwork(&mut shared);
     }
 
     fn apply(&self, shared: &mut Shared, bus: &str, props: &Map<String, Value>, initial: bool) {
@@ -452,6 +466,7 @@ impl MediaService {
                 })
         });
         if matches {
+            shared.artwork_settled = true;
             if let Some(shadow) = shared.shadow.get_mut(&key.0) {
                 shadow.artwork = image;
             }
@@ -769,6 +784,49 @@ mod tests {
         p.insert("VolumeWritable".into(), json!(false));
         svc.player_props(A, &p);
         assert!(svc.plan(&MediaCommand::Volume { percent: 25.0 }).is_err());
+    }
+
+    #[test]
+    fn settled_artwork_stays_asleep_for_volume_but_pending_loads_still_wake() {
+        let svc = MediaService::new();
+        let mut changes = svc.art_changes.subscribe();
+        let mut song = props("Paused", "One");
+        song["Metadata"]["mpris:artUrl"] = json!("cover");
+        let volume = Map::from_iter([("Volume".into(), json!(0.5))]);
+        svc.player_loaded(A, ":1.1", None, &song);
+        let key = svc.artwork_request().unwrap();
+        changes.borrow_and_update();
+        svc.player_props(A, &volume);
+        assert!(changes.has_changed().unwrap());
+        svc.artwork_loaded(&key, Some("image".into()));
+        changes.borrow_and_update();
+        svc.player_props(A, &volume);
+        assert!(!changes.has_changed().unwrap());
+        assert_eq!(
+            svc.current().now_playing.unwrap().volume_percent,
+            Some(50.0)
+        );
+
+        song["PlaybackStatus"] = json!("Playing");
+        svc.player_loaded(B, ":1.2", None, &song);
+        assert!(changes.has_changed().unwrap());
+        changes.borrow_and_update();
+        svc.artwork_loaded(&key, Some("stale".into()));
+        svc.player_props(A, &volume);
+        assert!(changes.has_changed().unwrap());
+        let other = svc.artwork_request().unwrap();
+        assert_eq!(other.0, B);
+        svc.artwork_loaded(&other, None);
+        changes.borrow_and_update();
+        svc.player_props(B, &volume);
+        assert!(!changes.has_changed().unwrap());
+        song["Metadata"]["xesam:title"] = json!("Two");
+        svc.player_props(B, &song);
+        assert!(changes.has_changed().unwrap());
+        changes.borrow_and_update();
+        svc.player_removed(B);
+        assert!(changes.has_changed().unwrap());
+        assert_eq!(svc.artwork_request().unwrap(), key);
     }
 
     #[test]

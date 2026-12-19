@@ -37,11 +37,15 @@ impl TokenTotals {
         // A damaged cumulative record must never become a new baseline.
         // Older clients may omit optional counters, but present ones must parse.
         let optional = |key: &str| obj.get(key).map_or(Some(0), Value::as_u64);
+        // Legacy snapshots may report just one side of the usage.
+        if !obj.contains_key("input_tokens") && !obj.contains_key("output_tokens") {
+            return None;
+        }
         let totals = Self {
-            input: obj.get("input_tokens")?.as_u64()?,
+            input: optional("input_tokens")?,
             cached: optional("cached_input_tokens")?,
             cache_write: optional("cache_write_input_tokens")?,
-            output: obj.get("output_tokens")?.as_u64()?,
+            output: optional("output_tokens")?,
             reasoning: optional("reasoning_output_tokens")?,
         };
         (totals.cached <= totals.input && totals.reasoning <= totals.output).then_some(totals)

@@ -263,23 +263,23 @@ impl NotificationStore {
         request_close: bool,
     ) -> Changes {
         let mut changes = Changes::default();
-        let mut kept = VecDeque::new();
-        while let Some(entry) = self.entries.pop_front() {
-            if predicate(&entry) {
-                if request_close {
-                    if let Some(id) = entry.server_id {
-                        changes.close_server_ids.push(id);
-                    }
-                }
-                changes
-                    .events
-                    .push(self.closed(entry.notification.id.clone(), reason));
-                changes.id = Some(entry.notification.id);
-            } else {
-                kept.push_back(entry);
+        let mut entries = std::mem::take(&mut self.entries);
+        entries.retain_mut(|entry| {
+            if !predicate(entry) {
+                return true;
             }
-        }
-        self.entries = kept;
+            if request_close {
+                if let Some(id) = entry.server_id {
+                    changes.close_server_ids.push(id);
+                }
+            }
+            changes
+                .events
+                .push(self.closed(entry.notification.id.clone(), reason));
+            changes.id = Some(std::mem::take(&mut entry.notification.id));
+            false
+        });
+        self.entries = entries;
         changes
     }
     pub fn dismiss(&mut self, id: &str) -> Changes {
@@ -343,6 +343,27 @@ impl NotificationStore {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn unchanged_policy_and_expiry_keep_the_history_in_place() {
+        let mut store = NotificationStore::default();
+        for title in ["First", "Second", "Third"] {
+            store.insert(NotificationInput::hermes(title), 0.).unwrap();
+        }
+        let head = store.entries.front().unwrap() as *const Entry;
+        let before = store.list();
+        assert!(store
+            .set_policy(StorePolicy::default())
+            .unwrap()
+            .events
+            .is_empty());
+        assert_eq!(store.entries.front().unwrap() as *const Entry, head);
+        assert!(store.expire(1.).unwrap().events.is_empty());
+        assert_eq!(store.entries.front().unwrap() as *const Entry, head);
+        assert_eq!(store.list(), before);
+        store.dismiss(&before[1].id);
+        assert_eq!(store.list(), [before[0].clone(), before[2].clone()]);
+    }
 
     #[test]
     fn wrapping_ids_skip_live_collisions_and_revisions_wrap() {

@@ -336,7 +336,7 @@ impl LyricsService {
                     .collect()
             })
             .unwrap_or_default();
-        let next = LyricsChanged {
+        let mut next = LyricsChanged {
             rev: 0,
             status,
             track_key: key.map(str::to_owned),
@@ -345,12 +345,8 @@ impl LyricsService {
             active_index: active.map(|i| i as u32),
         };
         let mut state = self.lock();
-        let unchanged = LyricsChanged {
-            rev: state.current.rev,
-            ..next.clone()
-        } == state.current;
-        if !unchanged {
-            let mut next = next;
+        next.rev = state.current.rev;
+        if next != state.current {
             next.rev = state.current.rev.wrapping_add(1);
             state.current = next.clone();
             self.topic.publish(next);
@@ -474,14 +470,17 @@ impl LyricsService {
                 return;
             }
             let on = *enabled.borrow_and_update();
-            media_rx.borrow_and_update();
-            // Disabled lyrics need neither media wakeups nor a copy of the cover art.
-            let now = if on {
-                media.current().now_playing
-            } else {
-                None
+            // Project only the query fields while borrowing the published track. Release
+            // the watch guard before taking the position lock or awaiting a lookup.
+            let query = {
+                let update = media_rx.borrow_and_update();
+                update
+                    .as_ref()
+                    .filter(|_| on)
+                    .and_then(|m| m.now_playing.as_ref())
+                    .map(query_for)
             };
-            match (on, now) {
+            match (on, query) {
                 (false, _) => {
                     loaded = None;
                     self.publish(LyricsStatus::Off, None, None, None);
@@ -492,8 +491,7 @@ impl LyricsService {
                     self.publish(LyricsStatus::Idle, None, None, None);
                     self.status.unavailable("idle");
                 }
-                (true, Some(now)) => {
-                    let query = query_for(&now);
+                (true, Some(query)) => {
                     let key = lrclib::cache_key(&query);
                     if loaded.as_ref().map(|l| &l.key) != Some(&key) {
                         self.publish(LyricsStatus::Loading, key.as_deref(), None, None);
@@ -572,6 +570,47 @@ impl LyricsService {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn lyrics_follow_the_published_track_without_rereading_media() {
+        use std::future::Future;
+        use std::task::{Context, Waker};
+
+        let media = MediaService::new();
+        let props = serde_json::json!({
+            "PlaybackStatus": "Playing",
+            "Metadata": {"xesam:title": "First"}
+        });
+        media.player_loaded(
+            "org.mpris.MediaPlayer2.test",
+            ":1.1",
+            None,
+            props.as_object().unwrap(),
+        );
+        let service = LyricsService::new(
+            LyricsConfig::for_instance(true, None, |_| Some(String::new())),
+            true,
+        )
+        .unwrap();
+        let mut worker = Box::pin(service.clone().worker(
+            media.clone(),
+            service.enabled.subscribe(),
+            service.stop.subscribe(),
+        ));
+        let mut cx = Context::from_waker(Waker::noop());
+        assert!(worker.as_mut().poll(&mut cx).is_pending());
+        assert_ne!(service.current().status, LyricsStatus::Idle);
+
+        // Publish a clear independently of the service's backing snapshot.
+        let mut update = media.current();
+        update.rev += 1;
+        update.now_playing = None;
+        media.topic.publish(update);
+        assert!(worker.as_mut().poll(&mut cx).is_pending());
+        assert_eq!(service.current().status, LyricsStatus::Idle);
+        service.stop.send_replace(true);
+        assert!(worker.as_mut().poll(&mut cx).is_ready());
+    }
 
     #[test]
     fn disabled_lyrics_ignore_media_wakeups() {
@@ -653,6 +692,34 @@ mod tests {
         assert!(
             matches!(service.fetch(&TrackQuery { title: "Another".into(), artist: "Artist".into(), album: None, length_ms: None }).await, Lookup::RetryAfter { seconds } if seconds >= 119)
         );
+    }
+
+    #[test]
+    fn publishing_lyrics_clones_only_for_delivery_and_wraps_once() {
+        let service =
+            LyricsService::new(LyricsConfig::for_instance(true, None, |_| None), true).unwrap();
+        service.lock().current.rev = u32::MAX;
+        let loaded = Loaded::from_lookup(None, Lookup::Plain("Verse".into()));
+        let mut rx = service.topic.subscribe();
+        service.publish(loaded.status, Some("track"), Some(&loaded), None);
+        let first = rx.borrow_and_update().clone().unwrap();
+        assert_eq!(first.rev, 0);
+        assert_eq!(first.plain.as_deref(), Some("Verse"));
+        assert_eq!(service.current(), first);
+        service.publish(loaded.status, Some("track"), Some(&loaded), None);
+        assert!(!rx.has_changed().unwrap());
+        service.publish(loaded.status, Some("other"), Some(&loaded), None);
+        assert_eq!(service.current().rev, 1);
+
+        // One owned copy for current and one for the topic, none for equality.
+        let publish = include_str!("lyrics.rs")
+            .split_once("fn publish(")
+            .unwrap()
+            .1
+            .split_once("pub async fn fetch(")
+            .unwrap()
+            .0;
+        assert_eq!(publish.matches("next.clone()").count(), 1);
     }
 
     #[test]

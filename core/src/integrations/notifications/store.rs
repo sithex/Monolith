@@ -44,6 +44,11 @@ pub struct NotificationStore {
     next_id: u32,
     rev: u32,
 }
+#[cfg(test)]
+thread_local! {
+    pub(super) static LIST_CALLS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
 impl NotificationStore {
     pub fn new(policy: StorePolicy) -> Result<Self, Error> {
         policy.validate()?;
@@ -102,10 +107,12 @@ impl NotificationStore {
             .min_by(f64::total_cmp)
     }
     pub fn list(&self) -> Vec<IslandNotification> {
-        self.entries
-            .iter()
-            .map(|e| e.notification.clone())
-            .collect()
+        #[cfg(test)]
+        LIST_CALLS.set(LIST_CALLS.get() + 1);
+        self.notifications().cloned().collect()
+    }
+    pub(super) fn notifications(&self) -> impl Iterator<Item = &IslandNotification> {
+        self.entries.iter().map(|e| &e.notification)
     }
     pub fn len(&self) -> usize {
         self.entries.len()
@@ -167,9 +174,7 @@ impl NotificationStore {
             Some(deadline)
         };
         let mut previous = Vec::new();
-        let mut kept = VecDeque::new();
-        while let Some(entry) = self.entries.pop_front() {
-            let e = &entry;
+        self.entries.retain_mut(|e| {
             let matches = (input.source == NotificationSource::Hermes
                 && input.dedupe_key.is_some()
                 && e.notification.source == NotificationSource::Hermes
@@ -179,16 +184,14 @@ impl NotificationStore {
                     && (e.server_id == input.server_id
                         || (input.replaces_id != 0 && e.server_id == Some(input.replaces_id))));
             if matches {
-                previous.push(entry);
-            } else {
-                kept.push_back(entry);
+                previous.push(std::mem::take(&mut e.notification.id));
             }
-        }
-        self.entries = kept;
+            !matches
+        });
         let id = if let Some(server_id) = input.server_id {
             format!("d-{server_id}")
-        } else if let Some(entry) = previous.first() {
-            entry.notification.id.clone()
+        } else if let Some(id) = previous.first() {
+            id.clone()
         } else {
             self.fresh_id(input.source)
         };
@@ -202,11 +205,11 @@ impl NotificationStore {
             arrived,
             ..Changes::default()
         };
-        for entry in previous {
-            if entry.notification.id != id {
+        for previous_id in previous {
+            if previous_id != id {
                 changes
                     .events
-                    .push(self.closed(entry.notification.id, CloseReason::Replaced));
+                    .push(self.closed(previous_id, CloseReason::Replaced));
             }
         }
         if self.entries.len() == STORE_CAPACITY {
@@ -263,23 +266,23 @@ impl NotificationStore {
         request_close: bool,
     ) -> Changes {
         let mut changes = Changes::default();
-        let mut kept = VecDeque::new();
-        while let Some(entry) = self.entries.pop_front() {
-            if predicate(&entry) {
-                if request_close {
-                    if let Some(id) = entry.server_id {
-                        changes.close_server_ids.push(id);
-                    }
-                }
-                changes
-                    .events
-                    .push(self.closed(entry.notification.id.clone(), reason));
-                changes.id = Some(entry.notification.id);
-            } else {
-                kept.push_back(entry);
+        let mut entries = std::mem::take(&mut self.entries);
+        entries.retain_mut(|entry| {
+            if !predicate(entry) {
+                return true;
             }
-        }
-        self.entries = kept;
+            if request_close {
+                if let Some(id) = entry.server_id {
+                    changes.close_server_ids.push(id);
+                }
+            }
+            changes
+                .events
+                .push(self.closed(entry.notification.id.clone(), reason));
+            changes.id = Some(std::mem::take(&mut entry.notification.id));
+            false
+        });
+        self.entries = entries;
         changes
     }
     pub fn dismiss(&mut self, id: &str) -> Changes {
@@ -343,6 +346,59 @@ impl NotificationStore {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn unchanged_policy_and_expiry_keep_the_history_in_place() {
+        let mut store = NotificationStore::default();
+        for title in ["First", "Second", "Third"] {
+            store.insert(NotificationInput::hermes(title), 0.).unwrap();
+        }
+        let head = store.entries.front().unwrap() as *const Entry;
+        let before = store.list();
+        assert!(store
+            .set_policy(StorePolicy::default())
+            .unwrap()
+            .events
+            .is_empty());
+        assert_eq!(store.entries.front().unwrap() as *const Entry, head);
+        assert!(store.expire(1.).unwrap().events.is_empty());
+        assert_eq!(store.entries.front().unwrap() as *const Entry, head);
+        assert_eq!(store.list(), before);
+        store.dismiss(&before[1].id);
+        assert_eq!(store.list(), [before[0].clone(), before[2].clone()]);
+    }
+
+    #[test]
+    fn insertion_reuses_storage_and_replaces_before_eviction() {
+        let mut store = NotificationStore::default();
+        let system = |id| {
+            let mut n = NotificationInput::hermes("Mail");
+            n.source = NotificationSource::System;
+            n.server_id = Some(id);
+            n
+        };
+        for i in 1..=STORE_CAPACITY {
+            store.insert(system(i as u32), 0.).unwrap();
+        }
+        let head = &store.entries[0] as *const Entry;
+        let append = store.insert(system(301), 1.).unwrap();
+        assert_eq!(&store.entries[1] as *const Entry, head);
+        assert!(matches!(&append.events[..],
+            [Delta::NotificationClosed(c), Delta::NotificationReceived(_)]
+                if c.id == "d-1" && c.reason == CloseReason::Evicted));
+
+        store.rev = u32::MAX;
+        let mut both = system(301);
+        both.replaces_id = 3;
+        let change = store.insert(both, 2.).unwrap();
+        assert!(!change.arrived);
+        assert!(matches!(&change.events[..],
+            [Delta::NotificationClosed(c), Delta::NotificationReceived(n)]
+                if c.id == "d-3" && c.reason == CloseReason::Replaced && c.rev == 0
+                    && n.0.id == "d-301" && n.0.rev == 1));
+        assert_eq!(store.len(), STORE_CAPACITY - 1);
+        assert_eq!(store.entries.back().unwrap().notification.id, "d-2");
+    }
 
     #[test]
     fn wrapping_ids_skip_live_collisions_and_revisions_wrap() {

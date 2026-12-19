@@ -146,6 +146,44 @@ Item {
             verify(launcher.hiddenIds.indexOf("quick-info") === -1);
         }
 
+        function test_calendar_queries_once_on_creation() {
+            const comp = Qt.createComponent("../../views/CalendarView.qml");
+            compare(comp.status, Component.Ready, comp.errorString());
+            const queries = [];
+            Backend.invokeHook = function(id, cmd, args) {
+                if (cmd === "calendar_get")
+                    queries.push(JSON.parse(args).query);
+            };
+            const mode = Backend.test_mode;
+            Backend.test_mode = "";
+            try {
+                const cal = createTemporaryObject(comp, host, { width: 640, height: 600 });
+                verify(cal);
+                compare(queries.length, 1);
+                wait(50);
+                compare(queries.length, 1);
+                const first = cal.displayMonth;
+                const next = new Date(first.getFullYear(), first.getMonth() + 1, 1);
+                cal.displayMonth = next;
+                compare(queries.length, 2);
+                compare(queries[1].startS, queries[0].endS);
+                cal.queryCalendar();
+                Backend.event("calendar-changed", "{}");
+                compare(queries.length, 4);
+                cal.active = false;
+                Backend.event("calendar-changed", "{}");
+                compare(queries.length, 4);
+                cal.active = true;
+                compare(queries.length, 5);
+                const restored = createTemporaryObject(comp, host, { displayMonth: next });
+                verify(restored);
+                compare(queries.length, 6);
+                compare(queries[5], queries[1]);
+            } finally {
+                Backend.test_mode = mode;
+            }
+        }
+
         function test_calendar_skip_persists_without_auth_and_preserves_local_and_existing() {
             const calls = [];
             const calendarPayload = {

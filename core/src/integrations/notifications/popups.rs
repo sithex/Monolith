@@ -110,15 +110,18 @@ impl Popups {
         }
     }
     pub fn configure(&mut self, settings: &Settings) {
-        let before = self.rows.clone();
-        self.rows
-            .retain(|p| allowed(settings, &p.notification.app_name));
-        for p in &mut self.rows {
-            if settings.redact_bodies {
-                p.notification.body = None;
+        let before = self.rows.len();
+        let mut redacted = false;
+        self.rows.retain_mut(|p| {
+            if !allowed(settings, &p.notification.app_name) {
+                return false;
             }
-        }
-        if before != self.rows {
+            if settings.redact_bodies {
+                redacted |= p.notification.body.take().is_some();
+            }
+            true
+        });
+        if redacted || before != self.rows.len() {
             self.changed();
         }
     }
@@ -284,6 +287,40 @@ mod tests {
         assert_eq!(q.snapshot().items.len(), 1);
         assert_eq!(q.snapshot().items[0].remaining_ms, Some(s.toast_ttl_ms));
     }
+    #[test]
+    fn configure_filters_and_redacts_once_without_copying_the_queue() {
+        let mut s = Settings::default();
+        let mut q = Popups::default();
+        let mut other = note("2", true);
+        other.app_name = "Chat".into();
+        q.insert(other, &s, 0);
+        q.insert(note("1", false), &s, 0);
+        q.pause("1", true, 10);
+        let rev = q.rev;
+        assert!(q.take_dirty());
+        q.configure(&s);
+        assert!(!q.take_dirty());
+        s.notification_denied_apps.push("Chat".into());
+        s.redact_bodies = true;
+        q.configure(&s);
+        assert_eq!(q.rows.len(), 1);
+        assert!(q.rows[0].paused);
+        assert_eq!(q.rows[0].notification.body, None);
+        assert!(q.take_dirty());
+        q.configure(&s);
+        assert!(!q.take_dirty());
+        assert_eq!(q.rev, rev + 1);
+
+        let configure = include_str!("popups.rs")
+            .split_once("pub fn configure(")
+            .unwrap()
+            .1
+            .split_once("pub fn clear(")
+            .unwrap()
+            .0;
+        assert!(!configure.contains(".clone()"));
+    }
+
     #[test]
     fn policy_hides_existing_cards_and_redacts_without_retoasting() {
         let mut s = Settings::default();

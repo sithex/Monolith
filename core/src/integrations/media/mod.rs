@@ -76,6 +76,7 @@ struct Shared {
     players: Players,
     shadow: HashMap<String, Shadow>,
     current: MediaChanged,
+    artwork_settled: bool,
 }
 
 pub struct MediaService {
@@ -134,6 +135,7 @@ impl MediaService {
                 players: Players::default(),
                 shadow: HashMap::new(),
                 current,
+                artwork_settled: false,
             }),
             origin: Instant::now(),
             epoch_origin_ms: epoch_ms(),
@@ -232,7 +234,7 @@ impl MediaService {
         );
         self.apply(&mut shared, bus, props, true);
         self.publish(&mut shared);
-        self.art_changes.send_replace(());
+        self.request_artwork(&mut shared);
     }
 
     pub(crate) fn player_props(&self, bus: &str, props: &Map<String, Value>) {
@@ -242,6 +244,18 @@ impl MediaService {
         }
         self.apply(&mut shared, bus, props, false);
         self.publish(&mut shared);
+        // Only metadata and playback status can change the selected track or player.
+        // Keep signalling during loads so cancellation and retry timing stay intact.
+        if !shared.artwork_settled
+            || props.contains_key("Metadata")
+            || props.contains_key("PlaybackStatus")
+        {
+            self.request_artwork(&mut shared);
+        }
+    }
+
+    fn request_artwork(&self, shared: &mut Shared) {
+        shared.artwork_settled = false;
         self.art_changes.send_replace(());
     }
 
@@ -276,7 +290,7 @@ impl MediaService {
         shared.players.remove(bus);
         shared.shadow.remove(bus);
         self.publish(&mut shared);
-        self.art_changes.send_replace(());
+        self.request_artwork(&mut shared);
     }
 
     /// The bus session ended: nothing is playing as far as we can know.
@@ -285,22 +299,25 @@ impl MediaService {
         shared.players = Players::default();
         shared.shadow.clear();
         self.publish(&mut shared);
-        self.art_changes.send_replace(());
+        self.request_artwork(&mut shared);
     }
 
     fn apply(&self, shared: &mut Shared, bus: &str, props: &Map<String, Value>, initial: bool) {
         let now = self.now_ms();
         if let Some(Value::Object(meta)) = props.get("Metadata") {
-            shared.players.set_metadata(bus, meta, now);
-            let key = model::parse_metadata(meta).map(|t| (t.track_id, t.title));
+            let key = model::parse_metadata(meta).map(|track| {
+                let key = (track.track_id.clone(), track.title.clone());
+                shared.players.set_track(bus, track, now);
+                key
+            });
             if let Some(shadow) = shared.shadow.get_mut(bus) {
-                let art = meta
-                    .get("mpris:artUrl")
-                    .and_then(Value::as_str)
-                    .map(str::to_owned);
-                if shadow.track_key != key || shadow.artwork_key != art {
+                let art = meta.get("mpris:artUrl").and_then(Value::as_str);
+                let art_changed = shadow.artwork_key.as_deref() != art;
+                if shadow.track_key != key || art_changed {
                     shadow.artwork = None;
-                    shadow.artwork_key = art;
+                }
+                if art_changed {
+                    shadow.artwork_key = art.map(str::to_owned);
                 }
                 if let Some(pid) = meta
                     .get("kde:pid")
@@ -449,6 +466,7 @@ impl MediaService {
                 })
         });
         if matches {
+            shared.artwork_settled = true;
             if let Some(shadow) = shared.shadow.get_mut(&key.0) {
                 shadow.artwork = image;
             }
@@ -640,6 +658,27 @@ mod tests {
     }
 
     #[test]
+    fn metadata_is_parsed_once_for_player_and_position_tracking() {
+        let svc = MediaService::new();
+        let mut p = props("Paused", " One ");
+        p.remove("Position");
+        model::METADATA_PARSES.set(0);
+        svc.player_loaded(A, ":1.1", None, &p);
+        assert_eq!(model::METADATA_PARSES.get(), 1);
+        p["Metadata"]["xesam:title"] = json!("One");
+        svc.player_props(A, &p);
+        assert_eq!(svc.current().now_playing.unwrap().position_ms, None);
+        p["Metadata"]["xesam:title"] = json!(" ");
+        svc.player_props(A, &p);
+        assert_eq!(svc.current().now_playing.unwrap().title, "One");
+        p["Metadata"]["mpris:trackid"] = json!("/t/2");
+        p["Metadata"]["xesam:title"] = json!("One");
+        svc.player_props(A, &p);
+        assert_eq!(model::METADATA_PARSES.get(), 4);
+        assert_eq!(svc.current().now_playing.unwrap().position_ms, Some(0.0));
+    }
+
+    #[test]
     fn nothing_known_is_null_not_zero() {
         let svc = MediaService::new();
         assert_eq!(svc.current().now_playing, None);
@@ -745,6 +784,70 @@ mod tests {
         p.insert("VolumeWritable".into(), json!(false));
         svc.player_props(A, &p);
         assert!(svc.plan(&MediaCommand::Volume { percent: 25.0 }).is_err());
+    }
+
+    #[test]
+    fn settled_artwork_stays_asleep_for_volume_but_pending_loads_still_wake() {
+        let svc = MediaService::new();
+        let mut changes = svc.art_changes.subscribe();
+        let mut song = props("Paused", "One");
+        song["Metadata"]["mpris:artUrl"] = json!("cover");
+        let volume = Map::from_iter([("Volume".into(), json!(0.5))]);
+        svc.player_loaded(A, ":1.1", None, &song);
+        let key = svc.artwork_request().unwrap();
+        changes.borrow_and_update();
+        svc.player_props(A, &volume);
+        assert!(changes.has_changed().unwrap());
+        svc.artwork_loaded(&key, Some("image".into()));
+        changes.borrow_and_update();
+        svc.player_props(A, &volume);
+        assert!(!changes.has_changed().unwrap());
+        assert_eq!(
+            svc.current().now_playing.unwrap().volume_percent,
+            Some(50.0)
+        );
+
+        song["PlaybackStatus"] = json!("Playing");
+        svc.player_loaded(B, ":1.2", None, &song);
+        assert!(changes.has_changed().unwrap());
+        changes.borrow_and_update();
+        svc.artwork_loaded(&key, Some("stale".into()));
+        svc.player_props(A, &volume);
+        assert!(changes.has_changed().unwrap());
+        let other = svc.artwork_request().unwrap();
+        assert_eq!(other.0, B);
+        svc.artwork_loaded(&other, None);
+        changes.borrow_and_update();
+        svc.player_props(B, &volume);
+        assert!(!changes.has_changed().unwrap());
+        song["Metadata"]["xesam:title"] = json!("Two");
+        svc.player_props(B, &song);
+        assert!(changes.has_changed().unwrap());
+        changes.borrow_and_update();
+        svc.player_removed(B);
+        assert!(changes.has_changed().unwrap());
+        assert_eq!(svc.artwork_request().unwrap(), key);
+    }
+
+    #[test]
+    fn same_art_url_reuses_the_key_but_clears_art_on_track_change() {
+        let svc = MediaService::new();
+        let mut p = props("Paused", "One");
+        p["Metadata"]["mpris:artUrl"] = json!("data:image/jpeg;base64,AAAA");
+        svc.player_loaded(A, ":1.1", None, &p);
+        let key = svc.artwork_request().unwrap();
+        let key_ptr = || svc.lock().shadow[A].artwork_key.as_ref().unwrap().as_ptr();
+        let original = key_ptr();
+        svc.artwork_loaded(&key, Some("image".into()));
+        p["Metadata"]["xesam:title"] = json!("Two");
+        svc.player_props(A, &p);
+        assert_eq!(key_ptr(), original);
+        assert!(svc.current().now_playing.unwrap().art_url.is_none());
+        svc.artwork_loaded(&key, Some("stale".into()));
+        assert!(svc.current().now_playing.unwrap().art_url.is_none());
+        p["Metadata"]["mpris:artUrl"] = Value::Null;
+        svc.player_props(A, &p);
+        assert!(svc.lock().shadow[A].artwork_key.is_none());
     }
 
     #[test]

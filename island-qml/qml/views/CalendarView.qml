@@ -158,7 +158,9 @@ Item {
         return null;
     }
 
+    property bool queryStarted: false
     function queryCalendar() {
+        queryStarted = true;
         let start = new Date(displayMonth.getFullYear(), displayMonth.getMonth(), 1);
         let end = new Date(displayMonth.getFullYear(), displayMonth.getMonth() + 1, 1);
         let q = {
@@ -229,7 +231,8 @@ Item {
         if (persistedState && persistedState.contentY > 0)
             Qt.callLater(() => { calScroll.contentY = persistedState.contentY; });
         if (ipc.bootstrapAllowed) {
-            queryCalendar();
+            // The initial displayMonth binding can already have requested this month.
+            if (!queryStarted) queryCalendar();
             if (!viewData) {
                 ipc.invoke("settings_get", {}, function(ok, s) {
                     if (ok && s && s.calendarSetupSkipped !== undefined) {

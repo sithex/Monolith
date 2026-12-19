@@ -75,6 +75,100 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn bootstrap_converts_only_the_newest_fifty_notifications() {
+        let root = scratch("bootstrap-history");
+        let settings = Arc::new(SettingsService::new(
+            root.clone(),
+            Autostart::with_default_launcher(root.clone(), root.join("app"), true),
+        ));
+        let (handle, task) = actor::spawn(
+            Settings::default(),
+            Arc::new(actor::MonotonicClock::default()),
+            NoEffects,
+        );
+        let hub = Hub::new(handle.clone(), settings);
+        for i in 0..STORE_CAPACITY {
+            hub.insert(NotificationInput::hermes(format!("Item {i}")))
+                .unwrap();
+        }
+        let reporter = Reporter::new("notifications");
+        WIRE_ROWS.set(0);
+        let boot =
+            crate::commands::island::optional_parts(Some((hub.clone(), reporter)), None, None)
+                .unwrap();
+        assert_eq!(WIRE_ROWS.get(), 50);
+        let all = hub.list().unwrap();
+        assert_eq!(all.len(), STORE_CAPACITY);
+        assert_eq!(boot.notifications, all[..50]);
+        handle.shutdown();
+        task.await.unwrap().unwrap();
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[cfg(target_os = "linux")]
+    #[tokio::test]
+    async fn route_pruning_and_action_checks_borrow_history() {
+        use crate::error::ErrorCode;
+        let root = scratch("action-history");
+        let settings = Arc::new(SettingsService::new(
+            root.clone(),
+            Autostart::with_default_launcher(root.clone(), root.join("app"), true),
+        ));
+        let (handle, task) = actor::spawn(
+            Settings::default(),
+            Arc::new(actor::MonotonicClock::default()),
+            NoEffects,
+        );
+        let hub = Hub::new(handle.clone(), settings);
+        let args = dbus::NotifyArgs {
+            app_name: "Mail".into(),
+            replaces_id: 0,
+            app_icon: String::new(),
+            summary: "Message".into(),
+            body: String::new(),
+            actions: ["open", "Open", "inline-reply", "Reply"]
+                .map(String::from)
+                .into(),
+            hints: [("suppress-sound".into(), dbus::HintValue::Bool(true))].into(),
+            expire_timeout: 0,
+        };
+        hub.insert_system(args.parse(1).unwrap(), "owner").unwrap();
+        {
+            let mut inner = hub.lock_inner().unwrap();
+            let route = inner.routes["d-1"].clone();
+            for i in 1..STORE_CAPACITY {
+                inner.routes.insert(format!("stale-{i}"), route.clone());
+            }
+        }
+        store::LIST_CALLS.set(0);
+        hub.insert_system(args.parse(2).unwrap(), "other").unwrap();
+        assert_eq!(hub.lock_inner().unwrap().routes.len(), 2);
+        assert_eq!(hub.action_route("d-1", "open").unwrap().owner, "owner");
+        assert_eq!(hub.action_route("d-2", "default").unwrap().server_id, 2);
+        for key in ["unknown", "inline-reply"] {
+            assert_eq!(
+                hub.action_route("d-1", key).err().unwrap().code,
+                ErrorCode::Invalid
+            );
+        }
+        hub.server_expired(1).unwrap();
+        assert!(!hub.action_route("d-1", "default").unwrap().live);
+        assert_eq!(
+            hub.action_route("d-1", "open").err().unwrap().code,
+            ErrorCode::Invalid
+        );
+        hub.dismiss("d-1").unwrap();
+        assert_eq!(
+            hub.action_route("d-1", "open").err().unwrap().code,
+            ErrorCode::Unavailable
+        );
+        assert_eq!(store::LIST_CALLS.get(), 0);
+        handle.shutdown();
+        task.await.unwrap().unwrap();
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[tokio::test]
     async fn muted_app_keeps_history_without_a_popup() {
         let root = scratch("muted-notifications");
         let settings = Arc::new(SettingsService::new(
@@ -291,9 +385,21 @@ impl Hub {
         self.mutate(|_, _| Ok(((), Changes::default())))
     }
     pub fn list(&self) -> Result<Vec<wire::IslandNotification>, IslandError> {
+        self.list_limited(STORE_CAPACITY)
+    }
+    pub(crate) fn list_limited(
+        &self,
+        limit: usize,
+    ) -> Result<Vec<wire::IslandNotification>, IslandError> {
         self.mutate(|store, now| {
             let changes = store.expire(now).map_err(core_error)?;
-            Ok((store.list().into_iter().map(Into::into).collect(), changes))
+            let rows = store
+                .notifications()
+                .take(limit)
+                .cloned()
+                .map(Into::into)
+                .collect();
+            Ok((rows, changes))
         })
     }
     pub fn insert(&self, mut input: NotificationInput) -> Result<(), IslandError> {
@@ -315,9 +421,10 @@ impl Hub {
                 .map_err(|_| IslandError::internal("Notification routes poisoned"))?;
             // Bounded by history, including rejected notifications.
             if inner.routes.len() >= STORE_CAPACITY {
+                let Inner { store, routes, .. } = &mut *inner;
                 let ids: std::collections::HashSet<_> =
-                    inner.store.list().into_iter().map(|n| n.id).collect();
-                inner.routes.retain(|id, _| ids.contains(id));
+                    store.notifications().map(|n| n.id.as_str()).collect();
+                routes.retain(|id, _| ids.contains(id.as_str()));
             }
             inner.routes.insert(
                 format!("d-{server_id}"),
@@ -366,8 +473,7 @@ impl Hub {
             .map_err(|_| IslandError::internal("Notification routes poisoned"))?;
         let item = inner
             .store
-            .list()
-            .into_iter()
+            .notifications()
             .find(|n| n.id == id)
             .ok_or_else(|| IslandError::unavailable("Notification is no longer available"))?;
         if key != "default"
@@ -799,8 +905,15 @@ impl Notifications {
         })
     }
 }
+#[cfg(test)]
+thread_local! {
+    static WIRE_ROWS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
 impl From<IslandNotification> for wire::IslandNotification {
     fn from(n: IslandNotification) -> Self {
+        #[cfg(test)]
+        WIRE_ROWS.set(WIRE_ROWS.get() + 1);
         Self {
             rev: n.rev,
             id: n.id,

@@ -5,6 +5,7 @@ use crate::{
         contract::{
             island::{IslandMode, RoundedRect},
             palette::EffectiveNotchColors,
+            settings::Settings,
         },
         integrations::plasma::{
             anchor::{self, Anchor, Rect},
@@ -175,12 +176,9 @@ pub fn placement_for_anchor(anchor: &Anchor) -> Result<(i32, i32, u32, u32, Roun
     Ok((target.x, target.y, target.width, target.height, pill))
 }
 
-fn live_state(host: &AppHost) -> NotchLive {
-    let shows_waiting = host
-        .services
-        .settings
-        .get()
-        .is_ok_and(|s| s.notch_waiting_pulse || (s.companion_enabled && s.companion_reactive));
+fn live_state(host: &AppHost, settings: &Settings) -> NotchLive {
+    let shows_waiting =
+        settings.notch_waiting_pulse || (settings.companion_enabled && settings.companion_reactive);
     let mut live = NotchLive {
         working: host.services.terminal.working(),
         waiting: shows_waiting && host.services.terminal.waiting(),
@@ -251,8 +249,8 @@ fn snapshot(
     host: &AppHost,
     anchor: &Option<Anchor>,
     bounds: &Value,
-    live: &NotchLive,
-) -> Result<Value, String> {
+    previous: Option<&NotchLive>,
+) -> Result<(Value, NotchLive), String> {
     let rectangles: Vec<Value> = {
         let controller = host
             .region
@@ -265,6 +263,7 @@ fn snapshot(
     };
     let state = host.actor.handle.state();
     let settings = host.services.settings.get().map_err(|e| e.to_string())?;
+    let live = live_state(host, &settings).stabilised(previous);
     let selected = host.visual.appearance();
     let scheme = host
         .services
@@ -280,7 +279,7 @@ fn snapshot(
         .map(|d| d.as_secs_f64())
         .unwrap_or(0.0);
 
-    Ok(json!({
+    let status = json!({
         "online": true,
         "pid": std::process::id(),
         "updated": now_s,
@@ -316,7 +315,8 @@ fn snapshot(
         "text": colors["text"],
         "dim": colors["dim"],
         "live": live.to_json(),
-    }))
+    });
+    Ok((status, live))
 }
 
 impl NativeHost {
@@ -332,8 +332,7 @@ impl NativeHost {
             .map(|r| r.backend().bounds_json())
             .unwrap_or(Value::Null);
 
-        let initial_live = live_state(&host);
-        let initial_snap = snapshot(&host, &initial_anchor, &initial_bounds, &initial_live)?;
+        let (initial_snap, initial_live) = snapshot(&host, &initial_anchor, &initial_bounds, None)?;
         guard
             .update_status(&initial_snap)
             .map_err(|e| format!("Initial status.json write failed: {e:#}"))?;
@@ -473,8 +472,9 @@ impl NativeHost {
                         .ok()
                         .map(|r| r.backend().bounds_json())
                         .unwrap_or(Value::Null);
-                    let live = live_state(&host_worker).stabilised(Some(&last_live));
-                    if let Ok(next) = snapshot(&host_worker, &anchor, &bounds, &live) {
+                    if let Ok((next, live)) =
+                        snapshot(&host_worker, &anchor, &bounds, Some(&last_live))
+                    {
                         last_live = live;
                         let mut body = next.clone();
                         if let Some(fields) = body.as_object_mut() {
@@ -560,6 +560,16 @@ mod tests {
         paths::LaunchOptions,
     };
     use std::fs;
+
+    #[test]
+    fn status_uses_one_settings_snapshot_for_live_and_panel_fields() {
+        let source = include_str!("native_host.rs")
+            .split("#[cfg(test)]")
+            .next()
+            .unwrap();
+        let compact: String = source.split_whitespace().collect();
+        assert_eq!(compact.matches(".settings.get()").count(), 1);
+    }
 
     #[test]
     fn shutdown_returns_promptly_even_when_status_channel_is_full() {

@@ -34,11 +34,7 @@ pub fn optional_parts(
         },
     };
     let (monitor, notifications_status, items) = match &notifications {
-        Some((hub, status)) => (
-            hub.monitor.status(),
-            status.get(),
-            hub.list()?.into_iter().take(50).collect(),
-        ),
+        Some((hub, status)) => (hub.monitor.status(), status.get(), hub.list_limited(50)?),
         None => (
             Default::default(),
             start_failed("notifications"),

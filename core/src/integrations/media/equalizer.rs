@@ -348,7 +348,8 @@ impl EqualizerService {
     /// The playing player (or `None` when paused/stopped/absent).
     pub fn set_source(&self, hint: Option<PlayerHint>) {
         self.want.send_if_modified(|want| {
-            let changed = want.hint != hint;
+            // Keep the latest source for enable/show, even when capture can stay asleep.
+            let changed = want.enabled && want.visible && want.hint != hint;
             want.hint = hint;
             changed
         });
@@ -623,6 +624,32 @@ mod tests {
             {"id": 43, "type": "PipeWire:Interface:Node", "info": {"props": {
                 "media.class": "Stream/Input/Audio", "object.serial": 430, "application.name": "spotify"}}}
         ])
+    }
+
+    #[test]
+    fn inactive_source_changes_are_remembered_without_waking_capture() {
+        let eq = EqualizerService::new(EqConfig::default(), false, 16);
+        let mut want = eq.want.subscribe();
+        eq.set_visible(true);
+        want.borrow_and_update();
+        let first = hint(Some(11), &["First"]);
+        eq.set_source(Some(first.clone()));
+        assert!(!want.has_changed().unwrap());
+        eq.configure(true, 16);
+        assert!(want.has_changed().unwrap());
+        assert_eq!(want.borrow_and_update().hint, Some(first));
+        eq.set_visible(false);
+        want.borrow_and_update();
+        let second = hint(Some(22), &["Second"]);
+        eq.set_source(None);
+        eq.set_source(Some(second.clone()));
+        assert!(!want.has_changed().unwrap());
+        eq.set_visible(true);
+        assert!(want.has_changed().unwrap());
+        assert_eq!(want.borrow_and_update().hint, Some(second));
+        eq.set_source(None);
+        assert!(want.has_changed().unwrap());
+        assert!(!want.borrow().capturing());
     }
 
     #[test]

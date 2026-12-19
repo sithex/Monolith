@@ -2630,3 +2630,86 @@ fn usage_rewritten_longer_jsonl_files_do_not_keep_pre_rotation_totals() {
     }
     assert_eq!(refreshed, fresh);
 }
+
+#[test]
+fn claude_resume_copy_does_not_double_count_after_original_is_pruned() {
+    let f = Fixture::new();
+    let model = "claude-opus-5-5";
+    let user_a = json!({"type":"user","sessionId":"orig","timestamp":"2026-11-02T10:00:00Z"});
+    let r1 = claude_entry("m1", "req1", model);
+    let mut r1_copy = r1.clone();
+    r1_copy["sessionId"] = json!("resumed");
+    let mut r2 = claude_entry("m2", "req2", model);
+    r2["sessionId"] = json!("resumed");
+    r2["timestamp"] = json!("2026-11-02T10:02:00Z");
+
+    let mut r1_copy2 = r1.clone();
+    r1_copy2["sessionId"] = json!("resumed-twice");
+    let mut r2_copy2 = r2.clone();
+    r2_copy2["sessionId"] = json!("resumed-twice");
+    let mut r3 = claude_entry("m3", "req3", model);
+    r3["sessionId"] = json!("resumed-twice");
+    r3["timestamp"] = json!("2026-11-02T10:03:00Z");
+
+    let mut orig_entry = r1;
+    orig_entry["sessionId"] = json!("orig");
+    let orig_path = write_claude(&f.home, "orig.jsonl", &[user_a, orig_entry]);
+    let resumed_path = write_claude(&f.home, "resumed.jsonl", &[r1_copy, r2]);
+    let first = f.retained();
+    assert_eq!(first["daily"][0]["calls"], 2);
+    assert_eq!(first["daily"][0]["output"], 100);
+    assert_eq!(first["sessionCount"], 2);
+
+    // Prune original transcript while resumed copy survives; add a second resume.
+    fs::remove_file(orig_path).unwrap();
+    let _twice_path = write_claude(&f.home, "twice.jsonl", &[r1_copy2, r2_copy2, r3]);
+    let second = f.retained();
+    assert_eq!(second["daily"][0]["calls"], 3);
+    assert_eq!(second["daily"][0]["output"], 150);
+    assert_eq!(second["sessionCount"], 3);
+
+    // Prune intermediate resumed transcript too; only the third copy remains.
+    fs::remove_file(resumed_path).unwrap();
+    let third = f.retained();
+    assert_eq!(third["daily"][0]["calls"], 3);
+    assert_eq!(third["daily"][0]["output"], 150);
+    assert_eq!(third["sessionCount"], 3);
+
+    // Sidecar index stores hashed keys only (no message/request IDs) with 0600 mode,
+    // and unchanged refreshes preserve its inode and mtime.
+    use std::os::unix::fs::MetadataExt;
+    let index_path = f.home.join("ai-usage-ledger.json.claude-index.json");
+    let raw = fs::read_to_string(&index_path).unwrap();
+    for secret in ["m1", "req1", "m2", "req2", "m3", "req3"] {
+        assert!(!raw.contains(secret), "index leaked {secret}");
+    }
+    let meta = fs::metadata(&index_path).unwrap();
+    assert_eq!(meta.mode() & 0o777, 0o600);
+    let stamp = (meta.ino(), meta.modified().unwrap());
+    assert_eq!(f.retained(), third);
+    let after = fs::metadata(&index_path).unwrap();
+    assert_eq!((after.ino(), after.modified().unwrap()), stamp);
+}
+
+#[test]
+fn claude_resume_copy_claims_response_if_original_stays_live_without_it() {
+    let f = Fixture::new();
+    let model = "claude-opus-5-5";
+    let mut r1 = claude_entry("m1", "req1", model);
+    r1["sessionId"] = json!("orig");
+    let mut r1_copy = r1.clone();
+    r1_copy["sessionId"] = json!("resumed");
+    let mut r_new = claude_entry("m-new", "req-new", model);
+    r_new["sessionId"] = json!("orig");
+    r_new["timestamp"] = json!("2026-11-02T10:04:00Z");
+
+    let orig_path = write_claude(&f.home, "orig.jsonl", &[r1]);
+    let _resumed_path = write_claude(&f.home, "resumed.jsonl", &[r1_copy]);
+    assert_eq!(f.retained()["daily"][0]["calls"], 1);
+
+    // Rewriting orig so it remains live with a different response releases m1/req1.
+    fs::write(&orig_path, format!("{r_new}\n")).unwrap();
+    let refreshed = f.retained();
+    assert_eq!(refreshed["daily"][0]["calls"], 2);
+    assert_eq!(refreshed["sessionCount"], 2);
+}

@@ -983,7 +983,8 @@ fn read_with_native(
         }
         Err(e) => return Err(e),
     };
-    let (native_sessions, archive_gap) = match native_home {
+    let saved_ledger = ledger_path.as_deref().map(usage::load_ledger);
+    let (native_sessions, archive_gap, live_claude_owners) = match native_home {
         Some(home) => {
             let mut fallback;
             let cache = match native_cache {
@@ -1000,22 +1001,34 @@ fn read_with_native(
                 &mut cache.antigravity,
                 deadline,
             )?);
-            combined.extend(claude_code::read_sessions(
+            let saved_claude_ids = saved_ledger
+                .as_ref()
+                .map(usage::SavedLedger::claude_ids)
+                .unwrap_or_default();
+            let saved_owners = saved_ledger
+                .as_ref()
+                .and_then(usage::SavedLedger::claude_owners);
+            let (claude_sessions, claude_owners) = claude_code::read_sessions(
                 home,
                 now,
                 &mut cache.claude_code,
                 deadline,
-            )?);
-            (combined, cache.codex.archive_gap)
+                &saved_claude_ids,
+                saved_owners,
+            )?;
+            combined.extend(claude_sessions);
+            (combined, cache.codex.archive_gap, claude_owners)
         }
-        None => (Vec::new(), false),
+        None => (Vec::new(), false, BTreeMap::new()),
     };
+    let ledger_arg = ledger_path.as_deref().zip(saved_ledger);
     let recorded = usage::collect(
         &mut sessions,
         native_sessions,
         tz,
         today,
-        ledger_path.as_deref(),
+        ledger_arg,
+        live_claude_owners,
         deadline,
     )?;
     // A clock correction can put retained sessions in the future. Apply the

@@ -590,12 +590,33 @@ pub(super) fn hermes_sessions(
     Ok(sessions)
 }
 
+pub(super) struct SavedLedger(ledger::SavedState);
+
+impl SavedLedger {
+    pub(super) fn claude_ids(&self) -> HashSet<&str> {
+        self.0
+            .ledger
+            .as_ref()
+            .map(ledger::Ledger::claude_ids)
+            .unwrap_or_default()
+    }
+
+    pub(super) fn claude_owners(&self) -> Option<&BTreeMap<String, Vec<String>>> {
+        self.0.claude_index.as_ref().map(|idx| &idx.owners)
+    }
+}
+
+pub(super) fn load_ledger(path: &Path) -> SavedLedger {
+    SavedLedger(ledger::load(path))
+}
+
 pub(super) fn collect(
     sessions: &mut Vec<Session>,
     native: Vec<NativeSession>,
     tz: &TimeZone,
     today: Date,
-    path: Option<&Path>,
+    ledger_state: Option<(&Path, SavedLedger)>,
+    live_claude_owners: BTreeMap<String, Vec<String>>,
     deadline: Instant,
 ) -> Result<Option<Date>> {
     let mut previews = Vec::new();
@@ -659,7 +680,8 @@ pub(super) fn collect(
     });
     sessions.dedup_by(|a, b| a.key() == b.key());
     check_deadline(deadline)?;
-    let recorded = path.and_then(|p| ledger::merge(p, sessions, today));
+    let recorded = ledger_state
+        .and_then(|(p, saved)| ledger::merge(p, saved.0, sessions, today, live_claude_owners));
     // The persisted day reflects the importing time zone. Use the same local
     // calendar as live sessions without rewriting history when travelling.
     for session in sessions.iter_mut() {

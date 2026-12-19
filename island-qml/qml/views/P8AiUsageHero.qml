@@ -48,7 +48,7 @@ GridLayout {
                 color: pct === null ? Theme.text_secondary : (pct > 0 ? F.AMBER : F.GREEN)
             }
             P8AiText {
-                visible: root.total && root.metric === 'cost' && root.total.costPartial
+                visible: root.total && root.metric === 'cost' && root.total.costPartial && root.total.unpriced > 0
                 text: root.total ? root.total.unpriced + ' unpriced' : ''
                 dim: true; font.pixelSize: 11
             }

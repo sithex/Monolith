@@ -989,6 +989,17 @@ fn usage_distinct_session_counts_per_bucket_env_provider() {
         .map(|r| r["sessions"].as_u64().unwrap())
         .sum();
     assert_eq!(hourly, 2);
+    // Project rows also carry per-model pricing coverage so partial mixed-price
+    // sessions are visible on project aggregates.
+    let proj_sum = |key: &str| {
+        rows(&u, "projects")
+            .iter()
+            .map(|r| r[key].as_u64().unwrap())
+            .sum::<u64>()
+    };
+    assert_eq!(proj_sum("modelSessions"), 4);
+    assert_eq!(proj_sum("modelPriced"), 2);
+    assert_eq!(proj_sum("modelIncluded"), 0);
 }
 
 #[test]

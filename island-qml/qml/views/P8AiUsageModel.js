@@ -89,6 +89,7 @@ function providerOptions(payload) {
 // ---- accumulation ------------------------------------------------------------------------------
 function acc() {
     return { input: 0, cacheRead: 0, cacheWrite: 0, output: 0, calls: 0, sessions: 0, cost: null, priced: 0, included: 0,
+        modelSessions: 0, modelPriced: 0, modelIncluded: 0,
         reasoning: 0, subagents: 0, messages: 0, tools: 0, workSessions: 0, savings: null, cachedUnpriced: 0 }
 }
 // `perModel` selects the per-model session counts (model rows); otherwise the distinct counts, which sum without
@@ -101,6 +102,9 @@ function add(a, r, perModel) {
     a.messages += num(r.messages)
     a.tools += num(r.tools)
     a.workSessions += num(r.workSessions)
+    a.modelSessions += num(r.modelSessions !== undefined ? r.modelSessions : r.sessions)
+    a.modelPriced += num(r.modelPriced !== undefined ? r.modelPriced : r.priced)
+    a.modelIncluded += num(r.modelIncluded !== undefined ? r.modelIncluded : r.included)
     a.sessions += num(perModel && r.modelSessions !== undefined ? r.modelSessions : r.sessions)
     a.priced += num(perModel && r.modelPriced !== undefined ? r.modelPriced : r.priced)
     a.included += num(perModel && r.modelIncluded !== undefined ? r.modelIncluded : r.included)
@@ -115,7 +119,8 @@ function finish(a) {
     a.tokens = a.prompt + a.output
     a.uncached = a.input + a.cacheWrite
     a.unpriced = Math.max(0, a.sessions - a.priced - a.included)
-    a.costPartial = a.cost !== null && a.unpriced > 0
+    a.modelUnpriced = Math.max(0, a.modelSessions - a.modelPriced - a.modelIncluded)
+    a.costPartial = a.cost !== null && (a.unpriced > 0 || a.modelUnpriced > 0)
     a.onlyIncluded = a.cost === null && a.included > 0 && a.unpriced === 0
     a.savingsPartial = a.savings !== null && a.cachedUnpriced > 0
     a.cacheHit = a.prompt > 0 ? a.cacheRead / a.prompt : null
@@ -366,12 +371,13 @@ function view(payload, filter) {
     var dayAcc = [], h0 = D - HEAT_DAYS
     for (var d = 0; d < HEAT_DAYS; d++) dayAcc.push(acc())
     n.daily.forEach(function (r) { if (r.b >= h0 && r.b < D && pass(r, f)) add(dayAcc[r.b - h0], r) })
-    var activeDays = 0, busiest = null, streak = 0, heatCost = 0, heatUnpriced = 0
+    var activeDays = 0, busiest = null, streak = 0, heatCost = 0, heatUnpriced = 0, heatModelUnpriced = 0
     dayAcc.forEach(function (a, d2) {
         finish(a)
         var day = dayAt(n, h0 + d2)
         heat.push({ date: day.date || "", label: day.date ? dayLabel(day.date) : "", cost: a.cost, tokens: a.tokens, sessions: a.sessions })
         heatUnpriced += a.unpriced
+        heatModelUnpriced += a.modelUnpriced
         if (a.tokens > 0) activeDays++
         heatCost += a.cost || 0
         if (a.tokens > 0 && (!busiest || a.tokens > busiest.tokens)) busiest = heat[d2]
@@ -386,7 +392,7 @@ function view(payload, filter) {
         sessionStats: sessionSummary(sessions, total, u), projects: projects,
         projectsTruncated: u.projectRowsTruncated === true,
         rowsTruncated: u.rowsTruncated === true, hasExactRangeTotals: hasExactRangeTotals, empty: rows.length === 0 && !hasExactRangeTotals,
-        heat: heat, heatSummary: { activeDays: activeDays, busiest: busiest, streak: streak, cost: heatCost, unpriced: heatUnpriced, costPartial: heatCost > 0 && heatUnpriced > 0,
+        heat: heat, heatSummary: { activeDays: activeDays, busiest: busiest, streak: streak, cost: heatCost, unpriced: heatUnpriced, costPartial: heatCost > 0 && (heatUnpriced > 0 || heatModelUnpriced > 0),
             maxCost: maxHeatCost, maxTokens: maxHeatTokens },
         generatedAtS: num(u.generatedAtS), emptySessions: num(u.emptySessions)
     }

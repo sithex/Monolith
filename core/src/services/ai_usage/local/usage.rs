@@ -433,10 +433,11 @@ fn row_json<B>(key: &Key<B>, c: &Cell, bucket: usize) -> Value {
 
 fn project_json<B>(key: &ProjectKey<B>, c: &Cell, bucket: usize) -> Value {
     json!({"b": bucket, "env": key.1, "provider": key.2, "project": key.3,
-        "sessions": c.sessions, "calls": round(c.calls), "input": round(c.input),
+        "sessions": c.sessions, "modelSessions": c.model_sessions, "calls": round(c.calls), "input": round(c.input),
         "cacheRead": round(c.cache_read), "cacheWrite": round(c.cache_write),
         "output": round(c.output), "reasoning": round(c.reasoning), "costUsd": c.cost_json(),
         "priced": c.priced, "included": c.included,
+        "modelPriced": c.model_priced, "modelIncluded": c.model_included,
         "subagents": c.subagents, "messages": round(c.messages), "tools": round(c.tools), "workSessions": c.work_sessions})
 }
 

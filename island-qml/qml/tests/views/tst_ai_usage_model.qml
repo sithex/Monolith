@@ -582,4 +582,35 @@ TestCase {
         const panels = U.providerSummaries(p, { range: "all" }, []);
         compare(panels[0].sessions, 10);
     }
+
+    function test_mixed_price_session_marks_aggregates_and_projects_partial() {
+        // Mirrors core usage_distinct_session_counts_per_bucket_env_provider:
+        // Session s has priced opus + unpriced haiku-5-5 + unpriced gpt-6.1-sol; t is fully priced.
+        const p = payload([
+            row({ b: 89, provider: "claude", model: "claude-opus-5-5", sessions: 1, priced: 1, included: 0, modelSessions: 1, modelPriced: 1, modelIncluded: 0, costUsd: 1.5 }),
+            row({ b: 89, provider: "claude", model: "claude-haiku-5-5", sessions: 0, priced: 0, included: 0, modelSessions: 1, modelPriced: 0, modelIncluded: 0, costUsd: null }),
+            row({ b: 89, provider: "codex", model: "gpt-6.1-sol", sessions: 0, priced: 0, included: 0, modelSessions: 1, modelPriced: 0, modelIncluded: 0, costUsd: null }),
+            row({ b: 89, provider: "claude", model: "claude-opus-5-5", sessions: 1, priced: 1, included: 0, modelSessions: 1, modelPriced: 1, modelIncluded: 0, costUsd: 3.0 })
+        ]);
+        p.local.usage.projects = [
+            { b: 89, env: "hermes", provider: "claude", project: "mixed", sessions: 2, priced: 2, included: 0, modelSessions: 3, modelPriced: 2, modelIncluded: 0, calls: 3, input: 30, cacheRead: 0, cacheWrite: 0, output: 15, reasoning: 0, costUsd: 4.5, subagents: 0, messages: 0, tools: 0, workSessions: 0 }
+        ];
+        const v = U.view(p, { range: "7d" });
+        compare(v.total.sessions, 2);
+        compare(v.total.priced, 2);
+        compare(v.total.unpriced, 0);
+        compare(v.total.modelUnpriced, 2);
+        compare(v.total.costPartial, true);
+        compare(U.costText(v.total), "≥ $4.50");
+        compare(v.sessionStats.costPerCallPartial, true);
+        compare(v.heatSummary.costPartial, true);
+        compare(v.projects[0].a.costPartial, true);
+        compare(v.projects[0].a.modelUnpriced, 1);
+        const claude = U.view(p, { range: "7d", provider: "claude" });
+        compare(claude.total.costPartial, true);
+        const codex = U.view(p, { range: "7d", provider: "codex" });
+        compare(codex.total.costPartial, false);
+        const opus = v.models.find(m => m.model === "claude-opus-5-5");
+        compare(opus.a.costPartial, false);
+    }
 }

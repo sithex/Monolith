@@ -9,9 +9,13 @@
 use anyhow::{ensure, Context, Result};
 use serde_json::Value;
 use std::{
+    ffi::CString,
     fs::{self, OpenOptions},
     io::{Read, Write},
-    os::unix::fs::{MetadataExt, OpenOptionsExt, PermissionsExt},
+    os::unix::{
+        ffi::OsStrExt,
+        fs::{MetadataExt, OpenOptionsExt, PermissionsExt},
+    },
     path::{Path, PathBuf},
     sync::atomic::{AtomicU64, Ordering},
 };
@@ -40,6 +44,25 @@ impl Identity {
     pub(crate) fn matches(self, path: &Path) -> bool {
         Self::at(path).is_ok_and(|current| current == self)
     }
+}
+
+fn rename_with(from: &Path, to: &Path, flags: libc::c_uint) -> Result<()> {
+    let from = CString::new(from.as_os_str().as_bytes())?;
+    let to = CString::new(to.as_os_str().as_bytes())?;
+    // SAFETY: both paths are NUL-terminated and live for the syscall.
+    let result = unsafe {
+        libc::renameat2(
+            libc::AT_FDCWD,
+            from.as_ptr(),
+            libc::AT_FDCWD,
+            to.as_ptr(),
+            flags,
+        )
+    };
+    if result != 0 {
+        return Err(std::io::Error::last_os_error().into());
+    }
+    Ok(())
 }
 
 struct Published {
@@ -77,19 +100,29 @@ impl StatusFile {
     }
     /// Is `status.json` still exactly the file this writer published?
     fn still_ours(&self) -> bool {
+        self.matches_published(&self.path)
+    }
+
+    fn matches_published(&self, path: &Path) -> bool {
         let Some(published) = &self.published else {
             return false;
         };
-        if !published.identity.matches(&self.path) {
+        if !published.identity.matches(path) {
             return false;
         }
         let Ok(file) = OpenOptions::new()
             .read(true)
             .custom_flags(libc::O_NOFOLLOW | libc::O_CLOEXEC | libc::O_NONBLOCK)
-            .open(&self.path)
+            .open(path)
         else {
             return false;
         };
+        let Ok(meta) = file.metadata() else {
+            return false;
+        };
+        if Identity(meta.dev(), meta.ino()) != published.identity {
+            return false;
+        }
         let mut bytes = Vec::with_capacity(published.bytes.len() + 1);
         file.take(published.bytes.len() as u64 + 1)
             .read_to_end(&mut bytes)
@@ -120,15 +153,12 @@ impl StatusFile {
             std::process::id(),
             NEXT.fetch_add(1, Ordering::Relaxed)
         ));
-        self.publish(&temp, &bytes)?;
-        self.published = Some(Published {
-            identity: Identity::at(&self.path)?,
-            bytes,
-        });
+        let identity = self.publish(&temp, &bytes)?;
+        self.published = Some(Published { identity, bytes });
         Ok(())
     }
 
-    fn publish(&self, temp: &Path, bytes: &[u8]) -> Result<()> {
+    fn publish(&self, temp: &Path, bytes: &[u8]) -> Result<Identity> {
         let mut file = OpenOptions::new()
             .write(true)
             .create_new(true)
@@ -136,22 +166,72 @@ impl StatusFile {
             .custom_flags(libc::O_NOFOLLOW | libc::O_CLOEXEC)
             .open(temp)
             .context("Creating pending status")?;
-        let publish = (|| -> Result<()> {
+        let meta = file.metadata()?;
+        let pending = Identity(meta.dev(), meta.ino());
+        let result = (|| -> Result<Identity> {
             file.write_all(bytes)?;
-            // No fsync: the snapshot is ephemeral (rebuilt every few seconds and removed on
-            // shutdown) and `rename` is already atomic for readers. Forcing it to disk made
-            // every heartbeat a filesystem commit.
-            fs::rename(temp, &self.path).context("Publishing status")?;
-            Ok(())
-        })();
-        if publish.is_err() {
-            if let Err(error) = fs::remove_file(temp) {
-                if error.kind() != std::io::ErrorKind::NotFound {
-                    tracing::warn!(%error, "Cannot remove own pending status snapshot");
+            // No fsync for ephemeral heartbeats. Keep readers on a complete
+            // snapshot and validate the actual displaced inode before unlinking.
+            if self.published.is_none() {
+                rename_with(temp, &self.path, libc::RENAME_NOREPLACE)
+                    .context("Publishing initial status")?;
+            } else {
+                rename_with(temp, &self.path, libc::RENAME_EXCHANGE)
+                    .context("Exchanging status")?;
+                if !self.matches_published(temp) {
+                    // A second replacement during recovery must not cause us
+                    // to unlink either foreign file.
+                    if pending.matches(&self.path) {
+                        if let Err(error) = rename_with(temp, &self.path, libc::RENAME_EXCHANGE) {
+                            self.preserve_displaced(temp)?;
+                            return Err(error.context(OwnershipLost));
+                        }
+                    }
+                    if !pending.matches(temp) {
+                        self.preserve_displaced(temp)?;
+                    }
+                    return Err(OwnershipLost.into());
+                }
+                if let Err(error) = fs::remove_file(temp) {
+                    tracing::warn!(%error, "Cannot remove previous status snapshot");
                 }
             }
+            Ok(pending)
+        })();
+        if result.is_err() && pending.matches(temp) {
+            if let Err(error) = fs::remove_file(temp) {
+                tracing::warn!(%error, "Cannot remove own pending status snapshot");
+            }
         }
-        publish
+        result
+    }
+
+    // Keep unowned files outside the namespace reclaimed as stale .tmp files.
+    fn recovery_path(&self) -> PathBuf {
+        self.data.join(format!(
+            ".status.json.{}.{}.recovery",
+            std::process::id(),
+            NEXT.fetch_add(1, Ordering::Relaxed)
+        ))
+    }
+
+    fn preserve_displaced(&self, temp: &Path) -> Result<()> {
+        let recovery = self.recovery_path();
+        rename_with(temp, &recovery, libc::RENAME_NOREPLACE).context(OwnershipLost)?;
+        tracing::warn!(?recovery, "Preserved displaced status during recovery");
+        Ok(())
+    }
+
+    fn retire(&self) -> Result<()> {
+        let retired = self.recovery_path();
+        rename_with(&self.path, &retired, libc::RENAME_NOREPLACE).context("Retiring status")?;
+        if self.matches_published(&retired) {
+            fs::remove_file(&retired).context("Removing owned status file")
+        } else {
+            rename_with(&retired, &self.path, libc::RENAME_NOREPLACE).with_context(|| {
+                format!("Cannot restore displaced status from {}", retired.display())
+            })
+        }
     }
 
     /// Explicit shutdown reports errors; Drop also attempts cleanup and logs failures.
@@ -162,7 +242,7 @@ impl StatusFile {
             return Ok(());
         }
         if self.still_ours() {
-            fs::remove_file(&self.path).context("Removing owned status file")?;
+            self.retire()?;
         }
         self.closed = true;
         Ok(())
@@ -182,6 +262,56 @@ mod tests {
     use crate::singleton::tests::Fixture;
     use serde_json::json;
     use std::os::unix::fs::symlink;
+
+    // Inject a non-cooperating rename after the ownership check in update
+    // or shutdown. Even byte-for-byte copies belong to the other writer.
+    fn replace_after_check(writer: &StatusFile, bytes: &[u8]) -> Identity {
+        if writer.published.is_some() {
+            assert!(writer.still_ours());
+        } else {
+            assert!(!writer.path().exists());
+        }
+        let other = writer.data.join("other");
+        fs::write(&other, bytes).unwrap();
+        let identity = Identity::at(&other).unwrap();
+        fs::rename(other, writer.path()).unwrap();
+        identity
+    }
+
+    #[test]
+    fn late_replacement_survives_first_publication() {
+        let fixture = Fixture::new();
+        let writer = StatusFile::new(&fixture.0).unwrap();
+        let foreign = replace_after_check(&writer, b"foreign");
+        let result = writer.publish(&fixture.0.join("pending"), b"first");
+        assert!(foreign.matches(writer.path()));
+        assert!(result.is_err());
+    }
+
+    #[test]
+    fn late_replacement_survives_update() {
+        let fixture = Fixture::new();
+        let mut writer = StatusFile::new(&fixture.0).unwrap();
+        let snapshot = json!({"pid":std::process::id()});
+        writer.update(&snapshot).unwrap();
+        let foreign = replace_after_check(&writer, &serde_json::to_vec(&snapshot).unwrap());
+        let pending = fixture.0.join("pending");
+        let result = writer.publish(&pending, b"next");
+        assert!(foreign.matches(writer.path()));
+        assert!(!pending.exists());
+        assert!(result.unwrap_err().is::<OwnershipLost>());
+    }
+
+    #[test]
+    fn late_replacement_survives_shutdown() {
+        let fixture = Fixture::new();
+        let mut writer = StatusFile::new(&fixture.0).unwrap();
+        writer.update(&json!({"pid":std::process::id()})).unwrap();
+        let foreign = replace_after_check(&writer, b"foreign");
+        writer.retire().unwrap();
+        assert!(foreign.matches(writer.path()));
+        assert_eq!(fs::read(writer.path()).unwrap(), b"foreign");
+    }
 
     #[test]
     fn status_temp_collision_preserves_existing_snapshot() {

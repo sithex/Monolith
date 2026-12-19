@@ -336,7 +336,7 @@ impl LyricsService {
                     .collect()
             })
             .unwrap_or_default();
-        let next = LyricsChanged {
+        let mut next = LyricsChanged {
             rev: 0,
             status,
             track_key: key.map(str::to_owned),
@@ -345,12 +345,8 @@ impl LyricsService {
             active_index: active.map(|i| i as u32),
         };
         let mut state = self.lock();
-        let unchanged = LyricsChanged {
-            rev: state.current.rev,
-            ..next.clone()
-        } == state.current;
-        if !unchanged {
-            let mut next = next;
+        next.rev = state.current.rev;
+        if next != state.current {
             next.rev = state.current.rev.wrapping_add(1);
             state.current = next.clone();
             self.topic.publish(next);
@@ -696,6 +692,34 @@ mod tests {
         assert!(
             matches!(service.fetch(&TrackQuery { title: "Another".into(), artist: "Artist".into(), album: None, length_ms: None }).await, Lookup::RetryAfter { seconds } if seconds >= 119)
         );
+    }
+
+    #[test]
+    fn publishing_lyrics_clones_only_for_delivery_and_wraps_once() {
+        let service =
+            LyricsService::new(LyricsConfig::for_instance(true, None, |_| None), true).unwrap();
+        service.lock().current.rev = u32::MAX;
+        let loaded = Loaded::from_lookup(None, Lookup::Plain("Verse".into()));
+        let mut rx = service.topic.subscribe();
+        service.publish(loaded.status, Some("track"), Some(&loaded), None);
+        let first = rx.borrow_and_update().clone().unwrap();
+        assert_eq!(first.rev, 0);
+        assert_eq!(first.plain.as_deref(), Some("Verse"));
+        assert_eq!(service.current(), first);
+        service.publish(loaded.status, Some("track"), Some(&loaded), None);
+        assert!(!rx.has_changed().unwrap());
+        service.publish(loaded.status, Some("other"), Some(&loaded), None);
+        assert_eq!(service.current().rev, 1);
+
+        // One owned copy for current and one for the topic, none for equality.
+        let publish = include_str!("lyrics.rs")
+            .split_once("fn publish(")
+            .unwrap()
+            .1
+            .split_once("pub async fn fetch(")
+            .unwrap()
+            .0;
+        assert_eq!(publish.matches("next.clone()").count(), 1);
     }
 
     #[test]

@@ -120,9 +120,56 @@ mod tests {
         });
     }
 
+    #[test]
+    fn layout_rejects_fifo() {
+        assert_fifo_rejected("layout.json", |path| {
+            crate::services::workspace::WorkspaceService::new(
+                path.parent().unwrap().to_owned(),
+                Default::default(),
+            )
+            .is_err()
+        });
+    }
+
+    #[test]
+    fn appearance_rejects_fifo() {
+        assert_fifo_rejected("appearance.json", |path| {
+            crate::services::frontend::VisualService::new(path.parent().unwrap().to_owned())
+                .is_err()
+        });
+    }
+
+    #[test]
+    fn settings_rejects_fifo() {
+        use crate::services::{autostart::Autostart, settings::SettingsService};
+        assert_fifo_rejected("settings.json", |path| {
+            let dir = path.parent().unwrap().to_owned();
+            let auto = Autostart::with_default_launcher(dir.clone(), dir.clone(), true);
+            let settings = SettingsService::new(dir, auto);
+            use std::os::unix::fs::FileTypeExt;
+            let change = crate::contract::settings::SettingsPatch {
+                stealth: Some(true),
+                ..Default::default()
+            };
+            settings.patch(&change).is_err() && path.metadata().unwrap().file_type().is_fifo()
+        });
+    }
+
+    #[test]
+    fn autostart_rejects_fifo() {
+        use crate::services::autostart::Autostart;
+        assert_fifo_rejected(".config/autostart/hermes-island.desktop", |path| {
+            let home = path.ancestors().nth(3).unwrap().to_owned();
+            let auto = Autostart::with_default_launcher(home.clone(), home, false);
+            assert_eq!(auto.entry_path(), path);
+            auto.snapshot().is_err()
+        });
+    }
+
     fn assert_fifo_rejected(name: &str, rejected: impl FnOnce(&Path) -> bool + Send) {
         let dir = crate::services::scratch("private-fifo");
         let path = dir.join(name);
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
         let name = CString::new(path.as_os_str().as_bytes()).unwrap();
         // SAFETY: the NUL-terminated path names only our scratch fixture.
         assert_eq!(unsafe { libc::mkfifo(name.as_ptr(), 0o600) }, 0);
@@ -132,11 +179,12 @@ mod tests {
             let result = rx.recv_timeout(Duration::from_secs(2));
             if result.is_err() {
                 // Release a regressed blocking open before joining the reader.
-                let _peer = OpenOptions::new()
+                let peer = OpenOptions::new()
                     .read(true)
                     .write(true)
                     .open(&path)
                     .unwrap();
+                drop(peer); // A read to EOF also needs the writer to close.
                 reader.join().unwrap();
             }
             result

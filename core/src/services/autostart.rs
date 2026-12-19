@@ -53,7 +53,7 @@ impl Autostart {
         if self.refuse {
             return Err(refused());
         }
-        match fs::read(self.entry_path()) {
+        match super::read_preference(&self.entry_path()) {
             Ok(bytes) => Ok(Some(bytes)),
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
             Err(_) => Err(IslandError::io("Cannot snapshot autostart entry")),

@@ -5,7 +5,7 @@ use crate::{
     error::IslandError,
     services::{autostart::atomic_write, Services},
 };
-use std::{fs, path::PathBuf, sync::Mutex};
+use std::{path::PathBuf, sync::Mutex};
 
 struct State {
     appearance: Appearance,
@@ -18,7 +18,7 @@ pub struct VisualService {
 impl VisualService {
     pub fn new(data: PathBuf) -> Result<Self, IslandError> {
         let file = data.join("appearance.json");
-        let appearance = match fs::read(&file) {
+        let appearance = match super::read_preference(&file) {
             Ok(bytes) => serde_json::from_slice(&bytes)
                 .map_err(|_| IslandError::invalid("Invalid appearance preference"))?,
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => Appearance::Skin,
@@ -86,7 +86,7 @@ impl VisualService {
 #[cfg(test)]
 mod startup_tests {
     use super::*;
-    use std::{sync::Arc, time::Duration};
+    use std::{fs, sync::Arc, time::Duration};
 
     #[test]
     fn native_appearance_selection_does_not_wait_for_a_visual_snapshot() {

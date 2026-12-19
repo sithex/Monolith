@@ -61,6 +61,24 @@ pub fn hermes_python(home: &Path) -> Result<PathBuf, IslandError> {
     Err(unresolved())
 }
 
+/// Open preferences without waiting for a FIFO peer. Check the opened
+/// descriptor so a path replacement cannot race a metadata pre-check.
+/// Keep supporting links to regular configuration files.
+fn read_preference(path: &Path) -> std::io::Result<Vec<u8>> {
+    use std::{io::Read, os::unix::fs::OpenOptionsExt};
+
+    let mut file = fs::OpenOptions::new()
+        .read(true)
+        .custom_flags(libc::O_NONBLOCK | libc::O_CLOEXEC)
+        .open(path)?;
+    if !file.metadata()?.is_file() {
+        return Err(std::io::Error::other("Not a regular preference file"));
+    }
+    let mut bytes = Vec::new();
+    file.read_to_end(&mut bytes)?;
+    Ok(bytes)
+}
+
 /// Scratch-directory helper for unit tests (never touches the real home).
 #[cfg(test)]
 pub(crate) fn scratch(tag: &str) -> PathBuf {

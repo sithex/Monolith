@@ -29,7 +29,7 @@ impl SettingsService {
     /// Loads known values leniently; retains unknown keys privately for lossless saves.
     pub fn new(data_dir: PathBuf, autostart: Autostart) -> Self {
         let file = data_dir.join("settings.json");
-        let (raw, preserve_original) = match fs::read(&file) {
+        let (raw, preserve_original) = match super::read_preference(&file) {
             Ok(bytes) => match serde_json::from_slice::<Value>(&bytes) {
                 Ok(value) if value.is_object() => (value, false),
                 // A first save is safe only if the malformed original was moved aside.

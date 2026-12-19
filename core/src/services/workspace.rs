@@ -14,7 +14,7 @@ use crate::{
 };
 use arrange_core::{ArrangeCommit, Arrangement, GridItem};
 use layout_core::{ButtonAction, Layout, Rect, Side, SideButton, SizePreset};
-use std::{fs, path::PathBuf, sync::Mutex};
+use std::{path::PathBuf, sync::Mutex};
 
 fn invalid(error: impl std::fmt::Display) -> IslandError {
     IslandError::invalid(error.to_string())
@@ -197,7 +197,7 @@ pub struct WorkspaceService {
 impl WorkspaceService {
     pub fn new(data_dir: PathBuf, registry: Registry) -> Result<Self, IslandError> {
         let file = data_dir.join("layout.json");
-        let (layout, unchanged_sizing) = match fs::read(&file) {
+        let (layout, unchanged_sizing) = match super::read_preference(&file) {
             Ok(bytes) => {
                 if bytes.len() > 64 * 1024 {
                     return Err(IslandError::invalid("Layout file is too large"));

@@ -53,31 +53,54 @@ pub fn write(path: &Path, bytes: &[u8], cap: usize) -> Result<(), IslandError> {
         std::process::id(),
         SERIAL.fetch_add(1, Ordering::Relaxed)
     ));
+    write_atomic(path, parent, &temp, bytes)
+}
+
+fn write_atomic(path: &Path, parent: &Path, temp: &Path, bytes: &[u8]) -> Result<(), IslandError> {
+    let mut file = OpenOptions::new()
+        .create_new(true)
+        .write(true)
+        .mode(0o600)
+        .open(temp)
+        .map_err(|_| IslandError::io("Private atomic save failed"))?;
+    // We own the temporary name only from exclusive creation until rename.
     let result = (|| {
-        let mut file = OpenOptions::new()
-            .create_new(true)
-            .write(true)
-            .mode(0o600)
-            .open(&temp)?;
         file.write_all(bytes)?;
         file.sync_all()?;
-        fs::rename(&temp, path)?;
-        fs::File::open(parent)?.sync_all()
+        fs::rename(temp, path)
     })();
     if result.is_err() {
-        if let Err(e) = fs::remove_file(&temp) {
+        if let Err(e) = fs::remove_file(temp) {
             if e.kind() != std::io::ErrorKind::NotFound {
                 tracing::warn!("Private temporary file cleanup failed");
             }
         }
     }
-    result.map_err(|_: std::io::Error| IslandError::io("Private atomic save failed"))
+    result
+        .and_then(|()| fs::File::open(parent)?.sync_all())
+        .map_err(|_| IslandError::io("Private atomic save failed"))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use std::{ffi::CString, os::unix::ffi::OsStrExt, sync::mpsc, time::Duration};
+
+    #[test]
+    fn temp_collision_preserves_other_writer() {
+        let dir = crate::services::scratch("private-collision");
+        let target = dir.join("target");
+        let temp = dir.join("other.tmp");
+        fs::write(&target, b"original").unwrap();
+        fs::write(&temp, b"another writer").unwrap();
+        assert!(write_atomic(&target, &dir, &temp, b"new").is_err());
+        assert_eq!(fs::read(&target).unwrap(), b"original");
+        assert_eq!(
+            fs::read(&temp).ok().as_deref(),
+            Some(b"another writer".as_slice())
+        );
+        fs::remove_dir_all(dir).unwrap();
+    }
 
     #[test]
     fn private_read_rejects_fifo_without_waiting_for_a_writer() {

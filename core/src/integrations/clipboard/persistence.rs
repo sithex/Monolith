@@ -111,6 +111,10 @@ fn save(path: &Path, snapshot: &PersistSnapshot) -> Result<(), IslandError> {
         std::process::id(),
         SERIAL.fetch_add(1, Ordering::Relaxed)
     ));
+    write_snapshot(path, &temporary, &json)
+}
+
+fn write_snapshot(path: &Path, temporary: &Path, json: &str) -> Result<(), IslandError> {
     let mut options = OpenOptions::new();
     options.write(true).create_new(true);
     #[cfg(unix)]
@@ -120,19 +124,19 @@ fn save(path: &Path, snapshot: &PersistSnapshot) -> Result<(), IslandError> {
             .mode(0o600)
             .custom_flags(libc::O_NOFOLLOW | libc::O_CLOEXEC);
     }
+    let mut file = options
+        .open(temporary)
+        .map_err(|_| IslandError::io("Cannot create private clipboard snapshot"))?;
     let result = (|| {
-        let mut file = options
-            .open(&temporary)
-            .map_err(|_| IslandError::io("Cannot create private clipboard snapshot"))?;
         file.write_all(json.as_bytes())
             .and_then(|()| file.sync_all())
             .map_err(|_| IslandError::io("Cannot write clipboard snapshot"))?;
-        fs::rename(&temporary, path)
+        fs::rename(temporary, path)
             .map_err(|_| IslandError::io("Cannot atomically replace clipboard snapshot"))?;
         Ok(())
     })();
     if result.is_err() {
-        match fs::remove_file(&temporary) {
+        match fs::remove_file(temporary) {
             Ok(()) => {}
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
             Err(e) => tracing::warn!(%e,"Clipboard temporary cleanup failed"),
@@ -329,4 +333,21 @@ fn run(core: &Core) {
         drop(st);
         core.cv.notify_all();
     }
+}
+
+#[cfg(test)]
+#[test]
+fn temp_collision_preserves_other_writer() {
+    let dir = crate::services::scratch("clipboard-collision");
+    let target = dir.join("target");
+    let temp = dir.join("other.tmp");
+    fs::write(&target, b"original").unwrap();
+    fs::write(&temp, b"another writer").unwrap();
+    assert!(write_snapshot(&target, &temp, "{}").is_err());
+    assert_eq!(fs::read(&target).unwrap(), b"original");
+    assert_eq!(
+        fs::read(&temp).ok().as_deref(),
+        Some(b"another writer".as_slice())
+    );
+    fs::remove_dir_all(dir).unwrap();
 }

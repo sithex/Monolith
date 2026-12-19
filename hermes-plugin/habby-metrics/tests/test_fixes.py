@@ -455,3 +455,40 @@ def test_wait_resolution_only_clears_the_matching_request():
         assert f.m.snapshot()["sessions"][SID]["waiting"] is None
     finally:
         rmtree(out)
+
+
+def test_snapshot_writer_reprojects_only_changed_sessions():
+    from unittest.mock import patch
+
+    out = tmpdir("projection-")
+    try:
+        mod, f = _feed(out)
+        for sid in ("idle", SID, "other"):
+            _user_turn(f, sid, "turn_" + sid)
+
+        def check():
+            f.m.write_snapshot(f.t)
+            expected = json.dumps(f.m.snapshot(f.t), separators=(",", ":"), default=str).encode()
+            assert f.m.snapshot_path.read_bytes() == expected
+
+        check()
+        f.hook("on_human_input_request", session_id=SID, kind="approval", request_id="wait")
+        with patch.object(mod, "_pub_bucket", wraps=mod._pub_bucket) as project:
+            f.m.write_snapshot(f.t)
+            assert project.call_count == 3, project.call_count  # turn, totals, background
+        check()
+        f.hook("on_human_input_resolved", request_id="wait", kind="approval")
+        check()
+        f.hook("subagent_start", parent_session_id=SID, child_subagent_id="a", child_goal="goal")
+        check()
+        f.hook("on_session_start", session_id=CHILD, platform="subagent")
+        check()
+        _api(f, CHILD, "child")
+        check()
+        f.hook("subagent_stop", parent_session_id=SID, child_session_id=CHILD, status="completed")
+        check()
+        f.hook("pre_api_request", session_id=SID2, turn_id="turn_" + SID, model="m")
+        check()
+        assert f.m.snapshot()["sessions"][SID]["continued_to"] == SID2
+    finally:
+        rmtree(out)

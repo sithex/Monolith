@@ -2532,3 +2532,44 @@ fn usage_retained_session_tracks_local_day_after_timezone_change() {
     assert_eq!(u["projects"][0]["b"], 0);
     assert_eq!(u["hourly"][0]["b"], 10);
 }
+
+#[test]
+fn usage_codex_bad_counters_do_not_reset_or_inflate_the_baseline() {
+    let f = Fixture::new();
+    let ts = "2026-11-02T10:00:00Z";
+    let counts = (100, 60, 0, 15, 5);
+    let good = token_count_line(ts, counts, counts);
+    let path = write_codex_rollout(
+        &f.home,
+        "2026/11/02",
+        "rollout-partial.jsonl",
+        std::slice::from_ref(&good),
+    );
+    let mut cache = NativeCache::default();
+    assert_eq!(f.usage_native(&mut cache)["daily"][0]["input"], 40);
+    let mut lines = String::new();
+    for bad in [
+        json!({}),
+        json!({"input_tokens": "broken","output_tokens": 20}),
+        json!({"input_tokens": 5, "cached_input_tokens": 10, "output_tokens": 2}),
+        json!({"input_tokens": 101, "cached_input_tokens": 61, "output_tokens": 18, "reasoning_output_tokens": -1}),
+    ] {
+        let mut row: Value = serde_json::from_str(&good).unwrap();
+        row["payload"]["info"]["total_token_usage"] = bad;
+        lines.push_str(&format!("{row}\n"));
+    }
+    lines.push_str(&format!("{good}\n"));
+    lines.push_str(&token_count_line(ts, (200, 120, 0, 30, 10), counts));
+    use std::io::Write;
+    let mut file = fs::OpenOptions::new().append(true).open(&path).unwrap();
+    file.write_all(lines.as_bytes()).unwrap();
+    assert_eq!(f.usage_native(&mut cache)["daily"][0]["calls"], 1);
+    file.write_all(b"\n").unwrap();
+    let u = f.usage_native(&mut cache);
+    let row = &u["daily"][0];
+    assert_eq!(row["calls"], 2);
+    assert_eq!(row["input"], 80);
+    assert_eq!(row["cacheRead"], 120);
+    assert_eq!(row["output"], 30);
+    assert_eq!(row["reasoning"], 10);
+}

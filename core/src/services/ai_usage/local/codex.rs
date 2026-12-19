@@ -34,25 +34,17 @@ struct TokenTotals {
 impl TokenTotals {
     fn from_json(v: &Value) -> Option<Self> {
         let obj = v.as_object()?;
-        Some(Self {
-            input: obj.get("input_tokens").and_then(Value::as_u64).unwrap_or(0),
-            cached: obj
-                .get("cached_input_tokens")
-                .and_then(Value::as_u64)
-                .unwrap_or(0),
-            cache_write: obj
-                .get("cache_write_input_tokens")
-                .and_then(Value::as_u64)
-                .unwrap_or(0),
-            output: obj
-                .get("output_tokens")
-                .and_then(Value::as_u64)
-                .unwrap_or(0),
-            reasoning: obj
-                .get("reasoning_output_tokens")
-                .and_then(Value::as_u64)
-                .unwrap_or(0),
-        })
+        // A damaged cumulative record must never become a new baseline.
+        // Older clients may omit optional counters, but present ones must parse.
+        let optional = |key: &str| obj.get(key).map_or(Some(0), Value::as_u64);
+        let totals = Self {
+            input: obj.get("input_tokens")?.as_u64()?,
+            cached: optional("cached_input_tokens")?,
+            cache_write: optional("cache_write_input_tokens")?,
+            output: obj.get("output_tokens")?.as_u64()?,
+            reasoning: optional("reasoning_output_tokens")?,
+        };
+        (totals.cached <= totals.input && totals.reasoning <= totals.output).then_some(totals)
     }
 
     fn delta_from(self, prev: Option<Self>) -> Self {

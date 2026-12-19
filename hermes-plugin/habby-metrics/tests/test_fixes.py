@@ -434,3 +434,24 @@ def test_quoted_credentials_never_reach_previews_or_events():
             assert "hidden-tail" not in text and "privatehead" not in text
     finally:
         rmtree(out)
+
+
+def test_wait_resolution_only_clears_the_matching_request():
+    out = tmpdir("wait-id-")
+    try:
+        _, f = _feed(out)
+        _user_turn(f)
+        for req in ("old", "active"):
+            f.hook("on_human_input_request", session_id=SID, kind="approval", request_id=req)
+        f.hook("on_human_input_resolved", session_id=SID, kind="approval", request_id="old")
+        assert f.m.snapshot()["sessions"][SID]["status"] == "waiting"
+        f.hook("on_human_input_resolved", kind="approval", request_id="active")
+        assert f.m.snapshot()["sessions"][SID]["waiting"] is None
+
+        f.hook("on_human_input_request", session_id=SID, kind="sudo")
+        f.hook("on_human_input_resolved", kind="sudo")
+        assert f.m.snapshot()["sessions"][SID]["status"] == "waiting"
+        f.hook("on_human_input_resolved", session_id=SID, kind="sudo")
+        assert f.m.snapshot()["sessions"][SID]["waiting"] is None
+    finally:
+        rmtree(out)

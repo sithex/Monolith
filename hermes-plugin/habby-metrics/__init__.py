@@ -677,10 +677,15 @@ class Metrics:
 
     def _on_wait_end(self, ts: float, d: dict) -> None:
         kind = d.get("kind") if d.get("kind") in _WAIT_KINDS else "approval"
-        s = self._sess(d.get("session_id"), ts)
-        if s is None or not s["waiting"]:
-            s = next((x for x in self.sessions.values() if x["waiting"] and x["waiting"].get("_req") == d.get("req")), s)
-        if s is not None and s["waiting"]:
+        sid, req = d.get("session_id"), d.get("req")
+        s = self.sessions.get(self._resolve(str(sid))) if sid else None
+        # Hermes may omit the session on resolution. Never match two absent
+        # IDs or let an older response dismiss the current prompt.
+        if not sid and req:
+            s = next((x for x in self.sessions.values()
+                      if x["waiting"] and x["waiting"].get("_req") == req), None)
+        if s is not None and s["waiting"] and s["waiting"].get("_req") == req:
+            s["_ts"], s["updated_at"] = ts, _iso(ts)
             s["waiting"] = None
             self._resume_status(s)
         outcome = d.get("outcome")

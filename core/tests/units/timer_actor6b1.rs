@@ -218,3 +218,84 @@ fn timer_actor_pomodoro_phases_stopwatch_and_cancel_use_only_injected_clock() {
         assert_eq!(log.0.lock().unwrap().len(), 2);
     });
 }
+
+struct BusySink {
+    completions: AtomicU64,
+    clears: AtomicU64,
+}
+impl CompletionSink for BusySink {
+    fn complete(&self, _: TimerEvent, _: u64) -> Result<(), IslandError> {
+        self.completions.fetch_add(1, Ordering::SeqCst);
+        Err(IslandError::unavailable("activity queue full"))
+    }
+
+    fn clear(&self) -> Result<(), IslandError> {
+        if self.clears.fetch_add(1, Ordering::SeqCst) == 0 {
+            Err(IslandError::unavailable("activity queue full"))
+        } else {
+            Ok(())
+        }
+    }
+}
+
+fn busy_timer() -> (Arc<Fake>, Arc<BusySink>, Arc<TimerService>) {
+    let clock = Arc::new(Fake(AtomicU64::new(0)));
+    let sink = Arc::new(BusySink {
+        completions: AtomicU64::new(0),
+        clears: AtomicU64::new(0),
+    });
+    let timer = TimerService::start(clock.clone(), sink.clone()).unwrap();
+    (clock, sink, timer)
+}
+
+#[test]
+fn timer_survives_failed_completion() {
+    let (clock, sink, timer) = busy_timer();
+    let _stop = Shutdown(timer.clone());
+    monolith_core::runtime::block_on(async {
+        timer
+            .request(Some(TimerOp::Start {
+                kind: TimerKind::Pomodoro,
+            }))
+            .await
+            .unwrap();
+        clock.0.store(25 * 60_000, Ordering::SeqCst);
+        let state = timer.request(None).await.unwrap();
+        assert_eq!(state.phase, "shortBreak");
+        assert_eq!(timer.latest().unwrap().0.rev, state.rev);
+        timer
+            .request(Some(TimerOp::Start {
+                kind: TimerKind::Stopwatch,
+            }))
+            .await
+            .unwrap();
+        assert_eq!(
+            timer.request(None).await.unwrap().stopwatch_status,
+            "running"
+        );
+        assert_eq!(sink.completions.load(Ordering::SeqCst), 1);
+    });
+}
+
+#[test]
+fn timer_survives_failed_clear() {
+    let (_, sink, timer) = busy_timer();
+    let _stop = Shutdown(timer.clone());
+    monolith_core::runtime::block_on(async {
+        let cancel = || {
+            timer.request(Some(TimerOp::Cancel {
+                kind: TimerKind::Stopwatch,
+            }))
+        };
+        timer
+            .request(Some(TimerOp::Start {
+                kind: TimerKind::Stopwatch,
+            }))
+            .await
+            .unwrap();
+        assert!(cancel().await.is_err());
+        assert_eq!(timer.request(None).await.unwrap().stopwatch_status, "idle");
+        cancel().await.unwrap();
+        assert_eq!(sink.clears.load(Ordering::SeqCst), 2);
+    });
+}

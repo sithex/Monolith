@@ -170,18 +170,27 @@ impl TimerService {
                         core::TimerEvent::CountdownFinished => TimerCompletion::Countdown,
                         core::TimerEvent::PomodoroPhaseEnded { .. } => TimerCompletion::Pomodoro,
                     });
-                    sink.complete(event, now)?;
+                    // The deadline has already fired. A busy activity queue
+                    // must not stop the clock or replay a partially sent alarm.
+                    if let Err(error) = sink.complete(event, now) {
+                        tracing::warn!(%error, "Timer completion delivery failed");
+                    }
                 }
                 let result = match request.as_ref().and_then(|r| r.op.as_ref()) {
                     Some(op) => {
                         let reset =
                             matches!(op, TimerOp::Cancel { .. } | TimerOp::SetCountdown { .. });
-                        let result = apply(&mut core, op.clone(), now);
-                        if result.is_ok() && reset {
-                            sink.clear()?;
-                            completed_kind = None;
-                        }
-                        result
+                        apply(&mut core, op.clone(), now).and_then(|()| {
+                            if reset {
+                                // Report a failed dismissal to its caller. Leave
+                                // the completion available for another dismissal.
+                                sink.clear().inspect_err(|error| {
+                                    tracing::warn!(%error, "Timer dismissal failed");
+                                })?;
+                                completed_kind = None;
+                            }
+                            Ok(())
+                        })
                     }
                     None => Ok(()),
                 };

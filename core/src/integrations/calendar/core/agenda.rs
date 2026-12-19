@@ -5,7 +5,8 @@ use crate::integrations::calendar::core::error::{IcsError, Warning};
 use crate::integrations::calendar::core::ics::{Event, Freq, Weekday};
 use crate::integrations::calendar::core::value::DateTimeKind;
 use serde::{Deserialize, Serialize};
-use std::collections::{HashMap, HashSet};
+use std::cmp::Reverse;
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 const MAX_WINDOW_SECS: i64 = 400 * 86_400;
 const MAX_INSTANCES: usize = 2000;
@@ -225,6 +226,47 @@ pub fn agenda_zoned(
     local: Option<&dyn Fn(NaiveDateTime) -> Option<i32>>,
     tz: &dyn Fn(&str, NaiveDateTime) -> Option<i32>,
 ) -> Result<(Vec<Instance>, Vec<Warning>), IcsError> {
+    let (rows, warnings) = occurrences(
+        events,
+        window_start_s,
+        window_end_s,
+        local_offset_s,
+        local,
+        tz,
+    )?;
+    let instances = rows
+        .into_iter()
+        .map(|row| Instance {
+            uid: row.event.uid.clone(),
+            summary: row.event.summary.clone(),
+            location: row.event.location.clone(),
+            start_s: row.start_s,
+            end_s: row.end_s,
+            all_day: row.all_day,
+            recurrence_id: row.recurrence_id,
+        })
+        .collect();
+    Ok((instances, warnings))
+}
+
+pub(crate) struct Occurrence<'a> {
+    pub event: &'a Event,
+    pub start_s: i64,
+    pub end_s: i64,
+    pub all_day: bool,
+    pub recurrence_id: Option<i64>,
+}
+
+/// Retain only the earliest occurrences. The service still has to merge
+/// sources, so defer copying event text until after its final selection too.
+pub(crate) fn occurrences<'a>(
+    events: &'a [Event],
+    window_start_s: i64,
+    window_end_s: i64,
+    local_offset_s: i32,
+    local: Option<&dyn Fn(NaiveDateTime) -> Option<i32>>,
+    tz: &dyn Fn(&str, NaiveDateTime) -> Option<i32>,
+) -> Result<(Vec<Occurrence<'a>>, Vec<Warning>), IcsError> {
     if window_end_s <= window_start_s {
         return Ok((Vec::new(), Vec::new()));
     }
@@ -238,13 +280,35 @@ pub fn agenda_zoned(
         warnings: Vec::new(),
         warned_tzids: HashSet::new(),
     };
-    let mut out: Vec<Instance> = Vec::new();
+    let mut earliest = BTreeMap::new();
+    let mut ordinal = 0usize;
+    let mut retain = |row: Occurrence<'a>| {
+        // Ordinal preserves the old stable sort even for identical keys.
+        let key = (
+            row.start_s,
+            Reverse(row.all_day),
+            row.event.summary.as_str(),
+            row.event.uid.as_str(),
+            ordinal,
+        );
+        ordinal += 1;
+        if earliest.len() == MAX_INSTANCES {
+            if earliest
+                .last_key_value()
+                .is_some_and(|(last, _)| key > *last)
+            {
+                return;
+            }
+            earliest.pop_last();
+        }
+        earliest.insert(key, row);
+    };
 
     // Map (uid, recurrence-id naive) -> index of the override event.
-    let mut omap: HashMap<(String, NaiveDateTime), usize> = HashMap::new();
+    let mut omap: HashMap<(&str, NaiveDateTime), usize> = HashMap::new();
     for (i, ev) in events.iter().enumerate() {
         if let Some(rid) = &ev.recurrence_id {
-            omap.insert((ev.uid.clone(), rid.naive), i);
+            omap.insert((ev.uid.as_str(), rid.naive), i);
         }
     }
     let mut used_overrides: HashSet<usize> = HashSet::new();
@@ -260,7 +324,7 @@ pub fn agenda_zoned(
         let base = compute(ev, &mut ctx);
         let start_kind = &ev.dtstart.kind;
         for cand in expand_rule(ev) {
-            let oi = omap.get(&(ev.uid.clone(), cand)).copied();
+            let oi = omap.get(&(ev.uid.as_str(), cand)).copied();
             if let Some(oi) = oi {
                 let eff = &events[oi];
                 if eff.cancelled {
@@ -279,10 +343,8 @@ pub fn agenda_zoned(
                     }
                     None => base.start_s,
                 };
-                out.push(Instance {
-                    uid: eff.uid.clone(),
-                    summary: eff.summary.clone(),
-                    location: eff.location.clone(),
+                retain(Occurrence {
+                    event: eff,
                     start_s: comp.start_s,
                     end_s: comp.end_s,
                     all_day: comp.all_day,
@@ -315,10 +377,8 @@ pub fn agenda_zoned(
                 if cs >= window_end_s || ce <= window_start_s {
                     continue;
                 }
-                out.push(Instance {
-                    uid: ev.uid.clone(),
-                    summary: ev.summary.clone(),
-                    location: ev.location.clone(),
+                retain(Occurrence {
+                    event: ev,
                     start_s: cs,
                     end_s: ce,
                     all_day: base.all_day,
@@ -342,10 +402,8 @@ pub fn agenda_zoned(
             continue;
         }
         let rid_off = ctx.offset(&rid.kind, rid.naive);
-        out.push(Instance {
-            uid: ev.uid.clone(),
-            summary: ev.summary.clone(),
-            location: ev.location.clone(),
+        retain(Occurrence {
+            event: ev,
             start_s: comp.start_s,
             end_s: comp.end_s,
             all_day: comp.all_day,
@@ -353,15 +411,7 @@ pub fn agenda_zoned(
         });
     }
 
-    out.sort_by(|a, b| {
-        a.start_s
-            .cmp(&b.start_s)
-            .then_with(|| b.all_day.cmp(&a.all_day))
-            .then_with(|| a.summary.cmp(&b.summary))
-            .then_with(|| a.uid.cmp(&b.uid))
-    });
-    out.truncate(MAX_INSTANCES);
-    Ok((out, ctx.warnings))
+    Ok((earliest.into_values().collect(), ctx.warnings))
 }
 
 /// Checked agenda expansion (warnings discarded).

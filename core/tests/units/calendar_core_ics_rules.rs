@@ -574,3 +574,69 @@ fn vtodo_valarm_vtimezone_ignored() {
     assert_eq!(ev[0].uid, "real");
     assert_eq!(ev[0].description, None);
 }
+
+// The test binary has many parallel users. Count only allocations on the
+// expanding thread, and only between parsing and checking the result.
+mod expansion_memory {
+    use super::*;
+    use std::alloc::{GlobalAlloc, Layout, System};
+    use std::cell::Cell;
+
+    struct Meter;
+    thread_local! {
+        static BYTES: Cell<Option<usize>> = const { Cell::new(None) };
+    }
+    #[global_allocator]
+    static METER: Meter = Meter;
+
+    fn account(size: usize) {
+        BYTES.with(|bytes| {
+            if let Some(n) = bytes.get() {
+                bytes.set(Some(n.saturating_add(size)));
+            }
+        });
+    }
+
+    // SAFETY: the counter has no destructor and makes no allocations.
+    // Forward all requests to System with the original arguments.
+    unsafe impl GlobalAlloc for Meter {
+        unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
+            account(layout.size());
+            unsafe { System.alloc(layout) }
+        }
+        unsafe fn alloc_zeroed(&self, layout: Layout) -> *mut u8 {
+            account(layout.size());
+            unsafe { System.alloc_zeroed(layout) }
+        }
+        unsafe fn realloc(&self, ptr: *mut u8, layout: Layout, size: usize) -> *mut u8 {
+            account(size);
+            unsafe { System.realloc(ptr, layout, size) }
+        }
+        unsafe fn dealloc(&self, ptr: *mut u8, layout: Layout) {
+            unsafe { System.dealloc(ptr, layout) }
+        }
+    }
+
+    #[test]
+    fn discarded_recurrences_do_not_copy_text() {
+        // Both series overlap this one-day window. Even the old eager
+        // implementation copies only ~32 MiB with this bounded fixture.
+        let long = "x".repeat(8192);
+        let late = evt("late", &format!("DTSTART:20200101T120000Z\nDURATION:P3000D\nRRULE:FREQ=DAILY;COUNT=2001\nSUMMARY:{long}\nLOCATION:{long}\n"));
+        let early = evt("early", "DTSTART:20100101T120000Z\nDURATION:P6000D\nRRULE:FREQ=DAILY;COUNT=2000\nSUMMARY:early\n");
+        let moved = evt("late", "RECURRENCE-ID:20200101T120000Z\nDTSTART:20090101T120000Z\nDURATION:P7000D\nSUMMARY:moved\n");
+        let events = parse_no_warnings(&cal(&(late + &early + &moved)));
+        BYTES.set(Some(0));
+        let rows = ag(&events, JAN1_2026, JAN1_2026 + DAY, 0);
+        let allocated = BYTES.replace(None).unwrap_or_default();
+        eprintln!("allocated {allocated} bytes");
+        assert_eq!(rows.len(), 2000);
+        assert_eq!(rows[0].summary, "moved");
+        assert!(rows[0].recurrence_id.is_some());
+        assert!(rows[1..].iter().all(|i| i.uid == "early"));
+        assert!(
+            (1..4 * 1024 * 1024).contains(&allocated),
+            "{allocated} bytes"
+        );
+    }
+}

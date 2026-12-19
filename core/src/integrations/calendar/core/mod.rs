@@ -17,6 +17,7 @@ mod error;
 mod ics;
 mod value;
 
+pub(crate) use agenda::occurrences;
 pub use agenda::{agenda, agenda_checked, agenda_checked_with_warnings, agenda_zoned, Instance};
 pub(crate) use civil::naive_to_unix;
 pub use civil::NaiveDateTime;

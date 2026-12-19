@@ -158,6 +158,12 @@ fn parse(text: &str) -> Result<Vec<core::Event>, IslandError> {
         .map(|p| p.0)
         .map_err(|_| IslandError::invalid("Invalid calendar document"))
 }
+fn scrub<'a>(text: &'a str, secret: Option<&str>) -> std::borrow::Cow<'a, str> {
+    match secret {
+        Some(url) if text.contains(url) => text.replace(url, "[redacted]").into(),
+        _ => text.into(),
+    }
+}
 fn local_blocks(text: &str) -> Result<BTreeMap<String, String>, IslandError> {
     let normalized = text.replace("\r\n", "\n");
     let mut blocks = BTreeMap::new();
@@ -390,7 +396,7 @@ impl CalendarService {
                 break;
             }
             let local = |n| self.zones.local_offset(n);
-            let (rows, _warnings) = core::agenda_zoned(
+            let (rows, _warnings) = core::occurrences(
                 events,
                 start,
                 end,
@@ -399,30 +405,37 @@ impl CalendarService {
                 &|tzid, n| self.zones.tzid_offset(tzid, n),
             )
             .map_err(|_| IslandError::invalid("Calendar window exceeds 400 days"))?;
-            for i in rows {
-                let scrub = |text: String| match secret {
-                    Some(url) => text.replace(url, "[redacted]"),
-                    None => text,
-                };
-                agenda.push(AgendaRow {
-                    uid: scrub(i.uid),
-                    summary: scrub(i.summary),
-                    location: i.location.map(scrub),
-                    start_s: i.start_s as f64,
-                    end_s: i.end_s as f64,
-                    all_day: i.all_day,
-                    source,
-                    read_only: source == CalendarSource::Subscription,
-                });
+            for row in rows {
+                // The merge order uses the redacted UID. Borrow it in the
+                // common case where no substitution is necessary.
+                let uid = scrub(&row.event.uid, secret);
+                agenda.push((row, source, uid));
             }
         }
-        agenda.sort_by(|a, b| {
-            a.start_s
-                .total_cmp(&b.start_s)
+        agenda.sort_by(|(a, _, au), (b, _, bu)| {
+            (a.start_s as f64)
+                .total_cmp(&(b.start_s as f64))
                 .then_with(|| b.all_day.cmp(&a.all_day))
-                .then_with(|| a.uid.cmp(&b.uid))
+                .then_with(|| au.cmp(bu))
         });
-        agenda.truncate(2000);
+        let agenda = agenda
+            .into_iter()
+            .take(2000)
+            .map(|(row, source, uid)| AgendaRow {
+                uid: uid.into_owned(),
+                summary: scrub(&row.event.summary, secret).into_owned(),
+                location: row
+                    .event
+                    .location
+                    .as_deref()
+                    .map(|text| scrub(text, secret).into_owned()),
+                start_s: row.start_s as f64,
+                end_s: row.end_s as f64,
+                all_day: row.all_day,
+                source,
+                read_only: source == CalendarSource::Subscription,
+            })
+            .collect();
         Ok(CalendarChanged {
             rev: s.rev,
             available: zones_valid && s.readable && s.detail != "fetch-failed",

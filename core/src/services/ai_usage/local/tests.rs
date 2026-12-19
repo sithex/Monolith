@@ -2504,3 +2504,31 @@ fn usage_claude_environment_follows_the_session_entrypoint() {
         }
     }
 }
+
+#[test]
+fn usage_retained_session_tracks_local_day_after_timezone_change() {
+    let f = Fixture::new();
+    f.add("saved", Some(1.0), "started_at=:now-14*3600");
+    assert_eq!(f.retained()["days"][0]["date"], "2026-11-02");
+    f.conn.execute("DELETE FROM sessions", []).unwrap();
+    let tz = TimeZone::get("America/New_York").unwrap();
+    let v = read_with_native(
+        Some(&f.path()),
+        &tz,
+        || f.now,
+        deadline(),
+        Some(&f.home),
+        Some(&mut NativeCache::with_ledger(f.ledger_path())),
+    )
+    .unwrap();
+    let u = &v["usage"];
+    assert_eq!(u["days"][0]["date"], "2026-11-01");
+    assert_eq!(u["coverage"]["hermes"]["firstDay"], "2026-11-01");
+    assert_eq!(
+        u["days"][1]["startS"].as_f64().unwrap() - u["days"][0]["startS"].as_f64().unwrap(),
+        25.0 * 3600.0
+    );
+    assert_eq!(u["daily"][0]["b"], 0);
+    assert_eq!(u["projects"][0]["b"], 0);
+    assert_eq!(u["hourly"][0]["b"], 10);
+}

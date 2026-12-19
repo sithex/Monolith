@@ -660,6 +660,11 @@ pub(super) fn collect(
     sessions.dedup_by(|a, b| a.key() == b.key());
     check_deadline(deadline)?;
     let recorded = path.and_then(|p| ledger::merge(p, sessions, today));
+    // The persisted day reflects the importing time zone. Use the same local
+    // calendar as live sessions without rewriting history when travelling.
+    for session in sessions.iter_mut() {
+        session.day = local_date(session.start, tz)?;
+    }
     // Message previews may only fill the live view, after persistence.
     for (source, id, preview) in previews {
         if let Ok(i) = sessions.binary_search_by(|s| s.key().cmp(&(source, &id))) {

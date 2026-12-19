@@ -86,6 +86,9 @@ struct Start {
     project: Option<String>,
 }
 
+pub(super) type ResponseOwners = BTreeMap<String, Vec<String>>;
+type ClaudeRead = (Vec<NativeSession>, ResponseOwners);
+
 #[derive(Default)]
 struct Facts {
     starts: HashMap<String, Start>,
@@ -207,13 +210,9 @@ impl Facts {
         Ok(())
     }
 
-    fn sessions(
-        self,
-        now: f64,
-        retained_owners: &HashMap<String, String>,
-    ) -> (Vec<NativeSession>, BTreeMap<String, Vec<String>>) {
+    fn sessions(self, now: f64, retained_owners: &HashMap<String, String>) -> ClaudeRead {
         let mut sessions = BTreeMap::new();
-        let mut live_owners: BTreeMap<String, Vec<String>> = BTreeMap::new();
+        let mut live_owners: ResponseOwners = BTreeMap::new();
         for r in self.responses.into_values() {
             if r.at > now {
                 continue;
@@ -296,8 +295,8 @@ pub(super) fn read_sessions(
     cache: &mut ClaudeCache,
     deadline: Instant,
     saved_claude_ids: &HashSet<&str>,
-    saved_owners: Option<&BTreeMap<String, Vec<String>>>,
-) -> Result<(Vec<NativeSession>, BTreeMap<String, Vec<String>>)> {
+    saved_owners: Option<&ResponseOwners>,
+) -> Result<ClaudeRead> {
     let root = home.join(".claude");
     if !real_dir(&root) || !real_dir(&root.join("projects")) {
         cache.files.clear();

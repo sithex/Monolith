@@ -145,12 +145,12 @@ Item {
             Rectangle {
                 required property var modelData
                 required property int index
-                visible: (root.series[index][root.hoverIndex] ?? 0) > 0
+                visible: (root.series[index]?.[root.hoverIndex] ?? 0) > 0
                 width: 7; height: 7; radius: 3.5
                 color: root.colorOf(modelData.key)
                 border.width: 1.5; border.color: Theme.background
                 x: root.xAt(root.hoverIndex) - 3.5
-                y: root.yAt(root.series[index][root.hoverIndex] ?? 0) - 3.5
+                y: root.yAt(root.series[index]?.[root.hoverIndex] ?? 0) - 3.5
             }
         }
         MouseArea {

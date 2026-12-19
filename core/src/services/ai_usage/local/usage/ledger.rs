@@ -13,6 +13,7 @@ use std::{
 
 const VERSION: u32 = 1;
 const CLAUDE_INDEX_VERSION: u32 = 1;
+const MAX_LEDGER_BYTES: u64 = 128 * 1024 * 1024;
 const MAX_CLAUDE_INDEX_BYTES: u64 = 64 * 1024 * 1024;
 
 #[derive(Serialize, Deserialize)]
@@ -84,19 +85,25 @@ pub(super) mod display {
 }
 
 fn read(path: &Path) -> io::Result<Option<Ledger>> {
-    let mut file = match open_regular(path) {
+    read_with_limit(path, MAX_LEDGER_BYTES)
+}
+
+fn read_with_limit(path: &Path, max_bytes: u64) -> io::Result<Option<Ledger>> {
+    let file = match open_regular(path) {
         Ok(file) => file,
         Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(None),
         Err(e) => return Err(e),
     };
     let mut bytes = Vec::new();
-    file.read_to_end(&mut bytes)?;
-    if let Ok(ledger) = serde_json::from_slice::<Ledger>(&bytes) {
-        if ledger.version == VERSION
-            && ledger.entries.iter().all(Session::valid)
-            && ledger.entries.windows(2).all(|w| w[0].key() < w[1].key())
-        {
-            return Ok(Some(ledger));
+    file.take(max_bytes + 1).read_to_end(&mut bytes)?;
+    if bytes.len() as u64 <= max_bytes {
+        if let Ok(ledger) = serde_json::from_slice::<Ledger>(&bytes) {
+            if ledger.version == VERSION
+                && ledger.entries.iter().all(Session::valid)
+                && ledger.entries.windows(2).all(|w| w[0].key() < w[1].key())
+            {
+                return Ok(Some(ledger));
+            }
         }
     }
 
@@ -243,4 +250,35 @@ pub(super) fn merge(
         }
     }
     recorded
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn oversized_ledger_is_quarantined_without_unbounded_read() {
+        let dir = std::env::temp_dir().join(format!(
+            "monolith-ledger-cap-{}-{}",
+            std::process::id(),
+            SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("ai-usage-ledger.json");
+        let valid = br#"{"version":1,"firstDay":"2026-11-01","entries":[]}"#;
+        fs::write(&path, valid).unwrap();
+        assert!(read_with_limit(&path, 16).unwrap().is_none());
+        let backups: Vec<_> = fs::read_dir(&dir)
+            .unwrap()
+            .flatten()
+            .filter(|e| e.file_name().to_string_lossy().contains(".bad-"))
+            .collect();
+        assert_eq!(backups.len(), 1);
+        assert_eq!(fs::read(backups[0].path()).unwrap(), valid);
+        let _ = fs::remove_dir_all(dir);
+    }
 }

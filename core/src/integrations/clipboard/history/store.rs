@@ -408,19 +408,18 @@ impl HistoryStore {
             if out.len() >= limit {
                 break;
             }
-            let summary = self.summary(entry);
+            let preview = preview(&entry.payload, self.config.preview_chars);
             if let Some(needle) = &needle {
-                let in_preview = summary.preview.to_lowercase().contains(needle.as_str());
-                let in_source = summary
-                    .source_app
-                    .as_deref()
-                    .map(|s| s.to_lowercase().contains(needle.as_str()))
-                    .unwrap_or(false);
-                if !in_preview && !in_source {
+                if !preview.to_lowercase().contains(needle.as_str())
+                    && !entry
+                        .source_app
+                        .as_deref()
+                        .is_some_and(|s| s.to_lowercase().contains(needle.as_str()))
+                {
                     continue;
                 }
             }
-            out.push(summary);
+            out.push(self.summary(entry, preview));
         }
         out
     }
@@ -439,11 +438,13 @@ impl HistoryStore {
         })
     }
 
-    fn summary(&self, entry: &Entry) -> ClipSummary {
+    fn summary(&self, entry: &Entry, preview: String) -> ClipSummary {
+        #[cfg(test)]
+        SUMMARIES.set(SUMMARIES.get() + 1);
         ClipSummary {
             id: entry.id.clone(),
             kind: kind_of(&entry.payload),
-            preview: preview(&entry.payload, self.config.preview_chars),
+            preview,
             bytes: saturating_bytes(&entry.payload),
             pinned: entry.pinned,
             copied_at: entry.copied_at_ms,
@@ -584,4 +585,36 @@ fn cap_payload(payload: ClipPayload, config: &HistoryConfig) -> Option<ClipPaylo
 
 fn id_suffix(id: &str) -> Option<u64> {
     id.strip_prefix("c-")?.parse().ok()
+}
+
+#[cfg(test)]
+thread_local! {
+    static SUMMARIES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+#[test]
+fn search_only_builds_summaries_for_returned_rows() {
+    let mut store = HistoryStore::new(HistoryConfig {
+        preview_chars: 5,
+        ..Default::default()
+    })
+    .unwrap();
+    for (text, app) in [("Other", "Éditor"), ("Café!", "App"), ("Newer café", "App")] {
+        store.offer(
+            ClipInput {
+                content: ClipPayload::Text(text.into()),
+                source_app: Some(app.into()),
+                mime_types: vec![],
+                password_hint: None,
+            },
+            1,
+        );
+    }
+    let all = store.list(None, 3);
+    assert_eq!(all.len(), 3);
+    SUMMARIES.set(0);
+    assert_eq!(store.list(Some("CAFÉ"), 1), all[1..2]);
+    assert_eq!(store.list(Some("édit"), 3), all[2..]);
+    assert!(store.list(Some("absent"), 3).is_empty());
+    assert_eq!(SUMMARIES.get(), 2);
 }

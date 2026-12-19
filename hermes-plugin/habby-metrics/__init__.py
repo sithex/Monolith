@@ -203,13 +203,17 @@ def _unlock(path: Path, fd: Optional[int]) -> None:
     if fd is None:
         return
     try:
-        os.close(fd)
+        mine = os.fstat(fd)
+        cur = os.lstat(path)
+        if mine.st_dev == cur.st_dev and mine.st_ino == cur.st_ino:
+            path.unlink()
     except OSError:
         pass
-    try:
-        path.unlink()
-    except OSError:
-        pass
+    finally:
+        try:
+            os.close(fd)
+        except OSError:
+            pass
 
 
 _FILE_PID_RX = re.compile(r"^(?:snapshot|events)-(\d+)(?:\.\d+)?\.jsonl?$")

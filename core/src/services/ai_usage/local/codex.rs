@@ -11,7 +11,7 @@
 //! `cached_input_tokens`.
 
 use super::jsonl::{parse_ts, project_from_cwd, real_dir, Cursor, FileStamp, MAX_CACHED_FILES};
-use super::{check_deadline, truncate, NativePart, NativeSession, Result};
+use super::{check_deadline, redact_text, NativePart, NativeSession, Result};
 use jiff::civil::Date;
 use serde_json::Value;
 use std::{
@@ -230,7 +230,7 @@ fn process_line(line: &[u8], state: &mut ParsedCodex) {
             }
             if state.title.is_empty() {
                 if let Some(title) = payload.get("title").and_then(Value::as_str) {
-                    state.title = truncate(title, 80);
+                    state.title = redact_text(title, 80);
                 }
             }
         }

@@ -862,7 +862,9 @@ pub(super) fn read_sessions(
         } else {
             parsed.env
         };
-        let title = summary.map(|s| s.title.clone()).unwrap_or_default();
+        let title = summary
+            .map(|s| super::redact_text(&s.title, 80))
+            .unwrap_or_default();
         let project = parsed
             .project
             .or_else(|| summary.and_then(|s| s.project.clone()))

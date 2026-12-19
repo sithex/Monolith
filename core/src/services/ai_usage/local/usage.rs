@@ -691,7 +691,7 @@ pub(super) fn hermes_sessions(
             source: "hermes".into(),
             provider: main_provider.into(),
             model,
-            title: truncate(&text(row, "title", "")?, TITLE_LIMIT),
+            title: redact_text(&text(row, "title", "")?, TITLE_LIMIT),
             project: project(row)?,
             parts,
             subagent: !matches!(row.get_ref("parent_session_id")?, ValueRef::Null),
@@ -775,7 +775,7 @@ pub(super) fn collect(
             source: ns.source.into(),
             provider: ns.provider.into(),
             model,
-            title: truncate(&ns.title, TITLE_LIMIT),
+            title: redact_text(&ns.title, TITLE_LIMIT),
             project: ns.project,
             parts,
             subagent: false,
@@ -947,8 +947,9 @@ pub(super) fn build(
             let brief = &briefs[i];
             let s = brief.session;
             let savings = s.parts.iter().filter_map(|p| cache_savings(&s.source, &p.provider, &p.model, p.cache_read)).reduce(|a, b| a + b);
-            let title = s.preview.as_deref().unwrap_or(&s.title);
-            let project = if s.project == "Unknown project" { s.preview.as_deref().unwrap_or(&s.project) } else { &s.project };
+            let preview = s.preview.as_deref().map(|p| redact_text(p, 120));
+            let title = preview.as_deref().unwrap_or(&s.title);
+            let project = if s.project == "Unknown project" { preview.as_deref().unwrap_or(&s.project) } else { &s.project };
             json!({"startedAtS": s.start, "env": s.env, "provider": s.provider, "source": s.source, "model": s.model,
                 "title": title, "project": project, "costUsd": brief.cost.map_or(Value::Null, round),
                 "costPartial": brief.partial, "included": brief.included,

@@ -463,6 +463,44 @@ fn truncate(text: &str, limit: usize) -> String {
     text.chars().take(limit).collect()
 }
 
+/// Redact common credential formats and absolute home directories from free-text
+/// metadata (titles, title-as-project fallbacks, and display previews) before
+/// retaining them in the ledger or returning them over IPC.
+pub(super) fn redact_text(text: &str, limit: usize) -> String {
+    use regex::Regex;
+    use std::sync::OnceLock;
+    static RULES: OnceLock<Vec<(Regex, &'static str)>> = OnceLock::new();
+    let rules = RULES.get_or_init(|| {
+        [
+            (
+                r#"(?i)(--?(?:password|passwd|pass|pwd|token|secret|api[-_]?key)(?:=|\s+))(?:"(?:[^"\\]|\\[\s\S])*(?:"|$)|'(?:[^'])*(?:'|$)|[^\s]+)"#,
+                "$1***",
+            ),
+            (
+                r#"(?i)\b(password|passwd|pwd|secret|api[-_]?key|access[-_]?token)(\s*[=:]\s*)(?:"(?:[^"\\]|\\[\s\S])*(?:"|$)|'(?:[^'])*(?:'|$)|[^\s]+)"#,
+                "$1$2***",
+            ),
+            (r"(?i)\b(bearer|basic)\s+[A-Za-z0-9._~+/=-]+", "$1 ***"),
+            (
+                r"\b(?:sk-ant-[A-Za-z0-9_-]{8,}|sk-[A-Za-z0-9_-]{16,}|gh[pousr]_[A-Za-z0-9]{16,}|github_pat_[A-Za-z0-9_]{20,}|AKIA[0-9A-Z]{16}|AIza[0-9A-Za-z_-]{35}|xox[baprs]-[A-Za-z0-9-]{10,})",
+                "***",
+            ),
+            (r#"(^|[\s"'=(:\[/])/(?:home|Users)/[^/\s"'():\]]+"#, "$1~"),
+        ]
+        .into_iter()
+        .filter_map(|(pat, rep)| Regex::new(pat).ok().map(|re| (re, rep)))
+        .collect()
+    });
+    let mut cleaned: String = text
+        .chars()
+        .map(|c| if c.is_control() { ' ' } else { c })
+        .collect();
+    for (re, rep) in rules {
+        cleaned = re.replace_all(&cleaned, *rep).into_owned();
+    }
+    truncate(cleaned.trim(), limit)
+}
+
 fn project(row: &Row<'_>) -> rusqlite::Result<String> {
     let cwd = text(row, "cwd", "")?;
     let name = cwd
@@ -470,7 +508,7 @@ fn project(row: &Row<'_>) -> rusqlite::Result<String> {
         .find(|part| !part.is_empty() && *part != ".");
     Ok(match name {
         Some(name) => truncate(name, 120),
-        None => truncate(&text(row, "title", "Unknown project")?, 120),
+        None => redact_text(&text(row, "title", "Unknown project")?, 120),
     })
 }
 

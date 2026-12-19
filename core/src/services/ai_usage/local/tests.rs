@@ -2789,3 +2789,94 @@ fn usage_epoch_zero_session_does_not_overflow_date_axis() {
     );
     assert!(python_json_len(&r) < OUTPUT_LIMIT);
 }
+
+#[test]
+fn usage_redacts_credentials_and_home_paths_from_free_text() {
+    let f = Fixture::new();
+    f.extend();
+    let tok_prefix = concat!("sk", "-ant-api03");
+    let tok_secret = "SECRET1234567890";
+    let linux_home = format!("/{}/alice", "home");
+    let mac_home = format!("/{}/bob", "Users");
+    let jwt = "eyJhbGciOiJIUzI1NiJ9.abc.def";
+    let api_val = "MYSECRETKEY999";
+
+    f.add("hermes-leak", Some(1.0), "cwd=NULL");
+    f.conn
+        .execute(
+            "UPDATE sessions SET title=?1 WHERE id='hermes-leak'",
+            params![format!(
+                "curl --token {tok_prefix}-{tok_secret} {linux_home}/private/key.pem"
+            )],
+        )
+        .unwrap();
+    f.add("hermes-clean", Some(1.0), "cwd='/work/repo'");
+    f.conn
+        .execute(
+            "UPDATE sessions SET title='Implement Monolith AI Stats overhaul' WHERE id='hermes-clean'",
+            [],
+        )
+        .unwrap();
+    let ts = "2026-11-02T14:30:00Z";
+    write_codex_rollout(
+        &f.home,
+        "2026/11/02",
+        "rollout-redact.jsonl",
+        &[
+            json!({"timestamp":ts,"type":"session_meta","payload":{"id":"codex-leak","title":format!("Debug Bearer {jwt} in {linux_home}/work")}}).to_string(),
+            token_count_line(ts, (100, 0, 0, 10, 0), (100, 0, 0, 10, 0)),
+        ],
+    );
+    let agy = f.home.join(".gemini/antigravity-cli");
+    create_synthetic_agy_db(
+        &agy,
+        &AgySpec {
+            cid: "agy-leak",
+            started_s: f.now as u64 - 120,
+            last_s: f.now as u64 - 60,
+            workspace_uri: "file:///tmp/proj",
+            source_enum: 17,
+            generations: &[AgyGen {
+                m_enum: 1525,
+                model: "gemini-4-hydrogen",
+                traj_src: "CORTEX_TRAJECTORY_SOURCE_CLI",
+                input: 100,
+                output: 10,
+                cache_read: 0,
+                reasoning: 0,
+                rid: "rid-redact",
+            }],
+            extra_steps: &[],
+        },
+    );
+    let agy_conn = Connection::open(agy.join("conversation_summaries.db")).unwrap();
+    agy_conn
+        .execute_batch("CREATE TABLE conversation_summaries (conversation_id TEXT, title TEXT, preview TEXT, workspace_uris TEXT, source TEXT, raw_summary BLOB);")
+        .unwrap();
+    agy_conn
+        .execute(
+            "INSERT INTO conversation_summaries VALUES ('agy-leak','',?1,'[]','CLI',NULL)",
+            params![format!("Use api_key={api_val} from {mac_home}/creds")],
+        )
+        .unwrap();
+
+    let u = f.retained();
+    let ipc = u.to_string();
+    let ledger = fs::read_to_string(f.ledger_path()).unwrap();
+    for secret in [
+        tok_prefix,
+        tok_secret,
+        linux_home.as_str(),
+        "eyJhbGciOiJIUzI1NiJ9",
+        api_val,
+        mac_home.as_str(),
+    ] {
+        assert!(!ipc.contains(secret), "IPC leaked {secret}: {ipc}");
+        assert!(!ledger.contains(secret), "ledger leaked {secret}: {ledger}");
+    }
+    let clean = rows(&u, "sessions")
+        .iter()
+        .find(|s| s["id"] == "hermes-clean")
+        .unwrap();
+    assert_eq!(clean["title"], "Implement Monolith AI Stats overhaul");
+}

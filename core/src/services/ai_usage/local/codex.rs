@@ -322,21 +322,6 @@ fn read_archive(
     Ok(success && matches!(scan, Some(Ok(_))))
 }
 
-fn read_incremental(
-    path: &Path,
-    state: &mut ParsedCodex,
-    stamp: FileStamp,
-    deadline: Instant,
-) -> Result<bool> {
-    let Some(file) = stamp.read_from(path, state.cursor.offset) else {
-        return Ok(false);
-    };
-    state.cursor = state
-        .cursor
-        .scan(file, deadline, |line| process_line(line, state))?;
-    Ok(true)
-}
-
 fn dir_entries(dir: &Path) -> Vec<(String, fs::DirEntry)> {
     if !real_dir(dir) {
         return Vec::new();
@@ -424,22 +409,34 @@ pub(super) fn read_sessions(
             hit.parsed.clone()
         } else {
             let previous = cached.filter(|entry| !archived && stamp.grew_from(entry.stamp));
-            let mut next = previous
-                .map(|entry| entry.parsed.clone())
-                .unwrap_or_default();
+            let mut next = ParsedCodex::default();
             if archived {
                 if !read_archive(&path, stamp, &mut next, deadline)? {
                     cache.archive_gap = true;
                     continue;
                 }
-            } else if !read_incremental(&path, &mut next, stamp, deadline)? {
-                continue;
-            }
-            #[cfg(test)]
-            if previous.is_some() {
-                cache.incremental_appends += 1;
+                #[cfg(test)]
+                {
+                    cache.full_parses += 1;
+                }
             } else {
-                cache.full_parses += 1;
+                let old = previous
+                    .map(|entry| entry.parsed.cursor)
+                    .unwrap_or_default();
+                let Some((reader, cursor, resume)) = stamp.read_from(&path, old) else {
+                    continue;
+                };
+                if let Some(entry) = previous.filter(|_| resume) {
+                    next = entry.parsed.clone();
+                }
+                next.cursor =
+                    cursor.scan(reader, deadline, |line| process_line(line, &mut next))?;
+                #[cfg(test)]
+                if resume {
+                    cache.incremental_appends += 1;
+                } else {
+                    cache.full_parses += 1;
+                }
             }
             if cached.is_some() || cache.files.len() < MAX_CACHED_FILES {
                 cache.files.insert(

@@ -300,10 +300,13 @@ pub(super) fn read_sessions(
             cursor: Cursor::default(),
             facts: Facts::default(),
         });
-        let Some(reader) = stamp.read_from(&path, file.cursor.offset) else {
+        let Some((reader, cursor, resume)) = stamp.read_from(&path, file.cursor) else {
             continue;
         };
-        file.cursor = file.cursor.scan(reader, deadline, |line| {
+        if !resume {
+            file.facts = Facts::default();
+        }
+        file.cursor = cursor.scan(reader, deadline, |line| {
             #[cfg(test)]
             {
                 cache.lines_read += 1;

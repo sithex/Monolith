@@ -2592,3 +2592,41 @@ fn usage_retained_future_sessions_wait_for_their_start_without_being_lost() {
     assert_eq!(replay["daily"][0]["costUsd"], 2);
     assert_eq!(replay["sessions"][0]["id"], "saved");
 }
+
+#[test]
+fn usage_rewritten_longer_jsonl_files_do_not_keep_pre_rotation_totals() {
+    let f = Fixture::new();
+    let mut cache = NativeCache::default();
+    let ts = "2026-11-02T13:00:05Z";
+    let old = (100, 50, 0, 10, 0);
+    let new = (120, 60, 0, 30, 0);
+    let codex = write_codex_rollout(
+        &f.home,
+        "2026/11/02",
+        "rollout-rewrite.jsonl",
+        &[token_count_line(ts, old, old)],
+    );
+    let claude = write_claude(
+        &f.home,
+        "main.jsonl",
+        &[claude_entry("m", "r", "claude-opus-5-5")],
+    );
+    assert_eq!(f.usage_native(&mut cache)["sessionCount"], 2);
+
+    // Truncate in place, then outgrow the old length before the next poll.
+    fs::write(codex, format!("\n{}\n", token_count_line(ts, new, new))).unwrap();
+    let mut replacement = claude_entry("different", "request", "claude-opus-5-5");
+    replacement["message"]["usage"]["output_tokens"] = json!(20);
+    fs::write(claude, format!("{replacement}\n")).unwrap();
+    let refreshed = f.usage_native(&mut cache);
+    let fresh = f.usage_native(&mut NativeCache::default());
+    for (source, expected) in [("codex-cli", 30), ("claude-code", 20)] {
+        let row = rows(&refreshed, "daily")
+            .iter()
+            .find(|r| r["source"] == source)
+            .unwrap();
+        assert_eq!(row["output"], expected, "{source}");
+        assert_eq!(row["calls"], 1);
+    }
+    assert_eq!(refreshed, fresh);
+}

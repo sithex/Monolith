@@ -75,11 +75,15 @@ _WAIT_KINDS = ("approval", "clarify", "sudo")
 _BUSY = ("thinking", "tool", "waiting", "compacting")
 
 # extra redaction around Hermes's agent.redact (QA m3): mysql -p<pw>, "password X", net user <u> <pw>
+# A credential can contain quoted or escaped whitespace. Match a whole argument,
+# including adjacent quoted sections. A truncated quote consumes the rest of the
+# preview so the raw-text cap cannot expose the end of the value.
+_CREDENTIAL = r"""(?:[^\s"'\\]+|\\(?:[\s\S]|$)|'[^']*(?:'|$)|"(?:[^"\\]|\\[\s\S])*(?:"|\\?$))+"""
 _EXTRA_REDACT = (
-    (re.compile(r"(?i)\bnet\s+user\s+(\S+)\s+(?!/)(?!\*\*\*)\S+"), r"net user \1 ***"),
-    (re.compile(r"(?i)(--?(?:password|passwd|pass|pwd|token|secret|api-?key)[= ])(?!\*\*\*)\S+"), r"\1***"),
-    (re.compile(r"(?i)\b(password|passwd|pwd|secret)(\s*[=:]\s*|\s+)(?!\*\*\*)\S+"), r"\1\2***"),
-    (re.compile(r"(?<![\w-])-p(?=\S)(?!\*\*\*)\S+"), "-p***"),
+    (re.compile(r"(?i)\bnet\s+user\s+(\S+)\s+(?!/)" + _CREDENTIAL), r"net user \1 ***"),
+    (re.compile(r"(?i)(--?(?:password|passwd|pass|pwd|token|secret|api-?key)(?:=|\s+))" + _CREDENTIAL), r"\1***"),
+    (re.compile(r"(?i)\b(password|passwd|pwd|secret)(\s*[=:]\s*|\s+)" + _CREDENTIAL), r"\1\2***"),
+    (re.compile(r"(?<![\w-])-p" + _CREDENTIAL), "-p***"),
 )
 
 

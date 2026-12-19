@@ -404,3 +404,33 @@ def test_unmatched_children_expire_without_an_adoption():
         assert f.m.sessions[CHILD]["subagent_id"] == "3"
     finally:
         rmtree(out)
+
+
+def test_quoted_credentials_never_reach_previews_or_events():
+    out = tmpdir("quoted-")
+    try:
+        _, f = _feed(out)
+        _user_turn(f)
+        commands = [
+            'fetch --token "privatehead hidden-tail" --list',
+            "login --password='privatehead hidden-tail' --list",
+            'login --secret   "privatehead hidden-tail" --list',
+            'mysql -p"privatehead hidden-tail" db',
+            'net user bob "privatehead hidden-tail"',
+            r'fetch --token privatehead\ hidden-tail',
+            'fetch --token "privatehead hidden-tail',
+        ]
+        for i, command in enumerate(commands):
+            f.hook("pre_tool_call", session_id=SID, tool_name="t", tool_call_id=f"p{i}",
+                   turn_id="turn_1", args={"command": command})
+            preview = f.m.snapshot()["sessions"][SID]["current_tool"]["preview"]
+            assert "hidden-tail" not in preview and "privatehead" not in preview, i
+            assert preview.startswith(command.split()[0]), i
+        f.hook("subagent_start", parent_session_id=SID, child_session_id="c9",
+               child_subagent_id="s", child_goal="Rotate password 'privatehead hidden-tail'")
+        f.flush()
+        for path in out.iterdir():
+            text = path.read_text(encoding="utf-8")
+            assert "hidden-tail" not in text and "privatehead" not in text
+    finally:
+        rmtree(out)

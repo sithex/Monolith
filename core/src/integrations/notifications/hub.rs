@@ -105,6 +105,69 @@ mod tests {
         std::fs::remove_dir_all(root).unwrap();
     }
 
+    #[cfg(target_os = "linux")]
+    #[tokio::test]
+    async fn route_pruning_and_action_checks_borrow_history() {
+        use crate::error::ErrorCode;
+        let root = scratch("action-history");
+        let settings = Arc::new(SettingsService::new(
+            root.clone(),
+            Autostart::with_default_launcher(root.clone(), root.join("app"), true),
+        ));
+        let (handle, task) = actor::spawn(
+            Settings::default(),
+            Arc::new(actor::MonotonicClock::default()),
+            NoEffects,
+        );
+        let hub = Hub::new(handle.clone(), settings);
+        let args = dbus::NotifyArgs {
+            app_name: "Mail".into(),
+            replaces_id: 0,
+            app_icon: String::new(),
+            summary: "Message".into(),
+            body: String::new(),
+            actions: ["open", "Open", "inline-reply", "Reply"]
+                .map(String::from)
+                .into(),
+            hints: [("suppress-sound".into(), dbus::HintValue::Bool(true))].into(),
+            expire_timeout: 0,
+        };
+        hub.insert_system(args.parse(1).unwrap(), "owner").unwrap();
+        {
+            let mut inner = hub.lock_inner().unwrap();
+            let route = inner.routes["d-1"].clone();
+            for i in 1..STORE_CAPACITY {
+                inner.routes.insert(format!("stale-{i}"), route.clone());
+            }
+        }
+        store::LIST_CALLS.set(0);
+        hub.insert_system(args.parse(2).unwrap(), "other").unwrap();
+        assert_eq!(hub.lock_inner().unwrap().routes.len(), 2);
+        assert_eq!(hub.action_route("d-1", "open").unwrap().owner, "owner");
+        assert_eq!(hub.action_route("d-2", "default").unwrap().server_id, 2);
+        for key in ["unknown", "inline-reply"] {
+            assert_eq!(
+                hub.action_route("d-1", key).err().unwrap().code,
+                ErrorCode::Invalid
+            );
+        }
+        hub.server_expired(1).unwrap();
+        assert!(!hub.action_route("d-1", "default").unwrap().live);
+        assert_eq!(
+            hub.action_route("d-1", "open").err().unwrap().code,
+            ErrorCode::Invalid
+        );
+        hub.dismiss("d-1").unwrap();
+        assert_eq!(
+            hub.action_route("d-1", "open").err().unwrap().code,
+            ErrorCode::Unavailable
+        );
+        assert_eq!(store::LIST_CALLS.get(), 0);
+        handle.shutdown();
+        task.await.unwrap().unwrap();
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
     #[tokio::test]
     async fn muted_app_keeps_history_without_a_popup() {
         let root = scratch("muted-notifications");
@@ -358,9 +421,10 @@ impl Hub {
                 .map_err(|_| IslandError::internal("Notification routes poisoned"))?;
             // Bounded by history, including rejected notifications.
             if inner.routes.len() >= STORE_CAPACITY {
+                let Inner { store, routes, .. } = &mut *inner;
                 let ids: std::collections::HashSet<_> =
-                    inner.store.list().into_iter().map(|n| n.id).collect();
-                inner.routes.retain(|id, _| ids.contains(id));
+                    store.notifications().map(|n| n.id.as_str()).collect();
+                routes.retain(|id, _| ids.contains(id.as_str()));
             }
             inner.routes.insert(
                 format!("d-{server_id}"),
@@ -409,8 +473,7 @@ impl Hub {
             .map_err(|_| IslandError::internal("Notification routes poisoned"))?;
         let item = inner
             .store
-            .list()
-            .into_iter()
+            .notifications()
             .find(|n| n.id == id)
             .ok_or_else(|| IslandError::unavailable("Notification is no longer available"))?;
         if key != "default"

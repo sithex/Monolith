@@ -44,6 +44,11 @@ pub struct NotificationStore {
     next_id: u32,
     rev: u32,
 }
+#[cfg(test)]
+thread_local! {
+    pub(super) static LIST_CALLS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
 impl NotificationStore {
     pub fn new(policy: StorePolicy) -> Result<Self, Error> {
         policy.validate()?;
@@ -102,6 +107,8 @@ impl NotificationStore {
             .min_by(f64::total_cmp)
     }
     pub fn list(&self) -> Vec<IslandNotification> {
+        #[cfg(test)]
+        LIST_CALLS.set(LIST_CALLS.get() + 1);
         self.notifications().cloned().collect()
     }
     pub(super) fn notifications(&self) -> impl Iterator<Item = &IslandNotification> {

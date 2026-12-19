@@ -21,12 +21,17 @@ Item {
         when: windowShown
 
         function init() {
+            // The shared Shell starts on the launcher. Start off-page so
+            // forceActive really enters the page and starts the wave.
+            Shell.view = "terminal";
             launcher.forceActive = false;
             Theme.reduce_motion = false;
+            verify(!launcher.pageActive);
         }
         function cleanup() {
             launcher.forceActive = false;
             Theme.reduce_motion = true;
+            Shell.view = "launcher";
         }
         function face(id) {
             return launcher.tileById(id).children[0];

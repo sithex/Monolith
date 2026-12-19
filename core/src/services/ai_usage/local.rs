@@ -1018,6 +1018,9 @@ fn read_with_native(
         ledger_path.as_deref(),
         deadline,
     )?;
+    // A clock correction can put retained sessions in the future. Apply the
+    // live readers’ time fence after persistence so they survive the correction.
+    sessions.retain(|session| session.start <= now);
     if value["available"] == false {
         if sessions.is_empty() {
             return Err(Unavailable::Database);

@@ -2573,3 +2573,22 @@ fn usage_codex_bad_counters_do_not_reset_or_inflate_the_baseline() {
     assert_eq!(row["output"], 30);
     assert_eq!(row["reasoning"], 10);
 }
+
+#[test]
+fn usage_retained_future_sessions_wait_for_their_start_without_being_lost() {
+    let mut f = Fixture::new();
+    f.add("saved", Some(2.0), "");
+    assert_eq!(f.retained()["sessionCount"], 1);
+    f.conn.execute("DELETE FROM sessions", []).unwrap();
+    f.now -= DAY;
+    let before = f.retained();
+    assert_eq!(before["sessionCount"], 0);
+    assert!(rows(&before, "sessions").is_empty());
+    assert!(rows(&before, "daily").is_empty());
+    assert!(rows(&before, "projects").is_empty());
+    assert_eq!(before["days"][0]["date"], "2026-11-01");
+    f.now += DAY;
+    let replay = f.retained();
+    assert_eq!(replay["daily"][0]["costUsd"], 2);
+    assert_eq!(replay["sessions"][0]["id"], "saved");
+}

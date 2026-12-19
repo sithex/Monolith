@@ -225,7 +225,7 @@ pub(super) struct Session {
     #[serde(with = "ledger::display")]
     day: Date,
     #[serde(with = "ledger::display")]
-    start: f64,
+    pub(super) start: f64,
     last: Option<Exact>,
     env: String,
     provider: String,

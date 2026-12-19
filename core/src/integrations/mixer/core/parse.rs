@@ -53,7 +53,14 @@ fn top_level_array(input: &str) -> Result<Vec<Value>, ParseError> {
         return Err(ParseError::TooLarge);
     }
     let value: Value = serde_json::from_str(input).map_err(|_| ParseError::InvalidJson)?;
-    Ok(value.as_array().ok_or(ParseError::NotAnArray)?.clone())
+    into_array(value)
+}
+
+fn into_array(value: Value) -> Result<Vec<Value>, ParseError> {
+    match value {
+        Value::Array(rows) => Ok(rows),
+        _ => Err(ParseError::NotAnArray),
+    }
 }
 
 fn get_u32(obj: &Map<String, Value>, key: &str) -> Option<u32> {
@@ -194,6 +201,19 @@ pub fn parse_default_sink(input: &str) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn mixer_keeps_the_parsed_array_and_rejects_non_arrays() {
+        let input = r#"[{"name":"output","index":1,"volume":{}},null]"#;
+        let value: Value = serde_json::from_str(input).unwrap();
+        let rows = value.as_array().unwrap().as_ptr();
+        let decoded = into_array(value).unwrap();
+        assert_eq!(decoded.as_ptr(), rows);
+        let (sinks, skipped) = parse_sinks_report(input).unwrap();
+        assert_eq!((sinks.len(), skipped), (1, 1));
+        assert!(matches!(top_level_array("{}"), Err(ParseError::NotAnArray)));
+        assert!(matches!(top_level_array("["), Err(ParseError::InvalidJson)));
+    }
 
     #[test]
     fn value_to_percent_boundaries() {

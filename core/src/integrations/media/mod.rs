@@ -297,13 +297,13 @@ impl MediaService {
                 key
             });
             if let Some(shadow) = shared.shadow.get_mut(bus) {
-                let art = meta
-                    .get("mpris:artUrl")
-                    .and_then(Value::as_str)
-                    .map(str::to_owned);
-                if shadow.track_key != key || shadow.artwork_key != art {
+                let art = meta.get("mpris:artUrl").and_then(Value::as_str);
+                let art_changed = shadow.artwork_key.as_deref() != art;
+                if shadow.track_key != key || art_changed {
                     shadow.artwork = None;
-                    shadow.artwork_key = art;
+                }
+                if art_changed {
+                    shadow.artwork_key = art.map(str::to_owned);
                 }
                 if let Some(pid) = meta
                     .get("kde:pid")
@@ -769,6 +769,27 @@ mod tests {
         p.insert("VolumeWritable".into(), json!(false));
         svc.player_props(A, &p);
         assert!(svc.plan(&MediaCommand::Volume { percent: 25.0 }).is_err());
+    }
+
+    #[test]
+    fn same_art_url_reuses_the_key_but_clears_art_on_track_change() {
+        let svc = MediaService::new();
+        let mut p = props("Paused", "One");
+        p["Metadata"]["mpris:artUrl"] = json!("data:image/jpeg;base64,AAAA");
+        svc.player_loaded(A, ":1.1", None, &p);
+        let key = svc.artwork_request().unwrap();
+        let key_ptr = || svc.lock().shadow[A].artwork_key.as_ref().unwrap().as_ptr();
+        let original = key_ptr();
+        svc.artwork_loaded(&key, Some("image".into()));
+        p["Metadata"]["xesam:title"] = json!("Two");
+        svc.player_props(A, &p);
+        assert_eq!(key_ptr(), original);
+        assert!(svc.current().now_playing.unwrap().art_url.is_none());
+        svc.artwork_loaded(&key, Some("stale".into()));
+        assert!(svc.current().now_playing.unwrap().art_url.is_none());
+        p["Metadata"]["mpris:artUrl"] = Value::Null;
+        svc.player_props(A, &p);
+        assert!(svc.lock().shadow[A].artwork_key.is_none());
     }
 
     #[test]

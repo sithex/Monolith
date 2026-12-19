@@ -96,6 +96,45 @@ TestCase {
         compare(anchor.launches, ["launch 42", "launch 42"]);
     }
 
+    function test_anchor_late_launch_keeps_status_and_advances_queue_data() {
+        return [
+            {tag: "stale appearance", stdout: '{"online":true,"background":"#112233"}'},
+            {tag: "failed helper", stdout: '{"online":false}'}
+        ];
+    }
+
+    function test_anchor_late_launch_keeps_status_and_advances_queue(row) {
+        const anchor = makeAnchor();
+        const missing = {error: {name: "org.freedesktop.DBus.Error.NameHasNoOwner"}};
+        anchor.client.pin("42");
+        anchor.calls[0].failure(missing);
+        anchor.client.pin("43");
+        anchor.calls[1].failure(missing);
+        compare(anchor.launches, ["launch 42"]);
+        anchor.client.serviceChanged(true);
+        anchor.client.status();
+        const fresh = {online: true, background: "#123456"};
+        anchor.calls[2].success(JSON.stringify(fresh));
+        anchor.client.launchFinished(row.stdout);
+        compare(anchor.launches, ["launch 42", "launch 43"]);
+        compare(anchor.appearances, [fresh]);
+        verify(anchor.client.online);
+        const last = {online: true, background: "#abcdef"};
+        anchor.client.launchFinished(JSON.stringify(last));
+        compare(anchor.appearances, [fresh, last]);
+    }
+
+    function test_anchor_late_launch_cannot_revive_lost_owner() {
+        const anchor = makeAnchor();
+        anchor.client.pin("42");
+        anchor.calls[0].failure({error: {name: "org.freedesktop.DBus.Error.ServiceUnknown"}});
+        anchor.client.serviceChanged(true);
+        anchor.client.serviceChanged(false);
+        anchor.client.launchFinished('{"online":true}');
+        verify(!anchor.client.online);
+        compare(anchor.appearances, []);
+    }
+
     function test_anchor_owned_pin_errors_do_not_launch_data() {
         return [
             {tag: "timeout", name: "org.freedesktop.DBus.Error.Timeout"},

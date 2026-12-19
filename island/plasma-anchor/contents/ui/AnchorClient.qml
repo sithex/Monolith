@@ -10,9 +10,13 @@ QtObject {
     // prevent an earlier valid response from being shown while it runs.
     property double issued: 0
     property double applied: 0
+    property bool acceptLaunchReply: false
     signal appearanceReceived(var reply)
 
     readonly property var launches: Requests.create(function(operation) {
+        // Only one helper runs at a time. A second unowned Pin queues
+        // another action without superseding the active helper's reply.
+        client.acceptLaunchReply = true;
         client.sendLaunch(operation);
     })
 
@@ -45,8 +49,10 @@ QtObject {
         // Invalidate all calls made for the previous owner, even if the
         // offline flag was already clear when the name disappeared.
         applied = ++issued;
-        if (!registered)
+        if (!registered) {
+            acceptLaunchReply = false;
             online = false;
+        }
     }
 
     function request(member, args) {
@@ -57,6 +63,7 @@ QtObject {
             function(reply) {
                 if (sequence <= client.applied) return;
                 client.applied = sequence;
+                client.acceptLaunchReply = false;
                 client.applyReply(reply);
             },
             function(reply) {
@@ -79,7 +86,9 @@ QtObject {
     function status() { request("Status", []); }
 
     function launchFinished(stdout) {
-        applyReply(stdout);
+        if (acceptLaunchReply)
+            applyReply(stdout);
+        acceptLaunchReply = false;
         launches.complete();
     }
 }

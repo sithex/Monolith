@@ -434,23 +434,21 @@ impl Players {
     /// playing, the player with the latest `last_playing_at_ms`; if no player
     /// has ever played, the lexically first player that has a track.
     pub fn preferred(&self) -> Option<&PlayerState> {
-        let playing: Vec<&PlayerState> = self
+        if let Some(player) = self
             .players
             .iter()
             .filter(|p| p.status == PlaybackStatus::Playing)
-            .collect();
-        if !playing.is_empty() {
-            return playing.into_iter().max_by(|a, b| compare_preferred(a, b));
+            .max_by(|a, b| compare_preferred(a, b))
+        {
+            return Some(player);
         }
-        let ever_played: Vec<&PlayerState> = self
+        if let Some(player) = self
             .players
             .iter()
             .filter(|p| p.last_playing_at_ms.is_some())
-            .collect();
-        if !ever_played.is_empty() {
-            return ever_played
-                .into_iter()
-                .max_by(|a, b| compare_preferred(a, b));
+            .max_by(|a, b| compare_preferred(a, b))
+        {
+            return Some(player);
         }
         self.players
             .iter()
@@ -470,6 +468,28 @@ mod tests {
 
     fn bus(i: usize) -> String {
         format!("org.mpris.MediaPlayer2.p{i:02}")
+    }
+
+    #[test]
+    fn preferred_breaks_ties_without_collecting_candidates() {
+        let mut players = Players::default();
+        for i in (0..MAX_PLAYERS).rev() {
+            players.upsert_status(&bus(i), PlaybackStatus::Playing, 5);
+        }
+        assert_eq!(players.preferred().unwrap().bus_name, bus(0));
+        for i in 0..MAX_PLAYERS {
+            players.upsert_status(&bus(i), PlaybackStatus::Paused, 6);
+        }
+        assert_eq!(players.preferred().unwrap().bus_name, bus(0));
+
+        let preferred = include_str!("model.rs")
+            .split_once("pub fn preferred(")
+            .unwrap()
+            .1
+            .split_once("\n    }")
+            .unwrap()
+            .0;
+        assert!(!preferred.contains(".collect"));
     }
 
     #[test]

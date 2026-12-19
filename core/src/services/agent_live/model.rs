@@ -18,11 +18,22 @@ struct Price {
 
 fn price_for(model: Option<&str>) -> Option<&'static Price> {
     static PRICES: LazyLock<Vec<(Regex, Price)>> = LazyLock::new(|| {
+        // Aligned with ai_usage::local::usage::PRICES (checked 2026-12); retains fable-5-1 for Live fixtures.
         [
-            ("opus-5-5", 4.0, 20.0, 0.2, 5.0),
+            ("fable-5-2", 8.0, 40.0, 0.2, 10.0),
             ("fable-5-1", 10.0, 50.0, 0.25, 12.5),
+            ("opus-5-5", 4.0, 20.0, 0.2, 5.0),
             (
-                "sonnet-5|sonnet-4-6|sonnet-4-5|sonnet-4",
+                "opus-5|opus-4-8|opus-4-7|opus-4-6|opus-4-5",
+                5.0,
+                25.0,
+                0.5,
+                6.25,
+            ),
+            ("sonnet-5-5", 2.0, 10.0, 0.1, 2.5),
+            ("sonnet-5", 2.0, 10.0, 0.2, 2.5),
+            (
+                "sonnet-4-6|sonnet-4-5|sonnet-4|3-5-sonnet",
                 3.0,
                 15.0,
                 0.3,

@@ -72,6 +72,9 @@ use std::{
     sync::{Arc, Mutex},
 };
 
+#[path = "../../core/tests/helpers/isolated_env.rs"]
+mod isolated_env;
+
 fn scratch_dir(tag: &str) -> PathBuf {
     let dir = std::env::temp_dir().join(format!(
         "mq-{tag}-{}-{}",
@@ -278,6 +281,17 @@ fn contract_json_matches_core_types() {
 
 #[test]
 fn every_contract_command_is_routed_through_app_host() {
+    let inherited = std::env::var_os(TEST_ENV);
+    if !isolated_env::ran_in_child(&[(TEST_ENV, "1")]) {
+        check_command_routes();
+    }
+    assert!(
+        std::env::var_os(TEST_ENV) == inherited,
+        "fixture changed parent environment"
+    );
+}
+
+fn check_command_routes() {
     let dir = scratch_dir("all-cmds");
     let _cleanup = ScratchCleanup(dir.clone());
     let repo_root = dir.join("repo");
@@ -441,12 +455,10 @@ fn every_contract_command_is_routed_through_app_host() {
                 );
             }
         }
-        unsafe { std::env::set_var(TEST_ENV, "1") };
         let attach = host.invoke_json("terminal_attach", "{}").await.unwrap();
         assert!(attach.contains("\"running\""));
         let restart = host.invoke_json("terminal_restart", "{}").await.unwrap();
         assert!(restart.contains("\"running\""));
-        unsafe { std::env::remove_var(TEST_ENV) };
 
         let unknown = host
             .invoke_json("totally_unknown_cmd", "{}")
@@ -1097,6 +1109,21 @@ fn p4_focus_plan_explicit_vs_hover_vs_collapse() {
 
 #[test]
 fn p4_native_host_writes_status_and_handles_panel_socket() {
+    let inherited = std::env::var_os("MONOLITH_TEST_ANCHOR_JSON");
+    let fixture = (
+        "MONOLITH_TEST_ANCHOR_JSON",
+        r#"{"output":"WL-1","panel":1,"widget":2,"native":true,"center":640,"top":0,"panelHeight":44,"left":0,"screenWidth":1280,"screenHeight":800,"screen":{"x":0,"y":0,"width":1280,"height":800},"pill":{"x":565,"y":4,"width":150,"height":36},"pillRadius":18}"#,
+    );
+    if !isolated_env::ran_in_child(&[fixture]) {
+        check_native_host();
+    }
+    assert!(
+        std::env::var_os("MONOLITH_TEST_ANCHOR_JSON") == inherited,
+        "fixture changed parent environment"
+    );
+}
+
+fn check_native_host() {
     use crate::native_host::{discover_initial_anchor, NativeHost};
     use std::io::{BufRead, BufReader, Write};
     use std::os::unix::net::UnixStream;
@@ -1126,12 +1153,7 @@ fn p4_native_host_writes_status_and_handles_panel_socket() {
     let (paths, mut cfg) = opts.resolve().unwrap();
     cfg.test_instance = true;
 
-    std::env::set_var(
-        "MONOLITH_TEST_ANCHOR_JSON",
-        r#"{"output":"WL-1","panel":1,"widget":2,"native":true,"center":640,"top":0,"panelHeight":44,"left":0,"screenWidth":1280,"screenHeight":800,"screen":{"x":0,"y":0,"width":1280,"height":800},"pill":{"x":565,"y":4,"width":150,"height":36},"pillRadius":18}"#,
-    );
     let anchor = discover_initial_anchor(true);
-    std::env::remove_var("MONOLITH_TEST_ANCHOR_JSON");
     assert_eq!(anchor.as_ref().map(|a| a.output.as_str()), Some("WL-1"));
 
     let guard = InstanceGuard::acquire_with_status(&paths.runtime_dir, &paths.data_dir).unwrap();

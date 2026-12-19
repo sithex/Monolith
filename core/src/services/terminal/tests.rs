@@ -5,21 +5,22 @@
 use super::*;
 use crate::error::ErrorCode;
 use crate::services::scratch;
-use std::sync::{mpsc, Once};
+use std::sync::mpsc;
 
-fn test_env() {
-    static ONCE: Once = Once::new();
-    ONCE.call_once(|| {
-        std::env::set_var("HERMES_ISLAND_TEST", "1");
-        // Make the scrub contract real: these must NOT reach the child.
-        std::env::set_var("KITTY_WINDOW_ID", "7");
-        std::env::set_var("HERMES_SESSION_ID", "leak");
-        std::env::set_var("NODE_OPTIONS", "--max-old-space-size=1");
-    });
+#[path = "../../../tests/helpers/isolated_env.rs"]
+mod isolated_env;
+
+fn ran_fixture_in_child() -> bool {
+    isolated_env::ran_in_child(&[
+        ("HERMES_ISLAND_TEST", "1"),
+        // Make the scrub contract real: these must NOT reach the PTY.
+        ("KITTY_WINDOW_ID", "7"),
+        ("HERMES_SESSION_ID", "leak"),
+        ("NODE_OPTIONS", "--max-old-space-size=1"),
+    ])
 }
 
 fn config(credit_limit: usize) -> TerminalConfig {
-    test_env();
     let mut cfg = TerminalConfig::new(std::env::current_dir().unwrap(), std::env::temp_dir(), true);
     cfg.credit_limit = credit_limit;
     cfg
@@ -99,6 +100,9 @@ const FLOOD: &str =
 
 #[test]
 fn resumed_bounded_consumer_preserves_every_packet_and_replay_sequence() {
+    if ran_fixture_in_child() {
+        return;
+    }
     let limit = 32 * 1024;
     let t = Terminal::new(config(limit));
     let (sink, rx) = collecting();
@@ -156,6 +160,9 @@ fn resumed_bounded_consumer_preserves_every_packet_and_replay_sequence() {
 
 #[test]
 fn stalled_consumer_backpressures_output_without_locking_state_or_drop() {
+    if ran_fixture_in_child() {
+        return;
+    }
     let limit = 64 * 1024;
     let t = Terminal::new(config(limit));
     let (sink, rx) = collecting();
@@ -185,6 +192,9 @@ fn stalled_consumer_backpressures_output_without_locking_state_or_drop() {
 
 #[test]
 fn unread_huge_paste_returns_backpressure_without_blocking_controls() {
+    if ran_fixture_in_child() {
+        return;
+    }
     let t = fixture();
     t.start().unwrap();
     t.input("stty -echo -icanon; printf '\\nREADY_%s\\n' INPUT; exec sleep 120\r")
@@ -205,6 +215,9 @@ fn unread_huge_paste_returns_backpressure_without_blocking_controls() {
 
 #[test]
 fn reparented_setsid_slave_cannot_delay_exit_or_drop() {
+    if ran_fixture_in_child() {
+        return;
+    }
     let t = fixture();
     t.start().unwrap();
     t.input("exec /usr/bin/python3 -c 'import os,time,signal; p=os.fork(); os.setsid() if p==0 else None; signal.signal(signal.SIGHUP,signal.SIG_IGN); print(\"\\nESCAPED=\"+str(os.getpid()),flush=True) if p==0 else None; time.sleep(120 if p==0 else 0.2)'\r").unwrap();
@@ -238,6 +251,9 @@ fn reparented_setsid_slave_cannot_delay_exit_or_drop() {
 
 #[test]
 fn bounded_utf8_replay_and_split_scalars_over_real_pty() {
+    if ran_fixture_in_child() {
+        return;
+    }
     let t = fixture();
     let (sink, rx) = collecting();
     let attached = t.attach(sink).unwrap();
@@ -307,6 +323,9 @@ fn bounded_utf8_replay_and_split_scalars_over_real_pty() {
 
 #[test]
 fn drop_kills_own_background_tree_not_other_terminal() {
+    if ran_fixture_in_child() {
+        return;
+    }
     let other = fixture();
     other.start().unwrap();
     let t = fixture();
@@ -345,6 +364,9 @@ fn drop_kills_own_background_tree_not_other_terminal() {
 
 #[test]
 fn validation_and_environment_contract() {
+    if ran_fixture_in_child() {
+        return;
+    }
     let t = fixture();
     assert_eq!(t.pid(), None);
     let no_terminal = t.input("x").unwrap_err();
@@ -386,6 +408,9 @@ fn validation_and_environment_contract() {
 
 #[test]
 fn bash_io_resize_snapshot_and_exit_restart_contract() {
+    if ran_fixture_in_child() {
+        return;
+    }
     let t = fixture();
     let (sink, rx) = collecting();
     let first = t.attach(sink).unwrap();
@@ -452,7 +477,6 @@ fn custom_terminal(
     dir: &std::path::Path,
     command: &str,
 ) -> (Terminal, Arc<crate::services::settings::SettingsService>) {
-    test_env();
     let settings = Arc::new(crate::services::settings::SettingsService::new(
         dir.join("data"),
         crate::services::autostart::Autostart::with_default_launcher(
@@ -603,6 +627,9 @@ fn custom_command_resolution_uses_path_then_safe_fallbacks_without_expansion() {
 
 #[test]
 fn custom_command_empty_reset_preserves_original_launch_exactly_and_fixture_ignores_settings() {
+    if ran_fixture_in_child() {
+        return;
+    }
     let dir = scratch("custom-default");
     let launcher = crate::services::hermes_launcher(&dir);
     fs::create_dir_all(launcher.parent().unwrap()).unwrap();
@@ -655,6 +682,9 @@ fn custom_command_empty_reset_preserves_original_launch_exactly_and_fixture_igno
 
 #[test]
 fn credit_stalls_at_the_limit_without_acks_and_resumes_after_ack() {
+    if ran_fixture_in_child() {
+        return;
+    }
     let limit = 16 * 1024;
     let t = Terminal::new(config(limit));
     let (sink, rx) = collecting();
@@ -704,6 +734,9 @@ fn credit_stalls_at_the_limit_without_acks_and_resumes_after_ack() {
 
 #[test]
 fn reattach_resets_accounting_and_hands_over_without_gap_or_duplicate() {
+    if ran_fixture_in_child() {
+        return;
+    }
     let limit = 64 * 1024;
     let t = Terminal::new(config(limit));
     let (first_sink, first_rx) = collecting();
@@ -760,6 +793,9 @@ fn reattach_resets_accounting_and_hands_over_without_gap_or_duplicate() {
 
 #[test]
 fn exit_is_delivered_despite_exhausted_credit() {
+    if ran_fixture_in_child() {
+        return;
+    }
     let limit = 1024;
     let t = Terminal::new(config(limit));
     let (sink, rx) = collecting();
@@ -792,6 +828,9 @@ fn exit_is_delivered_despite_exhausted_credit() {
 
 #[test]
 fn dead_sink_is_detached_and_output_keeps_flowing_into_the_replay_buffer() {
+    if ran_fixture_in_child() {
+        return;
+    }
     let t = Terminal::new(config(8 * 1024));
     let calls = Arc::new(std::sync::atomic::AtomicUsize::new(0));
     let counter = calls.clone();
@@ -836,6 +875,9 @@ fn seq_wraps_and_replay_is_trimmed_on_char_boundaries() {
 
 #[test]
 fn utf8_input_exact_256_kib_boundary_is_accepted_and_plus_one_rejected() {
+    if ran_fixture_in_child() {
+        return;
+    }
     struct Writer(Arc<Mutex<Vec<u8>>>);
     impl Write for Writer {
         fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
@@ -875,6 +917,9 @@ fn utf8_input_exact_256_kib_boundary_is_accepted_and_plus_one_rejected() {
 
 #[test]
 fn snapshot_is_first_on_each_attach_replaces_sink_and_counts_replay_credit() {
+    if ran_fixture_in_child() {
+        return;
+    }
     let t = fixture();
     let (sink, old) = collecting_events(true);
     let first = t.attach(sink).unwrap();
@@ -944,7 +989,6 @@ fn fixture_shell_refuses_to_run_without_the_test_env_gate() {
 
 #[test]
 fn real_hermes_resolution_needs_a_launcher_and_is_never_spawned_here() {
-    test_env();
     let home = scratch("no-hermes");
     let mut cfg = TerminalConfig::new(home.clone(), home.clone(), false);
     cfg.credit_limit = 1024;
@@ -996,4 +1040,27 @@ fn empty_command_uses_private_wrapper_only_when_present_else_plain_hermes() {
     );
     assert_eq!(c.get_argv()[2], script.into_os_string());
     fs::remove_dir_all(home).unwrap();
+}
+
+#[test]
+fn fixture_setup_preserves_sibling_environment() {
+    // Observe what an unrelated child would inherit without printing session values.
+    let capture = || {
+        std::process::Command::new("printenv")
+            .args([
+                "HERMES_ISLAND_TEST",
+                "KITTY_WINDOW_ID",
+                "HERMES_SESSION_ID",
+                "NODE_OPTIONS",
+            ])
+            .output()
+            .unwrap()
+            .stdout
+    };
+    let before = capture();
+    let _terminal = fixture();
+    assert!(
+        std::thread::spawn(capture).join().unwrap() == before,
+        "terminal fixture leaked environment to a sibling process"
+    );
 }

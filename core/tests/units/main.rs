@@ -8,6 +8,7 @@ mod agents_core_agent_tracker_tests;
 mod agents_core_fuzz_tests;
 mod agents_hub6b2;
 mod agents_reader;
+mod allocation_meter;
 mod approval_actor;
 mod autoclicker_core;
 mod bluetooth_core_fuzz_tests;

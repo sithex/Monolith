@@ -845,3 +845,33 @@ fn quick_info_module_defaults_hide_restore_and_preserves_unrelated_surfaces() {
             .enabled
     );
 }
+
+#[test]
+fn layout_limit_bounds_read_allocation() {
+    let dir = Scratch::new("layout-read-limit");
+    let path = dir.0.join("layout.json");
+    dir.workspace(Registry::default())
+        .layout_command(LayoutOp::Gap { gap: 12.0 })
+        .unwrap();
+    let mut valid = fs::read(&path).unwrap();
+    valid.resize(64 * 1024, b' ');
+    fs::write(&path, valid).unwrap();
+    dir.workspace(Registry::default());
+
+    for size in [64 * 1024 + 1, 4 * 1024 * 1024] {
+        fs::OpenOptions::new()
+            .write(true)
+            .open(&path)
+            .unwrap()
+            .set_len(size)
+            .unwrap();
+        let registry = Registry::default();
+        let (result, bytes) =
+            crate::allocation_meter::measure(|| WorkspaceService::new(dir.0.clone(), registry));
+        let error = result.err().unwrap();
+        assert_eq!(error.code, ErrorCode::Invalid);
+        assert_eq!(error.message, "Layout file is too large");
+        eprintln!("layout {size} bytes requested {bytes}");
+        assert!((1..512 * 1024).contains(&bytes), "requested {bytes} bytes");
+    }
+}

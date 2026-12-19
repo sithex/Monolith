@@ -196,10 +196,16 @@ pub struct WorkspaceService {
 }
 impl WorkspaceService {
     pub fn new(data_dir: PathBuf, registry: Registry) -> Result<Self, IslandError> {
+        const LAYOUT_LIMIT: usize = 64 * 1024;
         let file = data_dir.join("layout.json");
-        let (layout, unchanged_sizing) = match super::read_preference(&file) {
+        let (layout, unchanged_sizing) = match super::open_preference(&file).and_then(|file| {
+            use std::io::Read;
+            let mut bytes = Vec::new();
+            file.take(LAYOUT_LIMIT as u64 + 1).read_to_end(&mut bytes)?;
+            Ok(bytes)
+        }) {
             Ok(bytes) => {
-                if bytes.len() > 64 * 1024 {
+                if bytes.len() > LAYOUT_LIMIT {
                     return Err(IslandError::invalid("Layout file is too large"));
                 }
                 let text = std::str::from_utf8(&bytes).map_err(invalid)?;

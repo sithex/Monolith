@@ -64,18 +64,23 @@ pub fn hermes_python(home: &Path) -> Result<PathBuf, IslandError> {
 /// Open preferences without waiting for a FIFO peer. Check the opened
 /// descriptor so a path replacement cannot race a metadata pre-check.
 /// Keep supporting links to regular configuration files.
-fn read_preference(path: &Path) -> std::io::Result<Vec<u8>> {
-    use std::{io::Read, os::unix::fs::OpenOptionsExt};
+fn open_preference(path: &Path) -> std::io::Result<fs::File> {
+    use std::os::unix::fs::OpenOptionsExt;
 
-    let mut file = fs::OpenOptions::new()
+    let file = fs::OpenOptions::new()
         .read(true)
         .custom_flags(libc::O_NONBLOCK | libc::O_CLOEXEC)
         .open(path)?;
     if !file.metadata()?.is_file() {
         return Err(std::io::Error::other("Not a regular preference file"));
     }
+    Ok(file)
+}
+
+fn read_preference(path: &Path) -> std::io::Result<Vec<u8>> {
+    use std::io::Read;
     let mut bytes = Vec::new();
-    file.read_to_end(&mut bytes)?;
+    open_preference(path)?.read_to_end(&mut bytes)?;
     Ok(bytes)
 }
 

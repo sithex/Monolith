@@ -718,3 +718,95 @@ async fn calendar_cancelled_replacement_preserves_working_feed() {
     reopened.refresh(3000.).await.unwrap();
     assert_eq!(agenda(&reopened, 3000.).agenda[0].uid, "old");
 }
+
+fn folded_calendar(url: &str) -> String {
+    let split = url.len() - 5;
+    let folded = format!("{}\r\n {}", &url[..split], &url[split..]);
+    let today = jiff::Timestamp::now().strftime("%Y%m%d").to_string();
+    let body = ics("remote", &folded).replace("20261031", &today);
+    assert!(!body.contains(url));
+    body
+}
+
+#[tokio::test]
+async fn calendar_folded_url_is_rejected_before_caching() {
+    let dir = Scratch::new();
+    let s = calendar(&dir, Duration::from_secs(5));
+    let server = CalendarFixture::start(ics("safe", "Safe"));
+    let url = server.url();
+    s.set_subscription(Some(url.clone()), 1000.).await.unwrap();
+    let cache = dir.0.join("calendar-cache.json");
+    let original = fs::read(&cache).unwrap();
+    server.set(Reply {
+        status: 200,
+        body: folded_calendar(&url),
+        slow: false,
+        chunked: false,
+    });
+    let result = s.refresh(2000.).await;
+    assert!(result.is_err(), "accepted folded credential");
+    assert_eq!(fs::read(cache).unwrap(), original);
+    assert_eq!(agenda(&s, 2000.).agenda[0].uid, "safe");
+}
+
+#[tokio::test]
+async fn calendar_folded_previous_url_cannot_escape_through_replacement() {
+    let dir = Scratch::new();
+    let s = calendar(&dir, Duration::from_secs(5));
+    let old = CalendarFixture::start(ics("safe", "Safe"));
+    let url = old.url();
+    s.set_subscription(Some(url.clone()), 1000.).await.unwrap();
+    let next = CalendarFixture::start(folded_calendar(&url));
+    let rx = s.topic.subscribe();
+    let (received, release) = next.hold_next();
+    let edit = tokio::spawn({
+        let s = s.clone();
+        let next_url = next.url();
+        async move { s.set_subscription(Some(next_url), 2000.).await }
+    });
+    tokio::time::timeout(Duration::from_secs(5), received)
+        .await
+        .unwrap()
+        .unwrap();
+    let pending = agenda(&s, 2000.);
+    release.send(()).unwrap();
+    let result = edit.await.unwrap();
+    assert_eq!(pending.agenda[0].uid, "safe");
+    let now = jiff::Timestamp::now().as_second();
+    let read = |svc: &CalendarService| svc.current(2000., now - 86400, now + 86400, 0).unwrap();
+    let reload = calendar(&dir, Duration::from_secs(5));
+    let leaked = [read(&s), rx.borrow().clone().unwrap(), read(&reload)]
+        .map(|value| serde_json::to_string(&value).unwrap().contains(&url));
+    assert_eq!(leaked, [false; 3], "current, topic, reload");
+    assert!(result.is_err());
+    assert_eq!(agenda(&reload, 2000.).agenda[0].uid, "safe");
+}
+
+#[tokio::test]
+async fn calendar_folded_legacy_cache_is_checked_before_url_changes() {
+    let dir = Scratch::new();
+    let old = CalendarFixture::start(ics("old", "Original"));
+    let url = old.url();
+    secret(&dir, &url);
+    let cached = serde_json::json!({"body": folded_calendar(&url), "fetchedAt": 1000.});
+    private_file::write(
+        &dir.0.join("calendar-cache.json"),
+        &serde_json::to_vec(&cached).unwrap(),
+        BODY_CAP,
+    )
+    .unwrap();
+    let s = calendar(&dir, Duration::from_secs(5));
+    assert!(!dir.0.join("calendar-cache.json").exists());
+    let next = CalendarFixture::start("invalid".into());
+    secret(&dir, &next.url());
+    assert!(s.refresh(2000.).await.is_err());
+    let now = jiff::Timestamp::now().as_second();
+    let current = s.current(2000., now - 86400, now + 86400, 0).unwrap();
+    assert!(
+        !serde_json::to_string(&current).unwrap().contains(&url),
+        "old URL returned after file change"
+    );
+    assert!(!serde_json::to_string(&*s.topic.subscribe().borrow())
+        .unwrap()
+        .contains(&url));
+}

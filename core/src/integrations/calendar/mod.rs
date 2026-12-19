@@ -161,6 +161,29 @@ fn parse(text: &str) -> Result<Vec<core::Event>, IslandError> {
         .map(|p| p.0)
         .map_err(|_| IslandError::invalid("Invalid calendar document"))
 }
+// ICS unfolding and TEXT unescaping can reconstruct a URL that is absent
+// from the wire bytes. Check the decoded fields before retaining any rows.
+fn contains_url(body: &str, events: &[core::Event], url: &str) -> bool {
+    !url.is_empty()
+        && (body.contains(url)
+            || events.iter().any(|event| {
+                event.uid.contains(url)
+                    || event.summary.contains(url)
+                    || event.location.as_deref().is_some_and(|s| s.contains(url))
+                    || event
+                        .description
+                        .as_deref()
+                        .is_some_and(|s| s.contains(url))
+            }))
+}
+
+fn saved_url(bytes: &[u8]) -> Option<&str> {
+    std::str::from_utf8(bytes)
+        .ok()
+        .map(str::trim)
+        .filter(|s| reqwest::Url::parse(s).is_ok_and(|url| url.has_host()))
+}
+
 fn scrub<'a>(text: &'a str, secret: Option<&str>) -> std::borrow::Cow<'a, str> {
     match secret {
         Some(url) if text.contains(url) => text.replace(url, "[redacted]").into(),
@@ -245,13 +268,31 @@ impl CalendarService {
         .flatten()
         .and_then(|b| serde_json::from_slice::<Cached>(&b).ok())
         .filter(|c| c.body.len() <= BODY_CAP && c.fetched_at.is_finite() && c.fetched_at >= 0.);
-        let (remote, updated) = match cache {
-            Some(c) => match parse(&c.body) {
-                Ok(e) => (e, Some(c.fetched_at)),
-                Err(_) => (vec![], None),
-            },
-            None => (vec![], None),
-        };
+        let (remote, updated) = cache
+            .and_then(|c| {
+                let events = parse(&c.body).ok()?;
+                // Older versions cached folded URLs. Discard a contaminated cache
+                // while the matching credential is still available to identify it.
+                let bytes = private_file::read(&config.data.join("calendar-secret-url"), URL_CAP)
+                    .ok()
+                    .flatten();
+                if bytes
+                    .as_deref()
+                    .and_then(saved_url)
+                    .is_some_and(|url| contains_url(&c.body, &events, url))
+                {
+                    if let Err(error) =
+                        std::fs::remove_file(config.data.join("calendar-cache.json"))
+                    {
+                        if error.kind() != std::io::ErrorKind::NotFound {
+                            tracing::warn!("Cannot remove unsafe calendar cache");
+                        }
+                    }
+                    return None;
+                }
+                Some((events, Some(c.fetched_at)))
+            })
+            .unwrap_or_default();
         let service = Arc::new(Self {
             game_pause,
             zones: Zones::new(&config.tz)?,
@@ -609,12 +650,18 @@ impl CalendarService {
         replacement: Option<Replacement>,
     ) -> Result<(), IslandError> {
         let result = result.and_then(|(url, body)| {
-            if body.contains(&url) {
+            let events = parse(&body)?;
+            let previous = replacement
+                .as_ref()
+                .and_then(|edit| edit.previous.as_deref())
+                .and_then(saved_url);
+            if contains_url(&body, &events, &url)
+                || previous.is_some_and(|old| contains_url(&body, &events, old))
+            {
                 return Err(IslandError::invalid(
                     "Calendar response contains secret URL",
                 ));
             }
-            let events = parse(&body)?;
             self.zones.validate(&events)?;
             let cache = serde_json::to_vec(&Cached {
                 body,

@@ -75,6 +75,37 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn bootstrap_converts_only_the_newest_fifty_notifications() {
+        let root = scratch("bootstrap-history");
+        let settings = Arc::new(SettingsService::new(
+            root.clone(),
+            Autostart::with_default_launcher(root.clone(), root.join("app"), true),
+        ));
+        let (handle, task) = actor::spawn(
+            Settings::default(),
+            Arc::new(actor::MonotonicClock::default()),
+            NoEffects,
+        );
+        let hub = Hub::new(handle.clone(), settings);
+        for i in 0..STORE_CAPACITY {
+            hub.insert(NotificationInput::hermes(format!("Item {i}")))
+                .unwrap();
+        }
+        let reporter = Reporter::new("notifications");
+        WIRE_ROWS.set(0);
+        let boot =
+            crate::commands::island::optional_parts(Some((hub.clone(), reporter)), None, None)
+                .unwrap();
+        assert_eq!(WIRE_ROWS.get(), 50);
+        let all = hub.list().unwrap();
+        assert_eq!(all.len(), STORE_CAPACITY);
+        assert_eq!(boot.notifications, all[..50]);
+        handle.shutdown();
+        task.await.unwrap().unwrap();
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[tokio::test]
     async fn muted_app_keeps_history_without_a_popup() {
         let root = scratch("muted-notifications");
         let settings = Arc::new(SettingsService::new(
@@ -291,9 +322,21 @@ impl Hub {
         self.mutate(|_, _| Ok(((), Changes::default())))
     }
     pub fn list(&self) -> Result<Vec<wire::IslandNotification>, IslandError> {
+        self.list_limited(STORE_CAPACITY)
+    }
+    pub(crate) fn list_limited(
+        &self,
+        limit: usize,
+    ) -> Result<Vec<wire::IslandNotification>, IslandError> {
         self.mutate(|store, now| {
             let changes = store.expire(now).map_err(core_error)?;
-            Ok((store.list().into_iter().map(Into::into).collect(), changes))
+            let rows = store
+                .notifications()
+                .take(limit)
+                .cloned()
+                .map(Into::into)
+                .collect();
+            Ok((rows, changes))
         })
     }
     pub fn insert(&self, mut input: NotificationInput) -> Result<(), IslandError> {
@@ -799,8 +842,15 @@ impl Notifications {
         })
     }
 }
+#[cfg(test)]
+thread_local! {
+    static WIRE_ROWS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
 impl From<IslandNotification> for wire::IslandNotification {
     fn from(n: IslandNotification) -> Self {
+        #[cfg(test)]
+        WIRE_ROWS.set(WIRE_ROWS.get() + 1);
         Self {
             rev: n.rev,
             id: n.id,

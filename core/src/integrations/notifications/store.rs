@@ -102,10 +102,10 @@ impl NotificationStore {
             .min_by(f64::total_cmp)
     }
     pub fn list(&self) -> Vec<IslandNotification> {
-        self.entries
-            .iter()
-            .map(|e| e.notification.clone())
-            .collect()
+        self.notifications().cloned().collect()
+    }
+    pub(super) fn notifications(&self) -> impl Iterator<Item = &IslandNotification> {
+        self.entries.iter().map(|e| &e.notification)
     }
     pub fn len(&self) -> usize {
         self.entries.len()

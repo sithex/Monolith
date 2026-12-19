@@ -2880,3 +2880,128 @@ fn usage_redacts_credentials_and_home_paths_from_free_text() {
         .unwrap();
     assert_eq!(clean["title"], "Implement Monolith AI Stats overhaul");
 }
+
+#[test]
+fn usage_codex_omitted_or_decreasing_optional_counter_does_not_reset_baseline() {
+    let f = Fixture::new();
+    let ts = "2026-11-02T14:30:00Z";
+    let ev1 = json!({
+        "timestamp": ts,
+        "type": "event_msg",
+        "payload": {
+            "type": "token_count",
+            "info": {
+                "total_token_usage": {
+                    "input_tokens": 1000,
+                    "cached_input_tokens": 800,
+                    "output_tokens": 100,
+                    "reasoning_output_tokens": 50
+                }
+            }
+        }
+    })
+    .to_string();
+    // Optional counters omitted on event 2 while primary counters advance monotonically.
+    let ev2 = json!({
+        "timestamp": ts,
+        "type": "event_msg",
+        "payload": {
+            "type": "token_count",
+            "info": {
+                "total_token_usage": {
+                    "input_tokens": 1100,
+                    "output_tokens": 120
+                }
+            }
+        }
+    })
+    .to_string();
+    // Optional counters return on event 3.
+    let ev3 = json!({
+        "timestamp": ts,
+        "type": "event_msg",
+        "payload": {
+            "type": "token_count",
+            "info": {
+                "total_token_usage": {
+                    "input_tokens": 1200,
+                    "cached_input_tokens": 900,
+                    "output_tokens": 150,
+                    "reasoning_output_tokens": 70
+                }
+            }
+        }
+    })
+    .to_string();
+    // Extreme near-u64::MAX values across a reset must saturate instead of panicking or wrapping.
+    let big1 = json!({
+        "timestamp": ts,
+        "type": "event_msg",
+        "payload": {
+            "type": "token_count",
+            "info": {
+                "total_token_usage": {
+                    "input_tokens": u64::MAX - 10,
+                    "cached_input_tokens": 0,
+                    "output_tokens": u64::MAX - 5
+                }
+            }
+        }
+    })
+    .to_string();
+    let big2 = json!({
+        "timestamp": ts,
+        "type": "event_msg",
+        "payload": {
+            "type": "token_count",
+            "info": {
+                "total_token_usage": {
+                    "input_tokens": 100,
+                    "cached_input_tokens": 0,
+                    "output_tokens": 50
+                }
+            }
+        }
+    })
+    .to_string();
+
+    write_codex_rollout(
+        &f.home,
+        "2026/11/02",
+        "rollout-opt.jsonl",
+        &[
+            json!({"timestamp":ts,"type":"session_meta","payload":{"id":"opt-test"}}).to_string(),
+            json!({"timestamp":ts,"type":"turn_context","payload":{"model":"gpt-6.2-sol"}})
+                .to_string(),
+            ev1,
+            ev2,
+            ev3,
+        ],
+    );
+    write_codex_rollout(
+        &f.home,
+        "2026/11/02",
+        "rollout-big.jsonl",
+        &[
+            json!({"timestamp":ts,"type":"session_meta","payload":{"id":"big-test"}}).to_string(),
+            json!({"timestamp":ts,"type":"turn_context","payload":{"model":"gpt-6.1-sol"}})
+                .to_string(),
+            big1,
+            big2,
+        ],
+    );
+    let u = f.usage_native(&mut NativeCache::default());
+    let opt = rows(&u, "daily")
+        .iter()
+        .find(|r| r["model"] == "gpt-6.2-sol")
+        .unwrap();
+    assert_eq!(opt["input"], 300);
+    assert_eq!(opt["cacheRead"], 900);
+    assert_eq!(opt["output"], 150);
+    assert_eq!(opt["reasoning"], 70);
+    let big = rows(&u, "daily")
+        .iter()
+        .find(|r| r["model"] == "gpt-6.1-sol")
+        .unwrap();
+    assert_eq!(big["calls"], 2);
+}

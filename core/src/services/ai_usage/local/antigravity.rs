@@ -621,11 +621,11 @@ fn parse_conversation_db(db_path: &Path, is_cli_dir: bool) -> Option<ParsedConv>
                         output: 0,
                         reasoning: 0,
                     });
-                    entry.calls += 1;
-                    entry.input += u.input;
-                    entry.cache_read += u.cache_read;
-                    entry.output += u.output;
-                    entry.reasoning += u.reasoning;
+                    entry.calls = entry.calls.saturating_add(1);
+                    entry.input = entry.input.saturating_add(u.input);
+                    entry.cache_read = entry.cache_read.saturating_add(u.cache_read);
+                    entry.output = entry.output.saturating_add(u.output);
+                    entry.reasoning = entry.reasoning.saturating_add(u.reasoning);
                 }
             }
         }
@@ -689,11 +689,11 @@ fn parse_conversation_db(db_path: &Path, is_cli_dir: bool) -> Option<ParsedConv>
                     output: 0,
                     reasoning: 0,
                 });
-                entry.calls += 1;
-                entry.input += u.input;
-                entry.cache_read += u.cache_read;
-                entry.output += u.output;
-                entry.reasoning += u.reasoning;
+                entry.calls = entry.calls.saturating_add(1);
+                entry.input = entry.input.saturating_add(u.input);
+                entry.cache_read = entry.cache_read.saturating_add(u.cache_read);
+                entry.output = entry.output.saturating_add(u.output);
+                entry.reasoning = entry.reasoning.saturating_add(u.reasoning);
             }
         }
     }

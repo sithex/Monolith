@@ -32,21 +32,33 @@ struct TokenTotals {
 }
 
 impl TokenTotals {
-    fn from_json(v: &Value) -> Option<Self> {
+    fn from_json_with_prev(v: &Value, prev: Option<Self>) -> Option<Self> {
         let obj = v.as_object()?;
         // A damaged cumulative record must never become a new baseline.
         // Older clients may omit optional counters, but present ones must parse.
-        let optional = |key: &str| obj.get(key).map_or(Some(0), Value::as_u64);
+        let present = |key: &str| match obj.get(key) {
+            Some(val) => Some(Some(val.as_u64()?)),
+            None => Some(None),
+        };
         // Legacy snapshots may report just one side of the usage.
         if !obj.contains_key("input_tokens") && !obj.contains_key("output_tokens") {
             return None;
         }
+        let input = present("input_tokens")?.unwrap_or(0);
+        let output = present("output_tokens")?.unwrap_or(0);
+        let keep_prev = prev.filter(|p| input >= p.input && output >= p.output);
+        let cached =
+            present("cached_input_tokens")?.unwrap_or_else(|| keep_prev.map_or(0, |p| p.cached));
+        let cache_write = present("cache_write_input_tokens")?
+            .unwrap_or_else(|| keep_prev.map_or(0, |p| p.cache_write));
+        let reasoning = present("reasoning_output_tokens")?
+            .unwrap_or_else(|| keep_prev.map_or(0, |p| p.reasoning));
         let totals = Self {
-            input: optional("input_tokens")?,
-            cached: optional("cached_input_tokens")?,
-            cache_write: optional("cache_write_input_tokens")?,
-            output: optional("output_tokens")?,
-            reasoning: optional("reasoning_output_tokens")?,
+            input,
+            cached,
+            cache_write,
+            output,
+            reasoning,
         };
         (totals.cached <= totals.input && totals.reasoning <= totals.output).then_some(totals)
     }
@@ -55,21 +67,16 @@ impl TokenTotals {
         let Some(p) = prev else {
             return self;
         };
-        if self.input >= p.input
-            && self.cached >= p.cached
-            && self.cache_write >= p.cache_write
-            && self.output >= p.output
-            && self.reasoning >= p.reasoning
-        {
+        if self.input >= p.input && self.output >= p.output {
             Self {
                 input: self.input - p.input,
-                cached: self.cached - p.cached,
-                cache_write: self.cache_write - p.cache_write,
+                cached: self.cached.saturating_sub(p.cached),
+                cache_write: self.cache_write.saturating_sub(p.cache_write),
                 output: self.output - p.output,
-                reasoning: self.reasoning - p.reasoning,
+                reasoning: self.reasoning.saturating_sub(p.reasoning),
             }
         } else {
-            // Counter reset mid-file: treat this snapshot as a fresh baseline.
+            // Primary counter reset mid-file: treat this snapshot as a fresh baseline.
             self
         }
     }
@@ -259,7 +266,7 @@ fn process_line(line: &[u8], state: &mut ParsedCodex) {
             };
             let Some(tot) = info
                 .get("total_token_usage")
-                .and_then(TokenTotals::from_json)
+                .and_then(|v| TokenTotals::from_json_with_prev(v, state.prev_total))
             else {
                 return;
             };
@@ -281,12 +288,12 @@ fn process_line(line: &[u8], state: &mut ParsedCodex) {
                 output: 0,
                 reasoning: 0,
             });
-            entry.calls += 1;
-            entry.input += uncached_input;
-            entry.cache_read += delta.cached;
-            entry.cache_write += delta.cache_write;
-            entry.output += delta.output;
-            entry.reasoning += delta.reasoning;
+            entry.calls = entry.calls.saturating_add(1);
+            entry.input = entry.input.saturating_add(uncached_input);
+            entry.cache_read = entry.cache_read.saturating_add(delta.cached);
+            entry.cache_write = entry.cache_write.saturating_add(delta.cache_write);
+            entry.output = entry.output.saturating_add(delta.output);
+            entry.reasoning = entry.reasoning.saturating_add(delta.reasoning);
         }
         _ => {}
     }

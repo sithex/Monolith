@@ -64,8 +64,9 @@ PlasmoidItem {
         busType: DBus.BusType.Session
         watchedService: "local.hermes.Monolith"
         onRegisteredChanged: {
+            anchorClient.serviceChanged(registered);
             if (registered) { islandUp.restart(); islandUpLate.restart(); copySource.ask(); clickSource.ask(); }
-            else { islandUp.stop(); islandUpLate.stop(); root.online = false; copySource.percent = -1; clickSource.clicking = false; }
+            else { islandUp.stop(); islandUpLate.stop(); copySource.percent = -1; clickSource.clicking = false; }
         }
     }
     // Just launched: its first status write lands within a second or two.

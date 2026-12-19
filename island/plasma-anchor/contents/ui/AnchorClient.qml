@@ -6,6 +6,10 @@ QtObject {
     required property var callAnchor
     required property var sendLaunch
     property bool online: false
+    // Order completed calls, not pending calls. A slow request must not
+    // prevent an earlier valid response from being shown while it runs.
+    property double issued: 0
+    property double applied: 0
     signal appearanceReceived(var reply)
 
     readonly property var launches: Requests.create(function(operation) {
@@ -37,13 +41,29 @@ QtObject {
         }
     }
 
+    function serviceChanged(registered) {
+        // Invalidate all calls made for the previous owner, even if the
+        // offline flag was already clear when the name disappeared.
+        applied = ++issued;
+        if (!registered)
+            online = false;
+    }
+
     function request(member, args) {
+        const sequence = ++issued;
         // Plasma infers the signature from arguments and rejects an explicit signature field.
         callAnchor({service: "local.hermes.Monolith", path: "/Anchor",
             iface: "local.hermes.Monolith.Anchor", member: member, arguments: args},
-            function(reply) { client.applyReply(reply); },
             function(reply) {
-                client.online = false;
+                if (sequence <= client.applied) return;
+                client.applied = sequence;
+                client.applyReply(reply);
+            },
+            function(reply) {
+                if (sequence > client.applied) {
+                    client.applied = sequence;
+                    client.online = false;
+                }
                 // A missing reply can follow a successful toggle, so retry only on name loss.
                 const name = reply?.error?.name;
                 if (member === "Pin" && args[0] && !/[^0-9]/.test(args[0])

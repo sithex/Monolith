@@ -31,6 +31,39 @@ TestCase {
         return {client, calls, launches, appearances};
     }
 
+    function test_anchor_late_success_cannot_replace_newer_appearance() {
+        const anchor = makeAnchor();
+        anchor.client.status();
+        anchor.client.moved();
+        const latest = {online: true, revision: 2};
+        anchor.calls[1].success(JSON.stringify(latest));
+        anchor.calls[0].success('{"online":true,"revision":1}');
+        compare(anchor.appearances, [latest]);
+        verify(anchor.client.online);
+    }
+
+    function test_anchor_late_pin_failure_keeps_status_and_launch() {
+        const anchor = makeAnchor();
+        anchor.client.pin("42");
+        anchor.client.status();
+        anchor.calls[1].success('{"online":true}');
+        anchor.calls[0].failure({error: {name: "org.freedesktop.DBus.Error.NameHasNoOwner"}});
+        compare(anchor.launches, ["launch 42"]);
+        verify(anchor.client.online);
+    }
+
+    function test_anchor_loss_invalidates_pending_success() {
+        const anchor = makeAnchor();
+        anchor.client.online = true;
+        anchor.client.status();
+        anchor.client.serviceChanged(false);
+        verify(!anchor.client.online);
+        anchor.client.serviceChanged(true);
+        anchor.calls[0].success('{"online":true}');
+        verify(!anchor.client.online);
+        compare(anchor.appearances, []);
+    }
+
     function test_anchor_applies_single_string_reply() {
         const anchor = makeAnchor();
         anchor.client.pin("4294967295");

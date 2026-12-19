@@ -2476,3 +2476,31 @@ fn usage_missing_recorded_price_is_not_measured_zero() {
     assert_eq!(routed["priced"], 0);
     assert_eq!(routed["costUsd"], Value::Null);
 }
+
+#[test]
+fn usage_claude_environment_follows_the_session_entrypoint() {
+    let f = Fixture::new();
+    for (id, ep) in [
+        ("a", "claude-desktop"),
+        ("b", "claude-vscode"),
+        ("c", "cli"),
+    ] {
+        let mut row = claude_entry(id, "r", "claude-opus-5-5");
+        row["sessionId"] = json!(id);
+        row["entrypoint"] = json!(ep);
+        write_claude(&f.home, &format!("{id}.jsonl"), &[row]);
+    }
+    let later = json!({"type":"user","sessionId":"a","timestamp":"2026-11-02T10:02:00Z","entrypoint":"cli"});
+    write_claude(&f.home, "resumed.jsonl", &[later]);
+    let u = f.usage_native(&mut NativeCache::default());
+    for (id, env) in [("a", "desktop"), ("b", "vscode"), ("c", "cli")] {
+        let session = rows(&u, "sessions").iter().find(|s| s["id"] == id).unwrap();
+        assert_eq!(session["env"], env);
+        for group in ["daily", "hourly", "projects", "hourlyProjects"] {
+            assert_eq!(
+                rows(&u, group).iter().filter(|r| r["env"] == env).count(),
+                1
+            );
+        }
+    }
+}

@@ -22,6 +22,7 @@ struct Entry {
     timestamp: String,
     session_id: String,
     cwd: Option<String>,
+    entrypoint: Option<String>,
     request_id: Option<String>,
     message: Option<Message>,
 }
@@ -65,6 +66,8 @@ struct Response {
 
 #[derive(Clone)]
 struct Start {
+    // Keep the earliest recognized entrypoint even if the first line omits it.
+    environment: Option<(f64, &'static str)>,
     at: f64,
     project: Option<String>,
 }
@@ -82,6 +85,11 @@ impl Facts {
             .and_modify(|first| {
                 if first.project.is_none() || (start.at < first.at && start.project.is_some()) {
                     first.project.clone_from(&start.project);
+                }
+                if let Some((at, env)) = start.environment {
+                    if first.environment.is_none_or(|(old, _)| at < old) {
+                        first.environment = Some((at, env));
+                    }
                 }
                 first.at = first.at.min(start.at);
             })
@@ -118,6 +126,12 @@ impl Facts {
             return None;
         }
         let start = Start {
+            environment: match entry.entrypoint.as_deref() {
+                Some("claude-desktop") => Some((at, "desktop")),
+                Some("claude-vscode") => Some((at, "vscode")),
+                Some("cli") => Some((at, "cli")),
+                _ => None,
+            },
             at,
             project: entry.cwd.as_deref().and_then(project_from_cwd),
         };
@@ -208,7 +222,7 @@ impl Facts {
                     id,
                     start: start.at,
                     last: Some(last),
-                    env: "cli",
+                    env: start.environment.map_or("cli", |(_, env)| env),
                     provider: "claude",
                     source: "claude-code",
                     preview: None,

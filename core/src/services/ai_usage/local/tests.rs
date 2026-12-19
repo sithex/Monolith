@@ -2713,3 +2713,68 @@ fn claude_resume_copy_claims_response_if_original_stays_live_without_it() {
     assert_eq!(refreshed["daily"][0]["calls"], 2);
     assert_eq!(refreshed["sessionCount"], 2);
 }
+
+#[test]
+fn usage_truncated_payload_keeps_exact_range_totals_and_high_cost_rows() {
+    let f = Fixture::new();
+    f.extend();
+    f.conn.execute_batch("BEGIN").unwrap();
+    // 3,005 low-cost high-output rows so the 3,000-row cap overflows.
+    for i in 0..3005 {
+        f.add(&format!("bulk-{i}"), Some(0.001), "");
+        f.conn
+            .execute(
+                "UPDATE sessions SET model=?2, billing_provider='anthropic', started_at=?3, output_tokens=5000, cache_read_tokens=100 WHERE id=?1",
+                params![format!("bulk-{i}"), format!("m-{i}"), f.now - f64::from(i % 20) * 86400.0 - 60.0],
+            )
+            .unwrap();
+    }
+    // One older low-output, high-cache, expensive OpenRouter session that an output-only
+    // truncation would drop completely.
+    f.add("whale", Some(42.0), "");
+    f.conn
+        .execute(
+            "UPDATE sessions SET model='expensive-low-out', billing_provider='openrouter', started_at=?1, output_tokens=1, cache_read_tokens=500000, cost_status='actual' WHERE id='whale'",
+            params![f.now - 45.0 * 86400.0],
+        )
+        .unwrap();
+    f.conn.execute_batch("COMMIT").unwrap();
+
+    let u = f.usage();
+    assert_eq!(u["rowsTruncated"], true);
+    let expected_cost = 3005.0 * 0.001 + 42.0;
+    let expected_cache = 3005.0 * 100.0 + 500_000.0;
+    let range_all = u["rangeTotals"]["all"]
+        .as_array()
+        .expect("truncated payload must include exact rangeTotals");
+    let sum_f = |k: &str| range_all.iter().filter_map(|r| r[k].as_f64()).sum::<f64>();
+    assert!(
+        (sum_f("costUsd") - expected_cost).abs() < 1e-4,
+        "cost={}",
+        sum_f("costUsd")
+    );
+    assert_eq!(sum_f("cacheRead") as i64, expected_cache as i64);
+    assert_eq!(sum_f("sessions") as i64, 3006);
+    assert!(range_all
+        .iter()
+        .any(|r| r["provider"] == "openrouter" && r["costUsd"] == 42.0));
+    assert!(
+        rows(&u, "daily")
+            .iter()
+            .any(|r| r["model"] == "expensive-low-out"),
+        "expensive low-output row should not be evicted by output-only truncation"
+    );
+}
+
+#[test]
+fn usage_epoch_zero_session_does_not_overflow_date_axis() {
+    let f = Fixture::new();
+    f.add("epoch", Some(1.0), "started_at=0");
+    f.add("now", Some(2.0), "");
+    let r = f.read();
+    assert_eq!(
+        r["available"], true,
+        "epoch-zero session must not fail payload size bound: {r}"
+    );
+    assert!(python_json_len(&r) < OUTPUT_LIMIT);
+}

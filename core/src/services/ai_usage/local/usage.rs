@@ -9,6 +9,7 @@ use serde::{Deserialize, Serialize};
 mod ledger;
 
 const HOURS: usize = 24;
+const MAX_AXIS_DAYS: i64 = 365 * 5;
 pub(super) const ROW_LIMIT: usize = 3000;
 pub(super) const SESSION_LIMIT: usize = 500;
 const TITLE_LIMIT: usize = 80;
@@ -212,6 +213,8 @@ struct Cell {
     output: f64,
     reasoning: f64,
     cost: f64,
+    cache_savings: Option<f64>,
+    cached_unpriced: u64,
 }
 
 #[derive(PartialEq, Serialize, Deserialize)]
@@ -365,6 +368,31 @@ impl Cell {
         }
     }
 
+    fn add_cell(&mut self, other: &Cell, source: &str, provider: &str, model: &str) {
+        self.sessions += other.sessions;
+        self.priced += other.priced;
+        self.included += other.included;
+        self.subagents += other.subagents;
+        self.messages += other.messages;
+        self.tools += other.tools;
+        self.work_sessions += other.work_sessions;
+        self.model_sessions += other.model_sessions;
+        self.model_priced += other.model_priced;
+        self.model_included += other.model_included;
+        self.calls += other.calls;
+        self.input += other.input;
+        self.cache_read += other.cache_read;
+        self.cache_write += other.cache_write;
+        self.output += other.output;
+        self.reasoning += other.reasoning;
+        self.cost += other.cost;
+        if let Some(s) = cache_savings(source, provider, model, other.cache_read) {
+            self.cache_savings = Some(self.cache_savings.unwrap_or(0.0) + s);
+        } else if other.cache_read > 0.0 {
+            self.cached_unpriced += 1;
+        }
+    }
+
     fn cost_json(&self) -> Value {
         if self.model_priced > 0 {
             round(self.cost)
@@ -412,16 +440,22 @@ fn project_json<B>(key: &ProjectKey<B>, c: &Cell, bucket: usize) -> Value {
         "subagents": c.subagents, "messages": round(c.messages), "tools": round(c.tools), "workSessions": c.work_sessions})
 }
 
-fn rows_json<K: Ord>(
-    cells: &BTreeMap<K, Cell>,
+fn rows_json<'a, K: Ord + 'a>(
+    cells: impl IntoIterator<Item = (&'a K, &'a Cell)>,
     limit: usize,
     to_json: impl Fn(&K, &Cell) -> Value,
 ) -> (Vec<Value>, bool) {
-    let mut keys: Vec<_> = cells.iter().collect();
-    // On overflow keep the rows with the most output, then restore bucket order.
+    let mut keys: Vec<_> = cells.into_iter().collect();
+    // On overflow keep the highest-cost (then highest-token) rows, then restore bucket order.
     let truncated = keys.len() > limit;
     if truncated {
-        keys.sort_by(|a, b| descending(a.1.output, b.1.output));
+        keys.sort_by(|a, b| {
+            let cost_a = if a.1.model_priced > 0 { a.1.cost } else { -1.0 };
+            let cost_b = if b.1.model_priced > 0 { b.1.cost } else { -1.0 };
+            let tok_a = a.1.input + a.1.cache_read + a.1.cache_write + a.1.output;
+            let tok_b = b.1.input + b.1.cache_read + b.1.cache_write + b.1.output;
+            descending(cost_a, cost_b).then_with(|| descending(tok_a, tok_b))
+        });
         keys.truncate(limit);
         keys.sort_by(|a, b| a.0.cmp(b.0));
     }
@@ -429,6 +463,84 @@ fn rows_json<K: Ord>(
         keys.into_iter().map(|(k, c)| to_json(k, c)).collect(),
         truncated,
     )
+}
+
+fn range_totals_json(
+    hourly: &BTreeMap<Key, Cell>,
+    daily: &BTreeMap<Key<Date>, Cell>,
+    first: Date,
+    today: Date,
+) -> Value {
+    let summarize = |groups: BTreeMap<(&str, &str), Cell>| -> Vec<Value> {
+        groups
+            .into_iter()
+            .map(|((env, provider), c)| {
+                json!({
+                    "env": env,
+                    "provider": provider,
+                    "sessions": c.sessions,
+                    "modelSessions": c.model_sessions,
+                    "calls": round(c.calls),
+                    "input": round(c.input),
+                    "cacheRead": round(c.cache_read),
+                    "cacheWrite": round(c.cache_write),
+                    "output": round(c.output),
+                    "reasoning": round(c.reasoning),
+                    "costUsd": c.cost_json(),
+                    "priced": c.priced,
+                    "included": c.included,
+                    "subagents": c.subagents,
+                    "messages": round(c.messages),
+                    "tools": round(c.tools),
+                    "workSessions": c.work_sessions,
+                    "modelPriced": c.model_priced,
+                    "modelIncluded": c.model_included,
+                    "cacheSavingsUsd": c.cache_savings.map_or(Value::Null, round),
+                    "cachedUnpriced": c.cached_unpriced
+                })
+            })
+            .collect()
+    };
+
+    let mut out = Map::new();
+    let mut h_groups: BTreeMap<(&str, &str), Cell> = BTreeMap::new();
+    for (k, c) in hourly {
+        h_groups
+            .entry((k.1, k.2))
+            .or_default()
+            .add_cell(c, k.3, k.2, k.4);
+    }
+    out.insert("24h".into(), Value::Array(summarize(h_groups)));
+
+    let day_span = i64::from((today - first).get_days()) + 1;
+    let fold_daily = |lo: Option<Date>, hi: Date| -> Vec<Value> {
+        let mut groups: BTreeMap<(&str, &str), Cell> = BTreeMap::new();
+        for (k, c) in daily {
+            if lo.is_none_or(|start| k.0 >= start) && k.0 <= hi {
+                groups
+                    .entry((k.1, k.2))
+                    .or_default()
+                    .add_cell(c, k.3, k.2, k.4);
+            }
+        }
+        summarize(groups)
+    };
+    for (label, n) in [("7d", 7i64), ("30d", 30), ("90d", 90)] {
+        let start = today.checked_sub(Span::new().days(n - 1)).ok();
+        out.insert(label.into(), Value::Array(fold_daily(start, today)));
+    }
+    out.insert("all".into(), Value::Array(fold_daily(None, today)));
+    for (label, n) in [("prev7d", 7i64), ("prev30d", 30)] {
+        if 2 * n <= day_span {
+            if let (Ok(lo), Ok(hi)) = (
+                today.checked_sub(Span::new().days(2 * n - 1)),
+                today.checked_sub(Span::new().days(n)),
+            ) {
+                out.insert(label.into(), Value::Array(fold_daily(Some(lo), hi)));
+            }
+        }
+    }
+    Value::Object(out)
 }
 
 fn session_models(session: &Session) -> Vec<Value> {
@@ -775,20 +887,34 @@ pub(super) fn build(
     }
     let sessions_seen = sessions.len();
     let first = daily.keys().next().map_or(today, |key| key.0);
-    let day_index = |date: Date| (date - first).get_days() as usize;
+    let max_axis_first = today
+        .checked_sub(Span::new().days(MAX_AXIS_DAYS - 1))
+        .unwrap_or(first);
+    let axis_first = first.max(max_axis_first);
+    let axis_truncated = axis_first > first;
+    let day_index = |date: Date| (date - axis_first).get_days() as usize;
     let (hourly_rows, hourly_truncated) = rows_json(&hourly, row_limit, |k, c| row_json(k, c, k.0));
-    let (daily_rows, daily_truncated) =
-        rows_json(&daily, row_limit, |k, c| row_json(k, c, day_index(k.0)));
-    let (project_rows, projects_truncated) = rows_json(&projects, row_limit, |k, c| {
-        project_json(k, c, day_index(k.0))
-    });
+    let (daily_rows, daily_cap_truncated) = rows_json(
+        daily.iter().filter(|(k, _)| k.0 >= axis_first),
+        row_limit,
+        |k, c| row_json(k, c, day_index(k.0)),
+    );
+    let (project_rows, projects_cap_truncated) = rows_json(
+        projects.iter().filter(|(k, _)| k.0 >= axis_first),
+        row_limit,
+        |k, c| project_json(k, c, day_index(k.0)),
+    );
     let (hourly_project_rows, hourly_projects_truncated) =
         rows_json(&hourly_projects, row_limit, |k, c| project_json(k, c, k.0));
+    let daily_truncated = daily_cap_truncated || axis_truncated;
+    let projects_truncated = projects_cap_truncated || axis_truncated;
+    let rows_truncated = hourly_truncated || daily_truncated;
+    let project_rows_truncated = projects_truncated || hourly_projects_truncated;
     let hours: Vec<Value> = (0..HOURS)
         .map(|i| json!(hour_cutoff + i as f64 * 3600.0))
         .collect();
     let mut day_list = Vec::new();
-    let mut date = first;
+    let mut date = axis_first;
     while date <= today {
         check_deadline(deadline)?;
         day_list.push(json!({"date": date.to_string(), "startS": midnight(date, tz)?}));
@@ -834,7 +960,7 @@ pub(super) fn build(
                 "durationS": s.last.as_ref().map_or(Value::Null, |l| round((l.0 - s.start).max(0.0)))})
         })
         .collect();
-    Ok(json!({
+    let mut payload = json!({
         "basis": BASIS,
         "generatedAtS": now,
         "hours": hours,
@@ -844,12 +970,16 @@ pub(super) fn build(
         "daily": daily_rows,
         "projects": project_rows,
         "hourlyProjects": hourly_project_rows,
-        "projectRowsTruncated": projects_truncated || hourly_projects_truncated,
+        "projectRowsTruncated": project_rows_truncated,
         "sessions": sessions,
         "sessionsTruncated": total_sessions > sessions.len(),
-        "rowsTruncated": hourly_truncated || daily_truncated,
+        "rowsTruncated": rows_truncated,
         "sessionCount": sessions_seen,
         "emptySessions": empty_sessions,
         "note": "Rows are session-start cohorts. costUsd sums priced sessions only (null when none are priced); cacheSavingsUsd is null for models without a verified price."
-    }))
+    });
+    if rows_truncated || project_rows_truncated {
+        payload["rangeTotals"] = range_totals_json(&hourly, &daily, first, today);
+    }
+    Ok(payload)
 }

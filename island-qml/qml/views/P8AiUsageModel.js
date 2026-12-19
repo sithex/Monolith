@@ -106,7 +106,8 @@ function add(a, r, perModel) {
     a.included += num(perModel && r.modelIncluded !== undefined ? r.modelIncluded : r.included)
     if (nn(r.costUsd) !== null) a.cost = (a.cost === null ? 0 : a.cost) + r.costUsd
     if (nn(r.cacheSavingsUsd) !== null) a.savings = (a.savings === null ? 0 : a.savings) + r.cacheSavingsUsd
-    else if (num(r.cacheRead) > 0) a.cachedUnpriced++
+    else if (nn(r.cachedUnpriced) === null && num(r.cacheRead) > 0) a.cachedUnpriced++
+    if (nn(r.cachedUnpriced) !== null) a.cachedUnpriced += num(r.cachedUnpriced)
 }
 /** Derived fields shared by every aggregate. Cost null = nothing priced (never 0); "included" when only plan sessions. */
 function finish(a) {
@@ -278,20 +279,36 @@ function view(payload, filter) {
         slot.push(last)
     }
     var total = acc(), byProv = {}, byModel = {}
+    var rangeTotals = u.rowsTruncated === true ? obj(u.rangeTotals) : null
+    var exactRows = rangeTotals && isList(rangeTotals[f.range]) ? arr(rangeTotals[f.range]).filter(function (r) { return pass(r, f) }) : null
+    var hasExactRangeTotals = exactRows !== null
+    if (hasExactRangeTotals) {
+        exactRows.forEach(function (r) {
+            add(total, r)
+            var provider = byProv[r.provider] || (byProv[r.provider] = acc())
+            add(provider, r)
+            if (nn(r.input) === null || nn(r.cacheRead) === null || nn(r.cacheWrite) === null || nn(r.output) === null)
+                provider.missingTokens = true
+            if (nn(r.calls) === null) provider.missingCalls = true
+            if (nn(r.sessions) === null) provider.missingSessions = true
+        })
+    }
     rows.forEach(function (r) {
         var bk = slot[r.b - lo]
         if (!bk) return
         add(bk.total, r)
         var p = bk.parts[r.provider] || (bk.parts[r.provider] = acc())
         add(p, r)
-        add(total, r)
-        var provider = byProv[r.provider] || (byProv[r.provider] = acc())
-        add(provider, r)
-        // add() tolerates sparse old rows. A panel must never present an incomplete sum as a measured zero.
-        if (nn(r.input) === null || nn(r.cacheRead) === null || nn(r.cacheWrite) === null || nn(r.output) === null)
-            provider.missingTokens = true
-        if (nn(r.calls) === null) provider.missingCalls = true
-        if (nn(r.sessions) === null) provider.missingSessions = true
+        if (!hasExactRangeTotals) {
+            add(total, r)
+            var provider = byProv[r.provider] || (byProv[r.provider] = acc())
+            add(provider, r)
+            // add() tolerates sparse old rows. A panel must never present an incomplete sum as a measured zero.
+            if (nn(r.input) === null || nn(r.cacheRead) === null || nn(r.cacheWrite) === null || nn(r.output) === null)
+                provider.missingTokens = true
+            if (nn(r.calls) === null) provider.missingCalls = true
+            if (nn(r.sessions) === null) provider.missingSessions = true
+        }
         var mk = r.provider + "|" + r.model
         var m = byModel[mk] || (byModel[mk] = { model: r.model, provider: r.provider, a: acc() })
         add(m.a, r, true)
@@ -326,7 +343,13 @@ function view(payload, filter) {
 
     // Previous period for the delta: only when it lies entirely inside recorded history (never for 24h or All time).
     var prev = null, delta = { cost: null, tokens: null }
-    if (!hourlyMode && !allMode && 2 * N <= D) {
+    var prevKey = f.range === "7d" ? "prev7d" : f.range === "30d" ? "prev30d" : ""
+    if (hasExactRangeTotals && prevKey && isList(rangeTotals[prevKey])) {
+        var paExact = acc()
+        arr(rangeTotals[prevKey]).forEach(function (r) { if (pass(r, f)) add(paExact, r) })
+        prev = finish(paExact)
+        delta = { cost: pctChange(total.cost, prev.cost), tokens: pctChange(total.tokens, prev.tokens) }
+    } else if (!hourlyMode && !allMode && 2 * N <= D) {
         var pa = acc()
         n.daily.forEach(function (r) { if (r.b >= D - 2 * N && r.b < D - N && pass(r, f)) add(pa, r) })
         prev = finish(pa)
@@ -362,7 +385,7 @@ function view(payload, filter) {
         prev: prev, delta: delta, sessions: sessions, sessionsTruncated: u.sessionsTruncated === true,
         sessionStats: sessionSummary(sessions, total, u), projects: projects,
         projectsTruncated: u.projectRowsTruncated === true,
-        rowsTruncated: u.rowsTruncated === true, empty: rows.length === 0,
+        rowsTruncated: u.rowsTruncated === true, hasExactRangeTotals: hasExactRangeTotals, empty: rows.length === 0 && !hasExactRangeTotals,
         heat: heat, heatSummary: { activeDays: activeDays, busiest: busiest, streak: streak, cost: heatCost, unpriced: heatUnpriced, costPartial: heatCost > 0 && heatUnpriced > 0,
             maxCost: maxHeatCost, maxTokens: maxHeatTokens },
         generatedAtS: num(u.generatedAtS), emptySessions: num(u.emptySessions)
@@ -465,7 +488,7 @@ function providerSummaries(payload, filter, groups) {
     var v = view(payload, { range: filter.range, env: filter.env, metric: filter.metric })
     return PANEL_ORDER.map(function (key) {
         var p = v && v.providers.find(function (item) { return item.key === key })
-        var a = p && !v.rowsTruncated ? p.a : null
+        var a = p && (!v.rowsTruncated || v.hasExactRangeTotals) ? p.a : null
         var group = groups.find(function (item) { return item.family === key })
         return { key: key, name: providerLabel(key), accountId: group ? group.id : "", plan: group ? group.plan : "", windows: group ? group.windows : [],
             tokens: a && !a.missingTokens ? a.tokens : null,

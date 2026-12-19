@@ -560,4 +560,26 @@ TestCase {
         compare(live.length, 1, "the finished Session window is left out");
         compare(live[0].key, "anthropic|Weekly");
     }
+
+    function test_truncated_payload_uses_exact_range_totals() {
+        const p = payload([row({ b: 89, provider: "claude", costUsd: 1, input: 10, output: 5, sessions: 1 })]);
+        p.local.usage.rowsTruncated = true;
+        p.local.usage.rangeTotals = {
+            all: [
+                { env: "hermes", provider: "claude", sessions: 10, modelSessions: 10, calls: 20, input: 100, cacheRead: 200, cacheWrite: 0, output: 50, reasoning: 0, costUsd: 12, priced: 10, included: 0, modelPriced: 10, modelIncluded: 0, subagents: 0, messages: 0, tools: 0, workSessions: 0, cacheSavingsUsd: 1, cachedUnpriced: 0 },
+                { env: "hermes", provider: "openrouter", sessions: 1, modelSessions: 1, calls: 1, input: 1, cacheRead: 500, cacheWrite: 0, output: 1, reasoning: 0, costUsd: 42, priced: 1, included: 0, modelPriced: 1, modelIncluded: 0, subagents: 0, messages: 0, tools: 0, workSessions: 0, cacheSavingsUsd: null, cachedUnpriced: 1 }
+            ]
+        };
+        const v = U.view(p, { range: "all" });
+        compare(v.hasExactRangeTotals, true);
+        compare(v.total.cost, 54);
+        compare(v.total.sessions, 11);
+        compare(v.total.cacheRead, 700);
+        compare(v.total.savings, 1);
+        compare(v.total.savingsPartial, true);
+        compare(v.providers.length, 2);
+        compare(v.providers[0].key, "openrouter");
+        const panels = U.providerSummaries(p, { range: "all" }, []);
+        compare(panels[0].sessions, 10);
+    }
 }

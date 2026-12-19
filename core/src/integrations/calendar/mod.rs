@@ -134,7 +134,7 @@ pub struct CalendarService {
     pub topic: Latest<CalendarChanged>,
     stop: watch::Sender<bool>,
     worker: Mutex<Option<crate::runtime::JoinHandle<()>>>,
-    gate: tokio::sync::Mutex<()>,
+    gate: Arc<tokio::sync::Mutex<()>>,
 }
 fn epoch_ms() -> f64 {
     SystemTime::now()
@@ -267,7 +267,7 @@ impl CalendarService {
             topic: Latest::new(),
             stop: watch::channel(false).0,
             worker: Mutex::new(None),
-            gate: tokio::sync::Mutex::new(()),
+            gate: Arc::default(),
         });
         service.publish()?;
         Ok(service)
@@ -316,6 +316,8 @@ impl CalendarService {
         url: Option<String>,
         now: f64,
     ) -> Result<(), IslandError> {
+        // Cover the file edit, fetch and any rollback with one acquisition.
+        let gate = Arc::new(self.gate.clone().lock_owned().await);
         let path = self.config.data.join("calendar-secret-url");
         let Some(url) = url else {
             for name in ["calendar-secret-url", "calendar-cache.json"] {
@@ -331,7 +333,7 @@ impl CalendarService {
                 s.updated = None;
                 s.failures = 0;
             }
-            return self.refresh(now).await;
+            return self.refresh_locked(now, gate).await;
         };
         let text = url.trim();
         // Google/Apple hand out webcal:// links; they are the same feed over HTTPS.
@@ -344,7 +346,7 @@ impl CalendarService {
         let text = self.validate_url(&text)?;
         let previous = private_file::read(&path, URL_CAP)?;
         private_file::write(&path, text.as_bytes(), URL_CAP)?;
-        let result = self.refresh(now).await;
+        let result = self.refresh_locked(now, gate.clone()).await;
         if let Err(error) = result {
             match previous {
                 Some(bytes) => private_file::write(&path, &bytes, URL_CAP)?,
@@ -357,7 +359,7 @@ impl CalendarService {
                 }
             }
             // Republish the restored state (configured flag/detail) without hiding the cause.
-            if self.refresh(now).await.is_err() {
+            if self.refresh_locked(now, gate).await.is_err() {
                 tracing::warn!("Calendar state republish after rollback failed");
             }
             return Err(error);
@@ -522,10 +524,18 @@ impl CalendarService {
         self.publish()
     }
     pub async fn refresh(self: &Arc<Self>, now: f64) -> Result<(), IslandError> {
+        let gate = Arc::new(self.gate.clone().lock_owned().await);
+        self.refresh_locked(now, gate).await
+    }
+
+    async fn refresh_locked(
+        self: &Arc<Self>,
+        now: f64,
+        gate: Arc<tokio::sync::OwnedMutexGuard<()>>,
+    ) -> Result<(), IslandError> {
         if !now.is_finite() || now < 0. {
             return Err(IslandError::invalid("Invalid calendar clock"));
         }
-        let _gate = self.gate.lock().await;
         let service = Arc::clone(self);
         let secret = crate::runtime::spawn_blocking(move || service.secret())
             .await
@@ -556,9 +566,14 @@ impl CalendarService {
             Err(e) => Err(e),
         };
         let service = Arc::clone(self);
-        crate::runtime::spawn_blocking(move || service.finish_refresh(now, result))
-            .await
-            .map_err(|_| IslandError::internal("Calendar file worker failed"))?
+        // A pause can cancel the async worker but cannot cancel a blocking
+        // cache write. Keep the gate until publication completes in either case.
+        crate::runtime::spawn_blocking(move || {
+            let _gate = gate;
+            service.finish_refresh(now, result)
+        })
+        .await
+        .map_err(|_| IslandError::internal("Calendar file worker failed"))?
     }
     fn finish_refresh(
         &self,

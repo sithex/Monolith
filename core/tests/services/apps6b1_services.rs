@@ -613,3 +613,74 @@ async fn calendar_skip_settings_preserves_existing_subscription_and_local_events
         .any(|e| e.summary == "Local dentist"));
     assert!(connected.agenda.iter().any(|e| e.summary == "Team sync"));
 }
+
+#[tokio::test]
+async fn calendar_serializes_disconnect_with_pending_refresh() {
+    let dir = Scratch::new();
+    let s = calendar(&dir, Duration::from_secs(5));
+    let old = CalendarFixture::start(ics("old", "Old"));
+    secret(&dir, &old.url());
+    let (received, release) = old.hold_next();
+    let refresh = tokio::spawn({
+        let s = s.clone();
+        async move { s.refresh(1000.).await }
+    });
+    tokio::time::timeout(Duration::from_secs(5), received)
+        .await
+        .unwrap()
+        .unwrap();
+    let disconnect = s.set_subscription(None, 2000.);
+    tokio::pin!(disconnect);
+    // Poll the edit up to its first suspension before releasing the old response.
+    tokio::select! {
+        biased;
+        _ = &mut disconnect => panic!("disconnect overtook refresh"),
+        () = std::future::ready(()) => release.send(()).unwrap(),
+    }
+    refresh.await.unwrap().unwrap();
+    disconnect.await.unwrap();
+    let current = agenda(&s, 2000.);
+    assert!(!dir.0.join("calendar-secret-url").exists());
+    assert!(!dir.0.join("calendar-cache.json").exists(), "{current:?}");
+    assert!(!current.configured && !current.stale && current.updated_at.is_none());
+    assert!(current.agenda.is_empty());
+    assert!(agenda(&calendar(&dir, Duration::from_secs(1)), 2000.)
+        .agenda
+        .is_empty());
+}
+
+#[tokio::test]
+async fn calendar_serializes_replacement_with_pending_rollback() {
+    let dir = Scratch::new();
+    let s = calendar(&dir, Duration::from_secs(5));
+    let old = CalendarFixture::start(ics("old", "Old"));
+    secret(&dir, &old.url());
+    let bad = CalendarFixture::start("invalid".into());
+    let next = CalendarFixture::start(ics("new", "New"));
+    let (received, release) = bad.hold_next();
+    let replace = tokio::spawn({
+        let s = s.clone();
+        let url = bad.url();
+        async move { s.set_subscription(Some(url), 1000.).await }
+    });
+    tokio::time::timeout(Duration::from_secs(5), received)
+        .await
+        .unwrap()
+        .unwrap();
+    let edit = s.set_subscription(Some(next.url()), 2000.);
+    tokio::pin!(edit);
+    tokio::select! {
+        biased;
+        _ = &mut edit => panic!("edit overtook replacement"),
+        () = std::future::ready(()) => release.send(()).unwrap(),
+    }
+    let (first, second) = tokio::join!(replace, edit);
+    assert!(first.unwrap().is_err());
+    second.unwrap();
+    assert_eq!(agenda(&s, 2000.).agenda[0].uid, "new");
+    assert!(fs::read_to_string(dir.0.join("calendar-secret-url")).unwrap() == next.url());
+    assert_eq!(
+        agenda(&calendar(&dir, Duration::from_secs(1)), 2000.).agenda[0].uid,
+        "new"
+    );
+}

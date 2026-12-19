@@ -17,7 +17,12 @@ pub struct Reply {
     pub slow: bool,
     pub chunked: bool,
 }
+struct Hold {
+    received: tokio::sync::oneshot::Sender<()>,
+    release: std::sync::mpsc::Receiver<()>,
+}
 pub struct CalendarFixture {
+    hold: Arc<Mutex<Option<Hold>>>,
     addr: SocketAddr,
     reply: Arc<Mutex<Reply>>,
     stop: Arc<AtomicBool>,
@@ -38,6 +43,8 @@ impl CalendarFixture {
         let hits = Arc::new(AtomicUsize::new(0));
         let h = Arc::clone(&hits);
         let (r, s) = (Arc::clone(&reply), Arc::clone(&stop));
+        let hold = Arc::new(Mutex::new(None::<Hold>));
+        let pending = Arc::clone(&hold);
         let task = std::thread::spawn(move || {
             for stream in listener.incoming() {
                 if s.load(Ordering::Acquire) {
@@ -69,6 +76,11 @@ impl CalendarFixture {
                     }
                 }
                 let response = r.lock().unwrap().clone();
+                let wait = pending.lock().unwrap().take();
+                if let Some(wait) = wait {
+                    let _ = wait.received.send(());
+                    wait.release.recv_timeout(Duration::from_secs(5)).unwrap();
+                }
                 if response.slow {
                     for _ in 0..30 {
                         if s.load(Ordering::Acquire) {
@@ -103,12 +115,24 @@ impl CalendarFixture {
             }
         });
         Self {
+            hold,
             addr,
             reply,
             stop,
             hits,
             task: Some(task),
         }
+    }
+    pub fn hold_next(
+        &self,
+    ) -> (
+        tokio::sync::oneshot::Receiver<()>,
+        std::sync::mpsc::Sender<()>,
+    ) {
+        let (received, rx) = tokio::sync::oneshot::channel();
+        let (tx, release) = std::sync::mpsc::channel();
+        *self.hold.lock().unwrap() = Some(Hold { received, release });
+        (rx, tx)
     }
     pub fn url(&self) -> String {
         format!("http://{}/private-canary-token.ics", self.addr)

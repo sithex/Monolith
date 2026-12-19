@@ -87,3 +87,17 @@ if __name__ == "__main__":
     test_hooks_force_cache_even_with_fetch_environment()
     test_plan_mirrors_provider_cache_without_credentials_or_inverting_usage()
     print("3 cache-only plugin tests passed (disposable fixtures, no Hermes runtime)")
+
+
+def test_scratch_bootstrap_disables_dependency_installs():
+    import os
+    from _common import SCRATCH, isolate_env, rmtree, tmpdir
+
+    scratch = tmpdir("isolated-")
+    try:
+        with patch.dict(os.environ):
+            isolate_env(scratch)
+            assert os.environ.get("HABBY_METRICS_SCRATCH") == str(SCRATCH)
+            assert os.environ.get("HERMES_DISABLE_LAZY_INSTALLS") == "1"
+    finally:
+        rmtree(scratch)

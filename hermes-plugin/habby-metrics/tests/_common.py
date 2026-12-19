@@ -33,11 +33,29 @@ def isolate_env(home: Path, allow_live: bool = False) -> Path:
     home.mkdir(parents=True, exist_ok=True)
     os.environ["HERMES_HOME"] = str(home)
     os.environ["METRICS_TEST_LIVE_HOME"] = str(LIVE_HOME)
+    # Harness subprocesses must inherit the same scratch root. A fresh
+    # HERMES_HOME would otherwise make bootstrap provision dependencies.
+    os.environ["HABBY_METRICS_SCRATCH"] = str(SCRATCH)
+    os.environ["HERMES_DISABLE_LAZY_INSTALLS"] = "1"
     os.environ["HABBY_METRICS_PLAN"] = "0"           # never the network from tests
     os.environ["HERMES_GATEWAY_LOCK_DIR"] = str(home / "locks")
     if str(HERMES_SRC) not in sys.path:
         sys.path.insert(0, str(HERMES_SRC))
-    import hermes_bootstrap  # noqa: F401  (puts Hermes's dependency env on sys.path, as bin/hermes does)
+    if home != LIVE_HOME and (HERMES_SRC / "pm" / "environments.py").is_file():
+        # Read the existing dependency selection without activating or updating
+        # the user's profile. Older checkouts use their interpreter's packages.
+        import site
+        from pm.environments import committed_venv_under, site_packages
+
+        venv = committed_venv_under(HERMES_SRC.resolve(), LIVE_HOME)
+        if venv is not None:
+            # The scratch runtime uses the interpreter we launched, with
+            # the checkout's existing packages, not a newly managed store.
+            os.environ["HERMES_RUNTIME_DIR"] = str(home / "tools")
+            packages = str(site_packages(venv))
+            if packages not in sys.path:
+                site.addsitedir(packages)
+    import hermes_bootstrap  # noqa: F401
     return home
 
 

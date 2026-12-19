@@ -114,6 +114,9 @@ struct Cached {
     body: String,
     fetched_at: f64,
 }
+struct Replacement {
+    previous: Option<Vec<u8>>,
+}
 struct State {
     local: BTreeMap<String, String>,
     remote: Vec<core::Event>,
@@ -313,9 +316,8 @@ impl CalendarService {
         }
         Ok(text)
     }
-    /// Write-only subscription setup from the island UI. The URL is validated, stored in the
-    /// private 0600 file and fetched once; it is never returned over IPC. A link that cannot be
-    /// fetched is rolled back to the previous file so a typo never replaces a working feed.
+    /// Write-only subscription setup from the island UI. Fetch and validate the link
+    /// before saving it so cancelling a request cannot replace a working feed.
     /// `None` disconnects: removes the link and the cached subscription events.
     pub async fn set_subscription(
         self: &Arc<Self>,
@@ -351,19 +353,25 @@ impl CalendarService {
         };
         let text = self.validate_url(&text)?;
         let previous = private_file::read(&path, URL_CAP)?;
-        private_file::write(&path, text.as_bytes(), URL_CAP)?;
-        let result = self.refresh_locked(now, gate.clone()).await;
+        if text.len() > URL_CAP {
+            return Err(IslandError::invalid("Private file too large"));
+        }
+        if !now.is_finite() || now < 0. {
+            return Err(IslandError::invalid("Invalid calendar clock"));
+        }
+        let result = self
+            .fetch_until_stopped(&text)
+            .await
+            .map(|body| (text, body));
+        let service = self.clone();
+        let commit_gate = gate.clone();
+        let result = crate::runtime::spawn_blocking(move || {
+            let _gate = commit_gate;
+            service.finish_refresh(now, result, Some(Replacement { previous }))
+        })
+        .await
+        .map_err(|_| IslandError::internal("Calendar file worker failed"))?;
         if let Err(error) = result {
-            match previous {
-                Some(bytes) => private_file::write(&path, &bytes, URL_CAP)?,
-                None => {
-                    if let Err(e) = std::fs::remove_file(&path) {
-                        if e.kind() != std::io::ErrorKind::NotFound {
-                            return Err(IslandError::io("Calendar subscription rollback failed"));
-                        }
-                    }
-                }
-            }
             // Republish the restored state (configured flag/detail) without hiding the cause.
             if self.refresh_locked(now, gate).await.is_err() {
                 tracing::warn!("Calendar state republish after rollback failed");
@@ -556,12 +564,7 @@ impl CalendarService {
         let result = match secret {
             Ok(Some(url)) => {
                 self.lock()?.configured = true;
-                let mut stop = self.stop.subscribe();
-                let result = if *stop.borrow() {
-                    Err(IslandError::unavailable("Calendar stopped"))
-                } else {
-                    tokio::select! {_=stop.changed()=>Err(IslandError::unavailable("Calendar stopped")),result=self.fetch(&url)=>result}
-                };
+                let result = self.fetch_until_stopped(&url).await;
                 result.map(|body| (url, body))
             }
             Ok(None) => {
@@ -583,47 +586,81 @@ impl CalendarService {
         // cache write. Keep the gate until publication completes in either case.
         crate::runtime::spawn_blocking(move || {
             let _gate = gate;
-            service.finish_refresh(now, result)
+            service.finish_refresh(now, result, None)
         })
         .await
         .map_err(|_| IslandError::internal("Calendar file worker failed"))?
     }
+    async fn fetch_until_stopped(&self, url: &str) -> Result<String, IslandError> {
+        let mut stop = self.stop.subscribe();
+        if *stop.borrow() {
+            return Err(IslandError::unavailable("Calendar stopped"));
+        }
+        tokio::select! {
+            _ = stop.changed() => Err(IslandError::unavailable("Calendar stopped")),
+            result = self.fetch(url) => result,
+        }
+    }
+
     fn finish_refresh(
         &self,
         now: f64,
         result: Result<(String, String), IslandError>,
+        replacement: Option<Replacement>,
     ) -> Result<(), IslandError> {
-        let result = match result {
-            Ok((url, body)) => {
-                if body.contains(&url) {
-                    Err(IslandError::invalid(
-                        "Calendar response contains secret URL",
-                    ))
-                } else {
-                    parse(&body).and_then(|events| {
-                        self.zones.validate(&events)?;
-                        let cache = serde_json::to_vec(&Cached {
-                            body,
-                            fetched_at: now,
-                        })
-                        .map_err(|_| IslandError::internal("Calendar cache encoding failed"))?;
-                        private_file::write(
-                            &self.config.data.join("calendar-cache.json"),
-                            &cache,
-                            BODY_CAP * 6 + 1024,
-                        )?;
-                        let mut s = self.lock()?;
-                        s.remote = events;
-                        s.updated = Some(now);
-                        s.stale = false;
-                        s.detail = "fresh".into();
-                        s.failures = 0;
-                        Ok(())
-                    })
-                }
+        let result = result.and_then(|(url, body)| {
+            if body.contains(&url) {
+                return Err(IslandError::invalid(
+                    "Calendar response contains secret URL",
+                ));
             }
-            Err(e) => Err(e),
-        };
+            let events = parse(&body)?;
+            self.zones.validate(&events)?;
+            let cache = serde_json::to_vec(&Cached {
+                body,
+                fetched_at: now,
+            })
+            .map_err(|_| IslandError::internal("Calendar cache encoding failed"))?;
+
+            // No await between saving the validated URL, committing the cache and
+            // restoring the previous URL on failure. The blocking task owns the gate.
+            let path = self.config.data.join("calendar-secret-url");
+            if replacement.is_some() {
+                private_file::write(&path, url.as_bytes(), URL_CAP)?;
+            }
+            if let Err(error) = private_file::write(
+                &self.config.data.join("calendar-cache.json"),
+                &cache,
+                BODY_CAP * 6 + 1024,
+            ) {
+                if let Some(edit) = &replacement {
+                    match &edit.previous {
+                        Some(bytes) => private_file::write(&path, bytes, URL_CAP)?,
+                        None => match std::fs::remove_file(&path) {
+                            Err(e) if e.kind() != std::io::ErrorKind::NotFound => {
+                                return Err(IslandError::io(
+                                    "Calendar subscription rollback failed",
+                                ))
+                            }
+                            _ => {}
+                        },
+                    }
+                }
+                return Err(error);
+            }
+            let mut s = self.lock()?;
+            s.remote = events;
+            s.configured = true;
+            s.updated = Some(now);
+            s.stale = false;
+            s.detail = "fresh".into();
+            s.failures = 0;
+            Ok(())
+        });
+        if replacement.is_some() && result.is_err() {
+            // The caller refreshes the original subscription on failure.
+            return result;
+        }
         if result.is_err() {
             let mut s = self.lock()?;
             s.stale = s.updated.is_some();

@@ -684,3 +684,37 @@ async fn calendar_serializes_replacement_with_pending_rollback() {
         "new"
     );
 }
+
+#[tokio::test]
+async fn calendar_cancelled_replacement_preserves_working_feed() {
+    let dir = Scratch::new();
+    let s = calendar(&dir, Duration::from_secs(5));
+    let old = CalendarFixture::start(ics("old", "Original"));
+    s.set_subscription(Some(old.url()), 1000.).await.unwrap();
+    let cache = dir.0.join("calendar-cache.json");
+    let original = fs::read(&cache).unwrap();
+    let bad = CalendarFixture::start("invalid".into());
+    let (received, release) = bad.hold_next();
+    let replace = tokio::spawn({
+        let s = s.clone();
+        let url = bad.url();
+        async move { s.set_subscription(Some(url), 2000.).await }
+    });
+    tokio::time::timeout(Duration::from_secs(5), received)
+        .await
+        .unwrap()
+        .unwrap();
+    replace.abort();
+    assert!(replace.await.unwrap_err().is_cancelled());
+    release.send(()).unwrap();
+    assert_eq!(agenda(&s, 2000.).agenda[0].uid, "old");
+    assert_eq!(fs::read(cache).unwrap(), original);
+    let reopened = calendar(&dir, Duration::from_secs(5));
+    assert_eq!(agenda(&reopened, 2000.).agenda[0].uid, "old");
+    assert!(
+        fs::read_to_string(dir.0.join("calendar-secret-url")).unwrap() == old.url(),
+        "cancelled edit replaced the saved URL"
+    );
+    reopened.refresh(3000.).await.unwrap();
+    assert_eq!(agenda(&reopened, 3000.).agenda[0].uid, "old");
+}

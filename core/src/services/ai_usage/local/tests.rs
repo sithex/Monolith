@@ -989,6 +989,17 @@ fn usage_distinct_session_counts_per_bucket_env_provider() {
         .map(|r| r["sessions"].as_u64().unwrap())
         .sum();
     assert_eq!(hourly, 2);
+    // Project rows also carry per-model pricing coverage so partial mixed-price
+    // sessions are visible on project aggregates.
+    let proj_sum = |key: &str| {
+        rows(&u, "projects")
+            .iter()
+            .map(|r| r[key].as_u64().unwrap())
+            .sum::<u64>()
+    };
+    assert_eq!(proj_sum("modelSessions"), 4);
+    assert_eq!(proj_sum("modelPriced"), 2);
+    assert_eq!(proj_sum("modelIncluded"), 0);
 }
 
 #[test]
@@ -2421,4 +2432,576 @@ fn ledger_codex_archive_replaces_plain_rollout_and_survives_pruning() {
     assert_eq!(f.retained(), first);
     fs::remove_file(archive).unwrap();
     assert_eq!(f.retained(), first);
+}
+
+#[test]
+fn usage_prices_only_recognized_model_ids() {
+    let f = Fixture::new();
+    f.add(
+        "custom",
+        Some(0.5),
+        "model='claude-opus-5-99', billing_provider='anthropic'",
+    );
+    let ts = "2026-11-02T10:00:00Z";
+    let counts = (100, 50, 0, 20, 5);
+    for model in ["gpt-5.99", "gpt-5-mini-2026-11-01", "custom-gpt-5-mini"] {
+        write_codex_rollout(
+            &f.home,
+            "2026/11/02",
+            &format!("rollout-{model}.jsonl"),
+            &[
+                json!({"timestamp":ts,"type":"turn_context","payload":{"model":model}}).to_string(),
+                token_count_line(ts, counts, counts),
+            ],
+        );
+    }
+    let u = f.usage_native(&mut NativeCache::default());
+    let by = |m: &str| rows(&u, "daily").iter().find(|r| r["model"] == m).unwrap();
+    for unknown in ["gpt-5.99", "custom-gpt-5-mini"] {
+        assert_eq!(by(unknown)["costUsd"], Value::Null, "{unknown}");
+        assert_eq!(by(unknown)["cacheSavingsUsd"], Value::Null);
+    }
+    assert_eq!(by("gpt-5-mini-2026-11-01")["costUsd"], 0.000054);
+    assert_eq!(by("claude-opus-5-99")["costUsd"], 0.5);
+    assert_eq!(by("claude-opus-5-99")["cacheSavingsUsd"], Value::Null);
+}
+
+#[test]
+fn usage_missing_recorded_price_is_not_measured_zero() {
+    let f = Fixture::new();
+    f.extend();
+    f.add(
+        "missing",
+        None,
+        "cost_status='estimated', billing_provider='openrouter'",
+    );
+    f.add("zero", Some(0.0), "cost_status='estimated'");
+    let u = f.usage();
+    let by = |id: &str| rows(&u, "sessions").iter().find(|s| s["id"] == id).unwrap();
+    assert_eq!(by("missing")["costUsd"], Value::Null);
+    assert_eq!(by("zero")["costUsd"], 0);
+    let routed = rows(&u, "daily")
+        .iter()
+        .find(|r| r["provider"] == "openrouter")
+        .unwrap();
+    assert_eq!(routed["priced"], 0);
+    assert_eq!(routed["costUsd"], Value::Null);
+}
+
+#[test]
+fn usage_claude_environment_follows_the_session_entrypoint() {
+    let f = Fixture::new();
+    for (id, ep) in [
+        ("a", "claude-desktop"),
+        ("b", "claude-vscode"),
+        ("c", "cli"),
+    ] {
+        let mut row = claude_entry(id, "r", "claude-opus-5-5");
+        row["sessionId"] = json!(id);
+        row["entrypoint"] = json!(ep);
+        write_claude(&f.home, &format!("{id}.jsonl"), &[row]);
+    }
+    let later = json!({"type":"user","sessionId":"a","timestamp":"2026-11-02T10:02:00Z","entrypoint":"cli"});
+    write_claude(&f.home, "resumed.jsonl", &[later]);
+    let u = f.usage_native(&mut NativeCache::default());
+    for (id, env) in [("a", "desktop"), ("b", "vscode"), ("c", "cli")] {
+        let session = rows(&u, "sessions").iter().find(|s| s["id"] == id).unwrap();
+        assert_eq!(session["env"], env);
+        for group in ["daily", "hourly", "projects", "hourlyProjects"] {
+            assert_eq!(
+                rows(&u, group).iter().filter(|r| r["env"] == env).count(),
+                1
+            );
+        }
+    }
+}
+
+#[test]
+fn usage_retained_session_tracks_local_day_after_timezone_change() {
+    let f = Fixture::new();
+    f.add("saved", Some(1.0), "started_at=:now-14*3600");
+    assert_eq!(f.retained()["days"][0]["date"], "2026-11-02");
+    f.conn.execute("DELETE FROM sessions", []).unwrap();
+    let tz = TimeZone::get("America/New_York").unwrap();
+    let v = read_with_native(
+        Some(&f.path()),
+        &tz,
+        || f.now,
+        deadline(),
+        Some(&f.home),
+        Some(&mut NativeCache::with_ledger(f.ledger_path())),
+    )
+    .unwrap();
+    let u = &v["usage"];
+    assert_eq!(u["days"][0]["date"], "2026-11-01");
+    assert_eq!(u["coverage"]["hermes"]["firstDay"], "2026-11-01");
+    assert_eq!(
+        u["days"][1]["startS"].as_f64().unwrap() - u["days"][0]["startS"].as_f64().unwrap(),
+        25.0 * 3600.0
+    );
+    assert_eq!(u["daily"][0]["b"], 0);
+    assert_eq!(u["projects"][0]["b"], 0);
+    assert_eq!(u["hourly"][0]["b"], 10);
+}
+
+#[test]
+fn usage_codex_bad_counters_do_not_reset_or_inflate_the_baseline() {
+    let f = Fixture::new();
+    let ts = "2026-11-02T10:00:00Z";
+    let counts = (100, 60, 0, 15, 5);
+    let good = token_count_line(ts, counts, counts);
+    let path = write_codex_rollout(
+        &f.home,
+        "2026/11/02",
+        "rollout-partial.jsonl",
+        std::slice::from_ref(&good),
+    );
+    let mut cache = NativeCache::default();
+    assert_eq!(f.usage_native(&mut cache)["daily"][0]["input"], 40);
+    let mut lines = String::new();
+    for bad in [
+        json!({}),
+        json!({"input_tokens": "broken","output_tokens": 20}),
+        json!({"input_tokens": 5, "cached_input_tokens": 10, "output_tokens": 2}),
+        json!({"input_tokens": 101, "cached_input_tokens": 61, "output_tokens": 18, "reasoning_output_tokens": -1}),
+    ] {
+        let mut row: Value = serde_json::from_str(&good).unwrap();
+        row["payload"]["info"]["total_token_usage"] = bad;
+        lines.push_str(&format!("{row}\n"));
+    }
+    lines.push_str(&format!("{good}\n"));
+    lines.push_str(&token_count_line(ts, (200, 120, 0, 30, 10), counts));
+    use std::io::Write;
+    let mut file = fs::OpenOptions::new().append(true).open(&path).unwrap();
+    file.write_all(lines.as_bytes()).unwrap();
+    assert_eq!(f.usage_native(&mut cache)["daily"][0]["calls"], 1);
+    file.write_all(b"\n").unwrap();
+    let u = f.usage_native(&mut cache);
+    let row = &u["daily"][0];
+    assert_eq!(row["calls"], 2);
+    assert_eq!(row["input"], 80);
+    assert_eq!(row["cacheRead"], 120);
+    assert_eq!(row["output"], 30);
+    assert_eq!(row["reasoning"], 10);
+}
+
+#[test]
+fn usage_retained_future_sessions_wait_for_their_start_without_being_lost() {
+    let mut f = Fixture::new();
+    f.add("saved", Some(2.0), "");
+    assert_eq!(f.retained()["sessionCount"], 1);
+    f.conn.execute("DELETE FROM sessions", []).unwrap();
+    f.now -= DAY;
+    let before = f.retained();
+    assert_eq!(before["sessionCount"], 0);
+    assert!(rows(&before, "sessions").is_empty());
+    assert!(rows(&before, "daily").is_empty());
+    assert!(rows(&before, "projects").is_empty());
+    assert_eq!(before["days"][0]["date"], "2026-11-01");
+    f.now += DAY;
+    let replay = f.retained();
+    assert_eq!(replay["daily"][0]["costUsd"], 2);
+    assert_eq!(replay["sessions"][0]["id"], "saved");
+}
+
+#[test]
+fn usage_rewritten_longer_jsonl_files_do_not_keep_pre_rotation_totals() {
+    let f = Fixture::new();
+    let mut cache = NativeCache::default();
+    let ts = "2026-11-02T13:00:05Z";
+    let old = (100, 50, 0, 10, 0);
+    let new = (120, 60, 0, 30, 0);
+    let codex = write_codex_rollout(
+        &f.home,
+        "2026/11/02",
+        "rollout-rewrite.jsonl",
+        &[token_count_line(ts, old, old)],
+    );
+    let claude = write_claude(
+        &f.home,
+        "main.jsonl",
+        &[claude_entry("m", "r", "claude-opus-5-5")],
+    );
+    assert_eq!(f.usage_native(&mut cache)["sessionCount"], 2);
+
+    // Truncate in place, then outgrow the old length before the next poll.
+    fs::write(codex, format!("\n{}\n", token_count_line(ts, new, new))).unwrap();
+    let mut replacement = claude_entry("different", "request", "claude-opus-5-5");
+    replacement["message"]["usage"]["output_tokens"] = json!(20);
+    fs::write(claude, format!("{replacement}\n")).unwrap();
+    let refreshed = f.usage_native(&mut cache);
+    let fresh = f.usage_native(&mut NativeCache::default());
+    for (source, expected) in [("codex-cli", 30), ("claude-code", 20)] {
+        let row = rows(&refreshed, "daily")
+            .iter()
+            .find(|r| r["source"] == source)
+            .unwrap();
+        assert_eq!(row["output"], expected, "{source}");
+        assert_eq!(row["calls"], 1);
+    }
+    assert_eq!(refreshed, fresh);
+}
+
+#[test]
+fn claude_resume_copy_does_not_double_count_after_original_is_pruned() {
+    let f = Fixture::new();
+    let model = "claude-opus-5-5";
+    let user_a = json!({"type":"user","sessionId":"orig","timestamp":"2026-11-02T10:00:00Z"});
+    let r1 = claude_entry("m1", "req1", model);
+    let mut r1_copy = r1.clone();
+    r1_copy["sessionId"] = json!("resumed");
+    let mut r2 = claude_entry("m2", "req2", model);
+    r2["sessionId"] = json!("resumed");
+    r2["timestamp"] = json!("2026-11-02T10:02:00Z");
+
+    let mut r1_copy2 = r1.clone();
+    r1_copy2["sessionId"] = json!("resumed-twice");
+    let mut r2_copy2 = r2.clone();
+    r2_copy2["sessionId"] = json!("resumed-twice");
+    let mut r3 = claude_entry("m3", "req3", model);
+    r3["sessionId"] = json!("resumed-twice");
+    r3["timestamp"] = json!("2026-11-02T10:03:00Z");
+
+    let mut orig_entry = r1;
+    orig_entry["sessionId"] = json!("orig");
+    let orig_path = write_claude(&f.home, "orig.jsonl", &[user_a, orig_entry]);
+    let resumed_path = write_claude(&f.home, "resumed.jsonl", &[r1_copy, r2]);
+    let first = f.retained();
+    assert_eq!(first["daily"][0]["calls"], 2);
+    assert_eq!(first["daily"][0]["output"], 100);
+    assert_eq!(first["sessionCount"], 2);
+
+    // Prune original transcript while resumed copy survives; add a second resume.
+    fs::remove_file(orig_path).unwrap();
+    let _twice_path = write_claude(&f.home, "twice.jsonl", &[r1_copy2, r2_copy2, r3]);
+    let second = f.retained();
+    assert_eq!(second["daily"][0]["calls"], 3);
+    assert_eq!(second["daily"][0]["output"], 150);
+    assert_eq!(second["sessionCount"], 3);
+
+    // Prune intermediate resumed transcript too; only the third copy remains.
+    fs::remove_file(resumed_path).unwrap();
+    let third = f.retained();
+    assert_eq!(third["daily"][0]["calls"], 3);
+    assert_eq!(third["daily"][0]["output"], 150);
+    assert_eq!(third["sessionCount"], 3);
+
+    // Sidecar index stores hashed keys only (no message/request IDs) with 0600 mode,
+    // and unchanged refreshes preserve its inode and mtime.
+    use std::os::unix::fs::MetadataExt;
+    let index_path = f.home.join("ai-usage-ledger.json.claude-index.json");
+    let raw = fs::read_to_string(&index_path).unwrap();
+    for secret in ["m1", "req1", "m2", "req2", "m3", "req3"] {
+        assert!(!raw.contains(secret), "index leaked {secret}");
+    }
+    let meta = fs::metadata(&index_path).unwrap();
+    assert_eq!(meta.mode() & 0o777, 0o600);
+    let stamp = (meta.ino(), meta.modified().unwrap());
+    assert_eq!(f.retained(), third);
+    let after = fs::metadata(&index_path).unwrap();
+    assert_eq!((after.ino(), after.modified().unwrap()), stamp);
+}
+
+#[test]
+fn claude_resume_copy_claims_response_if_original_stays_live_without_it() {
+    let f = Fixture::new();
+    let model = "claude-opus-5-5";
+    let mut r1 = claude_entry("m1", "req1", model);
+    r1["sessionId"] = json!("orig");
+    let mut r1_copy = r1.clone();
+    r1_copy["sessionId"] = json!("resumed");
+    let mut r_new = claude_entry("m-new", "req-new", model);
+    r_new["sessionId"] = json!("orig");
+    r_new["timestamp"] = json!("2026-11-02T10:04:00Z");
+
+    let orig_path = write_claude(&f.home, "orig.jsonl", &[r1]);
+    let _resumed_path = write_claude(&f.home, "resumed.jsonl", &[r1_copy]);
+    assert_eq!(f.retained()["daily"][0]["calls"], 1);
+
+    // Rewriting orig so it remains live with a different response releases m1/req1.
+    fs::write(&orig_path, format!("{r_new}\n")).unwrap();
+    let refreshed = f.retained();
+    assert_eq!(refreshed["daily"][0]["calls"], 2);
+    assert_eq!(refreshed["sessionCount"], 2);
+}
+
+#[test]
+fn usage_truncated_payload_keeps_exact_range_totals_and_high_cost_rows() {
+    let f = Fixture::new();
+    f.extend();
+    f.conn.execute_batch("BEGIN").unwrap();
+    // 3,005 low-cost high-output rows so the 3,000-row cap overflows.
+    for i in 0..3005 {
+        f.add(&format!("bulk-{i}"), Some(0.001), "");
+        f.conn
+            .execute(
+                "UPDATE sessions SET model=?2, billing_provider='anthropic', started_at=?3, output_tokens=5000, cache_read_tokens=100 WHERE id=?1",
+                params![format!("bulk-{i}"), format!("m-{i}"), f.now - f64::from(i % 20) * 86400.0 - 60.0],
+            )
+            .unwrap();
+    }
+    // One older low-output, high-cache, expensive OpenRouter session that an output-only
+    // truncation would drop completely.
+    f.add("whale", Some(42.0), "");
+    f.conn
+        .execute(
+            "UPDATE sessions SET model='expensive-low-out', billing_provider='openrouter', started_at=?1, output_tokens=1, cache_read_tokens=500000, cost_status='actual' WHERE id='whale'",
+            params![f.now - 45.0 * 86400.0],
+        )
+        .unwrap();
+    f.conn.execute_batch("COMMIT").unwrap();
+
+    let u = f.usage();
+    assert_eq!(u["rowsTruncated"], true);
+    let expected_cost = 3005.0 * 0.001 + 42.0;
+    let expected_cache = 3005.0 * 100.0 + 500_000.0;
+    let range_all = u["rangeTotals"]["all"]
+        .as_array()
+        .expect("truncated payload must include exact rangeTotals");
+    let sum_f = |k: &str| range_all.iter().filter_map(|r| r[k].as_f64()).sum::<f64>();
+    assert!(
+        (sum_f("costUsd") - expected_cost).abs() < 1e-4,
+        "cost={}",
+        sum_f("costUsd")
+    );
+    assert_eq!(sum_f("cacheRead") as i64, expected_cache as i64);
+    assert_eq!(sum_f("sessions") as i64, 3006);
+    assert!(range_all
+        .iter()
+        .any(|r| r["provider"] == "openrouter" && r["costUsd"] == 42.0));
+    assert!(
+        rows(&u, "daily")
+            .iter()
+            .any(|r| r["model"] == "expensive-low-out"),
+        "expensive low-output row should not be evicted by output-only truncation"
+    );
+}
+
+#[test]
+fn usage_epoch_zero_session_does_not_overflow_date_axis() {
+    let f = Fixture::new();
+    f.add("epoch", Some(1.0), "started_at=0");
+    f.add("now", Some(2.0), "");
+    let r = f.read();
+    assert_eq!(
+        r["available"], true,
+        "epoch-zero session must not fail payload size bound: {r}"
+    );
+    assert!(python_json_len(&r) < OUTPUT_LIMIT);
+}
+
+#[test]
+fn usage_redacts_credentials_and_home_paths_from_free_text() {
+    let f = Fixture::new();
+    f.extend();
+    let tok_prefix = concat!("sk", "-ant-api03");
+    let tok_secret = "SECRET1234567890";
+    let linux_home = format!("/{}/alice", "home");
+    let mac_home = format!("/{}/bob", "Users");
+    let jwt = "eyJhbGciOiJIUzI1NiJ9.abc.def";
+    let api_val = "MYSECRETKEY999";
+
+    f.add("hermes-leak", Some(1.0), "cwd=NULL");
+    f.conn
+        .execute(
+            "UPDATE sessions SET title=?1 WHERE id='hermes-leak'",
+            params![format!(
+                "curl --token {tok_prefix}-{tok_secret} {linux_home}/private/key.pem"
+            )],
+        )
+        .unwrap();
+    f.add("hermes-clean", Some(1.0), "cwd='/work/repo'");
+    f.conn
+        .execute(
+            "UPDATE sessions SET title='Implement Monolith AI Stats overhaul' WHERE id='hermes-clean'",
+            [],
+        )
+        .unwrap();
+    let ts = "2026-11-02T14:30:00Z";
+    write_codex_rollout(
+        &f.home,
+        "2026/11/02",
+        "rollout-redact.jsonl",
+        &[
+            json!({"timestamp":ts,"type":"session_meta","payload":{"id":"codex-leak","title":format!("Debug Bearer {jwt} in {linux_home}/work")}}).to_string(),
+            token_count_line(ts, (100, 0, 0, 10, 0), (100, 0, 0, 10, 0)),
+        ],
+    );
+    let agy = f.home.join(".gemini/antigravity-cli");
+    create_synthetic_agy_db(
+        &agy,
+        &AgySpec {
+            cid: "agy-leak",
+            started_s: f.now as u64 - 120,
+            last_s: f.now as u64 - 60,
+            workspace_uri: "file:///tmp/proj",
+            source_enum: 17,
+            generations: &[AgyGen {
+                m_enum: 1525,
+                model: "gemini-4-hydrogen",
+                traj_src: "CORTEX_TRAJECTORY_SOURCE_CLI",
+                input: 100,
+                output: 10,
+                cache_read: 0,
+                reasoning: 0,
+                rid: "rid-redact",
+            }],
+            extra_steps: &[],
+        },
+    );
+    let agy_conn = Connection::open(agy.join("conversation_summaries.db")).unwrap();
+    agy_conn
+        .execute_batch("CREATE TABLE conversation_summaries (conversation_id TEXT, title TEXT, preview TEXT, workspace_uris TEXT, source TEXT, raw_summary BLOB);")
+        .unwrap();
+    agy_conn
+        .execute(
+            "INSERT INTO conversation_summaries VALUES ('agy-leak','',?1,'[]','CLI',NULL)",
+            params![format!("Use api_key={api_val} from {mac_home}/creds")],
+        )
+        .unwrap();
+
+    let u = f.retained();
+    let ipc = u.to_string();
+    let ledger = fs::read_to_string(f.ledger_path()).unwrap();
+    for secret in [
+        tok_prefix,
+        tok_secret,
+        linux_home.as_str(),
+        "eyJhbGciOiJIUzI1NiJ9",
+        api_val,
+        mac_home.as_str(),
+    ] {
+        assert!(!ipc.contains(secret), "IPC leaked {secret}: {ipc}");
+        assert!(!ledger.contains(secret), "ledger leaked {secret}: {ledger}");
+    }
+    let clean = rows(&u, "sessions")
+        .iter()
+        .find(|s| s["id"] == "hermes-clean")
+        .unwrap();
+    assert_eq!(clean["title"], "Implement Monolith AI Stats overhaul");
+}
+
+#[test]
+fn usage_codex_omitted_or_decreasing_optional_counter_does_not_reset_baseline() {
+    let f = Fixture::new();
+    let ts = "2026-11-02T14:30:00Z";
+    let ev1 = json!({
+        "timestamp": ts,
+        "type": "event_msg",
+        "payload": {
+            "type": "token_count",
+            "info": {
+                "total_token_usage": {
+                    "input_tokens": 1000,
+                    "cached_input_tokens": 800,
+                    "output_tokens": 100,
+                    "reasoning_output_tokens": 50
+                }
+            }
+        }
+    })
+    .to_string();
+    // Optional counters omitted on event 2 while primary counters advance monotonically.
+    let ev2 = json!({
+        "timestamp": ts,
+        "type": "event_msg",
+        "payload": {
+            "type": "token_count",
+            "info": {
+                "total_token_usage": {
+                    "input_tokens": 1100,
+                    "output_tokens": 120
+                }
+            }
+        }
+    })
+    .to_string();
+    // Optional counters return on event 3.
+    let ev3 = json!({
+        "timestamp": ts,
+        "type": "event_msg",
+        "payload": {
+            "type": "token_count",
+            "info": {
+                "total_token_usage": {
+                    "input_tokens": 1200,
+                    "cached_input_tokens": 900,
+                    "output_tokens": 150,
+                    "reasoning_output_tokens": 70
+                }
+            }
+        }
+    })
+    .to_string();
+    // Extreme near-u64::MAX values across a reset must saturate instead of panicking or wrapping.
+    let big1 = json!({
+        "timestamp": ts,
+        "type": "event_msg",
+        "payload": {
+            "type": "token_count",
+            "info": {
+                "total_token_usage": {
+                    "input_tokens": u64::MAX - 10,
+                    "cached_input_tokens": 0,
+                    "output_tokens": u64::MAX - 5
+                }
+            }
+        }
+    })
+    .to_string();
+    let big2 = json!({
+        "timestamp": ts,
+        "type": "event_msg",
+        "payload": {
+            "type": "token_count",
+            "info": {
+                "total_token_usage": {
+                    "input_tokens": 100,
+                    "cached_input_tokens": 0,
+                    "output_tokens": 50
+                }
+            }
+        }
+    })
+    .to_string();
+
+    write_codex_rollout(
+        &f.home,
+        "2026/11/02",
+        "rollout-opt.jsonl",
+        &[
+            json!({"timestamp":ts,"type":"session_meta","payload":{"id":"opt-test"}}).to_string(),
+            json!({"timestamp":ts,"type":"turn_context","payload":{"model":"gpt-6.2-sol"}})
+                .to_string(),
+            ev1,
+            ev2,
+            ev3,
+        ],
+    );
+    write_codex_rollout(
+        &f.home,
+        "2026/11/02",
+        "rollout-big.jsonl",
+        &[
+            json!({"timestamp":ts,"type":"session_meta","payload":{"id":"big-test"}}).to_string(),
+            json!({"timestamp":ts,"type":"turn_context","payload":{"model":"gpt-6.1-sol"}})
+                .to_string(),
+            big1,
+            big2,
+        ],
+    );
+    let u = f.usage_native(&mut NativeCache::default());
+    let opt = rows(&u, "daily")
+        .iter()
+        .find(|r| r["model"] == "gpt-6.2-sol")
+        .unwrap();
+    assert_eq!(opt["input"], 300);
+    assert_eq!(opt["cacheRead"], 900);
+    assert_eq!(opt["output"], 150);
+    assert_eq!(opt["reasoning"], 70);
+    let big = rows(&u, "daily")
+        .iter()
+        .find(|r| r["model"] == "gpt-6.1-sol")
+        .unwrap();
+    assert_eq!(big["calls"], 2);
 }

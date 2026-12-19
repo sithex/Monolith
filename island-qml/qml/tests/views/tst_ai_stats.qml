@@ -66,6 +66,42 @@ Item {
             }, extra || {}));
         }
 
+        function test_session_drawer_keeps_its_source_across_reload() {
+            failOnWarning(/TypeError|ReferenceError|Binding loop/);
+            const now = Date.now();
+            const payload = (reversed, cost) => {
+                const data = Fx.ai(now);
+                const rows = data.local.usage.sessions;
+                const a = Object.assign({}, rows[0], { id: "same", source: "hermes", costUsd: cost });
+                const b = Object.assign({}, rows[1], { id: "same", source: "claude-code" });
+                data.local.usage.sessions = reversed
+                    ? [Object.assign({}, b, { startedAtS: a.startedAtS + 1 }), a] : [a, b];
+                return data;
+            };
+            const stats = mkStats({ fixture: payload(false, 1) });
+            const card = findChild(stats, "aiBreakdown");
+            card.tab = "sessions";
+            card.toggleSession(card.sessionRows[0]._key);
+            const selected = () => card.sessionMaps.byKey[card.expandedKey];
+            compare(selected().source, "hermes");
+            const mix = findChild(card, "aiDetailMixBar");
+            verify(mix);
+            tryVerify(() => mix.width > 0);
+            const part = findChild(mix, "aiDetailMixPart0");
+            verify(part);
+            fuzzyCompare(part.width, mix.width * selected().input / selected().tokens, 0.01);
+            stats.fixture = payload(true, 2);
+            compare(selected().source, "hermes");
+            compare(selected().cost, 2);
+            compare(card.expandedRank, 1);
+            card.tab = "model";
+            stats.fixture = { local: { available: false } };
+            compare(stats.model, null);
+            stats.fixture = payload(false, 3);
+            verify(stats.model);
+            waitForItemPolished(stats);
+        }
+
         function test_top_bar_filters_apply_without_ipc() {
             const stats = mkStats();
             const range = findChild(stats, "aiRange");

@@ -6,9 +6,11 @@ use super::{
     jsonl::{parse_ts, project_from_cwd, real_dir, Cursor, FileStamp, MAX_CACHED_FILES},
     NativePart, NativeSession, Result,
 };
+use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine as _};
 use serde::Deserialize;
+use sha2::{Digest, Sha256};
 use std::{
-    collections::{BTreeMap, HashMap},
+    collections::{BTreeMap, HashMap, HashSet},
     fs,
     path::{Path, PathBuf},
     time::Instant,
@@ -22,6 +24,7 @@ struct Entry {
     timestamp: String,
     session_id: String,
     cwd: Option<String>,
+    entrypoint: Option<String>,
     request_id: Option<String>,
     message: Option<Message>,
 }
@@ -55,6 +58,7 @@ type Key = (String, String);
 
 #[derive(Clone)]
 struct Response {
+    hash: String,
     session: String,
     model: String,
     first_at: f64,
@@ -63,11 +67,27 @@ struct Response {
     usage: Usage,
 }
 
+fn response_hash(id: &str, request: &str) -> String {
+    let mut hasher = Sha256::new();
+    hasher.update(b"monolith-claude-resp-v1\0");
+    hasher.update((id.len() as u64).to_le_bytes());
+    hasher.update(id.as_bytes());
+    hasher.update((request.len() as u64).to_le_bytes());
+    hasher.update(request.as_bytes());
+    let digest = hasher.finalize();
+    URL_SAFE_NO_PAD.encode(&digest[..16])
+}
+
 #[derive(Clone)]
 struct Start {
+    // Keep the earliest recognized entrypoint even if the first line omits it.
+    environment: Option<(f64, &'static str)>,
     at: f64,
     project: Option<String>,
 }
+
+pub(super) type ResponseOwners = BTreeMap<String, Vec<String>>;
+type ClaudeRead = (Vec<NativeSession>, ResponseOwners);
 
 #[derive(Default)]
 struct Facts {
@@ -82,6 +102,11 @@ impl Facts {
             .and_modify(|first| {
                 if first.project.is_none() || (start.at < first.at && start.project.is_some()) {
                     first.project.clone_from(&start.project);
+                }
+                if let Some((at, env)) = start.environment {
+                    if first.environment.is_none_or(|(old, _)| at < old) {
+                        first.environment = Some((at, env));
+                    }
                 }
                 first.at = first.at.min(start.at);
             })
@@ -118,6 +143,12 @@ impl Facts {
             return None;
         }
         let start = Start {
+            environment: match entry.entrypoint.as_deref() {
+                Some("claude-desktop") => Some((at, "desktop")),
+                Some("claude-vscode") => Some((at, "vscode")),
+                Some("cli") => Some((at, "cli")),
+                _ => None,
+            },
             at,
             project: entry.cwd.as_deref().and_then(project_from_cwd),
         };
@@ -152,9 +183,11 @@ impl Facts {
             return None;
         }
         self.start(entry.session_id.clone(), start);
+        let hash = response_hash(&id, &request);
         self.response(
             (id, request),
             Response {
+                hash,
                 session: entry.session_id,
                 model,
                 first_at: at,
@@ -177,12 +210,26 @@ impl Facts {
         Ok(())
     }
 
-    fn sessions(self, now: f64) -> Vec<NativeSession> {
+    fn sessions(self, now: f64, retained_owners: &HashMap<String, String>) -> ClaudeRead {
         let mut sessions = BTreeMap::new();
+        let mut live_owners: ResponseOwners = BTreeMap::new();
         for r in self.responses.into_values() {
             if r.at > now {
                 continue;
             }
+            if retained_owners
+                .get(&r.hash)
+                .is_some_and(|owner| owner != &r.session)
+            {
+                continue;
+            }
+            if !self.starts.contains_key(&r.session) {
+                continue;
+            }
+            live_owners
+                .entry(r.session.clone())
+                .or_default()
+                .push(r.hash);
             let (last, models) = sessions
                 .entry(r.session)
                 .or_insert_with(|| (r.at, BTreeMap::new()));
@@ -200,7 +247,11 @@ impl Facts {
             part.cache_write_1h +=
                 u.cache_creation.map_or(0, |s| s.ephemeral_1h_input_tokens) as f64;
         }
-        sessions
+        for hashes in live_owners.values_mut() {
+            hashes.sort();
+            hashes.dedup();
+        }
+        let built = sessions
             .into_iter()
             .filter_map(|(id, (last, models))| {
                 let start = self.starts.get(&id)?;
@@ -208,7 +259,7 @@ impl Facts {
                     id,
                     start: start.at,
                     last: Some(last),
-                    env: "cli",
+                    env: start.environment.map_or("cli", |(_, env)| env),
                     provider: "claude",
                     source: "claude-code",
                     preview: None,
@@ -220,7 +271,8 @@ impl Facts {
                     parts: models.into_values().collect(),
                 })
             })
-            .collect()
+            .collect();
+        (built, live_owners)
     }
 }
 
@@ -242,11 +294,13 @@ pub(super) fn read_sessions(
     now: f64,
     cache: &mut ClaudeCache,
     deadline: Instant,
-) -> Result<Vec<NativeSession>> {
+    saved_claude_ids: &HashSet<&str>,
+    saved_owners: Option<&ResponseOwners>,
+) -> Result<ClaudeRead> {
     let root = home.join(".claude");
     if !real_dir(&root) || !real_dir(&root.join("projects")) {
         cache.files.clear();
-        return Ok(Vec::new());
+        return Ok((Vec::new(), BTreeMap::new()));
     }
     let mut dirs = vec![root.join("projects")];
     let mut paths = BTreeMap::new();
@@ -286,10 +340,13 @@ pub(super) fn read_sessions(
             cursor: Cursor::default(),
             facts: Facts::default(),
         });
-        let Some(reader) = stamp.read_from(&path, file.cursor.offset) else {
+        let Some((reader, cursor, resume)) = stamp.read_from(&path, file.cursor) else {
             continue;
         };
-        file.cursor = file.cursor.scan(reader, deadline, |line| {
+        if !resume {
+            file.facts = Facts::default();
+        }
+        file.cursor = cursor.scan(reader, deadline, |line| {
             #[cfg(test)]
             {
                 cache.lines_read += 1;
@@ -302,5 +359,23 @@ pub(super) fn read_sessions(
             cache.files.insert(path, file);
         }
     }
-    Ok(all.sessions(now))
+    let mut retained_owners = HashMap::new();
+    if let Some(owners) = saved_owners {
+        let live_ids: HashSet<&str> = all
+            .responses
+            .values()
+            .filter(|r| r.at <= now && all.starts.contains_key(&r.session))
+            .map(|r| r.session.as_str())
+            .collect();
+        for (owner, hashes) in owners {
+            if saved_claude_ids.contains(owner.as_str()) && !live_ids.contains(owner.as_str()) {
+                for hash in hashes {
+                    retained_owners
+                        .entry(hash.clone())
+                        .or_insert_with(|| owner.clone());
+                }
+            }
+        }
+    }
+    Ok(all.sessions(now, &retained_owners))
 }

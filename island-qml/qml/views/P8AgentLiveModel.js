@@ -18,10 +18,15 @@ var __awaiter = (this && this.__awaiter) || function (thisArg, _arguments, P, ge
 function exactModel(...ids) {
     return new RegExp(`(?:^|[^a-z0-9])(?:${ids.join('|')})(?:-\\d{8})?(?:\\[[a-z0-9]+\\])?$`, 'i');
 }
+// Aligned with core ai_usage::local::usage::PRICES (checked 2026-12); retains fable-5-1 for Live fixtures.
 const PRICES = [
-    { match: exactModel('opus-5-5'), price: { input: 4, output: 20, cacheRead: 0.2, cacheWrite: 5, cacheWrite1h: 8, fast: 2 } },
+    { match: exactModel('fable-5-2'), price: { input: 8, output: 40, cacheRead: 0.2, cacheWrite: 10, cacheWrite1h: 16 } },
     { match: exactModel('fable-5-1'), price: { input: 10, output: 50, cacheRead: 0.25, cacheWrite: 12.5, cacheWrite1h: 20 } },
-    { match: exactModel('sonnet-5', 'sonnet-4-6', 'sonnet-4-5', 'sonnet-4'), price: { input: 3, output: 15, cacheRead: 0.3, cacheWrite: 3.75, cacheWrite1h: 6 } },
+    { match: exactModel('opus-5-5'), price: { input: 4, output: 20, cacheRead: 0.2, cacheWrite: 5, cacheWrite1h: 8, fast: 2 } },
+    { match: exactModel('opus-5', 'opus-4-8', 'opus-4-7', 'opus-4-6', 'opus-4-5'), price: { input: 5, output: 25, cacheRead: 0.5, cacheWrite: 6.25, cacheWrite1h: 10 } },
+    { match: exactModel('sonnet-5-5'), price: { input: 2, output: 10, cacheRead: 0.1, cacheWrite: 2.5, cacheWrite1h: 4 } },
+    { match: exactModel('sonnet-5'), price: { input: 2, output: 10, cacheRead: 0.2, cacheWrite: 2.5, cacheWrite1h: 4 } },
+    { match: exactModel('sonnet-4-6', 'sonnet-4-5', 'sonnet-4', '3-5-sonnet'), price: { input: 3, output: 15, cacheRead: 0.3, cacheWrite: 3.75, cacheWrite1h: 6 } },
     { match: exactModel('haiku-4-5'), price: { input: 1, output: 5, cacheRead: 0.1, cacheWrite: 1.25, cacheWrite1h: 2 } },
 ];
 function priceFor(model) {

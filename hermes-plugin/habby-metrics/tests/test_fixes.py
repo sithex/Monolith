@@ -404,3 +404,91 @@ def test_unmatched_children_expire_without_an_adoption():
         assert f.m.sessions[CHILD]["subagent_id"] == "3"
     finally:
         rmtree(out)
+
+
+def test_quoted_credentials_never_reach_previews_or_events():
+    out = tmpdir("quoted-")
+    try:
+        _, f = _feed(out)
+        _user_turn(f)
+        commands = [
+            'fetch --token "privatehead hidden-tail" --list',
+            "login --password='privatehead hidden-tail' --list",
+            'login --secret   "privatehead hidden-tail" --list',
+            'mysql -p"privatehead hidden-tail" db',
+            'net user bob "privatehead hidden-tail"',
+            r'fetch --token privatehead\ hidden-tail',
+            'fetch --token "privatehead hidden-tail',
+        ]
+        for i, command in enumerate(commands):
+            f.hook("pre_tool_call", session_id=SID, tool_name="t", tool_call_id=f"p{i}",
+                   turn_id="turn_1", args={"command": command})
+            preview = f.m.snapshot()["sessions"][SID]["current_tool"]["preview"]
+            assert "hidden-tail" not in preview and "privatehead" not in preview, i
+            assert preview.startswith(command.split()[0]), i
+        f.hook("subagent_start", parent_session_id=SID, child_session_id="c9",
+               child_subagent_id="s", child_goal="Rotate password 'privatehead hidden-tail'")
+        f.flush()
+        for path in out.iterdir():
+            text = path.read_text(encoding="utf-8")
+            assert "hidden-tail" not in text and "privatehead" not in text
+    finally:
+        rmtree(out)
+
+
+def test_wait_resolution_only_clears_the_matching_request():
+    out = tmpdir("wait-id-")
+    try:
+        _, f = _feed(out)
+        _user_turn(f)
+        for req in ("old", "active"):
+            f.hook("on_human_input_request", session_id=SID, kind="approval", request_id=req)
+        f.hook("on_human_input_resolved", session_id=SID, kind="approval", request_id="old")
+        assert f.m.snapshot()["sessions"][SID]["status"] == "waiting"
+        f.hook("on_human_input_resolved", kind="approval", request_id="active")
+        assert f.m.snapshot()["sessions"][SID]["waiting"] is None
+
+        f.hook("on_human_input_request", session_id=SID, kind="sudo")
+        f.hook("on_human_input_resolved", kind="sudo")
+        assert f.m.snapshot()["sessions"][SID]["status"] == "waiting"
+        f.hook("on_human_input_resolved", session_id=SID, kind="sudo")
+        assert f.m.snapshot()["sessions"][SID]["waiting"] is None
+    finally:
+        rmtree(out)
+
+
+def test_snapshot_writer_reprojects_only_changed_sessions():
+    from unittest.mock import patch
+
+    out = tmpdir("projection-")
+    try:
+        mod, f = _feed(out)
+        for sid in ("idle", SID, "other"):
+            _user_turn(f, sid, "turn_" + sid)
+
+        def check():
+            f.m.write_snapshot(f.t)
+            expected = json.dumps(f.m.snapshot(f.t), separators=(",", ":"), default=str).encode()
+            assert f.m.snapshot_path.read_bytes() == expected
+
+        check()
+        f.hook("on_human_input_request", session_id=SID, kind="approval", request_id="wait")
+        with patch.object(mod, "_pub_bucket", wraps=mod._pub_bucket) as project:
+            f.m.write_snapshot(f.t)
+            assert project.call_count == 3, project.call_count  # turn, totals, background
+        check()
+        f.hook("on_human_input_resolved", request_id="wait", kind="approval")
+        check()
+        f.hook("subagent_start", parent_session_id=SID, child_subagent_id="a", child_goal="goal")
+        check()
+        f.hook("on_session_start", session_id=CHILD, platform="subagent")
+        check()
+        _api(f, CHILD, "child")
+        check()
+        f.hook("subagent_stop", parent_session_id=SID, child_session_id=CHILD, status="completed")
+        check()
+        f.hook("pre_api_request", session_id=SID2, turn_id="turn_" + SID, model="m")
+        check()
+        assert f.m.snapshot()["sessions"][SID]["continued_to"] == SID2
+    finally:
+        rmtree(out)

@@ -75,11 +75,15 @@ _WAIT_KINDS = ("approval", "clarify", "sudo")
 _BUSY = ("thinking", "tool", "waiting", "compacting")
 
 # extra redaction around Hermes's agent.redact (QA m3): mysql -p<pw>, "password X", net user <u> <pw>
+# A credential can contain quoted or escaped whitespace. Match a whole argument,
+# including adjacent quoted sections. A truncated quote consumes the rest of the
+# preview so the raw-text cap cannot expose the end of the value.
+_CREDENTIAL = r"""(?:[^\s"'\\]+|\\(?:[\s\S]|$)|'[^']*(?:'|$)|"(?:[^"\\]|\\[\s\S])*(?:"|\\?$))+"""
 _EXTRA_REDACT = (
-    (re.compile(r"(?i)\bnet\s+user\s+(\S+)\s+(?!/)(?!\*\*\*)\S+"), r"net user \1 ***"),
-    (re.compile(r"(?i)(--?(?:password|passwd|pass|pwd|token|secret|api-?key)[= ])(?!\*\*\*)\S+"), r"\1***"),
-    (re.compile(r"(?i)\b(password|passwd|pwd|secret)(\s*[=:]\s*|\s+)(?!\*\*\*)\S+"), r"\1\2***"),
-    (re.compile(r"(?<![\w-])-p(?=\S)(?!\*\*\*)\S+"), "-p***"),
+    (re.compile(r"(?i)\bnet\s+user\s+(\S+)\s+(?!/)" + _CREDENTIAL), r"net user \1 ***"),
+    (re.compile(r"(?i)(--?(?:password|passwd|pass|pwd|token|secret|api-?key)(?:=|\s+))" + _CREDENTIAL), r"\1***"),
+    (re.compile(r"(?i)\b(password|passwd|pwd|secret)(\s*[=:]\s*|\s+)" + _CREDENTIAL), r"\1\2***"),
+    (re.compile(r"(?<![\w-])-p" + _CREDENTIAL), "-p***"),
 )
 
 
@@ -199,13 +203,17 @@ def _unlock(path: Path, fd: Optional[int]) -> None:
     if fd is None:
         return
     try:
-        os.close(fd)
+        mine = os.fstat(fd)
+        cur = os.lstat(path)
+        if mine.st_dev == cur.st_dev and mine.st_ino == cur.st_ino:
+            path.unlink()
     except OSError:
         pass
-    try:
-        path.unlink()
-    except OSError:
-        pass
+    finally:
+        try:
+            os.close(fd)
+        except OSError:
+            pass
 
 
 _FILE_PID_RX = re.compile(r"^(?:snapshot|events)-(\d+)(?:\.\d+)?\.jsonl?$")
@@ -320,12 +328,19 @@ class Metrics:
             sid = nxt
         return sid
 
+    def _changing(self, sid: str) -> Optional[dict]:
+        """All mutations of existing sessions, including cross-session links, invalidate the writer's copy."""
+        s = self.sessions.get(sid)
+        if s is not None:
+            s.pop("_public", None)
+        return s
+
     def _sess(self, sid: Any, ts: float, platform: Any = None, turn_id: Any = None) -> Optional[dict]:
         sid = str(sid or "")
         if not sid:
             return None
         sid = self._resolve(sid)
-        s = self.sessions.get(sid)
+        s = self._changing(sid)
         if s is None and turn_id:
             s = self._maybe_continue(sid, str(turn_id), ts)
         if s is None:
@@ -351,6 +366,7 @@ class Metrics:
 
     def _continue(self, old_sid: str, sid: str, ts: float) -> dict:
         s = self.sessions.pop(old_sid)
+        s.pop("_public", None)
         s["continued_from"] = old_sid
         s["continued_to"] = None
         self.sessions[sid] = s
@@ -362,13 +378,13 @@ class Metrics:
         for child, parent in list(self.child_parent.items()):
             if parent == old_sid:
                 self.child_parent[child] = sid
-                c = self.sessions.get(child)
+                c = self._changing(child)
                 if c is not None and c["parent_session_id"] == old_sid:
                     c["parent_session_id"] = sid
         if old_sid in self.child_parent:  # a subagent's own rotation: re-point the parent's index row
             parent_sid = self.child_parent.pop(old_sid)
             self.child_parent[sid] = parent_sid
-            for row in (self.sessions.get(parent_sid) or {}).get("subagents", []):
+            for row in (self._changing(parent_sid) or {}).get("subagents", []):
                 if row.get("session_id") == old_sid:
                     row["session_id"] = sid
         self._event(ts, sid, "session_continued", continued_from=old_sid)
@@ -383,9 +399,10 @@ class Metrics:
         self._link_child(parent_sid, sid, row)
 
     def _link_child(self, parent_sid: str, child_sid: str, row: dict) -> None:
+        self._changing(parent_sid)  # pending adoption updates the parent row
         row["session_id"] = child_sid
         self.child_parent[child_sid] = parent_sid
-        c = self.sessions.get(child_sid)
+        c = self._changing(child_sid)
         if c is None:
             c = self.sessions[child_sid] = _new_session(child_sid, self.clock())
         c["parent_session_id"] = parent_sid
@@ -395,7 +412,7 @@ class Metrics:
         c["platform"] = c.get("platform") or "subagent"
 
     def _row_for_child(self, child_sid: str) -> Optional[dict]:
-        parent = self.sessions.get(self.child_parent.get(child_sid, ""))
+        parent = self._changing(self.child_parent.get(child_sid, ""))
         if not parent:
             return None
         for row in reversed(parent["subagents"]):
@@ -673,10 +690,16 @@ class Metrics:
 
     def _on_wait_end(self, ts: float, d: dict) -> None:
         kind = d.get("kind") if d.get("kind") in _WAIT_KINDS else "approval"
-        s = self._sess(d.get("session_id"), ts)
-        if s is None or not s["waiting"]:
-            s = next((x for x in self.sessions.values() if x["waiting"] and x["waiting"].get("_req") == d.get("req")), s)
-        if s is not None and s["waiting"]:
+        sid, req = d.get("session_id"), d.get("req")
+        s = self._changing(self._resolve(str(sid))) if sid else None
+        # Hermes may omit the session on resolution. Never match two absent
+        # IDs or let an older response dismiss the current prompt.
+        if not sid and req:
+            s = next((x for x in self.sessions.values()
+                      if x["waiting"] and x["waiting"].get("_req") == req), None)
+        if s is not None and s["waiting"] and s["waiting"].get("_req") == req:
+            s.pop("_public", None)  # request-only lookup bypasses _sess
+            s["_ts"], s["updated_at"] = ts, _iso(ts)
             s["waiting"] = None
             self._resume_status(s)
         outcome = d.get("outcome")
@@ -746,7 +769,7 @@ class Metrics:
             row["status"], row["ms"] = status, ms
             if isinstance(d.get("tools"), int):
                 row["tools"] = max(row["tools"], d["tools"])
-        c = self.sessions.get(child) if child else None
+        c = self._changing(child) if child else None
         if c is not None:
             c["status"] = "error" if status == "failed" else "idle"
             c["current_tool"], c["_running"], c["waiting"] = None, {}, None
@@ -771,10 +794,16 @@ class Metrics:
                     calls=(s["turn"] or {}).get("calls"))
 
     # ---- output -----------------------------------------------------------------------------
-    def snapshot(self, now: Optional[float] = None) -> dict:
+    def snapshot(self, now: Optional[float] = None, *, _reuse: bool = False) -> dict:
         now = self.clock() if now is None else now
         out: dict[str, dict] = {}
+        # Only the single writer reuses projections. Public callers still get
+        # fresh dictionaries. Cached copies disappear with the session, and
+        # an excess of busy sessions cannot grow the cache past the limit.
         for sid, s in self.sessions.items():
+            if _reuse and "_public" in s:
+                out[sid] = s["_public"]
+                continue
             pub = {k: v for k, v in s.items() if not k.startswith("_")}
             pub["steps"] = [{k: v for k, v in st.items() if not k.startswith("_")} for st in s["steps"]]
             pub["waiting"] = ({k: v for k, v in s["waiting"].items() if not k.startswith("_")}
@@ -784,13 +813,15 @@ class Metrics:
             pub["background"] = _pub_bucket(s["background"])
             pub["subagents"] = [_pub_bucket(r) for r in s["subagents"]]
             pub["prompt_history"] = list(s["prompt_history"])
+            if _reuse and len(self.sessions) <= MAX_SESSIONS:
+                s["_public"] = pub
             out[sid] = pub
         return {"v": 1, "pid": self.pid, "written_at": _iso(now), "plugin_version": __version__, "sessions": out}
 
     def write_snapshot(self, now: Optional[float] = None) -> None:
         now = self.clock() if now is None else now
         self.out.mkdir(parents=True, exist_ok=True)
-        _atomic_write_json(self.snapshot_path, self.snapshot(now))
+        _atomic_write_json(self.snapshot_path, self.snapshot(now, _reuse=True))
         self.last_snapshot = now
         self.dirty = False
 

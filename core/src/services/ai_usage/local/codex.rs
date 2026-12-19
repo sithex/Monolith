@@ -11,7 +11,7 @@
 //! `cached_input_tokens`.
 
 use super::jsonl::{parse_ts, project_from_cwd, real_dir, Cursor, FileStamp, MAX_CACHED_FILES};
-use super::{check_deadline, truncate, NativePart, NativeSession, Result};
+use super::{check_deadline, redact_text, NativePart, NativeSession, Result};
 use jiff::civil::Date;
 use serde_json::Value;
 use std::{
@@ -32,48 +32,51 @@ struct TokenTotals {
 }
 
 impl TokenTotals {
-    fn from_json(v: &Value) -> Option<Self> {
+    fn from_json_with_prev(v: &Value, prev: Option<Self>) -> Option<Self> {
         let obj = v.as_object()?;
-        Some(Self {
-            input: obj.get("input_tokens").and_then(Value::as_u64).unwrap_or(0),
-            cached: obj
-                .get("cached_input_tokens")
-                .and_then(Value::as_u64)
-                .unwrap_or(0),
-            cache_write: obj
-                .get("cache_write_input_tokens")
-                .and_then(Value::as_u64)
-                .unwrap_or(0),
-            output: obj
-                .get("output_tokens")
-                .and_then(Value::as_u64)
-                .unwrap_or(0),
-            reasoning: obj
-                .get("reasoning_output_tokens")
-                .and_then(Value::as_u64)
-                .unwrap_or(0),
-        })
+        // A damaged cumulative record must never become a new baseline.
+        // Older clients may omit optional counters, but present ones must parse.
+        let present = |key: &str| match obj.get(key) {
+            Some(val) => Some(Some(val.as_u64()?)),
+            None => Some(None),
+        };
+        // Legacy snapshots may report just one side of the usage.
+        if !obj.contains_key("input_tokens") && !obj.contains_key("output_tokens") {
+            return None;
+        }
+        let input = present("input_tokens")?.unwrap_or(0);
+        let output = present("output_tokens")?.unwrap_or(0);
+        let keep_prev = prev.filter(|p| input >= p.input && output >= p.output);
+        let cached =
+            present("cached_input_tokens")?.unwrap_or_else(|| keep_prev.map_or(0, |p| p.cached));
+        let cache_write = present("cache_write_input_tokens")?
+            .unwrap_or_else(|| keep_prev.map_or(0, |p| p.cache_write));
+        let reasoning = present("reasoning_output_tokens")?
+            .unwrap_or_else(|| keep_prev.map_or(0, |p| p.reasoning));
+        let totals = Self {
+            input,
+            cached,
+            cache_write,
+            output,
+            reasoning,
+        };
+        (totals.cached <= totals.input && totals.reasoning <= totals.output).then_some(totals)
     }
 
     fn delta_from(self, prev: Option<Self>) -> Self {
         let Some(p) = prev else {
             return self;
         };
-        if self.input >= p.input
-            && self.cached >= p.cached
-            && self.cache_write >= p.cache_write
-            && self.output >= p.output
-            && self.reasoning >= p.reasoning
-        {
+        if self.input >= p.input && self.output >= p.output {
             Self {
                 input: self.input - p.input,
-                cached: self.cached - p.cached,
-                cache_write: self.cache_write - p.cache_write,
+                cached: self.cached.saturating_sub(p.cached),
+                cache_write: self.cache_write.saturating_sub(p.cache_write),
                 output: self.output - p.output,
-                reasoning: self.reasoning - p.reasoning,
+                reasoning: self.reasoning.saturating_sub(p.reasoning),
             }
         } else {
-            // Counter reset mid-file: treat this snapshot as a fresh baseline.
+            // Primary counter reset mid-file: treat this snapshot as a fresh baseline.
             self
         }
     }
@@ -234,7 +237,7 @@ fn process_line(line: &[u8], state: &mut ParsedCodex) {
             }
             if state.title.is_empty() {
                 if let Some(title) = payload.get("title").and_then(Value::as_str) {
-                    state.title = truncate(title, 80);
+                    state.title = redact_text(title, 80);
                 }
             }
         }
@@ -263,7 +266,7 @@ fn process_line(line: &[u8], state: &mut ParsedCodex) {
             };
             let Some(tot) = info
                 .get("total_token_usage")
-                .and_then(TokenTotals::from_json)
+                .and_then(|v| TokenTotals::from_json_with_prev(v, state.prev_total))
             else {
                 return;
             };
@@ -285,12 +288,12 @@ fn process_line(line: &[u8], state: &mut ParsedCodex) {
                 output: 0,
                 reasoning: 0,
             });
-            entry.calls += 1;
-            entry.input += uncached_input;
-            entry.cache_read += delta.cached;
-            entry.cache_write += delta.cache_write;
-            entry.output += delta.output;
-            entry.reasoning += delta.reasoning;
+            entry.calls = entry.calls.saturating_add(1);
+            entry.input = entry.input.saturating_add(uncached_input);
+            entry.cache_read = entry.cache_read.saturating_add(delta.cached);
+            entry.cache_write = entry.cache_write.saturating_add(delta.cache_write);
+            entry.output = entry.output.saturating_add(delta.output);
+            entry.reasoning = entry.reasoning.saturating_add(delta.reasoning);
         }
         _ => {}
     }
@@ -328,21 +331,6 @@ fn read_archive(
     let success = child.wait().is_ok_and(|status| status.success());
     check_deadline(deadline)?;
     Ok(success && matches!(scan, Some(Ok(_))))
-}
-
-fn read_incremental(
-    path: &Path,
-    state: &mut ParsedCodex,
-    stamp: FileStamp,
-    deadline: Instant,
-) -> Result<bool> {
-    let Some(file) = stamp.read_from(path, state.cursor.offset) else {
-        return Ok(false);
-    };
-    state.cursor = state
-        .cursor
-        .scan(file, deadline, |line| process_line(line, state))?;
-    Ok(true)
 }
 
 fn dir_entries(dir: &Path) -> Vec<(String, fs::DirEntry)> {
@@ -432,22 +420,34 @@ pub(super) fn read_sessions(
             hit.parsed.clone()
         } else {
             let previous = cached.filter(|entry| !archived && stamp.grew_from(entry.stamp));
-            let mut next = previous
-                .map(|entry| entry.parsed.clone())
-                .unwrap_or_default();
+            let mut next = ParsedCodex::default();
             if archived {
                 if !read_archive(&path, stamp, &mut next, deadline)? {
                     cache.archive_gap = true;
                     continue;
                 }
-            } else if !read_incremental(&path, &mut next, stamp, deadline)? {
-                continue;
-            }
-            #[cfg(test)]
-            if previous.is_some() {
-                cache.incremental_appends += 1;
+                #[cfg(test)]
+                {
+                    cache.full_parses += 1;
+                }
             } else {
-                cache.full_parses += 1;
+                let old = previous
+                    .map(|entry| entry.parsed.cursor)
+                    .unwrap_or_default();
+                let Some((reader, cursor, resume)) = stamp.read_from(&path, old) else {
+                    continue;
+                };
+                if let Some(entry) = previous.filter(|_| resume) {
+                    next = entry.parsed.clone();
+                }
+                next.cursor =
+                    cursor.scan(reader, deadline, |line| process_line(line, &mut next))?;
+                #[cfg(test)]
+                if resume {
+                    cache.incremental_appends += 1;
+                } else {
+                    cache.full_parses += 1;
+                }
             }
             if cached.is_some() || cache.files.len() < MAX_CACHED_FILES {
                 cache.files.insert(

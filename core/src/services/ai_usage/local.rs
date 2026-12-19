@@ -463,6 +463,44 @@ fn truncate(text: &str, limit: usize) -> String {
     text.chars().take(limit).collect()
 }
 
+/// Redact common credential formats and absolute home directories from free-text
+/// metadata (titles, title-as-project fallbacks, and display previews) before
+/// retaining them in the ledger or returning them over IPC.
+pub(super) fn redact_text(text: &str, limit: usize) -> String {
+    use regex::Regex;
+    use std::sync::OnceLock;
+    static RULES: OnceLock<Vec<(Regex, &'static str)>> = OnceLock::new();
+    let rules = RULES.get_or_init(|| {
+        [
+            (
+                r#"(?i)(--?(?:password|passwd|pass|pwd|token|secret|api[-_]?key)(?:=|\s+))(?:"(?:[^"\\]|\\[\s\S])*(?:"|$)|'(?:[^'])*(?:'|$)|[^\s]+)"#,
+                "$1***",
+            ),
+            (
+                r#"(?i)\b(password|passwd|pwd|secret|api[-_]?key|access[-_]?token)(\s*[=:]\s*)(?:"(?:[^"\\]|\\[\s\S])*(?:"|$)|'(?:[^'])*(?:'|$)|[^\s]+)"#,
+                "$1$2***",
+            ),
+            (r"(?i)\b(bearer|basic)\s+[A-Za-z0-9._~+/=-]+", "$1 ***"),
+            (
+                r"\b(?:sk-ant-[A-Za-z0-9_-]{8,}|sk-[A-Za-z0-9_-]{16,}|gh[pousr]_[A-Za-z0-9]{16,}|github_pat_[A-Za-z0-9_]{20,}|AKIA[0-9A-Z]{16}|AIza[0-9A-Za-z_-]{35}|xox[baprs]-[A-Za-z0-9-]{10,})",
+                "***",
+            ),
+            (r#"(^|[\s"'=(:\[/])/(?:home|Users)/[^/\s"'():\]]+"#, "$1~"),
+        ]
+        .into_iter()
+        .filter_map(|(pat, rep)| Regex::new(pat).ok().map(|re| (re, rep)))
+        .collect()
+    });
+    let mut cleaned: String = text
+        .chars()
+        .map(|c| if c.is_control() { ' ' } else { c })
+        .collect();
+    for (re, rep) in rules {
+        cleaned = re.replace_all(&cleaned, *rep).into_owned();
+    }
+    truncate(cleaned.trim(), limit)
+}
+
 fn project(row: &Row<'_>) -> rusqlite::Result<String> {
     let cwd = text(row, "cwd", "")?;
     let name = cwd
@@ -470,7 +508,7 @@ fn project(row: &Row<'_>) -> rusqlite::Result<String> {
         .find(|part| !part.is_empty() && *part != ".");
     Ok(match name {
         Some(name) => truncate(name, 120),
-        None => truncate(&text(row, "title", "Unknown project")?, 120),
+        None => redact_text(&text(row, "title", "Unknown project")?, 120),
     })
 }
 
@@ -983,7 +1021,8 @@ fn read_with_native(
         }
         Err(e) => return Err(e),
     };
-    let (native_sessions, archive_gap) = match native_home {
+    let saved_ledger = ledger_path.as_deref().map(usage::load_ledger);
+    let (native_sessions, archive_gap, live_claude_owners) = match native_home {
         Some(home) => {
             let mut fallback;
             let cache = match native_cache {
@@ -1000,24 +1039,39 @@ fn read_with_native(
                 &mut cache.antigravity,
                 deadline,
             )?);
-            combined.extend(claude_code::read_sessions(
+            let saved_claude_ids = saved_ledger
+                .as_ref()
+                .map(usage::SavedLedger::claude_ids)
+                .unwrap_or_default();
+            let saved_owners = saved_ledger
+                .as_ref()
+                .and_then(usage::SavedLedger::claude_owners);
+            let (claude_sessions, claude_owners) = claude_code::read_sessions(
                 home,
                 now,
                 &mut cache.claude_code,
                 deadline,
-            )?);
-            (combined, cache.codex.archive_gap)
+                &saved_claude_ids,
+                saved_owners,
+            )?;
+            combined.extend(claude_sessions);
+            (combined, cache.codex.archive_gap, claude_owners)
         }
-        None => (Vec::new(), false),
+        None => (Vec::new(), false, BTreeMap::new()),
     };
+    let ledger_arg = ledger_path.as_deref().zip(saved_ledger);
     let recorded = usage::collect(
         &mut sessions,
         native_sessions,
         tz,
         today,
-        ledger_path.as_deref(),
+        ledger_arg,
+        live_claude_owners,
         deadline,
     )?;
+    // A clock correction can put retained sessions in the future. Apply the
+    // live readers’ time fence after persistence so they survive the correction.
+    sessions.retain(|session| session.start <= now);
     if value["available"] == false {
         if sessions.is_empty() {
             return Err(Unavailable::Database);

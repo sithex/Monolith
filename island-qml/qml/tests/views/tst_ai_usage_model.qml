@@ -10,7 +10,11 @@ TestCase {
             output: 5, reasoning: 0, costUsd: 1, priced: 1, included: 0, cacheSavingsUsd: 0 }, o);
     }
     function payload(daily, hourly, sessions) {
-        const days = Array.from({ length: 90 }, (_, i) => ({ date: "2026-" + (i < 31 ? "10-" : i < 61 ? "11-" : "12-") + String(1 + i % 30).padStart(2, "0"), startS: 1000000 + i * 86400 }));
+        const days = Array.from({ length: 90 }, (_, i) => {
+            const d = new Date(Date.UTC(2026, 9, 1 + i));
+            const date = d.getUTCFullYear() + "-" + String(d.getUTCMonth() + 1).padStart(2, "0") + "-" + String(d.getUTCDate()).padStart(2, "0");
+            return { date, startS: 1000000 + i * 86400 };
+        });
         return { local: { available: true, usage: { basis: "session_started_at", generatedAtS: 1, hours: Array.from({ length: 24 }, (_, i) => 5000000 + i * 3600),
             days, daily, hourly: hourly || [], sessions: sessions || [], sessionsTruncated: false, rowsTruncated: false } } };
     }
@@ -559,5 +563,58 @@ TestCase {
         const live = U.paceRows(stale, now2);
         compare(live.length, 1, "the finished Session window is left out");
         compare(live[0].key, "anthropic|Weekly");
+    }
+
+    function test_truncated_payload_uses_exact_range_totals() {
+        const p = payload([row({ b: 89, provider: "claude", costUsd: 1, input: 10, output: 5, sessions: 1 })]);
+        p.local.usage.rowsTruncated = true;
+        p.local.usage.rangeTotals = {
+            all: [
+                { env: "hermes", provider: "claude", sessions: 10, modelSessions: 10, calls: 20, input: 100, cacheRead: 200, cacheWrite: 0, output: 50, reasoning: 0, costUsd: 12, priced: 10, included: 0, modelPriced: 10, modelIncluded: 0, subagents: 0, messages: 0, tools: 0, workSessions: 0, cacheSavingsUsd: 1, cachedUnpriced: 0 },
+                { env: "hermes", provider: "openrouter", sessions: 1, modelSessions: 1, calls: 1, input: 1, cacheRead: 500, cacheWrite: 0, output: 1, reasoning: 0, costUsd: 42, priced: 1, included: 0, modelPriced: 1, modelIncluded: 0, subagents: 0, messages: 0, tools: 0, workSessions: 0, cacheSavingsUsd: null, cachedUnpriced: 1 }
+            ]
+        };
+        const v = U.view(p, { range: "all" });
+        compare(v.hasExactRangeTotals, true);
+        compare(v.total.cost, 54);
+        compare(v.total.sessions, 11);
+        compare(v.total.cacheRead, 700);
+        compare(v.total.savings, 1);
+        compare(v.total.savingsPartial, true);
+        compare(v.providers.length, 2);
+        compare(v.providers[0].key, "openrouter");
+        const panels = U.providerSummaries(p, { range: "all" }, []);
+        compare(panels[0].sessions, 10);
+    }
+
+    function test_mixed_price_session_marks_aggregates_and_projects_partial() {
+        // Mirrors core usage_distinct_session_counts_per_bucket_env_provider:
+        // Session s has priced opus + unpriced haiku-5-5 + unpriced gpt-6.1-sol; t is fully priced.
+        const p = payload([
+            row({ b: 89, provider: "claude", model: "claude-opus-5-5", sessions: 1, priced: 1, included: 0, modelSessions: 1, modelPriced: 1, modelIncluded: 0, costUsd: 1.5 }),
+            row({ b: 89, provider: "claude", model: "claude-haiku-5-5", sessions: 0, priced: 0, included: 0, modelSessions: 1, modelPriced: 0, modelIncluded: 0, costUsd: null }),
+            row({ b: 89, provider: "codex", model: "gpt-6.1-sol", sessions: 0, priced: 0, included: 0, modelSessions: 1, modelPriced: 0, modelIncluded: 0, costUsd: null }),
+            row({ b: 89, provider: "claude", model: "claude-opus-5-5", sessions: 1, priced: 1, included: 0, modelSessions: 1, modelPriced: 1, modelIncluded: 0, costUsd: 3.0 })
+        ]);
+        p.local.usage.projects = [
+            { b: 89, env: "hermes", provider: "claude", project: "mixed", sessions: 2, priced: 2, included: 0, modelSessions: 3, modelPriced: 2, modelIncluded: 0, calls: 3, input: 30, cacheRead: 0, cacheWrite: 0, output: 15, reasoning: 0, costUsd: 4.5, subagents: 0, messages: 0, tools: 0, workSessions: 0 }
+        ];
+        const v = U.view(p, { range: "7d" });
+        compare(v.total.sessions, 2);
+        compare(v.total.priced, 2);
+        compare(v.total.unpriced, 0);
+        compare(v.total.modelUnpriced, 2);
+        compare(v.total.costPartial, true);
+        compare(U.costText(v.total), "≥ $4.50");
+        compare(v.sessionStats.costPerCallPartial, true);
+        compare(v.heatSummary.costPartial, true);
+        compare(v.projects[0].a.costPartial, true);
+        compare(v.projects[0].a.modelUnpriced, 1);
+        const claude = U.view(p, { range: "7d", provider: "claude" });
+        compare(claude.total.costPartial, true);
+        const codex = U.view(p, { range: "7d", provider: "codex" });
+        compare(codex.total.costPartial, false);
+        const opus = v.models.find(m => m.model === "claude-opus-5-5");
+        compare(opus.a.costPartial, false);
     }
 }

@@ -74,6 +74,9 @@ check('state: per-session context length', ss.contextLength, 1000000)
 for (let i = 0; i < 7; i++) st.apply(M.parseLogLine(L.tool))
 check('state: last 5 steps only', ss.steps.length, 5)
 check('cost: opus-5-5 list price (DB check value $0.1581)', +M.costOf('claude-opus-5-5', { input: 10, output: 1294, cacheRead: 54879, cacheWrite: 24243 }).toFixed(4), 0.1581)
+check('cost: sonnet-5 matches Stats table', +M.costOf('claude-sonnet-5', { input: 1e6, output: 1e6, cacheRead: 1e6, cacheWrite: 0 }).toFixed(2), 12.2)
+check('cost: sonnet-5-5 matches Stats table', +M.costOf('claude-sonnet-5-5', { input: 1e6, output: 1e6, cacheRead: 1e6, cacheWrite: 0 }).toFixed(2), 12.1)
+check('cost: fable-5-2 matches Stats table', +M.costOf('claude-fable-5-2', { input: 1e6, output: 1e6, cacheRead: 1e6, cacheWrite: 0 }).toFixed(2), 48.2)
 check('cost: unknown model -> null', M.costOf('gpt-x', { input: 1, output: 1, cacheRead: 0, cacheWrite: 0 }), null)
 
 // ---- LogAccumulator (replaces LogTailer): Rust returns complete lines + an opaque cursor

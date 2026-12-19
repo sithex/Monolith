@@ -264,3 +264,27 @@ def test_fake_fetch_requires_an_injected_token():
         assert not poller.path.exists()
     finally:
         rmtree(out)
+
+
+def test_delayed_unlock_never_removes_successor_lock():
+    """C7: a stalled owner calling _unlock after stale recovery must not unlink the successor's lock."""
+    out = tmpdir("plan-")
+    try:
+        mod = load_plugin()
+        lock = out / "plan.lock"
+        out.mkdir(parents=True, exist_ok=True)
+        now = time.time()
+        fd1 = mod._try_lock(lock, 120.0, now)
+        assert fd1 is not None
+        # Age lock past stale_s so a successor reclaims it (new inode).
+        os.utime(lock, (now - 121.0, now - 121.0))
+        fd2 = mod._try_lock(lock, 120.0, now)
+        assert fd2 is not None
+        # Delayed unlock by the original owner must leave the successor's lock intact.
+        mod._unlock(lock, fd1)
+        assert lock.exists(), "delayed _unlock deleted successor's lock"
+        assert mod._try_lock(lock, 120.0, now) is None, "third claimant acquired concurrent lock"
+        mod._unlock(lock, fd2)
+        assert not lock.exists()
+    finally:
+        rmtree(out)

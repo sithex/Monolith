@@ -420,15 +420,24 @@ pub fn goals_of(task_json: Option<&str>) -> Vec<String> {
     out
 }
 
-/// API list price per million tokens (input, cache read): Habby `PRICES`, exact-model match.
+/// API list price per million tokens (input, cache read): aligned with `ai_usage::local::usage::PRICES`
+/// (checked 2026-12) using exact-model matching; retains `fable-5-1` for existing Live fixtures.
 fn price_for(model: Option<&str>) -> Option<(f64, f64)> {
     static RES: OnceLock<Vec<(regex::Regex, f64, f64)>> = OnceLock::new();
     let res = RES.get_or_init(|| {
-        let rows: [(&[&str], f64, f64); 4] = [
-            (&["opus-5-5"], 4.0, 0.2),
+        let rows: [(&[&str], f64, f64); 8] = [
+            (&["fable-5-2"], 8.0, 0.2),
             (&["fable-5-1"], 10.0, 0.25),
+            (&["opus-5-5"], 4.0, 0.2),
             (
-                &["sonnet-5", "sonnet-4-6", "sonnet-4-5", "sonnet-4"],
+                &["opus-5", "opus-4-8", "opus-4-7", "opus-4-6", "opus-4-5"],
+                5.0,
+                0.5,
+            ),
+            (&["sonnet-5-5"], 2.0, 0.1),
+            (&["sonnet-5"], 2.0, 0.2),
+            (
+                &["sonnet-4-6", "sonnet-4-5", "sonnet-4", "3-5-sonnet"],
                 3.0,
                 0.3,
             ),
@@ -1579,6 +1588,12 @@ pub(crate) mod tests {
             Some((4.0, 0.2))
         );
         assert_eq!(price_for(Some("claude-opus-5-50")), None);
+        // Live and Stats must agree on Anthropic list prices (checked 2026-12 in ai_usage::local::usage).
+        assert_eq!(price_for(Some("claude-sonnet-5")), Some((2.0, 0.2)));
+        assert_eq!(price_for(Some("claude-sonnet-5-5")), Some((2.0, 0.1)));
+        assert_eq!(price_for(Some("claude-fable-5-2")), Some((8.0, 0.2)));
+        assert_eq!(price_for(Some("claude-opus-5")), Some((5.0, 0.5)));
+        assert_eq!(price_for(Some("claude-sonnet-4-6")), Some((3.0, 0.3)));
         assert!(is_busy_error("database is locked"));
         assert!(!is_busy_error("no such table: x"));
     }

@@ -4,6 +4,8 @@ import QtTest
 import com.monolith.island 1.0
 import "../../views"
 import "../../views/P8LiveCardsModel.js" as Cards
+import "../../views/P8AgentLiveStore.js" as Store
+import "../../views/P8AgentLiveModel.js" as Feed
 import "live_cards_fixture.js" as Fx
 
 Item {
@@ -167,6 +169,88 @@ Item {
             verify(!findChild(live, "liveSessionCard").visible);
             verify(!findChild(live, "liveEmptyCard").visible);
             verify(!findChild(live, "liveQuotaPills").visible);
+        }
+
+        function pickerFixture(now, pinned) {
+            const fx = Fx.live(now);
+            fx.view.picker = { pinned, candidates: [
+                { id: "sess-abc123", title: "Refactor the parser", model: "Opus 5.5", rawModel: "claude-opus-5-5", family: "opus", platform: "tui", status: "tool", at: now - 2000 },
+                { id: "astra", title: "Quadra perf", model: "gpt-6.3-astra", rawModel: "gpt-6.3-astra", family: null, platform: "tui", status: "idle", at: now - 300000 },
+            ] };
+            return fx;
+        }
+
+        function test_picker_rows_and_label() {
+            const now = Date.now();
+            const auto = Cards.picker(pickerFixture(now, null).view, now);
+            compare(auto.label, "Auto");
+            compare(auto.pinned, "");
+            compare(auto.rows.length, 2);
+            compare(auto.rows[0].value, "sess-abc123");
+            verify(auto.rows[0].live);
+            compare(auto.rows[1].provider, "codex");
+            verify(!auto.rows[1].live);
+            compare(auto.rows[1].age, "5m ago");
+            compare(auto.rows[0].age, "just now");
+            compare(Cards.picker(pickerFixture(now, "astra").view, now).label, "Pinned");
+            compare(Cards.picker({}, now).rows.length, 0, "an old reply without a picker");
+        }
+
+        function test_picker_on_the_session_card_pins_the_shared_feed() {
+            const now = Date.now();
+            const live = mk(pickerFixture(now, null), { now });
+            const picker = findChild(live, "liveSessionPicker");
+            verify(picker && picker.visible);
+            compare(findChild(picker, "livePickerLabel").text, "Auto");
+            compare(picker.current, "sess-abc123");
+            mouseClick(picker);
+            tryVerify(() => picker.open);
+            keyClick(Qt.Key_Escape);
+            tryVerify(() => !picker.open);
+            picker.picked("astra");
+            const feed = Store.liveFeed({ poll: () => Promise.resolve({}), blocks: () => Promise.resolve([]) });
+            compare(feed.pinned, "astra");
+            picker.picked("");
+            compare(feed.pinned, null);
+            const pinned = mk(pickerFixture(now, "astra"), { now });
+            compare(findChild(findChild(pinned, "liveSessionPicker"), "livePickerLabel").text, "Pinned");
+        }
+
+        function test_feed_sends_the_pin_and_takes_the_reply_s() {
+            const sent = [];
+            let reply = { pinned: "cont" };
+            const feed = new Feed.AgentLiveFeed({ poll: req => { sent.push(req); return Promise.resolve(reply); }, blocks: () => Promise.resolve([]) });
+            feed.pinned = "rotated";
+            let done = false;
+            feed.request(null, "live").then(() => { done = true; });
+            tryVerify(() => done);
+            compare(sent[0].pinned, "rotated");
+            compare(feed.pinned, "cont", "follows the compression continuation Rust resolved");
+            reply = { pinned: null };
+            done = false;
+            feed.request(null, "live").then(() => { done = true; });
+            tryVerify(() => done);
+            compare(feed.pinned, null, "a closed chat drops back to Auto");
+            // A pick made while a read is in flight wins over that read's reply.
+            let resolve;
+            const slow = new Feed.AgentLiveFeed({ poll: () => new Promise(r => { resolve = r; }), blocks: () => Promise.resolve([]) });
+            done = false;
+            slow.request(null, "live").then(() => { done = true; });
+            slow.pinned = "astra";
+            resolve({ pinned: null });
+            tryVerify(() => done);
+            compare(slow.pinned, "astra");
+        }
+
+        function test_a_destroyed_call_settles_its_pending_reads() {
+            const comp = Qt.createComponent("../../views/P8LiveCall.qml");
+            compare(comp.status, Component.Ready, comp.errorString());
+            const call = comp.createObject(host);
+            let err = null;
+            call.call("agent_live_raw", { req: {} }).then(() => { err = "resolved"; }, e => { err = String(e); });
+            call.destroy();
+            tryVerify(() => err !== null);
+            verify(err.indexOf("cancelled") >= 0, err);
         }
     }
 }

@@ -375,6 +375,7 @@ mod tests {
                 session_id: None,
                 log_cursor: None,
                 history: false,
+                pinned: None,
             },
             None,
         );

@@ -165,6 +165,30 @@ function curve(values, w, h, pad) {
     return { line: p, area: p + " L" + w.toFixed(2) + " " + h + " L0 " + h + " Z" }
 }
 
+/** Picker age at minute resolution: "just now", "5m ago", "1h ago". */
+function shortAgo(t, now) {
+    if (!F.isNum(t)) return DASH
+    var m = Math.floor(Math.max(0, now - t) / 60000)
+    return m < 1 ? "just now" : m < 60 ? m + "m ago" : Math.floor(m / 60) + "h ago"
+}
+
+/** Live picker: { pinned, label, rows }. rows = chats active in the last hour, newest first (from Rust). */
+function picker(v, now) {
+    var p = obj(obj(v).picker)
+    var pinned = typeof p.pinned === "string" ? p.pinned : ""
+    var rows = arr(p.candidates).map(function (c) {
+        c = obj(c)
+        var status = typeof c.status === "string" ? c.status : ""
+        return {
+            value: c.id, title: c.title || "Untitled session", model: c.model || DASH,
+            provider: providerOfModel(c.rawModel, c.family),
+            env: c.platform ? envLabel(c.platform) : "", status: status, live: !!status && status !== "idle",
+            age: shortAgo(c.at, now)
+        }
+    })
+    return { pinned: pinned, label: pinned ? "Pinned" : "Auto", rows: rows }
+}
+
 /** Empty state: the newest session Hermes knows (v.lastSession from state.db), or null. */
 function lastSession(v, now) {
     var ls = obj(obj(v).lastSession)

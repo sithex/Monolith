@@ -5,11 +5,16 @@
 
 var feed = null
 var inFlight = null
+// A pick made before the first read created the feed.
+var earlyPin = null
 
 /** `deps` = {poll(req) -> Promise, blocks(op) -> Promise}; refreshed per tick so it never points at a destroyed page. */
 function liveFeed(deps) {
-    if (!feed) feed = new AL.AgentLiveFeed(deps)
-    else feed.deps = deps
+    if (!feed) {
+        feed = new AL.AgentLiveFeed(deps)
+        feed.pinned = earlyPin
+        earlyPin = null
+    } else feed.deps = deps
     return feed
 }
 
@@ -28,3 +33,10 @@ function tickOnce(deps, page, current) {
 }
 
 function blocks() { return feed && feed.blocks ? feed.blocks : [] }
+
+/** Live picker: pin a session id, or "" / null for Auto. Process-wide, like the feed, so it survives page reloads. */
+function setPinned(id) {
+    var pin = typeof id === "string" && id !== "" ? id : null
+    if (feed) feed.pinned = pin
+    else earlyPin = pin
+}

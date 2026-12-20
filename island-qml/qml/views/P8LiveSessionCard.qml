@@ -11,7 +11,11 @@ P8LiveTile {
     property var s: ({})
     property bool paused: false
     property string note: ""
+    // Live session picker (Cards.picker); `picked("")` = back to Auto.
+    property var picker: ({ pinned: "", label: "Auto", rows: [] })
+    property string currentId: ""
     signal copyId()
+    signal picked(string id)
     readonly property color stateColor: F.dotColor(s.state ?? "idle", Theme.text_hint)
     ariaLabel: "Current session"
     RowLayout {
@@ -37,6 +41,7 @@ P8LiveTile {
         spacing: 8
         P8Text { objectName: "liveTitle"; text: root.s.title ?? ""; Layout.fillWidth: true; elide: Text.ElideRight; font.pixelSize: 15; font.weight: Font.DemiBold }
         P8Text { text: root.paused ? "Stream paused" : (root.s.active ? "Active stream" : "Waiting for next turn"); muted: true; color: Theme.text_hint; font.pixelSize: 11 }
+        P8LiveSessionPicker { p: root.picker; current: root.currentId; onPicked: id => root.picked(id) }
     }
     Rectangle { Layout.fillWidth: true; Layout.preferredHeight: 1; color: Qt.alpha(Theme.text, .07) }
     Rectangle {

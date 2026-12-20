@@ -43,7 +43,7 @@ fn replay(input_mode: &str) -> Vec<Tick<AgentLiveView>> {
                 .into_iter()
                 .map(|raw| {
                     log.feed_in_zone(&raw.log.lines, &jiff::tz::TimeZone::UTC);
-                    let shaped = select::shape(raw, asked.as_deref(), &log);
+                    let shaped = select::shape(raw, asked.as_deref(), None, &log);
                     asked.clone_from(&shaped.session_id);
                     shaped
                 })
@@ -106,6 +106,7 @@ fn model_probe() {
         "shape" => json!(select::shape(
             serde_json::from_value(input.clone()).unwrap(),
             None,
+            None,
             &model::LogState::default(),
         )),
         op => panic!("unknown model test operation {op}"),
@@ -152,6 +153,7 @@ fn compact_poll_consumes_disk_cursors_once_and_preserves_rotation_order() {
                 session_id: Some("test".into()),
                 log_cursor: cursor,
                 history: false,
+                pinned: None,
             },
             Some(std::process::id()),
         )

@@ -15,6 +15,14 @@ Item {
         })
     }
 
+    // A reply that lands after this item is gone has no listener: settle every pending call now so a caller
+    // awaiting it (the shared Agent Live read) is never left waiting forever.
+    Component.onDestruction: {
+        const pending = root.pending
+        root.pending = ({})
+        for (const id in pending) pending[id].reject(new Error("Request cancelled"))
+    }
+
     Connections {
         target: Backend
         function onResult(requestId, ok, payloadJson) {

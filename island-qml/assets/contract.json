@@ -999,6 +999,20 @@
                 }
               }
             },
+            "recent_sessions": {
+              "optional": false,
+              "ty": {
+                "nullable": {
+                  "inline": {
+                    "length": null,
+                    "list": {
+                      "ref": "DbSession"
+                    },
+                    "unique": false
+                  }
+                }
+              }
+            },
             "snapshot_error": {
               "optional": false,
               "ty": {
@@ -1040,6 +1054,14 @@
               "ty": "bool"
             },
             "log_cursor": {
+              "optional": false,
+              "ty": {
+                "nullable": {
+                  "inline": "str"
+                }
+              }
+            },
+            "pinned": {
               "optional": false,
               "ty": {
                 "nullable": {

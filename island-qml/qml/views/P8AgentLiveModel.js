@@ -806,6 +806,19 @@ function readPlans(raw, rawError) {
     return { plan, plans, planError: plans.length ? null : (error === null || error === 'not found' ? 'not cached' : error) };
 }
 
+/** Live picker rows from the compact reply (Rust filters and orders them; this only bounds and labels). */
+function decodeCandidates(rows) {
+    return (Array.isArray(rows) ? rows : []).filter(c => isObj(c) && typeof c.id === 'string' && c.id !== '').slice(0, 12).map(c => ({
+        id: c.id,
+        title: truncate(strOr(c.title), 60),
+        model: modelLabel(strOr(c.model)),
+        rawModel: strOr(c.model),
+        family: modelFamily(strOr(c.model)),
+        platform: strOr(c.platform),
+        status: strOr(c.status),
+        at: numOr(c.lastActiveAt),
+    }));
+}
 function decodeLogSessions(rows) {
     function restore(row, fields) {
         for (const field of fields) {
@@ -879,11 +892,19 @@ class AgentLiveFeed {
         this.blocksError = null;
         this.lastDb = null;
         this.bgProcs = null;
+        /** Session pinned in the Live picker; null = Auto (follow the newest chat). */
+        this.pinned = null;
     }
     request(sessionId, page) {
         return __awaiter(this, void 0, void 0, function* () {
-            const reply = yield this.deps.poll({ sessionId, logCursor: this.logCursor, history: page === 'history' });
+            const pinned = this.pinned;
+            const reply = yield this.deps.poll({ sessionId, logCursor: this.logCursor, history: page === 'history', pinned });
             this.logCursor = reply.logCursor;
+            // The reply names the pin it honoured: a compression continuation's newest id, or null once the
+            // chat closed. A pick made while this read was in flight wins.
+            if (this.pinned === pinned) {
+                this.pinned = strOr(reply.pinned) || null;
+            }
             return reply;
         });
     }
@@ -977,6 +998,7 @@ class AgentLiveFeed {
             }
             view.sources.sessions = (_g = strOr(raw.activeSessionsError)) !== null && _g !== void 0 ? _g : 'ok';
             view.hermesPid = raw.hermesPid;
+            view.picker = { pinned: strOr(raw.pinned) || null, candidates: decodeCandidates(raw.candidates) };
             return { view, active: isActiveView(view, now), history: this.history, requests };
         });
     }

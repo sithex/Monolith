@@ -1,7 +1,9 @@
 //! Habby's active session and snapshot policy, from QML agent-live-model.js.
 
 use super::model::js_round;
-use crate::contract::agent_live::{AgentLiveProc, AgentLiveRaw, AgentLiveSnapshot, AgentLiveView};
+use crate::contract::agent_live::{
+    AgentLiveCandidate, AgentLiveProc, AgentLiveRaw, AgentLiveSnapshot, AgentLiveView,
+};
 use serde::Serialize;
 #[cfg(test)]
 use serde_json::json;
@@ -247,25 +249,142 @@ struct Selection<'a> {
     entry_pid: Option<f64>,
     snapshot: Option<&'a AgentLiveSnapshot>,
     snapshot_pid_alive: Option<bool>,
+    pinned: Option<&'a str>,
+    candidates: Vec<AgentLiveCandidate>,
 }
 
-fn select(raw: &AgentLiveRaw) -> Selection<'_> {
+/// How far back the Live picker lists chats.
+pub(super) const PICKER_WINDOW_MS: f64 = 3_600_000.0;
+/// Most chats the Live picker lists.
+pub(super) const MAX_CANDIDATES: usize = 12;
+
+/// Merge `c` into `list` by id: the newest activity wins, the first source's fields win (the plugin's
+/// snapshot is read first, so its live model beats `state.db`'s session-start model).
+fn upsert(list: &mut Vec<AgentLiveCandidate>, c: AgentLiveCandidate) {
+    match list.iter_mut().find(|o| o.id == c.id) {
+        Some(o) => {
+            o.last_active_at = o.last_active_at.max(c.last_active_at);
+            o.title = o.title.take().or(c.title);
+            o.model = o.model.take().or(c.model);
+            o.platform = o.platform.take().or(c.platform);
+            o.status = o.status.take().or(c.status);
+        }
+        None => list.push(c),
+    }
+}
+
+/// Chats the Live picker offers, newest first: top-level sessions a live plugin snapshot reports or
+/// `state.db` saw within the window, minus ended ones and opened-but-unused windows.
+fn candidates(raw: &AgentLiveRaw, files: &[&AgentLiveSnapshot]) -> Vec<AgentLiveCandidate> {
+    let mut by_id: Vec<AgentLiveCandidate> = Vec::new();
+    let mut ended: HashSet<&str> = HashSet::new();
+    for f in files {
+        for (id, s) in snapshot_sessions(f).into_iter().flat_map(keys_in_js_order) {
+            if !s.is_object()
+                || s["platform"] == "subagent"
+                || nonempty(&s["parent_session_id"])
+                || nonempty(&s["continued_to"])
+            {
+                continue;
+            }
+            let text = |v: &Value| v.as_str().filter(|t| !t.is_empty()).map(str::to_owned);
+            upsert(
+                &mut by_id,
+                AgentLiveCandidate {
+                    id: id.clone(),
+                    title: None,
+                    model: text(&s["model"]),
+                    platform: text(&s["platform"]),
+                    status: text(&s["status"]),
+                    last_active_at: timestamp(&s["updated_at"])
+                        .or_else(|| timestamp(&s["first_seen"]))
+                        .unwrap_or(0.0),
+                },
+            );
+        }
+    }
+    let plugin_ids: HashSet<String> = by_id.iter().map(|c| c.id.clone()).collect();
+    for row in raw.recent_sessions.iter().flatten() {
+        if row.ended_at.is_some() {
+            ended.insert(&row.id);
+            continue;
+        }
+        // A window opened and never used has no call; the plugin only reports sessions that ran a turn.
+        if row.calls <= 0.0 && !plugin_ids.contains(&row.id) {
+            continue;
+        }
+        let at = [row.last_activity_at, row.started_at, row.last_seen]
+            .into_iter()
+            .flatten()
+            .fold(0.0, f64::max);
+        upsert(
+            &mut by_id,
+            AgentLiveCandidate {
+                id: row.id.clone(),
+                title: row.title.clone().filter(|t| !t.is_empty()),
+                model: row.model.clone().filter(|m| !m.is_empty()),
+                platform: None,
+                status: None,
+                last_active_at: at,
+            },
+        );
+    }
+    let since = raw.now - PICKER_WINDOW_MS;
+    by_id.retain(|c| !ended.contains(c.id.as_str()) && c.last_active_at >= since);
+    by_id.sort_by(|a, b| b.last_active_at.total_cmp(&a.last_active_at));
+    by_id.truncate(MAX_CANDIDATES);
+    by_id
+}
+
+/// The pinned session after following plugin-reported compression continuations (bounded).
+fn follow_pin<'a>(pin: &'a str, files: &[&'a AgentLiveSnapshot]) -> &'a str {
+    let mut id = pin;
+    for _ in 0..super::db::MAX_CHAIN_HOPS {
+        let next = files.iter().find_map(|f| {
+            snapshot_sessions(f)?
+                .get(id)?
+                .get("continued_to")?
+                .as_str()
+                .filter(|n| !n.is_empty() && *n != id)
+        });
+        match next {
+            Some(n) => id = n,
+            None => break,
+        }
+    }
+    id
+}
+
+fn select<'a>(raw: &'a AgentLiveRaw, pinned: Option<&'a str>) -> Selection<'a> {
     let entries = parse_entries(&raw.active_sessions);
     let procs = raw.procs.as_deref().map(Processes::new);
     let alive = procs.as_ref().map(|p| &p.alive);
-    let (entry, mut matched_by) =
-        choose_entry(&entries, procs.as_ref(), raw.terminal_pid, raw.island_pid);
     let live = |f: &&AgentLiveSnapshot| alive.is_none_or(|p| p.contains(&f.pid));
     let mut files: Vec<_> = raw.snapshots.iter().filter(live).collect();
+    let mut live_files = files.clone();
+    if alive.is_none() {
+        live_files.retain(|f| f.alive);
+    }
+    live_files.sort_by(|a, b| b.mtime_ms.total_cmp(&a.mtime_ms));
+    live_files.truncate(32);
+    let candidates = candidates(raw, &live_files);
+    // A pin stays while it is listed. Only an authoritative list (state.db read this poll) can drop
+    // it, so a busy database or the history page never unpins.
+    let pinned = pinned
+        .filter(|p| !p.is_empty())
+        .map(|p| follow_pin(p, &live_files))
+        .filter(|p| raw.recent_sessions.is_none() || candidates.iter().any(|c| c.id == *p));
+    let (entry, mut matched_by) = if pinned.is_some() {
+        (None, "pinned")
+    } else {
+        choose_entry(&entries, procs.as_ref(), raw.terminal_pid, raw.island_pid)
+    };
     // Canonicalization checks the first 32 reported files. mtime is used by both fallbacks.
-    let mut session_id = entry.map(|e| canonical_id(e, &files[..files.len().min(32)]));
+    let mut session_id =
+        pinned.or_else(|| entry.map(|e| canonical_id(e, &files[..files.len().min(32)])));
     files.sort_by(|a, b| b.mtime_ms.total_cmp(&a.mtime_ms));
-    if entry.is_none() {
-        let mut live_files = files.clone();
-        if alive.is_none() {
-            live_files.retain(|f| f.alive);
-        }
-        session_id = newest_session(&live_files[..live_files.len().min(32)]);
+    if session_id.is_none() {
+        session_id = newest_session(&live_files);
         if session_id.is_some() {
             matched_by = "snapshot-newest";
         }
@@ -292,15 +411,18 @@ fn select(raw: &AgentLiveRaw) -> Selection<'_> {
         entry_pid: entry.map(|e| e.pid),
         snapshot,
         snapshot_pid_alive,
+        pinned,
+        candidates,
     }
 }
 
 pub(super) fn shape(
     raw: AgentLiveRaw,
     asked: Option<&str>,
+    pinned: Option<&str>,
     log: &super::model::LogState,
 ) -> AgentLiveView {
-    let sel = select(&raw);
+    let sel = select(&raw, pinned);
     let same = sel.session_id.is_some() && sel.session_id == asked;
     let mut snapshot_error = None;
     if sel.snapshot.is_none() {
@@ -316,6 +438,8 @@ pub(super) fn shape(
     }
     let log_sessions = log.rows(sel.session_id);
     let session_id = sel.session_id.map(str::to_owned);
+    let pinned = sel.pinned.map(str::to_owned);
+    let candidates = sel.candidates;
     let (matched_by, hermes_pid, snapshot_pid_alive) =
         (sel.matched_by, sel.entry_pid, sel.snapshot_pid_alive);
     let snapshot_pid = sel.snapshot.map(|f| f.pid);
@@ -364,6 +488,8 @@ pub(super) fn shape(
         history_error: raw.history_error,
         processes: raw.processes,
         process_pids,
+        pinned,
+        candidates,
     }
 }
 

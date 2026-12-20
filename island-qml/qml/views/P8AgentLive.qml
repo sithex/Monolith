@@ -76,7 +76,10 @@ ColumnLayout {
         Layout.fillWidth: true
         s: root.cards?.session ?? ({})
         paused: root.paused
+        picker: Cards.picker(root.v, root.now)
+        currentId: root.v.who?.id ?? ''
         onCopyId: root.copy(root.v.who?.id)
+        onPicked: id => { Store.setPinned(id); poller.refresh(); }
     }
     GridLayout {
         id: grid

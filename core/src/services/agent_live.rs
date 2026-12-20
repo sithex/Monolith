@@ -85,7 +85,12 @@ impl AgentLiveService {
         let raw = self.raw(&req, terminal_pid);
         log.state.feed(&raw.log.lines);
         log.cursor = Some(raw.log.cursor.clone());
-        select::shape(raw, req.session_id.as_deref(), &log.state)
+        select::shape(
+            raw,
+            req.session_id.as_deref(),
+            req.pinned.as_deref(),
+            &log.state,
+        )
     }
 
     /// One poll of every source; each fails soft into its `*Error` field.
@@ -117,6 +122,19 @@ impl AgentLiveService {
         } else {
             None
         };
+        // The Live picker's list: recent sessions plus any a live snapshot still names (a long turn
+        // can outlast the window before Hermes stamps its activity).
+        let recent_sessions = (!req.history)
+            .then(|| {
+                let named: Vec<&str> = snapshots
+                    .iter()
+                    .filter(|f| f.alive)
+                    .filter_map(|f| f.data["sessions"].as_object())
+                    .flat_map(|s| s.keys().map(String::as_str))
+                    .collect();
+                db::recent_sessions(&db_path, now - select::PICKER_WINDOW_MS, &named).ok()
+            })
+            .flatten();
         let (history, history_error) = if req.history {
             if !db_busy
                 && cache
@@ -156,6 +174,7 @@ impl AgentLiveService {
             db_error,
             db_busy,
             last_session,
+            recent_sessions,
             history,
             history_error,
         }
@@ -484,6 +503,7 @@ mod tests {
             session_id: session.map(str::to_owned),
             log_cursor: None,
             history,
+            pinned: None,
         }
     }
 
@@ -791,6 +811,111 @@ mod tests {
         assert!(raw.history.is_some() && raw.history_error.is_none());
         let procs = raw.procs.unwrap();
         assert!(procs.iter().any(|p| p.pid == me && !p.exe.is_empty()));
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn picker_lists_recent_open_chats_and_honours_a_pin_until_it_closes() {
+        let dir = scratch("alive-picker");
+        let home = dir.join("hermes");
+        let metrics = home.join("cache/habby-metrics");
+        fs::create_dir_all(&metrics).unwrap();
+        let me = std::process::id();
+        let now = now_ms();
+        let min = 60_000.0;
+        let snap = |status: &str, model: &str, at: f64| json!({"status": status, "model": model, "platform": "tui", "updated_at": at, "first_seen": at - min});
+        let mut sub = snap("idle", "claude-haiku-4-5", now - min);
+        sub["platform"] = json!("subagent");
+        let mut rotated = snap("idle", "claude-opus-5-5", now - 30.0 * min);
+        rotated["continued_to"] = json!("cont");
+        fs::write(
+            metrics.join(format!("snapshot-{me}.json")),
+            json!({"v": 1, "pid": me, "sessions": {
+                "opus": snap("thinking", "claude-opus-5-5", now - 0.5 * min),
+                "astra": snap("idle", "gpt-6.3-astra", now - 5.0 * min),
+                "sub": sub,
+                "rotated": rotated,
+                "cont": snap("idle", "claude-opus-5-5", now - 20.0 * min),
+                "stale": snap("idle", "claude-opus-5-5", now - 120.0 * min),
+            }})
+            .to_string(),
+        )
+        .unwrap();
+        let s = |ms: f64| ms / 1000.0;
+        db::tests::make_db(&home.join("state.db"))
+            .execute_batch(&format!(
+                "INSERT INTO sessions (id, title, model, started_at, ended_at, end_reason, api_call_count, last_activity_at) VALUES
+                    ('opus', 'Notch chat', 'claude-opus-5-5', {a}, NULL, NULL, 9, {a}),
+                    ('astra', 'Astra chat', 'gpt-6.3-astra', {b}, NULL, NULL, 40, {b}),
+                    ('rotated', 'Long chat', 'claude-opus-5-5', {c}, {c}, 'compression', 50, {c}),
+                    ('desk', 'Desktop chat', 'gpt-6.3-astra', {d}, NULL, NULL, 3, {d}),
+                    ('closed', 'Closed chat', 'claude-opus-5-5', {d}, {b}, 'tui_shutdown', 4, {d}),
+                    ('unused', NULL, 'claude-opus-5-5', {b}, NULL, NULL, 0, NULL),
+                    ('old', 'Yesterday', 'claude-opus-5-5', {e}, NULL, NULL, 7, {e});",
+                a = s(now - min),
+                b = s(now - 6.0 * min),
+                c = s(now - 30.0 * min),
+                d = s(now - 10.0 * min),
+                e = s(now - 90.0 * min),
+            ))
+            .unwrap();
+        let svc = AgentLiveService::new(home.clone(), &dir.join("data"));
+        let poll = |pinned: Option<&str>, history: bool| {
+            let mut r = req(None, history);
+            r.pinned = pinned.map(str::to_owned);
+            svc.view(r, None)
+        };
+        let ids = |v: &AgentLiveView| {
+            v.candidates
+                .iter()
+                .map(|c| c.id.clone())
+                .collect::<Vec<_>>()
+        };
+
+        let auto = poll(None, false);
+        assert_eq!(auto.session_id.as_deref(), Some("opus"));
+        assert_eq!(auto.pinned, None);
+        // newest first; ended, compressed-away, never-used, subagent and older-than-an-hour chats are left out
+        assert_eq!(ids(&auto), ["opus", "astra", "desk", "cont"]);
+        let astra = &auto.candidates[1];
+        assert_eq!(astra.title.as_deref(), Some("Astra chat"));
+        assert_eq!(astra.model.as_deref(), Some("gpt-6.3-astra"));
+        assert_eq!(astra.platform.as_deref(), Some("tui"));
+        assert_eq!(astra.status.as_deref(), Some("idle"));
+        assert_eq!(auto.candidates[2].platform, None, "state.db-only chat");
+
+        let pinned = poll(Some("astra"), false);
+        assert_eq!(pinned.session_id.as_deref(), Some("astra"));
+        assert_eq!(pinned.matched_by, "pinned");
+        assert_eq!(pinned.pinned.as_deref(), Some("astra"));
+        assert_eq!(
+            poll(Some("desk"), false).session_id.as_deref(),
+            Some("desk")
+        );
+
+        let followed = poll(Some("rotated"), false);
+        assert_eq!(
+            followed.pinned.as_deref(),
+            Some("cont"),
+            "a pin follows its compression continuation"
+        );
+        assert_eq!(followed.session_id.as_deref(), Some("cont"));
+
+        for gone in ["closed", "old", "unused", "stale", "missing"] {
+            let released = poll(Some(gone), false);
+            assert_eq!(released.pinned, None, "{gone} must release the pin");
+            assert_eq!(
+                released.session_id.as_deref(),
+                Some("opus"),
+                "{gone} falls back to Auto"
+            );
+            assert_ne!(released.matched_by, "pinned");
+        }
+
+        // The history page makes no picker read, so it can't tell a closed chat: the pin is kept.
+        let history = poll(Some("closed"), true);
+        assert_eq!(history.pinned.as_deref(), Some("closed"));
+        assert_eq!(history.session_id.as_deref(), Some("closed"));
         fs::remove_dir_all(dir).unwrap();
     }
 

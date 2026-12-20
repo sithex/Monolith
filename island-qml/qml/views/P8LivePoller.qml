@@ -37,6 +37,12 @@ Item {
             tick.restart()
         }
     }
+    /** Read again now: a read in flight is discarded (its epoch no longer matches) and re-run once it drains. */
+    function refresh() {
+        generation++
+        tick.stop()
+        if (running && !busy) poll()
+    }
     onRunningChanged: {
         generation++
         tick.stop()

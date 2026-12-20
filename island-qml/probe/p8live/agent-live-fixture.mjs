@@ -271,6 +271,12 @@ switch (mode) {
     const { deepStrictEqual } = await import('node:assert/strict')
     const expected = JSON.parse(readFileSync(golden, 'utf8'))
     const actual = await views(JSON.parse(readFileSync(0, 'utf8')))
+    // `view.picker` (the Live session picker) is post-port: the golden predates it, and core
+    // `picker_lists_recent_open_chats_and_honours_a_pin_until_it_closes` covers its content.
+    for (const { name, view } of actual) {
+      if (!view.picker || !Array.isArray(view.picker.candidates)) throw new Error(`${name}: view.picker missing`)
+      delete view.picker
+    }
     deepStrictEqual(JSON.parse(JSON.stringify(actual)), expected)
     console.log(`Agent Live parity: ${actual.length} ticks deep-equal to the pre-port views`)
     break

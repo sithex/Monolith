@@ -13,6 +13,25 @@ pub struct AgentLiveRequest {
     pub log_cursor: Option<String>,
     /// True only while the Usage page is shown (history is cached ~60 s).
     pub history: bool,
+    /// Session the user pinned in the Live picker; `None` = Auto (follow the newest chat).
+    /// Honoured while it stays in the picker list, else the reply's `pinned` is `None`.
+    #[serde(default)]
+    pub pinned: Option<String>,
+}
+
+/// One chat the Live picker offers: a top-level session active in the last hour that has not ended.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct AgentLiveCandidate {
+    pub id: String,
+    pub title: Option<String>,
+    pub model: Option<String>,
+    /// Plugin `platform` (`tui`, `cli`, …), else `None`.
+    pub platform: Option<String>,
+    /// Plugin status (`thinking`, `tool`, `idle`, …); `None` without the plugin.
+    pub status: Option<String>,
+    /// Epoch ms of the newest activity either source reports.
+    pub last_active_at: f64,
 }
 
 /// The existing command accepts a wrapped request for the compact poll. A bare
@@ -206,6 +225,10 @@ pub struct AgentLiveRaw {
     /// Newest top-level session when none is live (the empty state's "last session"); `None` otherwise.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub last_session: Option<DbSession>,
+    /// Top-level sessions active since the picker window or named by a live snapshot (Live page
+    /// only); `None` when the read failed or was not made, so a pin is never dropped on a bad read.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub recent_sessions: Option<Vec<DbSession>>,
     pub history: Option<HistoryRaw>,
     pub history_error: Option<String>,
 }
@@ -235,6 +258,10 @@ pub struct AgentLiveView {
     pub history_error: Option<String>,
     pub processes: serde_json::Value,
     pub process_pids: Option<Vec<u32>>,
+    /// The pin this reply honoured (a compression continuation's newest id); `None` = Auto.
+    pub pinned: Option<String>,
+    /// Picker list, newest first; empty on the history page.
+    pub candidates: Vec<AgentLiveCandidate>,
 }
 
 #[derive(Serialize, Debug)]

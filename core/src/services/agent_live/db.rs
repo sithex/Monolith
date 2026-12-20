@@ -585,6 +585,55 @@ pub fn last_session(path: &Path) -> Option<DbSession> {
     .flatten()
 }
 
+/// Most rows the Live picker's read returns.
+pub const MAX_RECENT: usize = 64;
+
+/// Top-level sessions (continuations included) whose newest activity is at or after `since_ms`, plus
+/// `ids` whatever their age (sessions a live plugin snapshot names), newest first, for the Live picker.
+pub fn recent_sessions(path: &Path, since_ms: f64, ids: &[&str]) -> Result<Vec<DbSession>, String> {
+    let mut cache = live_cache_lock();
+    with_live_db(&mut cache, path, |db, s| {
+        if !(s.has("sessions") && s.session_cols.contains("id")) {
+            return Ok(Vec::new());
+        }
+        let ms =
+            |col: &str| format!("(CASE WHEN s.{col} < 1e11 THEN s.{col} * 1000 ELSE s.{col} END)");
+        let at = match (
+            s.session_cols.contains("last_activity_at"),
+            s.session_cols.contains("started_at"),
+        ) {
+            (true, true) => format!(
+                "max(coalesce({}, 0), coalesce({}, 0))",
+                ms("last_activity_at"),
+                ms("started_at")
+            ),
+            (true, false) => ms("last_activity_at"),
+            (false, true) => ms("started_at"),
+            (false, false) => "NULL".to_owned(),
+        };
+        let parent = if s.session_cols.contains("parent_session_id") {
+            format!("(s.parent_session_id IS NULL OR {})", s.cont_of("s"))
+        } else {
+            "1".to_owned()
+        };
+        let ids = &ids[..ids.len().min(MAX_RECENT)];
+        let named = if ids.is_empty() {
+            "0".to_owned()
+        } else {
+            format!("s.id IN ({})", vec!["?"; ids.len()].join(", "))
+        };
+        let sql = format!(
+            "SELECT {cols} FROM sessions s
+                WHERE {deleg} IS NULL AND {parent} AND ({at} >= {since_ms:.0} OR {named})
+                ORDER BY {at} DESC LIMIT {MAX_RECENT}",
+            cols = s.session_cols_sql(),
+            deleg = s.deleg("s"),
+        );
+        let params: Vec<String> = ids.iter().map(|&id| id.to_owned()).collect();
+        sessions_where(db, &sql, &params)
+    })
+}
+
 /// The compression continuation chain through `sid`, root first, newest last (bounded).
 fn chain_of(db: &Connection, s: &Schema, sid: &str) -> rusqlite::Result<Vec<String>> {
     let mut chain = vec![sid.to_owned()];

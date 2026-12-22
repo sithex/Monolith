@@ -1055,6 +1055,124 @@ fn path_overrides_refuse_live_dirs_and_singleton_blocks_second_instance() {
 }
 
 #[test]
+fn geometry_reports_are_checked_applied_and_announced_once() {
+    if isolated_env::ran_in_child(&[(TEST_ENV, "1")]) {
+        return;
+    }
+    let dir = scratch_dir("geometry");
+    let _cleanup = ScratchCleanup(dir.clone());
+    let paths = crate::core::paths::Paths {
+        data_dir: dir.join("data"),
+        config_dir: dir.join("config"),
+        runtime_dir: dir.join("run"),
+        status: dir.join("data/status.json"),
+        panel_sock: dir.join("run/panel.sock"),
+        ingest_sock: dir.join("run/ingest.sock"),
+        lock: dir.join("run/island.lock"),
+    };
+    for d in [&paths.data_dir, &paths.config_dir, &paths.runtime_dir] {
+        fs::create_dir_all(d).unwrap();
+    }
+    let cfg = ServiceConfig {
+        repo_root: dir.join("repo"),
+        data_dir: paths.data_dir.clone(),
+        config_dir: paths.config_dir.clone(),
+        home: dir.join("home"),
+        overlay: false,
+        test_instance: true,
+        fixture_pty: true,
+        ui: UiKind::Island,
+        test_hooks: false,
+    };
+    setup_palette_fixture(&cfg.repo_root, &cfg.home);
+    let copied = Arc::new(Mutex::new(Vec::<String>::new()));
+    let clipboard = Arc::clone(&copied);
+    let host = AppHost::start(
+        paths,
+        &cfg,
+        None,
+        EventBus::new(),
+        Arc::new(move |text| {
+            clipboard.lock().unwrap().push(text.to_owned());
+            Ok(())
+        }),
+        Arc::new(|| {}),
+    )
+    .unwrap();
+    let (nudge, nudged) = std::sync::mpsc::sync_channel(8);
+
+    crate::core::runtime::block_on(async {
+        host.actor
+            .handle
+            .dispatch(crate::core::state::machine::Intent::Pin)
+            .await
+            .unwrap();
+        let state = host.actor.handle.state();
+        assert_eq!(state.mode, IslandMode::Large);
+        host.set_native_nudge(nudge);
+        let report = |rev: u32, mode: IslandMode, width: f64| {
+            json!({ "report": {
+                "stateRev": rev,
+                "mode": mode,
+                "rects": [{ "x": 10.0, "y": 8.0, "width": width, "height": 40.0, "radius": 0.0 }],
+                "scale": 1.0,
+                "settled": true
+            } })
+            .to_string()
+        };
+        let send = |args: String| {
+            let host = Arc::clone(&host);
+            async move {
+                let reply = host
+                    .invoke_json("island_report_geometry", &args)
+                    .await
+                    .unwrap();
+                let ack: Value = serde_json::from_str(&reply).unwrap();
+                (
+                    ack["applied"].as_bool().unwrap(),
+                    ack["rows"].as_u64().unwrap(),
+                )
+            }
+        };
+
+        // Wrong revision or mode: refused, and the answer carries the rows in force (none yet).
+        let stale = [
+            (state.rev.wrapping_sub(1), IslandMode::Large),
+            (state.rev.wrapping_add(1), IslandMode::Large),
+            (state.rev, IslandMode::Hover),
+        ];
+        for (rev, mode) in stale {
+            assert_eq!(send(report(rev, mode, 100.0)).await, (false, 0));
+        }
+        assert!(nudged.try_recv().is_err(), "a refused report is not news");
+
+        // The current one is applied and announced once; repeating it changes nothing.
+        assert_eq!(
+            send(report(state.rev, IslandMode::Large, 100.0)).await,
+            (true, 40)
+        );
+        assert!(nudged.try_recv().is_ok());
+        assert_eq!(
+            send(report(state.rev, IslandMode::Large, 100.0)).await,
+            (false, 40)
+        );
+        for (rev, mode) in stale {
+            assert_eq!(send(report(rev, mode, 300.0)).await, (false, 40));
+        }
+        assert!(nudged.try_recv().is_err(), "nothing changed");
+
+        // An empty copy never reaches the clipboard.
+        for text in ["", "hello"] {
+            host.invoke_json("terminal_copy", &json!({ "text": text }).to_string())
+                .await
+                .unwrap();
+        }
+        assert_eq!(*copied.lock().unwrap(), ["hello"]);
+    });
+    host.shutdown();
+}
+
+#[test]
 fn commands_rs_is_adapters_only() {
     // commands.rs must stay a thin QML adapter layer: service logic, actor access and
     // blocking offload belong in the shared core. Whitespace is stripped so multiline

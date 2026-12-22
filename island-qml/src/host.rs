@@ -574,6 +574,32 @@ impl AppHost {
         guard.install()
     }
 
+    /// Applies a geometry report on the calling thread: the GUI thread uses this so the mask and
+    /// blur land in the same frame as the QML. A report for another revision or mode than the
+    /// current state changes nothing and answers `applied: false`.
+    pub fn report_geometry(&self, report: &GeometryReport) -> Result<GeometryAck, IslandError> {
+        let ack = {
+            let mut region = self
+                .region
+                .lock()
+                .map_err(|_| IslandError::internal("region lock poisoned"))?;
+            // Read the state only after taking the lock, so a newer report cannot slip in between.
+            let current = self.actor.handle.state();
+            if report.state_rev != current.rev || report.mode != current.mode {
+                return Ok(GeometryAck {
+                    applied: false,
+                    rows: region.applied_row_count(),
+                });
+            }
+            region.report(report)?
+        };
+        // Unlocked first: the status writer this wakes reads the region too.
+        if ack.applied {
+            self.nudge_native();
+        }
+        Ok(ack)
+    }
+
     pub fn reapply_region(&self) -> Result<(), IslandError> {
         let mut guard = self
             .region
@@ -686,44 +712,12 @@ impl crate::core::commands::shared::CommandHost for QmlCommandHost {
         self.publish_visual();
         self.nudge_native();
     }
-}
-pub struct QmlGeometryGuard<'a> {
-    region: std::sync::MutexGuard<'a, QtRegionController<QtRegionBackend>>,
-    actor: &'a Handle,
-}
-impl crate::core::commands::shared::GeometryGuard for QmlGeometryGuard<'_> {
-    fn state(&self) -> crate::core::contract::island::IslandState {
-        self.actor.state()
+    fn report_geometry(&self, report: &GeometryReport) -> Result<GeometryAck, IslandError> {
+        self.0.report_geometry(report)
     }
-    fn actor_geometry(&self) -> bool {
-        true
-    }
-    fn applied_rows(&self) -> u16 {
-        self.region.applied_row_count()
-    }
-    fn apply(&mut self, report: &GeometryReport) -> Result<GeometryAck, IslandError> {
-        self.region.report(report)
-    }
-}
-impl crate::core::commands::shared::GeometryHost for QmlCommandHost {
-    type Guard<'a> = QmlGeometryGuard<'a>;
-    fn lock_geometry(&self) -> Result<Self::Guard<'_>, IslandError> {
-        Ok(QmlGeometryGuard {
-            region: self
-                .region
-                .lock()
-                .map_err(|_| IslandError::internal("region slot poisoned"))?,
-            actor: &self.actor.handle,
-        })
-    }
-    fn geometry_applied(&self) {
-        self.nudge_native();
-    }
-}
-impl crate::core::commands::shared::ClipboardHost for QmlCommandHost {
-    async fn write_clipboard(self, text: String) -> Result<(), IslandError> {
+    fn write_clipboard(&self, text: &str) -> Result<(), IslandError> {
         // The configured Qt setter marshals selection ownership to the GUI thread.
-        self.set_clipboard_text(&text)
+        self.set_clipboard_text(text)
     }
 }
 

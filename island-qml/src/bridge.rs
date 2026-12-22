@@ -14,7 +14,7 @@ use crate::core::contract::island::{
 };
 use crate::core::error::IslandError;
 use crate::core::state::machine::Intent;
-use crate::host::{AppHost, QmlCommandHost};
+use crate::host::AppHost;
 use crate::shell::ShellAnimator;
 use crate::tray::{current_autostart_enabled, handle_tray_click, tooltip_text};
 use navigation::{
@@ -279,28 +279,9 @@ pub fn on_window_pointer_left() {
 
 /// Applies the geometry report synchronously on the Qt GUI thread so
 /// window mask and KWin blur are committed in the same pass as the QML frame.
-fn apply_geometry_on_qt_thread(host: &Arc<AppHost>, report: &GeometryReport) {
-    use crate::core::commands::shared::{GeometryGuard, GeometryHost};
-    let cmd_host = QmlCommandHost(Arc::clone(host));
-    let ack = match cmd_host.lock_geometry() {
-        Ok(mut controller) => {
-            let current = controller.state();
-            if controller.actor_geometry()
-                && (report.state_rev != current.rev || report.mode != current.mode)
-            {
-                return;
-            }
-            controller.apply(report)
-        }
-        Err(error) => {
-            tracing::warn!(%error, "apply_geometry_on_qt_thread lock failed");
-            return;
-        }
-    };
-    match ack {
-        Ok(ack) if ack.applied => cmd_host.geometry_applied(),
-        Ok(_) => {}
-        Err(error) => tracing::warn!(%error, "island_report_geometry failed"),
+fn apply_geometry_on_qt_thread(host: &AppHost, report: &GeometryReport) {
+    if let Err(error) = host.report_geometry(report) {
+        tracing::warn!(%error, "applying the geometry report failed");
     }
 }
 

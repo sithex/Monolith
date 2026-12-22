@@ -43,45 +43,11 @@ pub use super::settings::query_display_outputs as display_outputs;
 pub use super::terminal::open_link as terminal_open_link;
 pub use crate::integrations::notifications::popup_commands::execute_popup_op as notification_popup;
 
-/// A host locks its native geometry owner before the shared revision check. This keeps
-/// authority sampling serialized with region application, without importing a GUI toolkit.
-pub trait GeometryGuard {
-    fn state(&self) -> IslandState;
-    fn actor_geometry(&self) -> bool;
-    fn applied_rows(&self) -> u16;
-    fn apply(&mut self, report: &GeometryReport) -> Result<GeometryAck, IslandError>;
-}
-pub trait GeometryHost: Clone + Send + Sync + 'static {
-    type Guard<'a>: GeometryGuard
-    where
-        Self: 'a;
-    fn lock_geometry(&self) -> Result<Self::Guard<'_>, IslandError>;
-    fn geometry_applied(&self);
-}
-pub async fn island_report_geometry<H: GeometryHost>(
+pub async fn island_report_geometry<H: CommandHost>(
     host: H,
     report: GeometryReport,
 ) -> Result<GeometryAck, IslandError> {
-    blocking(move || {
-        let mut controller = host.lock_geometry()?;
-        // Read authority only AFTER taking the region lock.
-        let current = controller.state();
-        if controller.actor_geometry()
-            && (report.state_rev != current.rev || report.mode != current.mode)
-        {
-            return Ok(GeometryAck {
-                applied: false,
-                rows: controller.applied_rows(),
-            });
-        }
-        let ack = controller.apply(&report)?;
-        drop(controller);
-        if ack.applied {
-            host.geometry_applied();
-        }
-        Ok(ack)
-    })
-    .await
+    blocking(move || host.report_geometry(&report)).await
 }
 
 /// Only toolkit ownership/effects live behind this interface. Optional subsystems are
@@ -99,14 +65,11 @@ pub trait CommandHost: Clone + Send + Sync + 'static {
     fn emit_launcher(&self, snapshot: &LauncherChanged) -> Result<(), IslandError>;
     fn emit_layout(&self, snapshot: &LayoutChanged) -> Result<(), IslandError>;
     fn scheme_changed(&self);
-}
-
-/// Clipboard ownership differs: GTK queues to its main thread; Qt uses its GUI queue.
-pub trait ClipboardHost {
-    fn write_clipboard(
-        self,
-        text: String,
-    ) -> impl std::future::Future<Output = Result<(), IslandError>> + Send;
+    /// Applies a geometry report, or refuses one that no longer matches the current state.
+    /// Blocks on the region lock.
+    fn report_geometry(&self, report: &GeometryReport) -> Result<GeometryAck, IslandError>;
+    /// The toolkit's GUI thread owns the selection.
+    fn write_clipboard(&self, text: &str) -> Result<(), IslandError>;
 }
 
 pub async fn settings_get(services: &Services) -> Result<Settings, IslandError> {
@@ -320,11 +283,11 @@ pub async fn terminal_resize(services: &Services, cols: u16, rows: u16) -> Resul
     let terminal = Arc::clone(&services.terminal);
     blocking(move || terminal.resize(cols, rows)).await
 }
-pub async fn terminal_copy<H: ClipboardHost>(host: H, text: String) -> Result<(), IslandError> {
+pub async fn terminal_copy<H: CommandHost>(host: H, text: String) -> Result<(), IslandError> {
     if text.is_empty() {
         return Ok(());
     }
-    host.write_clipboard(text).await
+    host.write_clipboard(&text)
 }
 pub async fn terminal_restart(services: &Services) -> Result<TerminalSnapshot, IslandError> {
     let terminal = Arc::clone(&services.terminal);

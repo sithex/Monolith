@@ -19,11 +19,20 @@ TestCase {
             screenArea: Qt.rect(-2000, -2000, 4000, 4000)
         }
     }
-    function point(face, dx, dy) {
+    function movePointer(face, dx, dy) {
         const c = face.mapToGlobal(face.width / 2, face.height / 2);
         face.pointerX = c.x + dx;
         face.pointerY = c.y + dy;
         face.pointerAt = Math.max(Date.now(), face.pointerAt + 1);
+    }
+    // Moves the pointer and returns as soon as the eyes have reached where they are headed.
+    function point(face, dx, dy) {
+        movePointer(face, dx, dy);
+        tryVerify(() => face.shownX === face.targetX && face.shownY === face.targetY, 2000, "gaze settles");
+    }
+    // Moves the pointer and watches for longer than a glide: for checks that nothing moves.
+    function pointAndWatch(face, dx, dy) {
+        movePointer(face, dx, dy);
         wait(210);
     }
     // Every drawn pixel run, in face coordinates.
@@ -68,14 +77,14 @@ TestCase {
         point(f, 0, 0);
         const still = picture(f);
         for (let i = 0; i < 10; i++) {
-            point(f, (i % 2) * 0.3, 0.3);
+            pointAndWatch(f, (i % 2) * 0.3, 0.3);
             compare(picture(f), still, data.id + " jitter must not redraw");
         }
         // Another monitor: holds the pose.
         point(f, 900, 0);
         const held = picture(f);
         f.screenArea = Qt.rect(5000, 5000, 10, 10);
-        point(f, -900, 900);
+        pointAndWatch(f, -900, 900);
         compare(picture(f), held, data.id + " holds still when unattended");
     }
 

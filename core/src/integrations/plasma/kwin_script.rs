@@ -1,10 +1,14 @@
 //! The KWin declarative-script lifecycle shared by the game mode and companion scripts.
 //!
 //! Both scripts are private per-user files that KWin loads from a path and starts over
-//! D-Bus: `unloadScript` (only ever this process's own name), `loadDeclarativeScript`
-//! (returns the script id) and `run` on `/Scripting/Script<id>`. Everything runs in-process
-//! on the caller's zbus connection, so no `qdbus` binary is spawned; every call is bounded
-//! by [`dbus_util::CALL_TIMEOUT`] (shorter than the 3 s spawns it replaced).
+//! D-Bus: `unloadScript` (only ever this process's own name), `loadDeclarativeScript` and
+//! `start`. Everything runs in-process on the caller's zbus connection, so no `qdbus` binary
+//! is spawned; every call is bounded by [`dbus_util::CALL_TIMEOUT`].
+//!
+//! `start` runs every loaded script that is not running yet and leaves running ones alone. The
+//! per-script `run` on `/Scripting/Script<id>` is not usable: KWin numbers a script by how many
+//! are loaded, so after an unload a new script can get a number another one still holds, and
+//! `run` then silently reaches that other script.
 use crate::integrations::dbus_util;
 use anyhow::{Context, Result};
 use std::{
@@ -108,9 +112,9 @@ pub async fn load_script(
     let () = dbus_util::call(
         conn,
         KWIN,
-        &format!("/Scripting/Script{id}"),
-        "org.kde.kwin.Script",
-        "run",
+        "/Scripting",
+        "org.kde.kwin.Scripting",
+        "start",
         &(),
     )
     .await?;

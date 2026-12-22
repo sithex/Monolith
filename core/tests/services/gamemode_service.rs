@@ -47,31 +47,16 @@ impl FakeScripting {
             7
         }
     }
-}
-
-struct FakeScript {
-    log: Log,
-}
-
-#[zbus::interface(name = "org.kde.kwin.Script")]
-impl FakeScript {
-    #[zbus(name = "run")]
-    async fn run(&self) {
-        self.log.lock().unwrap().push("run".into());
+    #[zbus(name = "start")]
+    async fn start(&self) {
+        self.log.lock().unwrap().push("start".into());
     }
 }
 
 async fn fake_kwin(address: &str, log: Log, refuse: bool) -> Connection {
     zbus::connection::Builder::address(address)
         .name(KWIN)
-        .serve_at(
-            "/Scripting",
-            FakeScripting {
-                log: log.clone(),
-                refuse,
-            },
-        )
-        .serve_at("/Scripting/Script7", FakeScript { log })
+        .serve_at("/Scripting", FakeScripting { log, refuse })
         .build()
         .await
         .unwrap()
@@ -269,7 +254,7 @@ async fn gamemode_detection_shortcut_conflict_toggle_and_kwin_restart() {
         vec![
             "unload monolith-gamemode-focus",
             "load monolith-gamemode-focus",
-            "run"
+            "start"
         ]
     );
     assert!(accel_log
@@ -346,7 +331,7 @@ async fn gamemode_detection_shortcut_conflict_toggle_and_kwin_restart() {
     );
     let kwin = fake_kwin(&address, kwin_log.clone(), false).await;
     wait_until("script reloaded", Duration::from_secs(5), || {
-        (count(&kwin_log, "load") == 2 && count(&kwin_log, "run") == 2).then_some(())
+        (count(&kwin_log, "load") == 2 && count(&kwin_log, "start") == 2).then_some(())
     });
     drop(kwin);
     // A KWin that refuses the script: one attempt, logged, no retry loop.

@@ -151,6 +151,11 @@ User data lives in:
 Absolute `XDG_CONFIG_HOME` / `XDG_STATE_HOME` override those base directories. Runtime sockets/locks live in
 `.island-data-overlay/`.
 
+Versions before 5.3.0 kept this data in `.island-data-overlay/` inside the checkout. Monolith no longer copies it
+for you, and never deletes it. To bring it over, quit Monolith, copy `settings.json`, `layout.json` and
+`appearance.json` from there to `~/.config/monolith/`, and copy your other saved data to
+`~/.local/state/monolith/`. Leave the sockets, locks, `status.json` and `click.wav` behind.
+
 ## Updating
 
 ```sh

@@ -299,7 +299,6 @@ fn snapshot(
         "appearanceReady": colors["appearanceReady"],
         "gameMode": state.game_mode,
         "fullscreen": state.fullscreen,
-        "dataMigrationError": host.paths.migration_error,
         "companionFrozen": game_effects.freeze_companion,
         "companion": settings.companion_enabled,
         "companionCharacter": settings.companion_character,

@@ -240,7 +240,6 @@ fn view_command_args_deserialize_in_the_shared_commands() {
         data_dir: data_dir.clone(),
         config_dir,
         runtime_dir: runtime_dir.clone(),
-        migration_error: None,
         status: data_dir.join("status.json"),
         panel_sock: runtime_dir.join("panel.sock"),
         ingest_sock: runtime_dir.join("ingest.sock"),

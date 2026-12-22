@@ -19,19 +19,8 @@ def resolve_data_dirs(env=None, root=ROOT, overlay=True):
         return os.path.join(value if os.path.isabs(value) else os.path.join(home, default), 'monolith')
     config = base('XDG_CONFIG_HOME', '.config')
     state = base('XDG_STATE_HOME', '.local/state')
-    old = os.path.join(root, '.island-data-overlay' if overlay else '.island-data')
-    def has_data(path):
-        try:
-            with os.scandir(path) as entries:
-                return any(e.name != 'anchor-client.py' or not e.is_symlink() for e in entries)
-        except FileNotFoundError:
-            return False
-        except OSError:
-            return True
-    pending = not os.path.isfile(os.path.join(state, 'MIGRATED-FROM-REPO.json')) and any(os.path.lexists(os.path.join(p, '.migration-pending')) for p in (config, state))
-    if os.path.isdir(old) and (os.path.exists(os.path.join(old, '.xdg-migration-failed')) or pending or (not has_data(config) and not has_data(state))):
-        config = state = old
-    return config, state, old
+    runtime = os.path.join(root, '.island-data-overlay' if overlay else '.island-data')
+    return config, state, runtime
 
 def online():
     import json

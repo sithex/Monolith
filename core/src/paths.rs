@@ -17,7 +17,6 @@ pub struct Paths {
     pub data_dir: PathBuf,
     pub config_dir: PathBuf,
     pub runtime_dir: PathBuf,
-    pub migration_error: Option<String>,
     pub status: PathBuf,
     pub panel_sock: PathBuf,
     pub ingest_sock: PathBuf,
@@ -55,14 +54,14 @@ pub fn live_data_dirs(repo_root: &Path) -> Vec<PathBuf> {
     LIVE_DIR_NAMES.iter().map(|n| repo_root.join(n)).collect()
 }
 
-/// Read-only live selection, also used by clients which must never initiate migration.
+/// The live paths without creating anything, for clients of a running island.
 pub fn resolve_live_dir(repo_root: &Path, overlay: bool) -> Paths {
-    let old = repo_root.join(if overlay {
+    let runtime = repo_root.join(if overlay {
         ".island-data-overlay"
     } else {
         ".island-data"
     });
-    live_paths(crate::data_dirs::DataDirs::from_env().selected(&old), old)
+    live_paths(crate::data_dirs::DataDirs::from_env(), runtime)
 }
 
 fn live_paths(dirs: crate::data_dirs::DataDirs, runtime: PathBuf) -> Paths {
@@ -82,7 +81,6 @@ fn derived_paths(data_dir: PathBuf) -> Paths {
         lock: data_dir.join("island.lock"),
         config_dir: data_dir.clone(),
         runtime_dir: data_dir.clone(),
-        migration_error: None,
         data_dir,
     }
 }
@@ -98,51 +96,27 @@ pub fn resolve(cli: &crate::cli::Cli, root: &Path) -> Result<Paths, IslandError>
     } else if cli.data_dir.is_some() || cli.fixture_pty || cli.spike.is_some() {
         Err(IslandError::invalid("test-only options in live launch"))
     } else {
-        let old = root.join(if cli.overlay {
+        let runtime = root.join(if cli.overlay {
             ".island-data-overlay"
         } else {
             ".island-data"
         });
         let dirs = crate::data_dirs::DataDirs::from_env();
-        prepare_live_dirs(dirs, old)
+        prepare_live_dirs(dirs, runtime)
     }
 }
 
+/// Creates the two private XDG folders. The runtime folder is made later, by the instance lock.
 pub(crate) fn prepare_live_dirs(
     dirs: crate::data_dirs::DataDirs,
-    old: PathBuf,
+    runtime: PathBuf,
 ) -> Result<Paths, IslandError> {
-    match crate::data_dirs::prepare(&dirs, &old) {
-        Ok(_) => Ok(live_paths(dirs, old)),
-        // Lock contention means another island owns the data: exit like the singleton would,
-        // without marking a migration failure that would redirect clients of the running one.
-        Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => Err(IslandError::io(
-            format!("Monolith is already running: {error}"),
-        )),
-        Err(error) if old.is_dir() => {
-            tracing::error!(%error, "XDG migration failed; continuing with original data directory");
-            let failure = old.join(".xdg-migration-failed");
-            use std::os::unix::fs::OpenOptionsExt;
-            if let Ok(mut file) = fs::OpenOptions::new()
-                .write(true)
-                .create(true)
-                .truncate(true)
-                .mode(0o600)
-                .custom_flags(libc::O_NOFOLLOW | libc::O_CLOEXEC)
-                .open(failure)
-            {
-                use std::io::Write;
-                let _ = file
-                    .write_all(b"XDG migration failed; this launch is using the original data.\n");
-            }
-            let mut paths = derived_paths(old);
-            paths.migration_error = Some(error.to_string());
-            Ok(paths)
-        }
-        Err(error) => Err(IslandError::io(format!(
-            "Cannot prepare XDG directories: {error}"
-        ))),
+    for dir in [&dirs.config, &dirs.state] {
+        crate::data_dirs::private_dir(dir).map_err(|error| {
+            IslandError::io(format!("Cannot prepare {}: {error}", dir.display()))
+        })?;
     }
+    Ok(live_paths(dirs, runtime))
 }
 
 /// Absolute path with symlinks resolved for the longest existing ancestor; the not-yet-existing

@@ -92,9 +92,8 @@ through setup, autostart (`island-qml/scripts/install.sh`), updating and trouble
 Settings, layout and appearance are saved in `~/.config/monolith/`; history, calendar data, status and
 logs are in `~/.local/state/monolith/`. Absolute `XDG_CONFIG_HOME` and `XDG_STATE_HOME` values override the
 base directories. Back up both folders while Monolith is stopped. Deleting or re-cloning the checkout
-keeps your data; removing both folders after uninstalling also erases it. Existing `.island-data-overlay/`
-installs migrate automatically on first start (with verification and `MOVED-TO-XDG.txt`); see
-[instructions.md](instructions.md) for details.
+keeps your data; removing both folders after uninstalling also erases it. See [instructions.md](instructions.md)
+for details, including how to bring over data from versions before 5.3.0.
 
 ## Layout
 

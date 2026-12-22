@@ -23,22 +23,15 @@ class DataDirectoryTests(unittest.TestCase):
             self.assertEqual(resolve(env, str(home / 'repo'))[:2],
                              (str(home / 'config/monolith'), str(home / 'state/monolith')))
 
-    def test_before_migration_and_failure_use_old_status_after_commit_uses_state(self):
+    def test_runtime_folder_contents_never_change_where_saved_data_is_read(self):
         with tempfile.TemporaryDirectory() as tmp:
             home = Path(tmp)
-            old = home / 'repo/.island-data-overlay'
-            old.mkdir(parents=True)
-            env = {'HOME': tmp}
-            self.assertEqual(resolve(env, str(home / 'repo'))[1], str(old))
-            state = home / '.local/state/monolith'
-            state.mkdir(parents=True)
-            # The pre-existing published helper link is not saved user data.
-            (state / 'anchor-client.py').symlink_to(CLIENT)
-            self.assertEqual(resolve(env, str(home / 'repo'))[1], str(old))
-            (state / 'MIGRATED-FROM-REPO.json').write_text('{}')
-            self.assertEqual(resolve(env, str(home / 'repo'))[1], str(state))
-            (old / '.xdg-migration-failed').write_text('failure')
-            self.assertEqual(resolve(env, str(home / 'repo'))[1], str(old))
+            runtime = home / 'repo/.island-data-overlay'
+            runtime.mkdir(parents=True)
+            for name in ('click.wav', 'settings.json', 'status.json'):
+                (runtime / name).write_text('')
+            self.assertEqual(resolve({'HOME': tmp}, str(home / 'repo')),
+                             (str(home / '.config/monolith'), str(home / '.local/state/monolith'), str(runtime)))
 
     def test_cold_start_helper_keeps_lean_top_level_imports(self):
         imports = [n.names[0].name for n in ast.parse(CLIENT.read_text()).body if isinstance(n, ast.Import)]

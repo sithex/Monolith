@@ -472,6 +472,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             // The vendored terminal (static lib, src/terminal) calls QHostInfo from QtNetwork;
             // linkers without implicit DSO linking (Fedora's ld.bfd) need it named here.
             .qt_module("Network")
+            // The default include root is the whole crate, `target/` included, so Cargo would take its
+            // own output for a source change and rebuild on every call. `src` is added below.
+            .crate_include_root(None)
             .file("src/bridge.rs")
             .qrc_resources(qrc_resources)
             .cpp_file("src/qt_app.cpp");

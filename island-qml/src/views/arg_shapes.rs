@@ -3,8 +3,11 @@
 //! A shape the shared code cannot deserialize fails with "Invalid argument" / "Missing required argument";
 //! any other outcome (service unavailable, unknown id, ...) means the arguments were accepted.
 //! A second test scans the QML sources so a new command call cannot appear without a shape here.
-use crate::core::{error::ErrorCode, services::ServiceConfig};
-use crate::{events::EventBus, host::AppHost};
+use crate::core::{
+    error::{ErrorCode, IslandError},
+    services::ServiceConfig,
+};
+use crate::{commands, events::EventBus, host::AppHost};
 use serde_json::{json, Value};
 use std::{fs, path::PathBuf, sync::Arc};
 
@@ -202,6 +205,63 @@ fn shapes() -> Vec<(&'static str, Value)> {
     ]
 }
 
+/// The decoder the real command uses, for the commands that need an audio server to answer.
+/// `None`: run the command itself.
+fn decode_audio(cmd: &str, args: &Value) -> Option<Result<(), IslandError>> {
+    let audio_tile = matches!(args["op"]["type"].as_str(), Some("output") | None);
+    match cmd {
+        "mixer_command" => Some(commands::mixer_op(args).map(drop)),
+        "tiles_command" if audio_tile => Some(commands::tiles_op(args).map(drop)),
+        _ => None,
+    }
+}
+
+fn malformed_audio() -> Vec<(&'static str, Value)> {
+    let mut cases = Vec::new();
+    for cmd in ["mixer_command", "tiles_command"] {
+        cases.extend([
+            (cmd, json!({})),
+            (cmd, json!([])),
+            (cmd, json!({ "op": null })),
+            (cmd, json!({ "op": ["output"] })),
+            (cmd, json!({ "op": {} })),
+        ]);
+    }
+    cases.extend([
+        ("mixer_command", json!({ "op": { "type": "nope" } })),
+        (
+            "mixer_command",
+            json!({ "op": { "type": "sinkVolume", "name": "s" } }),
+        ),
+        (
+            "mixer_command",
+            json!({ "op": { "type": "streamVolume", "index": -1, "percent": 40 } }),
+        ),
+        (
+            "mixer_command",
+            json!({ "op": { "type": "streamMute", "index": 3, "muted": "yes" } }),
+        ),
+        ("tiles_command", json!({ "op": { "type": "output" } })),
+        (
+            "tiles_command",
+            json!({ "op": { "type": "output", "name": 3 } }),
+        ),
+    ]);
+    cases
+}
+
+fn rejects_arguments(err: &IslandError) -> bool {
+    err.code == ErrorCode::Invalid
+        && [
+            "Invalid argument",
+            "Missing required argument",
+            "Command arguments",
+            "Unknown command",
+        ]
+        .iter()
+        .any(|prefix| err.message.starts_with(prefix))
+}
+
 fn scratch(tag: &str) -> PathBuf {
     let dir = std::env::temp_dir().join(format!("mq-{tag}-{}", std::process::id()));
     let _ = fs::remove_dir_all(&dir);
@@ -258,16 +318,29 @@ fn view_command_args_deserialize_in_the_shared_commands() {
     let mut rejected = Vec::new();
     crate::core::runtime::block_on(async {
         for (cmd, args) in shapes() {
-            if let Err(err) = host.invoke_json(cmd, &args.to_string()).await {
-                let bad = err.code == ErrorCode::Invalid
-                    && (err.message.starts_with("Invalid argument")
-                        || err.message.starts_with("Missing required argument")
-                        || err.message.starts_with("Command arguments")
-                        || err.message.starts_with("Unknown command"));
-                if bad {
+            // Accepted audio commands wait out an audio server timeout each: decode those only.
+            let result = match decode_audio(cmd, &args) {
+                Some(decoded) => decoded,
+                None => host.invoke_json(cmd, &args.to_string()).await.map(drop),
+            };
+            if let Err(err) = result {
+                if rejects_arguments(&err) {
                     rejected.push(format!("{cmd} {args}: {}", err.message));
                 }
             }
+        }
+        // The real route still reaches the same decoders: a malformed command stops there.
+        for (cmd, args) in malformed_audio() {
+            let direct = decode_audio(cmd, &args)
+                .expect("an audio command")
+                .expect_err("malformed arguments must not decode");
+            assert!(rejects_arguments(&direct), "{cmd} {args}: {direct:?}");
+            let invoked = host
+                .invoke_json(cmd, &args.to_string())
+                .await
+                .expect_err("malformed arguments must be refused");
+            assert_eq!(invoked.code, direct.code, "{cmd} {args}");
+            assert_eq!(invoked.message, direct.message, "{cmd} {args}");
         }
     });
     host.shutdown();

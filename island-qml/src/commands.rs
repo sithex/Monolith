@@ -1,7 +1,7 @@
 //! Adapters only: parse args -> shared fn -> to_json. Never put service logic here.
 use crate::core::{
     commands::shared::{self, CommandHost},
-    contract::settings::ObjectOnly,
+    contract::{controls::MixerOp, settings::ObjectOnly, tiles::TilesOp},
     error::IslandError,
 };
 use crate::host::{AppHost, QmlCommandHost};
@@ -42,6 +42,14 @@ fn opt_arg<T: DeserializeOwned>(args: &Value, key: &str) -> Result<Option<T>, Is
             .map(Some)
             .map_err(|e| IslandError::invalid(format!("Invalid argument `{key}`: {e}"))),
     }
+}
+
+/// Named so tests can check these arguments without waiting for a real audio server.
+pub(crate) fn mixer_op(args: &Value) -> Result<MixerOp, IslandError> {
+    Ok(req_arg::<ObjectOnly<_>>(args, "op")?.0)
+}
+pub(crate) fn tiles_op(args: &Value) -> Result<TilesOp, IslandError> {
+    Ok(req_arg::<ObjectOnly<_>>(args, "op")?.0)
 }
 
 // Keep the identical JSON envelope mechanical, while every typed implementation is shared.
@@ -115,14 +123,14 @@ adapter!(agents_get(host, _args) => shared::agents_get(host.require_system()?));
 adapter!(brightness_get(host, _args) => shared::brightness_get(host.require_system()?));
 adapter!(brightness_command(host, args) => shared::brightness_command(host.require_system()?, req_arg::<ObjectOnly<_>>(&args, "op")?.0));
 adapter!(mixer_get(host, _args) => shared::mixer_get(host.require_system()?));
-adapter!(mixer_command(host, args) => shared::mixer_command(host.require_system()?, req_arg::<ObjectOnly<_>>(&args, "op")?.0));
+adapter!(mixer_command(host, args) => shared::mixer_command(host.require_system()?, mixer_op(&args)?));
 adapter!(toggles_get(host, _args) => shared::toggles_get(host.require_system()?));
 adapter!(toggles_command(host, args) => shared::toggles_command(host.require_system()?, req_arg::<ObjectOnly<_>>(&args, "op")?.0));
 adapter!(updates_get(host, _args) => shared::updates_get(host.require_system()?));
 adapter!(updates_refresh(host, _args) => shared::updates_refresh(host.require_system()?));
 adapter!(updates_install(host, args) => shared::updates_install(host.require_system()?, req_arg(&args, "manager")?));
 adapter!(tiles_get(host, _args) => shared::tiles_get(host.require_system()?));
-adapter!(tiles_command(host, args) => shared::tiles_command(host.require_system()?, req_arg::<ObjectOnly<_>>(&args, "op")?.0));
+adapter!(tiles_command(host, args) => shared::tiles_command(host.require_system()?, tiles_op(&args)?));
 adapter!(timer_get(host, _args) => shared::timer_get(host.require_system()?));
 adapter!(timer_command(host, args) => shared::timer_command(host.require_system()?, req_arg(&args, "op")?));
 adapter!(scratchpad_get(host, _args) => shared::scratchpad_get(host.require_system()?));

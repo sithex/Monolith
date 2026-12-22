@@ -1,4 +1,4 @@
-//! Bounded host-owned artwork. No player-supplied URL ever reaches the webview.
+//! Bounded host-owned artwork. No player-supplied URL ever reaches the UI.
 use super::MediaService;
 use base64::{engine::general_purpose::STANDARD, Engine};
 use std::{

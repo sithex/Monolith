@@ -93,7 +93,7 @@ pub fn resolve(cli: &crate::cli::Cli, root: &Path) -> Result<Paths, IslandError>
             .as_deref()
             .ok_or_else(|| IslandError::invalid("--test-instance requires --data-dir"))?;
         resolve_test_dir(data, root)
-    } else if cli.data_dir.is_some() || cli.fixture_pty || cli.spike.is_some() {
+    } else if cli.data_dir.is_some() || cli.fixture_pty {
         Err(IslandError::invalid("test-only options in live launch"))
     } else {
         let runtime = root.join(if cli.overlay {

@@ -1,6 +1,6 @@
 //! The island terminal (port of island-rust `terminal.rs`, SPEC §3.4).
 //!
-//! The renderer owns a view, not the process: collapse/unmount/webview reload never closes the
+//! The renderer owns a view, not the process: collapsing or reloading the view never closes the
 //! PTY. Output is delivered to the *currently attached* sink (the Qt host's
 //! terminal event signal in production) with credit-based flow control (`flow.rs`); the replay buffer (1 MiB) lets a
 //! re-attached client catch up. `attach` swaps the sink and takes the snapshot under the same
@@ -41,7 +41,7 @@ pub const REPLAY_LIMIT: usize = 1024 * 1024;
 pub const INPUT_LIMIT_BYTES: usize = 256 * 1024;
 const INPUT_DEADLINE: Duration = Duration::from_millis(25);
 
-/// Where terminal events go. `send` returns `false` when the receiver is gone (the webview was
+/// Where terminal events go. `send` returns `false` when the receiver is gone (the view was
 /// closed); the terminal then detaches it.
 pub trait TerminalSink: Send + Sync {
     fn send(&self, event: TerminalEvent) -> bool;

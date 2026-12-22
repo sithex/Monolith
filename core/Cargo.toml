@@ -29,7 +29,7 @@ tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 regex = "1.13.1"
 xxhash-rust = { version = "=0.8.15", features = ["xxh3"] }
 base64 = "=0.23.1"
-# Release UI-from-disk manifest verification (ui_assets.rs); already in the tree at 0.10.9.
+# Transcript fingerprints in services/ai_usage/local/claude_code.rs.
 sha2 = "0.10"
 # Read-only state.db queries for the AI Agents Live page (docs/agent-live.md) and the agent
 # chips, both through services/read_only_sqlite.rs. `bundled` = no system libsqlite3

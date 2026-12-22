@@ -233,7 +233,7 @@ pub fn side_button_needs<'a>(
 }
 /// The Controls page is the "quick-toggles" tile; its Keep awake, audio output, network and
 /// voice cards come from "system-tiles". So an enabled Controls app runs both, and the
-/// launcher draws only the one tile (Launcher.tsx skips "system-tiles").
+/// launcher draws only the one tile (the launcher skips "system-tiles").
 fn controls_needs(settings: &Settings, id: &str) -> bool {
     id == "system-tiles" && active(settings, "quick-toggles")
 }

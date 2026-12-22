@@ -836,7 +836,7 @@ fn dead_sink_is_detached_and_output_keeps_flowing_into_the_replay_buffer() {
     let counter = calls.clone();
     let sink: Arc<dyn TerminalSink> = Arc::new(move |_event| {
         counter.fetch_add(1, Ordering::SeqCst);
-        false // webview is gone
+        false // the view is gone
     });
     t.attach(sink).unwrap();
     t.input("printf 'ONE_%s\\n' A; sleep 0.1; printf 'TWO_%s\\n' B\r")

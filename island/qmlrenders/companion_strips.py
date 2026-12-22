@@ -90,8 +90,4 @@ for factor in (1,4):
         sheet.save(OUT / f"cube-tracking-{factor}x-{'native' if native else 'enlarged'}.png")
 (OUT / "tracking-diffs.json").write_text(json.dumps(tracking,indent=2)+"\n")
 (OUT / "image-diffs.json").write_text(json.dumps(summary, indent=2) + "\n")
-# Rasterize picker previews when the historical TSX source is present (Tauri UI v5.4.1 removed).
-source_file = ROOT / "island-qml/qml/components/CompanionTile.qml"
-if False and source_file.is_file():
-    pass
 print(json.dumps(summary, indent=2))

@@ -5,7 +5,7 @@
 //! Data overrides are test-only. `--fixture-pty` (bash fixture instead of Hermes) requires `--test-instance` AND the
 //! environment variable `HERMES_ISLAND_TEST=1`.
 
-use crate::{contract::island::UiKind, error::IslandError, window::spike::SpikeConfig};
+use crate::{contract::island::UiKind, error::IslandError};
 use std::path::PathBuf;
 
 pub const TEST_ENV: &str = "HERMES_ISLAND_TEST";
@@ -20,8 +20,6 @@ pub struct Cli {
     pub fixture_pty: bool,
     /// Which page the island window loads; `harness` keeps the Phase 1/1.5 tests unchanged.
     pub ui: UiKind,
-    /// SPEC §8 Phase 2.5 panel-overlap spike (tests only; `None` = production window).
-    pub spike: Option<SpikeConfig>,
 }
 
 impl Cli {
@@ -59,12 +57,6 @@ impl Cli {
                         .ok_or_else(|| IslandError::invalid("--ui needs harness or legacy"))?;
                     cli.ui = parse_ui(&value)?;
                 }
-                "--spike-panel" => {
-                    let value = args
-                        .next()
-                        .ok_or_else(|| IslandError::invalid("--spike-panel needs a spec"))?;
-                    cli.set_spike(&value)?;
-                }
                 "notify" => {
                     return Err(IslandError::unsupported(
                         "the notify subcommand arrives in Phase 4",
@@ -75,8 +67,6 @@ impl Cli {
                         cli.set_data_dir(value.to_owned())?;
                     } else if let Some(value) = other.strip_prefix("--ui=") {
                         cli.ui = parse_ui(value)?;
-                    } else if let Some(value) = other.strip_prefix("--spike-panel=") {
-                        cli.set_spike(value)?;
                     } else {
                         return Err(IslandError::invalid(format!("unknown argument `{other}`")));
                     }
@@ -85,16 +75,6 @@ impl Cli {
         }
         cli.validate(test_env)?;
         Ok(cli)
-    }
-
-    fn set_spike(&mut self, spec: &str) -> Result<(), IslandError> {
-        if self.spike.is_some() {
-            return Err(IslandError::invalid(
-                "--spike-panel must be given at most once",
-            ));
-        }
-        self.spike = Some(SpikeConfig::parse(spec)?);
-        Ok(())
     }
 
     fn set_data_dir(&mut self, value: String) -> Result<(), IslandError> {
@@ -108,23 +88,6 @@ impl Cli {
     }
 
     fn validate(&self, test_env: Option<&str>) -> Result<(), IslandError> {
-        if self.spike.is_some() {
-            if !self.test_instance {
-                return Err(IslandError::invalid(
-                    "--spike-panel requires --test-instance",
-                ));
-            }
-            if test_env != Some("1") {
-                return Err(IslandError::unsupported(
-                    "--spike-panel requires HERMES_ISLAND_TEST=1 in the environment",
-                ));
-            }
-            if !self.overlay {
-                return Err(IslandError::invalid(
-                    "--spike-panel needs --overlay (the native-pill Still region)",
-                ));
-            }
-        }
         if self.fixture_pty {
             if !self.test_instance {
                 return Err(IslandError::invalid(
@@ -227,48 +190,6 @@ mod tests {
                 .unwrap()
                 .fixture_pty
         );
-    }
-
-    #[test]
-    fn spike_panel_is_test_only_overlay_only_and_defaults_off() {
-        use crate::window::spike::SpikeConfig;
-        let base = ["--test-instance", "--data-dir", "/x"];
-        assert_eq!(parse_env(&base, Some("1")).unwrap().spike, None);
-        let mut ok = base.to_vec();
-        ok.extend(["--overlay", "--spike-panel", "above=0,blur=1"]);
-        let cli = parse_env(&ok, Some("1")).unwrap();
-        assert_eq!(
-            cli.spike,
-            Some(SpikeConfig::parse("above=0,blur=1").unwrap())
-        );
-        let mut equals = base.to_vec();
-        equals.extend(["--overlay", "--spike-panel=y=0"]);
-        assert!(parse_env(&equals, Some("1")).unwrap().spike.is_some());
-        // The environment gate: anything but exactly "1" is refused.
-        for env in [None, Some(""), Some("0"), Some("true")] {
-            assert_eq!(
-                parse_env(&ok, env).unwrap_err().code,
-                ErrorCode::Unsupported,
-                "{env:?}"
-            );
-        }
-        // Without --test-instance, without --overlay, twice, or with a bad spec.
-        assert!(parse_env(&["--overlay", "--spike-panel", ""], Some("1")).is_err());
-        let mut no_overlay = base.to_vec();
-        no_overlay.extend(["--spike-panel", ""]);
-        assert!(parse_env(&no_overlay, Some("1")).is_err());
-        let mut twice = ok.clone();
-        twice.extend(["--spike-panel", ""]);
-        assert!(parse_env(&twice, Some("1")).is_err());
-        let mut bad = base.to_vec();
-        bad.extend(["--overlay", "--spike-panel", "type=dock"]);
-        assert_eq!(
-            parse_env(&bad, Some("1")).unwrap_err().code,
-            ErrorCode::Invalid
-        );
-        let mut missing = base.to_vec();
-        missing.extend(["--overlay", "--spike-panel"]);
-        assert!(parse_env(&missing, Some("1")).is_err());
     }
 
     #[test]

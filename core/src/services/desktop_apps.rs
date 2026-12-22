@@ -1,6 +1,6 @@
 //! On-demand desktop application enumeration and detached launching (Linux).
 //!
-//! Reuse the existing gtk::gio dependency, like notifications/effects.rs. GIO owns XDG
+//! GIO does the enumeration. It owns XDG
 //! precedence, nested desktop-file IDs, TryExec and desktop-entry parsing. No hand-rolled
 //! Exec parser, recursive filesystem scan, startup enumeration, or background poller.
 //!

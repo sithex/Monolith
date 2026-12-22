@@ -1,6 +1,6 @@
 //! Fixture-testable Plasma discovery and below-panel placement. No live query is
 //! performed by parsing or placement; discover() explicitly runs bounded helpers
-//! on a blocking worker, never on the GTK main thread.
+//! on a blocking worker, never on the GUI thread.
 use crate::error::IslandError;
 #[cfg(target_os = "linux")]
 use crate::integrations::dbus_util;

@@ -7,7 +7,7 @@
 //! Sequence numbers are `u32` and wrap; comparisons use the signed-difference rule. An
 //! acknowledgement for a sequence that was never sent (ahead of everything in flight) or that is
 //! older than everything in flight is ignored — it is never an error, because a stale ack from a
-//! previous attach/run is expected after a webview reload.
+//! previous attach/run is expected after a re-attach.
 
 use std::{
     collections::VecDeque,

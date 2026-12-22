@@ -63,7 +63,7 @@ arch_base=(rust base-devel cmake qt6-base qt6-declarative qt6-wayland layer-shel
   kwindowsystem woff2 python kpackage qt6-tools)
 arch_optional=(pipewire pipewire-pulse pipewire-audio libpulse libcanberra sound-theme-freedesktop
   libkscreen spectacle bluez bluez-utils fontconfig xdg-utils power-profiles-daemon pacman-contrib)
-arch_tests=(dbus python-gobject pipewire pipewire-audio wireplumber nodejs npm)
+arch_tests=(dbus python-gobject pipewire pipewire-audio wireplumber nodejs)
 
 fedora_base=(gcc gcc-c++ make cmake pkgconf rust cargo qt6-qtbase-devel qt6-qtdeclarative-devel
   qt6-qtwayland layer-shell-qt-devel kf6-kwindowsystem-devel woff2-tools lld python3 kf6-kpackage qt6-qttools)
@@ -71,7 +71,7 @@ fedora_base=(gcc gcc-c++ make cmake pkgconf rust cargo qt6-qtbase-devel qt6-qtde
 # No power-profiles-daemon: Fedora KDE ships tuned-ppd (same D-Bus API) and the two conflict.
 fedora_optional=(pipewire-utils pulseaudio-utils libcanberra-gtk3 sound-theme-freedesktop
   libkscreen spectacle bluez fontconfig xdg-utils)
-fedora_tests=(dbus-daemon python3-gobject-base pipewire wireplumber pipewire-utils nodejs npm)
+fedora_tests=(dbus-daemon python3-gobject-base pipewire wireplumber pipewire-utils nodejs)
 
 refuse() {
   printf 'install-deps: %s\n' "$1" >&2

@@ -7,7 +7,7 @@
 use crate::contract::system::ServiceStatus;
 use std::{collections::BTreeMap, fmt::Display, sync::Mutex};
 
-/// Reason code for a subsystem that failed to start (wording in ui/island/service-reasons.ts).
+/// Reason code for a subsystem that failed to start (the UI words it).
 pub const START_FAILED: &str = "start-failed";
 
 #[derive(Default)]

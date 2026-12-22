@@ -31,7 +31,7 @@ pub enum PanelCommand {
     PinAt(u32),
     /// The widget saw its panel dock/float (e.g. a maximized window): re-read its position.
     Moved,
-    /// `scripts/deploy-ui.sh`: re-verify `dist/` and reload the island webview (`ui_assets`).
+    /// Publish the theme and appearance again; nothing is reloaded from disk.
     ReloadUi,
 }
 /// Only one complete, allowlisted newline frame is legal per connection.

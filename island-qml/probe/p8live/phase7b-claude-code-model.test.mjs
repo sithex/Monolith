@@ -1,9 +1,9 @@
-// Claude-only model tests; loader transpiles in memory, no build output or real HOME access.
+// Claude-only model tests; no build output or real HOME access.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { load } from './qml-js-loader.mjs';
-const M = load('ui/views/claude-code-model.ts');
-const A = load('ui/views/agent-live-model.ts');
+import { loadQmlJs } from './qml-js-loader.mjs';
+const M = loadQmlJs('P8ClaudeCodeModel.js');
+const A = loadQmlJs('P8AgentLiveModel.js');
 const NOW = Date.parse('2026-11-04T12:00:00Z');
 const usage = (over = {}) => ({ input:100, output:50, cacheRead:1000, cacheWrite:20, cw1h:0, fast:false, ...over });
 const fact = (over = {}) => ({ t:'a', at:NOW, model:'claude-opus-5-5', key:'m|r', side:false, ep:'cli', cwd:'/w/Proj', stop:'end_turn', tool:null, chars:10, sig:0, u:usage(), ...over });

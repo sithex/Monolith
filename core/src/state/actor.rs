@@ -390,7 +390,7 @@ mod tests {
         handle.shutdown();
         task.await.unwrap().unwrap();
     }
-    /// A DOM-origin Pin must not produce a second click (the DOM already played it); a
+    /// A UI-origin Pin must not produce a second click (the UI already played it); a
     /// Rust-origin pin (panel/tray) must. An unrelated settings change keeps a typed DND.
     #[tokio::test]
     async fn dom_origin_intents_withhold_the_click_cue_and_settings_keep_typed_dnd() {

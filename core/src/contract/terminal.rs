@@ -20,7 +20,7 @@ pub struct TerminalSnapshot {
     pub exit_code: Option<i32>,
 }
 
-/// Output stream of one attached webview. `Data` chunks are ≤ 64 KiB and must be acknowledged
+/// Output stream of one attached terminal view. `Data` chunks are ≤ 64 KiB and must be acknowledged
 /// with `terminal_ack(seq)` once the terminal emulator has parsed them; `Exit` is not subject to
 /// credit.
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq, specta::Type)]

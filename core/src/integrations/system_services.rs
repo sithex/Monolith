@@ -1,6 +1,6 @@
 //! Lifecycle wiring of the Phase 6a OS-integration services: power (UPower), weather
 //! (Open-Meteo) and Bluetooth (BlueZ). Each owns its worker, its latest-value topics and its
-//! availability report; this type starts them, forwards their topics to the webview and stops
+//! availability report; this type starts them, forwards their topics to the UI and stops
 //! them. Battery alerts become `NotificationStore` system alerts (SPEC §3.5).
 
 use crate::{

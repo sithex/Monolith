@@ -2,12 +2,10 @@
 
 pub mod bus;
 pub mod cli;
-pub mod cli_notify;
 pub mod commands;
 pub mod contract;
 pub mod data_dirs;
 pub mod error;
-pub mod identity;
 pub mod integrations;
 pub mod keyseq;
 pub mod memory;

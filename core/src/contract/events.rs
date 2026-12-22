@@ -1,4 +1,4 @@
-//! Rust → frontend events (SPEC §4.5). Emitted with `emit_to("island", …)`.
+//! Rust → frontend events (SPEC §4.5), sent through the Qt host's event bus.
 
 use super::{island::IslandState, palette::Palette, settings::Settings};
 use serde::{Deserialize, Serialize};
@@ -17,8 +17,7 @@ pub enum AnchorKind {
     Pin,
 }
 
-/// Phase 2–6 only: feeds the legacy shim's `onAnchor`. Listener-only in Phase 2; the emitter
-/// arrives with `panel.sock` in Phase 3 (typed helper: `bus::emit_anchor`).
+/// Kept for contract compatibility; nothing in the app emits it.
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq, specta::Type)]
 pub struct AnchorSignal(pub AnchorKind);
 

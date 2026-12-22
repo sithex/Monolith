@@ -4,7 +4,6 @@ pub mod events;
 pub mod host;
 pub mod native_host;
 pub mod paths;
-pub mod region;
 pub mod schemes;
 pub mod shell;
 pub mod spring;

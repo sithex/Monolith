@@ -1,24 +1,10 @@
 #!/usr/bin/env python3
-"""Shared synthetic parity data for the Tauri UI (test-only) and the QML port (P9a).
+"""Shared synthetic fixture data for the QML captures.
 
-Nothing in core/ or the QML app changes.
-scratch webview via the existing test control `ev(<ONE JS expression>)`:
+parity-qml.py attaches the bundle to its capture plan. Revisions start at REV_BASE so a later
+low-revision backend event is rejected by the stores.
 
-  1. PUSH topics  -> `__TAURI_INTERNALS__.invoke('plugin:event|emit', {event, payload})`.
-     The island window has `core:event:default` (capabilities/island.json), which includes emit, so
-     the real `listen()` stores (appStores, launcherStore, mediaStore, notifications, ...) receive the
-     payload exactly as if the backend had sent it.  `invoke` itself is non-writable, so it is only
-     CALLED, never stubbed.  Revs start at REV_BASE so a later low-rev backend event is rejected by
-     the stores' wrapping-u32 `newer()` guard.
-  2. PULL commands (system_stats, process_list, monolith_cost, ai_usage) -> a `window.fetch` shim.
-     Tauri 2 sends every command as fetch('ipc://localhost/<cmd>', POST) (ipc-protocol.js); the shim
-     answers only the listed commands with JSON + `Tauri-Response: ok` and passes everything else
-     through.  Needed because these views poll with invoke and expose no event.
-
-parity-tauri.py installs the scratch page fixture and checks the event acknowledgements.
-parity-qml.py attaches the same bundle to the capture plan.
-
-CLI: parity_data.py [--json | --js | --shape] [--now MS] [--rev-base N] [--group A|C]
+CLI: parity_data.py [--json | --shape] [--now MS] [--rev-base N] [--group A|C]
 """
 import argparse
 import json
@@ -30,9 +16,6 @@ import time
 REV_BASE = 1_000_000
 HERE = pathlib.Path(__file__).resolve().parent
 P6TEST = HERE.parent / 'qml' / 'views' / 'P6Test.qml'
-
-# window.__parityInjected = {done, emitted, errors[], shim}
-TAURI_READY_JS = '!!(window.__parityInjected&&window.__parityInjected.done)'
 
 # Groups from parity.py: A = launcher..autoclicker, C = monitor processes updates ai agents claude-code error.
 GROUP_EVENTS = {
@@ -236,61 +219,10 @@ def bundle(now, rev_base=REV_BASE, group=None):
     return {'now': now, 'revBase': rev_base, 'events': [dict(event=n, payload=p) for n, p in ev], 'pull': pl}
 
 
-# ------------------------------------------------------------------------------------------------ JS
-_JS = r"""(()=>{
-const D=%(data)s;
-const S=window.__parityInjected=window.__parityInjected||{done:false,emitted:0,errors:[],shim:false};
-S.done=false;S.errors=[];
-window.__parityPull=Object.assign(window.__parityPull||{},D.pull);
-if(!window.__parityFetch){
-  const real=window.fetch.bind(window);
-  const re=/^(?:ipc:\/\/localhost|https?:\/\/ipc\.localhost)\/([^\/?#]+)/;
-  const f=function(input,init){
-    const url=typeof input==='string'?input:(input&&input.url)||String(input);
-    const m=re.exec(url);
-    if(m&&Object.prototype.hasOwnProperty.call(window.__parityPull,m[1])){
-      return Promise.resolve(new Response(JSON.stringify(window.__parityPull[m[1]]),
-        {status:200,headers:{'Content-Type':'application/json','Tauri-Response':'ok'}}));
-    }
-    return real(input,init);
-  };
-  window.fetch=f;
-  window.__parityFetch=f;
-}
-S.shim=window.fetch===window.__parityFetch;
-const I=window.__TAURI_INTERNALS__;
-(async()=>{
-  for(const e of D.events){
-    try{await I.invoke('plugin:event|emit',{event:e.event,payload:e.payload});S.emitted++;}
-    catch(x){S.errors.push(e.event+': '+String(x));}
-  }
-  S.done=true;
-})();
-return 'started';
-})()"""
-
-
-def tauri_inject_js(now=None, rev_base=REV_BASE, group=None, only=None):
-    """ONE JS expression for `ev()`. Installs the fetch shim and emits the push events in order.
-    `only` limits emitted events by name (re-emission needs a higher `rev_base`, because stores drop equal revs)."""
-    now = int(now if now is not None else time.time() * 1000)
-    data = bundle(now, rev_base, group)
-    if only:
-        data['events'] = [e for e in data['events'] if e['event'] in only]
-    return _JS % {'data': json.dumps(data, separators=(',', ':'))}
-
-
 NOTES = """\
-Fixture shape (QML): bundle = {now, revBase, events:[{event, payload}], pull:{cmd: json}}.
-  event names are the kebab-case Tauri topics ViewData.applyEvent already takes; payload keys are camelCase.
-Known deliberate differences from QML P6Test (QML should adopt the Tauri value so both draw the same):
-  - IslandNotification.source: Tauri type is 'system'|'hermes'|'alert' (P6Test uses 'dbus').
-  - media nowPlaying also carries trackId/canSeek/canGoNext/canGoPrevious/volumePercent/volumeWritable/pid
-    (Tauri's parseMedia requires them; QML tolerates them).
-  - updates-changed adds nextCheckInSecs; agents-changed has no QML fixture yet (Tauri chips only).
-NOT injectable (reported limitation): agent_live_raw / claude_code_raw (raw plugin-db/log JSON, no event, large
-  schema) and clipboard (disabled by default settings on both sides -> both render 'unavailable').
-  Agents/Claude-code states therefore show the empty/backend-derived view in Tauri while QML shows P8Fixtures.
+Fixture shape: bundle = {now, revBase, events:[{event, payload}], pull:{cmd: json}}.
+  event names are the kebab-case topics ViewData.applyEvent takes; payload keys are camelCase.
+Not covered: agent_live_raw / claude_code_raw (P8Fixtures has those) and clipboard (off by default).
 """
 
 
@@ -301,12 +233,9 @@ def main():
     ap.add_argument('--group', choices=['A', 'C'])
     g = ap.add_mutually_exclusive_group()
     g.add_argument('--json', action='store_true', help='bundle for QML / debugging (default)')
-    g.add_argument('--js', action='store_true', help='the JS expression passed to ev()')
     g.add_argument('--shape', action='store_true', help='print notes + event/pull key list')
     a = ap.parse_args()
-    if a.js:
-        print(tauri_inject_js(a.now, a.rev_base, a.group))
-    elif a.shape:
+    if a.shape:
         b = bundle(a.now, a.rev_base, a.group)
         print(NOTES)
         print('events:', ', '.join(e['event'] for e in b['events']))

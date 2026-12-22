@@ -1,4 +1,4 @@
-//! Rounded-rect → X11 input-region rows. Exact port of `island-rust/src/host.rs::shape_rows`
+//! Rounded-rect → input-region rows. Exact port of `island-rust/src/host.rs::shape_rows`
 //! (same math, same bounds validation, same 0.5–4.0 scale range) plus the pure helpers the
 //! controller needs (`normalize_rows`, `union_rows`). No platform code here.
 
@@ -6,11 +6,8 @@ use crate::contract::island::{IslandMode, RoundedRect};
 use crate::error::IslandError;
 use std::collections::BTreeMap;
 
-/// Default logical island window size. The 1 px slack in `shape_rows` is inherited.
-pub const WINDOW_WIDTH: f64 = 1180.;
-pub const WINDOW_HEIGHT: f64 = 820.;
-/// Largest window any page uses: the island overlay (`window::ISLAND_OVERLAY_*`, clamped to
-/// the screen). Region rects are validated against this rather than the 1180×820 default.
+/// Largest window any page uses, before clamping to the screen. Region rects are validated
+/// against it, with 1 px of slack.
 pub const MAX_WINDOW_WIDTH: f64 = 1960.;
 pub const MAX_WINDOW_HEIGHT: f64 = 1360.;
 
@@ -213,7 +210,7 @@ pub fn covers(rows: &[ShapeRow], px: i32, py: i32) -> bool {
 }
 
 /// Physical rows → logical `(x, y, width, height)` rectangles for an integer device scale
-/// (GTK widget shapes and Wayland regions are logical). Rounds outward so every physical
+/// (Wayland regions are logical). Rounds outward so every physical
 /// pixel of the panel stays covered; scale 1 is the identity.
 pub fn logical_rects(rows: &[ShapeRow], scale: i32) -> Vec<(i32, i32, i32, i32)> {
     let s = scale.max(1);
@@ -349,6 +346,39 @@ mod tests {
         );
         assert!(covers(&rows, 60, 20) && covers(&rows, 10, 40) && covers(&rows, 109, 40));
         assert!(!covers(&rows, 9, 40) && !covers(&rows, 110, 40) && !covers(&rows, 60, 19));
+    }
+
+    /// Every pixel of real shapes against the true rounded rectangle: nothing outside it is
+    /// covered, and rounding inwards costs at most one pixel at each end of a row.
+    #[test]
+    fn covered_pixels_match_the_exact_rounded_rectangle() {
+        for (w, h, r) in [(150, 42, 20), (560, 440, 28), (100, 80, 0)] {
+            let (x, y) = (20, 8);
+            let shape = rect(x.into(), y.into(), w.into(), h.into(), r.into());
+            let rows = shape_rows(shape, IslandMode::Large, 1., false).unwrap();
+            let inside = |px: i32, py: i32| {
+                if px < x || px >= x + w || py < y || py >= y + h {
+                    return false;
+                }
+                // Distance from the pixel's centre into the nearest corner's square, if any.
+                let depth = |at: i32, len: i32| {
+                    let at = f64::from(at) + 0.5;
+                    (f64::from(r) - at).max(at - f64::from(len - r)).max(0.)
+                };
+                let (dx, dy) = (depth(px - x, w), depth(py - y, h));
+                dx * dx + dy * dy <= f64::from(r * r)
+            };
+            for py in y - 1..=y + h {
+                for px in x - 1..=x + w {
+                    let covered = covers(&rows, px, py);
+                    let place = format!("({px},{py}) of {w}x{h} r={r}");
+                    assert!(!covered || inside(px, py), "outside the shape: {place}");
+                    if inside(px - 1, py) && inside(px, py) && inside(px + 1, py) {
+                        assert!(covered, "hole in the shape: {place}");
+                    }
+                }
+            }
+        }
     }
 
     #[test]

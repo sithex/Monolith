@@ -7,7 +7,7 @@ pub enum Appearance {
     #[default]
     Skin,
     Neutral,
-    // Colour scheme presets (Nov 2); the UI owns their palettes (ui/island/tokens/schemes.ts).
+    // Colour scheme presets (Nov 2); the UI owns their palettes (island-qml/src/schemes.rs).
     Ocean,
     Dune,
     Dusk,
@@ -23,7 +23,7 @@ pub enum Appearance {
     /// Accent and tint taken from the playing track's artwork (Nov 5); falls back to Skin.
     Album,
     // Community colour schemes (Nov 6), one id per variant; the UI groups them into
-    // families. Palettes and ANSI 16 colours (with sources) live in schemes.ts.
+    // families. Palettes and ANSI 16 colours (with sources) live in schemes.rs.
     #[serde(rename = "catppuccin-mocha")]
     CatppuccinMocha,
     #[serde(rename = "catppuccin-macchiato")]
@@ -60,7 +60,7 @@ pub enum Appearance {
 mod appearance_ids {
     use super::Appearance;
 
-    /// The ids are persisted in appearance.json and matched by ui/island/tokens/schemes.ts.
+    /// The ids are persisted in appearance.json and matched by island-qml/src/schemes.rs.
     #[test]
     fn community_scheme_ids_are_kebab_case_and_round_trip() {
         let cases = [

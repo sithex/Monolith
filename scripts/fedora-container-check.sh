@@ -6,14 +6,12 @@
 # Exports `git archive HEAD` of the repo this script lives in (uncommitted changes are NOT
 # included; the repo is never mounted), then in a new container, as root:
 #   scripts/install-deps.sh --with-test-deps --yes, a check that every --with-optional package
-#   exists, scripts/tests/install-deps.sh, the Qt 6 tool checks, npm ci, ./build.sh,
-#   cargo test --locked --lib --test units --test services, npm run -s typecheck, npm run -s test:ui.
+#   exists, scripts/tests/install-deps.sh, the Qt 6 tool checks, the release build,
+#   the core and island-qml test suites, and the Node model tests.
 # It stops at the first failing step unless --keep-going. The container is removed on exit.
 #
-# Caches (cargo registry, npm, dnf) and logs live in $FEDORA_CHECK_CACHE
+# Caches (cargo registry, dnf) and logs live in $FEDORA_CHECK_CACHE
 # (default ~/.hermes/cache/scratch/monolith-fedora). Docker limits: --cpus=8 --cpu-shares=256.
-# Known, not distro-specific: on Node < 26 one palette test fails (Node EventTarget bug);
-# it is reported as KNOWN and does not fail the run.
 # The step snippets are single-quoted on purpose: they expand inside the container.
 # shellcheck disable=SC2016
 set -euo pipefail
@@ -26,7 +24,7 @@ while [[ $# -gt 0 ]]; do
     --image) shift; image=${1:?--image needs a value} ;;
     --name) shift; name=${1:?--name needs a value} ;;
     --keep-going) keep_going=1 ;;
-    -h | --help) sed -n '2,16p' "$0"; exit 0 ;;
+    -h | --help) sed -n '2,/^set /{/^#/p}' "$0"; exit 0 ;;
     *) printf 'fedora-check: unknown option %s\n' "$1" >&2; exit 2 ;;
   esac
   shift
@@ -36,12 +34,12 @@ repo=$(git -C "$(dirname -- "${BASH_SOURCE[0]}")" rev-parse --show-toplevel)
 head=$(git -C "$repo" rev-parse --short=12 HEAD)
 cache=${FEDORA_CHECK_CACHE:-$HOME/.hermes/cache/scratch/monolith-fedora}
 logs="$cache/logs/check-$head-$(date +%Y%m%d-%H%M%S)"
-mkdir -p "$cache/cargo-registry" "$cache/npm-cache" "$cache/dnf-cache" "$logs"
+mkdir -p "$cache/cargo-registry" "$cache/dnf-cache" "$logs"
 input=$(mktemp -d "${TMPDIR:-/tmp}/fedora-check.XXXXXX")
 
 cleanup() {
   # Docker runs as root: hand the shared caches back to the caller before removing the container.
-  docker exec "$name" chown -R "$(id -u):$(id -g)" /root/.cargo/registry /root/.npm /var/cache/libdnf5 \
+  docker exec "$name" chown -R "$(id -u):$(id -g)" /root/.cargo/registry /var/cache/libdnf5 \
     >/dev/null 2>&1 || true
   docker rm -f "$name" >/dev/null 2>&1 || true
   rm -rf -- "$input"
@@ -58,7 +56,6 @@ echo "fedora-check: $repo @ $head on $image, logs in $logs"
 docker run -d --name "$name" --cpus=8 --cpu-shares=256 -w /work \
   -v "$input:/in:ro" \
   -v "$cache/cargo-registry:/root/.cargo/registry" \
-  -v "$cache/npm-cache:/root/.npm" \
   -v "$cache/dnf-cache:/var/cache/libdnf5" \
   -e TMPDIR=/tmp/t -e CARGO_BUILD_JOBS=8 -e CI=1 \
   "$image" sleep infinity >"$logs/00-container.log"
@@ -74,26 +71,15 @@ step() { # key, shell snippet run in /work inside the container
   start=$SECONDS
   docker exec -w /work "$name" bash -euo pipefail -c "$snippet" >"$logs/$key.log" 2>&1 || rc=$?
   verdict=PASS
-  if [[ "$rc" != 0 ]]; then
-    verdict=FAIL
-    if [[ "$key" == test-ui ]] && known_ui_failure "$logs/$key.log"; then verdict=KNOWN; fi
-  fi
+  [[ "$rc" == 0 ]] || verdict=FAIL
   [[ "$verdict" == FAIL ]] && failed=1
   results+=("$(printf '%-19s %-5s %4ss  %s' "$key" "$verdict" "$((SECONDS - start))" "$(summary "$key")")")
   printf 'fedora-check: %s\n' "${results[-1]}"
 }
-# Exactly one failing test, the palette one, on Node < 26.
-known_ui_failure() {
-  local log="$1" fails major
-  fails=$(grep -cE '^not ok ' "$log" || true)
-  major=$(docker exec "$name" node -p 'process.versions.node.split(".")[0]' 2>/dev/null || echo 0)
-  [[ "$fails" == 1 && "$major" -lt 26 ]] && grep -qE '^not ok .*palette captures Ctrl\+K' "$log"
-}
 summary() { # the result lines worth pasting
   local log="$logs/$1.log"
   case "$1" in
-    cargo-test) grep -E '^test result:' "$log" | sed -E 's/; finished in .*//' | paste -sd'|' - ;;
-    test-ui) grep -E '^# (tests|pass|fail) ' "$log" | paste -sd' ' - ;;
+    cargo-test-*) grep -E '^test result:' "$log" | sed -E 's/; finished in .*//' | paste -sd'|' - ;;
     install-deps-checks | optional-names | qt-tools) tail -n 1 "$log" ;;
     *) : ;;
   esac
@@ -102,14 +88,14 @@ summary() { # the result lines worth pasting
 step extract 'mkdir -p /tmp/t && tar -xf /in/src.tar -C /work && grep -E "^(PRETTY_NAME|VERSION_ID)=" /etc/os-release'
 step install-deps 'grep -q "^keepcache=" /etc/dnf/dnf.conf || echo keepcache=True >>/etc/dnf/dnf.conf
   bash scripts/install-deps.sh --with-test-deps --yes
-  rustc --version; cargo --version; node --version; npm --version'
+  rustc --version; cargo --version; node --version'
 step optional-names 'read -r -a cmd <<<"$(bash scripts/install-deps.sh --print --with-optional --with-test-deps)"
   [[ "${cmd[*]:0:2}" == "dnf install" ]] || { echo "unexpected command: ${cmd[*]}"; exit 1; }
   wanted=("${cmd[@]:2}")
   found=$(dnf -q repoquery --qf "%{name}\n" "${wanted[@]}" | sort -u)
   missing=()
   for p in "${wanted[@]}"; do
-    # A name dnf install accepts: a package, or a capability one provides (npm -> nodejs-npm).
+    # A name dnf install accepts: a package, or a capability one provides.
     grep -qx -- "$p" <<<"$found" || [[ -n "$(dnf -q repoquery --whatprovides "$p")" ]] || missing+=("$p")
   done
   ((${#missing[@]} == 0)) || { echo "not in the Fedora repos: ${missing[*]}"; exit 1; }

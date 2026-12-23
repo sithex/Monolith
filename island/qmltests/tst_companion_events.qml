@@ -111,14 +111,14 @@ TestCase {
         compare(s.face.reaction, "drop");
     }
 
-    // The painted face, as text: equal strings are equal pictures.
+    // The painted face, as text: equal strings are equal pictures. Cropped from the window,
+    // because grabImage(face) comes back blank for an item nested this deep.
     function picture(face) {
-        return String(grabImage(face).width) + pixels(grabImage(face));
-    }
-    function pixels(image) {
+        const image = grabImage(suite);
+        const at = face.mapToItem(suite, 0, 0);
         let out = "";
-        for (let y = 0; y < image.height; y++)
-            for (let x = 0; x < image.width; x++) out += image.pixel(x, y).toString();
+        for (let y = 0; y < face.height; y++)
+            for (let x = 0; x < face.width; x++) out += image.pixel(at.x + x, at.y + y).toString();
         return out;
     }
 
@@ -130,6 +130,7 @@ TestCase {
     function test_character_events(data) {
         const s = setup(data.id);
         const rest = picture(s.face);
+        verify(new Set(rest.match(/#[0-9a-f]+/g)).size > 3, "the grab shows the character");
         const acts = {};
         for (const hovered of [false, true]) {
             s.face.happy = hovered;

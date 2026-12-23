@@ -33,6 +33,9 @@ for scale in (1, 8):
         hab = sorted([p.stem[len(id_) + 1:] for p in frames.glob(id_ + "-habit-*.png")], key=lambda s: (s.split("-")[1], int(s.split("-")[2])))
         rows.append((id_, looks))
         rows.append((id_, hab))
+        for kind in ("done", "error", "timer", "soon", "files", "drop"):
+            shots = sorted((p.stem[len(id_) + 1:] for p in frames.glob(f"{id_}-event-{kind}-*.png")), key=lambda s: int(s.rsplit("-", 1)[1]))
+            rows.append((id_, shots))
     cols = max(len(r[1]) for r in rows)
     side = max(Image.open(p).width for p in frames.glob("*.png"))
     cell = side * scale + (4 if scale == 1 else 8)
@@ -46,7 +49,7 @@ for scale in (1, 8):
             im = Image.open(f).convert("RGB")
             assert im.width == im.height and 20 <= im.width <= 26, (f, im.size)
             x, y = 4 + ci * cell, 4 + ri * (cell + top)
-            if scale > 1: d.text((x, y), n.replace("look-", "")[:12], fill="#bbbbbb")
+            if scale > 1: d.text((x, y), n.replace("look-", "").replace("event-", "")[:12], fill="#bbbbbb")
             sheet.paste(im.resize((im.width * scale, im.height * scale), Image.NEAREST), (x, y + top))
     sheet.save(out / f"sheet-{scale}x.png")
 print(out / "sheet-8x.png")

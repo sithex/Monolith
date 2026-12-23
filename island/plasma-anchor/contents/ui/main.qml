@@ -160,6 +160,7 @@ PlasmoidItem {
             target: reactionSource
             function onArrived() { notchPill.notifyArrived(); }
             function onIslandOpened() { notchPill.islandOpened(); }
+            function onHappened(kind) { notchPill.react(kind); }
         }
     }
     fullRepresentation: compactRepresentation

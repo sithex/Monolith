@@ -87,6 +87,17 @@ TestCase {
             grab("jump");
             face.stopReaction();
             wait(60);
+            const ticker = findChild(face, "companionReactionTimer");
+            for (const kind of Object.keys(face.events)) {
+                face.react(kind);
+                ticker.stop();
+                for (let f = 1; f <= face.events[kind].frames; f++) {
+                    face.reactionFrame = f;
+                    grab("event-" + kind + "-" + f);
+                }
+                face.stopReaction();
+                wait(60);
+            }
             for (const side of [["r", 900], ["l", -900]]) {
                 point(face, side[1], 300);
                 art.lastHabitAt = 0;

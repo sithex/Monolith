@@ -88,7 +88,7 @@ Item {
     property int dropFlash: 0           // 1 parked, -1 refused, 0 none
     readonly property bool dropShown: dropHover || dropFlash !== 0
     readonly property color dropColor: dropFlash < 0 ? alertColor : accent
-    function shelfResult(count) { dropFlash = count > 0 ? 1 : -1; dropFlashHold.restart(); }
+    function shelfResult(count) { dropFlash = count > 0 ? 1 : -1; dropFlashHold.restart(); if (count > 0) react("drop"); }
     onShelfEnabledChanged: if (!shelfEnabled) { dropHover = false; dropFlash = 0; }
     Timer { id: dropFlashHold; objectName: "dropFlashHold"; interval: 600; onTriggered: pill.dropFlash = 0 }
     readonly property bool motion: Kirigami.Units.longDuration > 0
@@ -343,6 +343,7 @@ Item {
         eyeColor: pill.background
     }
     function notifyArrived() { companionFace.notifyArrived(); }
+    function react(kind) { companionFace.react(kind); }
     function islandOpened() { companionFace.islandOpened(); }
     Connections {
         target: pill

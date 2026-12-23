@@ -52,11 +52,25 @@ Item {
     property int frame: 0
     property bool playing: false
     readonly property bool clockWanted: !!art && art.clockWanted === true
-    // Shared reaction state (music bob, notification startle+glance, click/open jump).
-    // Priority: notify > jump > bob.
-    property string reaction: ""        // "" | "notify" | "jump"
+    // Shared reaction state (music bob, notification startle+glance, click/open jump, and the
+    // desktop events below). A higher rank interrupts a lower one; the bob gives way to all.
+    property string reaction: ""        // "" | "jump" | "notify" | a key of `events`
     property int reactionFrame: 0
     property double lastClickJumpAt: 0
+    // Desktop events a character acts out its own way. The brain only counts `reactionFrame`
+    // from 1 to `frames` (125 ms each) and adds no hop: every pixel of the act is the art's.
+    //   done   Hermes finished a reply          error  Hermes hit an error
+    //   timer  a timer or focus phase ended     soon   a calendar event is about to start
+    //   files  a copy or download finished      drop   files were dropped on the notch
+    readonly property var events: ({
+        drop: { rank: 3, frames: 12 }, files: { rank: 3, frames: 16 }, done: { rank: 3, frames: 16 },
+        error: { rank: 4, frames: 16 }, soon: { rank: 5, frames: 16 }, timer: { rank: 5, frames: 24 }
+    })
+    function eventOf(kind) { return Object.prototype.hasOwnProperty.call(events, kind) ? events[kind] : null; }
+    function reactionRank(kind) {
+        const event = eventOf(kind);
+        return event ? event.rank : kind === "notify" ? 2 : kind === "jump" ? 1 : 0;
+    }
     readonly property bool startled: reaction === "notify" && (reactionFrame === 1 || reactionFrame === 2)
     readonly property bool bobbing: playing && reactive && attended && visible && motion && !frozen && !happy && !sleepy && mood !== "waiting" && reaction === ""
     readonly property int bobPx: bobbing && (Math.floor(frame / 4) % 2 === 1) ? 1 : 0
@@ -196,15 +210,31 @@ Item {
         if (blink !== 1) blink = 1;
         if (hadNotify) retarget();
     }
-    function notifyArrived() {
-        if (!visible || frozen || !reactive) return;
-        if (reaction === "notify") return;
+    // A reaction wakes the face and takes the eyes over from any blink or glance under way.
+    function rouse() {
         if (sleepy) sleepy = false;
         if (drowsy.running) drowsy.restart();
         wake.stop();
         blinkOnce.stop();
         unglance.stop();
         if (glance !== 0) glance = 0;
+    }
+    // Starts one of `events`. Unknown kinds, reduced motion and equal or higher running
+    // reactions are ignored.
+    function react(kind) {
+        if (!eventOf(kind) || !visible || frozen || !reactive || !motion) return;
+        if (reactionRank(reaction) >= reactionRank(kind)) return;
+        rouse();
+        if (blink !== 1) blink = 1;
+        reaction = kind;
+        reactionFrame = 1;
+        retarget();
+        reactionTimer.restart();
+    }
+    function notifyArrived() {
+        if (!visible || frozen || !reactive) return;
+        if (reactionRank(reaction) >= reactionRank("notify")) return;
+        rouse();
         if (motion) {
             reaction = "notify";
             reactionFrame = 1;
@@ -227,7 +257,7 @@ Item {
         } else if (lastClickJumpAt > 0 && now - lastClickJumpAt < 1000) {
             return;
         }
-        if (reaction === "notify" || reaction === "jump") return;
+        if (reaction !== "") return;
         reaction = "jump";
         reactionFrame = 1;
         reactionTimer.restart();
@@ -255,7 +285,9 @@ Item {
                 reactionFrame++;
             }
         } else {
-            stopReaction();
+            const event = eventOf(reaction);
+            if (!event || reactionFrame >= event.frames) stopReaction();
+            else reactionFrame++;
         }
     }
     Timer {

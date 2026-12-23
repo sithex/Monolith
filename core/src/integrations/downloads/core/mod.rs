@@ -393,7 +393,7 @@ fn invalid_name(name: &str) -> bool {
 
 /// Whether a filename carries an in-progress download suffix (case-
 /// insensitive).
-fn is_partial(name: &str) -> bool {
+pub fn is_partial(name: &str) -> bool {
     const SUFFIXES: [&str; 5] = [
         ".part",
         ".crdownload",

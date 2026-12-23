@@ -72,6 +72,10 @@ impl AgentLiveService {
         }
     }
 
+    pub fn hermes_home(&self) -> &Path {
+        &self.hermes_home
+    }
+
     /// The Live tab has one process-wide feed. Keep its accumulator with the
     /// last consumed cursor so concurrent or repeated requests cannot replay lines.
     /// A null cursor opens a fresh feed. Rotation preserves per-session aggregates.

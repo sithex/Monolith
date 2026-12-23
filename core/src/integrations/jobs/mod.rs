@@ -12,7 +12,7 @@ use crate::{
     bus::Latest,
     contract::apps::{TransferRow, TransfersChanged},
     error::IslandError,
-    integrations::downloads::Opener,
+    integrations::{downloads::Opener, pulse::Pulse},
 };
 use std::{
     ffi::OsString,
@@ -40,6 +40,7 @@ struct Shared {
 pub struct TransfersService {
     pub topic: Latest<TransfersChanged>,
     progress: watch::Sender<Option<u8>>,
+    completed: Pulse,
     enabled: watch::Sender<bool>,
     stop: watch::Sender<bool>,
     shared: Mutex<Shared>,
@@ -107,10 +108,17 @@ pub fn monitor_rules(owner: &str) -> Vec<String> {
 
 impl TransfersService {
     /// Starts the monitor task. `address` is the session bus (`None`: stays unavailable).
-    pub fn start(address: Option<String>, enabled: bool, opener: Arc<dyn Opener>) -> Arc<Self> {
+    /// `completed` fires for each job with a destination that ended without an error.
+    pub fn start(
+        address: Option<String>,
+        enabled: bool,
+        opener: Arc<dyn Opener>,
+        completed: Pulse,
+    ) -> Arc<Self> {
         let service = Arc::new(Self {
             topic: Latest::new(),
             progress: watch::channel(None).0,
+            completed,
             enabled: watch::channel(enabled).0,
             stop: watch::channel(false).0,
             shared: Mutex::new(Shared {
@@ -331,6 +339,9 @@ impl TransfersService {
                     let message = message.ok_or_else(|| IslandError::unavailable("Monitor stream ended"))?.map_err(transport)?;
                     if tracker.observe(&message, current.as_deref().unwrap_or(""), Instant::now()) {
                         self.show(&tracker);
+                    }
+                    if tracker.take_completed() {
+                        self.completed.fire();
                     }
                 },
             }

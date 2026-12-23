@@ -14,6 +14,7 @@ use crate::{
         jobs::TransfersService,
         mixer::MixerService,
         notifications::{hub::Hub, NotificationInput, NotificationSource, Urgency},
+        palette_usage::PaletteUsage,
         power::PowerService,
         scratchpad::ScratchpadService,
         shelf::ShelfStore,
@@ -61,6 +62,8 @@ pub struct AppServices {
     pub shelf: Arc<ShelfStore>,
     /// Autoclicker (virtual mouse + KDE hotkey). Idle until started.
     pub autoclicker: Arc<Autoclicker>,
+    /// What the command palette offers before anything is typed.
+    pub palette_usage: Arc<PaletteUsage>,
     slots: Mutex<Slots>,
     /// Modules the side buttons need (`side_button_needs`) and the settings last configured,
     /// so a layout change can re-run `configure`.
@@ -386,6 +389,7 @@ impl AppServices {
         };
         let shelf = ShelfStore::new(data, opener.clone());
         let autoclicker = Autoclicker::new(data, test_instance);
+        let palette_usage = Arc::new(PaletteUsage::new(data));
         let transfers = TransfersService::start(
             super::system_services::session_bus_address(
                 test_instance,
@@ -412,6 +416,7 @@ impl AppServices {
             transfers,
             shelf,
             autoclicker,
+            palette_usage,
             power,
             slots: Mutex::new(Slots::default()),
             side_needs: Mutex::new(Vec::new()),

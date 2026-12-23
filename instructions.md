@@ -146,7 +146,7 @@ Replace `YOU` with your username (`.desktop` files do not expand `~`). See
 User data lives in:
 
 - `~/.config/monolith/` (`settings.json`, `layout.json`, `appearance.json`)
-- `~/.local/state/monolith/` (`status.json`, `shelf.json`, `scratchpad.json`, clipboard history, lyrics/calendar cache, `anchor-client.py`, `monolith.log`)
+- `~/.local/state/monolith/` (`status.json`, `shelf.json`, `scratchpad.json`, `palette-usage.json`, clipboard history, lyrics/calendar cache, `anchor-client.py`, `monolith.log`)
 
 Absolute `XDG_CONFIG_HOME` / `XDG_STATE_HOME` override those base directories. Runtime sockets/locks live in
 `.island-data-overlay/`.

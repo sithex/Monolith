@@ -792,6 +792,7 @@ Item {
                 viewName: "monitor"
                 sourceComponent: Component {
                     MonitorView {
+                        viewData: root.viewData
                         active: Shell.view === "monitor" && Shell.mode !== "still" && !Shell.game_mode && (Backend.test_mode === "" || Backend.test_mode === "p8-render")
                     }
                 }

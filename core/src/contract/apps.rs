@@ -363,6 +363,13 @@ pub struct AutoclickerChanged {
     pub stop_hotkey_state: String,
     pub stop_hotkey_detail: String,
 }
+/// A command palette item that was run, and how often.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, specta::Type)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct PaletteUse {
+    pub id: String,
+    pub count: u32,
+}
 #[derive(Deserialize, Clone, Debug, specta::Type)]
 #[serde(
     tag = "type",

@@ -40,9 +40,19 @@ Item {
         edit.text = noteBody;
         edit.syncing = false;
     }
+    function takeLanding() {
+        const target = viewData.takeLanding("scratchpad");
+        if (target)
+            pickedId = target.noteId;
+    }
+    Connections {
+        target: root.viewData
+        function onLandingChanged() { root.takeLanding(); }
+    }
     onNoteIdChanged: syncEditor()
     onNoteBodyChanged: syncEditor()
     Component.onCompleted: {
+        takeLanding();
         syncEditor();
         if (Backend.test_mode === "")
             viewData.refreshScratchpad();

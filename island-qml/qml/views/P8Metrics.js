@@ -29,7 +29,7 @@ function percent(value) {
     return value == null ? "–" : value < 0.05 ? "0%" : value < 10 ? value.toFixed(1) + "%" : Math.round(value) + "%";
 }
 
-function groups(rows, query, grouped, sort) {
+function groups(rows, query, grouped, sort, limit = 150) {
     const q = query.trim().toLowerCase();
     const matching = rows.filter(r => !q || r.name.toLowerCase().includes(q) || r.command.toLowerCase().includes(q) || String(r.pid) === q);
     const byPid = new Map(matching.map(r => [r.pid, r]));
@@ -53,5 +53,5 @@ function groups(rows, query, grouped, sort) {
     }
     const pid = (a, b) => a.lead.pid - b.lead.pid;
     return Array.from(result.values()).sort((a, b) => sort === "name" ? a.lead.name.localeCompare(b.lead.name) || pid(a, b)
-        : (b[sort] ?? -1) - (a[sort] ?? -1) || b.memory - a.memory || pid(a, b)).slice(0, 150);
+        : (b[sort] ?? -1) - (a[sort] ?? -1) || b.memory - a.memory || pid(a, b)).slice(0, limit);
 }

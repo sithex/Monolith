@@ -21,7 +21,26 @@ ColumnLayout {
     property string failure: ""
     readonly property bool gpu: processList.value?.gpuAvailable ?? false
     readonly property var rows: visible ? Metrics.groups(processList.value?.rows ?? [], search.text, grouped, sort) : []
+    // A process to bring into view as soon as the list has it.
+    property string wanted: ""
     spacing: 8
+
+    function showProcess(key, name) {
+        disarm();
+        grouped = true;
+        search.text = name;
+        expanded = key;
+        wanted = key;
+        revealWanted();
+    }
+    function revealWanted() {
+        const at = wanted ? rows.findIndex(r => r.key === wanted) : -1;
+        if (at < 0)
+            return;
+        wanted = "";
+        Qt.callLater(() => list.positionViewAtIndex(at, ListView.Contain));
+    }
+    onRowsChanged: revealWanted()
 
     function disarm() {
         pending = null;

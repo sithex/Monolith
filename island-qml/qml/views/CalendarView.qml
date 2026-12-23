@@ -158,6 +158,31 @@ Item {
         return null;
     }
 
+    // An event to open as soon as its month has loaded.
+    property string wantedEvent: ""
+    function takeLanding() {
+        const target = viewData ? viewData.takeLanding("calendar") : null;
+        if (!target)
+            return;
+        const day = new Date(target.startS * 1000);
+        wantedEvent = target.key;
+        displayMonth = new Date(day.getFullYear(), day.getMonth(), 1);
+        if (ipc.bootstrapAllowed)
+            queryCalendar();
+    }
+    function openWantedEvent() {
+        const key = wantedEvent;
+        wantedEvent = "";
+        if (!agendaItems.some(item => item.instanceKey === key))
+            return;
+        eventSelection = key;
+        calScroll.contentY = 0;
+    }
+    Connections {
+        target: root.viewData
+        function onLandingChanged() { root.takeLanding(); }
+    }
+
     property bool queryStarted: false
     function queryCalendar() {
         queryStarted = true;
@@ -175,6 +200,8 @@ Item {
             }
             root.errorText = "";
             root.calendarData = data;
+            if (root.wantedEvent && start.getTime() === root.displayMonth.getTime())
+                root.openWantedEvent();
         });
     }
 
@@ -230,6 +257,7 @@ Item {
     Component.onCompleted: {
         if (persistedState && persistedState.contentY > 0)
             Qt.callLater(() => { calScroll.contentY = persistedState.contentY; });
+        takeLanding();
         if (ipc.bootstrapAllowed) {
             // The initial displayMonth binding can already have requested this month.
             if (!queryStarted) queryCalendar();

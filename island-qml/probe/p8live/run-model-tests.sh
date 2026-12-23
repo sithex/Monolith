@@ -17,4 +17,5 @@ if [[ -z "${AGENT_LIVE_PROBE:-}" ]]; then
 fi
 node --test \
   "$HERE/phase7b-agent-live-model.test.mjs" \
-  "$HERE/phase7b-claude-code-model.test.mjs"
+  "$HERE/phase7b-claude-code-model.test.mjs" \
+  "$HERE/../../qml/views/PaletteModel.test.mjs"

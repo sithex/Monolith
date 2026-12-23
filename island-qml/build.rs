@@ -442,6 +442,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         "qml/theme-wipe.frag.qsb",
         "qml/IconMotion.js",
         "qml/views/P8Metrics.js",
+        "qml/views/PaletteModel.js",
         "qml/views/P8AgentLiveModel.js",
         "qml/views/P8AgentLiveStore.js",
         "qml/views/P8AiUsageModel.js",

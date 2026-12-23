@@ -250,7 +250,7 @@ fn contract_json_matches_core_types() {
         .collect();
     let gen_cmds: Vec<&str> = CONTRACT_COMMANDS.iter().map(|c| c.name).collect();
     assert_eq!(gen_cmds, reg_cmds);
-    assert_eq!(CONTRACT_COMMANDS.len(), 86);
+    assert_eq!(CONTRACT_COMMANDS.len(), 88);
 
     let reg_events: BTreeSet<(&str, &str)> = crate::core::contract::registry::EVENTS
         .iter()
@@ -343,7 +343,7 @@ fn check_command_routes() {
     .unwrap();
 
     // Provide sample arguments for every command that expects arguments so every single one of
-    // the 86 contract commands enters its actual handler (never failing on missing route).
+    // the 88 contract commands enters its actual handler (never failing on missing route).
     let sample_args = |cmd: &str| -> Value {
         match cmd {
             "launcher_command" => json!({ "op": { "type": "cancel" } }),
@@ -398,6 +398,7 @@ fn check_command_routes() {
             "transfer_reveal" => json!({ "id": "missing" }),
             "shelf_command" => json!({ "op": { "type": "clear" } }),
             "autoclicker_command" => json!({ "op": { "type": "stop" } }),
+            "palette_usage_record" => json!({ "id": "open:music" }),
             "calendar_get" => {
                 json!({ "query": { "startS": 0.0, "endS": 86400.0, "localOffsetS": 0 } })
             }

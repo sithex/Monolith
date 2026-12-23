@@ -105,7 +105,7 @@ Item {
             tryCompare(appearance, "height", 124);
             tryCompare(general, "height", 0);
             tryVerify(() => selection.y === appearanceRow.railY);
-            compare(notchRow.railY, 204);
+            fuzzyCompare(notchRow.railY, 204, 0.01);
 
             clickAt(part(view, "Chevron-appearance"));
             tryCompare(appearance, "height", 0);

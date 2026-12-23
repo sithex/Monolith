@@ -93,7 +93,7 @@ at 16–20 px) are drawn as **crisp pixel sprites** instead:
   bob while music plays (`bobPx` 0 or 1 on the shared 125 ms beat), a startle hop + down
   glance when a new notification arrives (`reaction === "notify"`, frames 1–9), and a
   happy jump when the notch is clicked or the island opens (`reaction === "jump"`,
-  frames 1–4; `hopPx` 2, 2, 1, 0). Priority is `notify > jump > bob`, `HabitCharacter`
+  frames 1–4; `hopPx` 2, 2, 1, 0). Priority is `timer, soon > error > done, files, drop > notify > jump > bob`, `HabitCharacter`
   cancels and holds habits while `face.reaction !== ""`, and `companionReactive` off
   disables all three (reduced motion disables bob and hops while keeping the one-shot
   notification glance). A character needs zero code to react, and can layer its own
@@ -106,6 +106,14 @@ at 16–20 px) are drawn as **crisp pixel sprites** instead:
     points `shownX`/`shownY` downward at the island, so ordinary gaze tracking follows it.
   - **Click / open jump:** check `face.reaction === "jump"` (and `face.reactionFrame`
     1–4) to add a celebratory expression or pose while the brain lifts the sprite.
+- **Desktop events (`face.events`):** `done` / `error` (Hermes finished a reply / hit an
+  error), `timer` (a timer or focus phase ended), `soon` (a calendar event is about to
+  start), `files` (a copy or download finished) and `drop` (files dropped on the notch).
+  `face.reaction` holds the kind while `face.reactionFrame` counts from 1 to
+  `face.events[kind].frames`, 125 ms each. The brain adds no motion here: **every character
+  acts out all six in its own way**, never a recolour of another character's act. An act
+  wins over hover, waiting and music looks, uses no timers, starts readable on frame 1 and
+  returns to rest by itself. `tst_companion_events.qml` checks all of this per character.
 - `face.quarter(v)`: snap to quarter pixels.
 - `face.bodyColor` / `face.eyeColor` follow the notch scheme. A character with fixed
   colours (Isaac's skin) may ignore them.

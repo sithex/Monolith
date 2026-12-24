@@ -1128,6 +1128,7 @@ pub fn check_contract_types_clean() -> Result<(), String> {
                         "eyeofsauron",
                         "mushroom",
                         "sonichu",
+                        "drizzle",
                     ];
                     for id in expected {
                         if !names.iter().any(|n| n == id) {

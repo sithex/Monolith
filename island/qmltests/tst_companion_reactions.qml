@@ -12,7 +12,7 @@ TestCase {
 
     readonly property var allCharacters: [
         "blob", "isaac", "companioncube", "nurgling", "hollowknight", "frog",
-        "necronwarrior", "necronwarriorhooded", "necronoverlord", "canoptekscarab", "eyeofsauron", "mushroom", "sonichu"
+        "necronwarrior", "necronwarriorhooded", "necronoverlord", "canoptekscarab", "eyeofsauron", "mushroom", "sonichu", "drizzle"
     ]
 
     Component {

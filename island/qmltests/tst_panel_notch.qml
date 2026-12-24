@@ -756,7 +756,7 @@ TestCase {
         const face = findChild(notch, "notchCompanion");
         face.screenArea = Qt.rect(-100000, -100000, 200000, 200000);
         tryCompare(face, "opacity", 1);
-        const expectedCharacters = ["blob", "isaac", "companioncube", "nurgling", "hollowknight", "frog", "necronwarrior", "necronwarriorhooded", "necronoverlord", "canoptekscarab", "eyeofsauron", "mushroom", "sonichu"];
+        const expectedCharacters = ["blob", "isaac", "companioncube", "nurgling", "hollowknight", "frog", "necronwarrior", "necronwarriorhooded", "necronoverlord", "canoptekscarab", "eyeofsauron", "mushroom", "sonichu", "drizzle"];
         compare(Object.keys(face.characters).slice().sort(), expectedCharacters.slice().sort());
         for (const name of expectedCharacters) {
             notch.companionCharacter = name;

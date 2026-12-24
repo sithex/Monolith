@@ -13,6 +13,7 @@ Item {
     property Item face
     readonly property real preferredSize: 16
     readonly property real gazeScale: 1
+    readonly property bool actsEvents: true
     readonly property real size: face ? face.size : 0
     // The desktop event being acted out; "" the rest of the time.
     readonly property string act: face && face.eventOf(face.reaction) ? face.reaction : ""

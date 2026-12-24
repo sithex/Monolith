@@ -2,8 +2,9 @@ import QtQuick
 import QtTest
 import "../plasma-anchor/contents/ui" as Panel
 
-// Desktop events (Companion.events): the brain's timing and priorities, and that every
-// character acts out every event. One character: `-input <this file> CompanionEvents::test_character_events:isaac`.
+// Desktop events (Companion.events): the brain's timing and priorities, that each of `actors`
+// acts out every event, and that the other characters carry on undisturbed.
+// One character: `-input <this file> CompanionEvents::test_character_events:drizzle`.
 TestCase {
     id: suite
     name: "CompanionEvents"
@@ -122,9 +123,32 @@ TestCase {
         return out;
     }
 
+    // The characters with acts of their own. Named here so one can't lose them unnoticed.
+    readonly property var actors: ["blob", "frog", "drizzle"]
+
+    function test_characters_without_acts_carry_on() {
+        const s = setup("frog");
+        for (const id of Object.keys(s.face.characters)) {
+            s.pill.companionCharacter = id;
+            compare(s.face.shownCharacter, id);
+            compare(s.face.art.actsEvents === true, actors.includes(id), id);
+            if (actors.includes(id)) continue;
+            s.face.sleepy = true;
+            for (const kind of Object.keys(s.face.events)) {
+                s.pill.react(kind);
+                compare(s.face.reaction, "", id + " " + kind);
+                compare(s.face.sleepy, true, id + " " + kind + " leaves it as it was");
+            }
+            s.face.sleepy = false;
+            s.pill.notifyArrived();
+            s.pill.react("timer");
+            compare(s.face.reaction, "notify", id + ": an event doesn't cut a startle short");
+            s.face.stopReaction();
+        }
+    }
+
     function test_character_events_data() {
-        const face = createTemporaryObject(pillFactory, suite);
-        return Object.keys(findChild(face, "notchCompanion").characters).map(id => ({ tag: id, id: id }));
+        return actors.map(id => ({ tag: id, id: id }));
     }
 
     function test_character_events(data) {

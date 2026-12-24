@@ -15,6 +15,7 @@ HabitCharacter {
     slotSize: 20 // pre-26 art; drop this line when redrawn
     gazeScale: 1
     habitFrames: 9
+    readonly property bool actsEvents: true
 
     readonly property int pupilX: gazePx(gazeX, 0.55, -1, 1)
     readonly property int pupilY: gazePx(gazeY, 0.8, 0, 1)

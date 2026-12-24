@@ -73,7 +73,11 @@ QtObject {
     }
     function view_icon(v) { return "grid"; }
     property string view_label: view
-    function collapse() {}
+    property int collapseCount: 0
+    function collapse() { collapseCount++; }
+    property string view_labels_json: "{}"
+    property var intents: []
+    function dispatch_intent(wire) { intents = intents.concat([JSON.parse(wire)]); }
     function open_home() {}
     function go_back() { navigate_to("terminal", "back"); }
     function pin_island() {}
@@ -83,7 +87,7 @@ QtObject {
     function set_pointer_inside(inside) {}
     function report_hover_size(w, h) {}
     function report_content_size(w, h, valid) {}
-    function report_palette_open(open) {}
+    function report_palette_open(open) { palette_open = open; }
     function report_extension(id, shown, x, y, width, height) {}
     property real dragPressX: 0
     function begin_drag(x, y, t) { dragPressX = x; }

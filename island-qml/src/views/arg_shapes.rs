@@ -184,6 +184,8 @@ fn shapes() -> Vec<(&'static str, Value)> {
         ("autoclicker_command", op(json!({ "type": "start" }))),
         ("autoclicker_command", op(json!({ "type": "stop" }))),
         ("autoclicker_command", op(json!({ "type": "resetStats" }))),
+        // Command palette
+        ("palette_usage_record", json!({ "id": "open:music" })),
         // Music, notifications, approvals
         ("media_control", json!({ "cmd": { "type": "playPause" } })),
         ("media_control", json!({ "cmd": { "type": "previous" } })),

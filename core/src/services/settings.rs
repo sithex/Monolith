@@ -444,6 +444,7 @@ mod tests {
                 "Eyeofsauron",
                 "Mushroom",
                 "Sonichu",
+                "Drizzle",
             ]
         );
         fs::remove_dir_all(dir).unwrap();
@@ -494,6 +495,7 @@ mod tests {
             "eyeofsauron",
             "mushroom",
             "sonichu",
+            "drizzle",
         ] {
             svc.patch(&patch(json!({"companionCharacter": id})))
                 .unwrap();

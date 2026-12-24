@@ -47,12 +47,16 @@ fn update(client: &str, path: &str, properties: BTreeMap<String, OwnedVariant>) 
 }
 
 fn terminate(client: &str, path: &str) -> Message {
+    terminate_with(client, path, 0)
+}
+
+fn terminate_with(client: &str, path: &str, code: u32) -> Message {
     Message::method_call(path, "terminate")
         .interface(VIEW_V3)
         .destination(OWNER)
         .sender(client)
         .serial(NonZeroU32::new(100).unwrap())
-        .build(&(0u32, "", BTreeMap::<String, OwnedVariant>::new()))
+        .build(&(code, "", BTreeMap::<String, OwnedVariant>::new()))
         .unwrap()
 }
 
@@ -142,6 +146,49 @@ fn a_client_leaving_the_bus_ends_its_jobs_and_silent_jobs_expire() {
     assert_eq!(t.next_expiry(), Some(now + JOB_TTL));
     assert!(t.expire(now + JOB_TTL));
     assert!(t.is_empty());
+}
+
+#[test]
+fn only_a_job_with_a_destination_that_ends_without_an_error_completes() {
+    let now = Instant::now();
+    let mut t = started(now);
+    assert!(!t.take_completed(), "a running job");
+    t.observe(&terminate(":1.66", VIEW), OWNER, now);
+    assert!(!t.take_completed(), "another client");
+    t.observe(&terminate(CLIENT, VIEW), OWNER, now);
+    assert!(t.take_completed());
+    assert!(!t.take_completed(), "told once");
+
+    // 1 is KIO's "cancelled by the user"; any other code is a failure.
+    for code in [1, 111] {
+        let mut t = started(now);
+        t.observe(&terminate_with(CLIENT, VIEW, code), OWNER, now);
+        assert!(t.is_empty() && !t.take_completed(), "code {code}");
+    }
+    let mut t = started(now);
+    t.client_gone(CLIENT);
+    assert!(!t.take_completed(), "the client crashed");
+
+    // Emptying the bin or a hash check has no destination.
+    let mut t = Tracker::default();
+    let call = request(CLIENT, 5, BTreeMap::new());
+    t.observe(&call, OWNER, now);
+    t.observe(&reply(&call, OWNER, VIEW), OWNER, now);
+    t.observe(&terminate(CLIENT, VIEW), OWNER, now);
+    assert!(t.is_empty() && !t.take_completed());
+
+    for (error, completes) in [("", true), ("Disk full", false)] {
+        let mut t = started(now);
+        let ended = Message::method_call(VIEW, "terminate")
+            .interface(VIEW_V2)
+            .destination(OWNER)
+            .sender(CLIENT)
+            .serial(NonZeroU32::new(101).unwrap())
+            .build(&(error,))
+            .unwrap();
+        t.observe(&ended, OWNER, now);
+        assert_eq!(t.take_completed(), completes, "V2 {error:?}");
+    }
 }
 
 #[test]

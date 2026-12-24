@@ -55,6 +55,8 @@ pub struct Tracker {
     jobs: BTreeMap<String, Job>,
     /// Jobs ignored because `MAX_JOBS` were already running.
     pub overflow: u32,
+    /// A copy, move or download ended well since the last `take_completed`.
+    completed: bool,
 }
 
 struct Pending {
@@ -62,6 +64,18 @@ struct Pending {
     serial: u32,
     job: Job,
     at: Instant,
+}
+
+/// V3 ends with an error code (0 is success, 1 a cancel), V2 with only an error text.
+fn ended_well(interface: &str, message: &Message) -> bool {
+    let body = message.body();
+    if interface == VIEW_V3 {
+        body.deserialize::<(u32, String, BTreeMap<String, OwnedValue>)>()
+            .is_ok_and(|(code, _, _)| code == 0)
+    } else {
+        body.deserialize::<String>()
+            .is_ok_and(|text| text.is_empty())
+    }
 }
 
 /// Display text: control characters (a newline in a file name, say) become spaces, and the
@@ -306,6 +320,7 @@ impl Tracker {
                 job.seen = Some(now);
                 let before = job.clone();
                 if member == "terminate" {
+                    self.completed |= !job.dest_url.is_empty() && ended_well(interface, message);
                     self.jobs.remove(path);
                     return true;
                 }
@@ -328,6 +343,11 @@ impl Tracker {
             }
             _ => false,
         }
+    }
+
+    /// Whether a job with a destination ended without an error since the last call.
+    pub fn take_completed(&mut self) -> bool {
+        std::mem::take(&mut self.completed)
     }
 
     /// A unique name left the bus: its jobs are over (crash or normal exit).

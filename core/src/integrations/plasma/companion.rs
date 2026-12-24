@@ -18,21 +18,29 @@
 //!
 //! It also emits payload-free reaction cues (`local.hermes.Monolith.Reactions`): `Arrived()`
 //! (at most once per 2 s, never carrying notification text/app names) when a new notification
-//! is ingested, and `Opened()` when the island transitions closed→open.
+//! is ingested, and `Opened()` when the island transitions closed→open. Five more say that
+//! something the user waited for happened, and stay silent under Do Not Disturb: `ReplyDone()`
+//! or `ReplyFailed()` when a Hermes turn ends, `TimerDone()`, `EventSoon()` five minutes before
+//! a calendar event, and `FilesDone()` when a copy, move or download finished.
 //!
 //! The same connection also serves the drop shelf at `/Shelf`
 //! (`local.hermes.Monolith.Shelf.Add(as uris) → u parked`): the notch hands dropped file
 //! URIs over D-Bus so no shell command ever carries a file name. Rust validates every URI
 //! (`shelf::core::parse_uri`).
-use crate::contract::island::{HoverCause, IslandMode, IslandState};
+use crate::{
+    contract::island::{HoverCause, IslandMode, IslandState},
+    integrations::calendar::soon::{AgendaFeed, Soon, WallTimer},
+};
 use anyhow::{Context, Result};
 use std::{
+    collections::BTreeMap,
+    future::{pending, Future},
     path::PathBuf,
     sync::{
         atomic::{AtomicI32, Ordering},
         Arc, Mutex,
     },
-    time::{Duration, Instant},
+    time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 use tokio::sync::watch;
 use zbus::object_server::SignalEmitter;
@@ -51,6 +59,12 @@ const SCRIPT: &str = include_str!("companion-gaze.qml");
 const MIN_INTERVAL: Duration = Duration::from_millis(12);
 /// At most one notification-arrived reaction signal per 2 s.
 const NOTIFY_COALESCE: Duration = Duration::from_secs(2);
+/// Turns that end this close together give one cue.
+const REPLY_BURST: Duration = Duration::from_secs(2);
+/// Shorter than the shortest countdown (1 s), so timers run back to back each get a cue.
+const TIMER_BURST: Duration = Duration::from_millis(500);
+/// Long enough to join a download's rename and the end of its KDE job.
+const FILES_BURST: Duration = Duration::from_secs(3);
 /// Screen coordinates beyond this are nonsense, not a pointer.
 const MAX_COORDINATE: f64 = 1_000_000.0;
 
@@ -168,58 +182,167 @@ impl ReactionsBus {
 
     #[zbus(signal)]
     async fn opened(emitter: &SignalEmitter<'_>) -> zbus::Result<()>;
+
+    #[zbus(signal)]
+    async fn reply_done(emitter: &SignalEmitter<'_>) -> zbus::Result<()>;
+
+    #[zbus(signal)]
+    async fn reply_failed(emitter: &SignalEmitter<'_>) -> zbus::Result<()>;
+
+    #[zbus(signal)]
+    async fn timer_done(emitter: &SignalEmitter<'_>) -> zbus::Result<()>;
+
+    #[zbus(signal)]
+    async fn event_soon(emitter: &SignalEmitter<'_>) -> zbus::Result<()>;
+
+    #[zbus(signal)]
+    async fn files_done(emitter: &SignalEmitter<'_>) -> zbus::Result<()>;
 }
 
-async fn relay_notifications(connection: zbus::Connection, mut arrived: watch::Receiver<u64>) {
-    // Skip any backlog present before the relay attached.
-    let mut seen = *arrived.borrow_and_update();
-    let mut coalescer = NotifyCoalescer::default();
-    loop {
-        if arrived.changed().await.is_err() {
-            break;
-        }
-        let next = *arrived.borrow_and_update();
-        if next == seen {
-            continue;
-        }
-        seen = next;
-        if !coalescer.admit(Instant::now()) {
-            continue;
-        }
+/// The cues of [`ReactionsBus`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+enum Reaction {
+    Arrived,
+    Opened,
+    ReplyDone,
+    ReplyFailed,
+    TimerDone,
+    EventSoon,
+    FilesDone,
+}
+
+impl Reaction {
+    /// Sends the cue. A failure is only logged: a missed animation concerns nobody else.
+    async fn emit(self, connection: &zbus::Connection) {
         let sent = async {
             let iface = connection
                 .object_server()
                 .interface::<_, ReactionsBus>(OBJECT_PATH)
                 .await?;
-            ReactionsBus::arrived(iface.signal_emitter()).await
+            let emitter = iface.signal_emitter();
+            match self {
+                Self::Arrived => ReactionsBus::arrived(emitter).await,
+                Self::Opened => ReactionsBus::opened(emitter).await,
+                Self::ReplyDone => ReactionsBus::reply_done(emitter).await,
+                Self::ReplyFailed => ReactionsBus::reply_failed(emitter).await,
+                Self::TimerDone => ReactionsBus::timer_done(emitter).await,
+                Self::EventSoon => ReactionsBus::event_soon(emitter).await,
+                Self::FilesDone => ReactionsBus::files_done(emitter).await,
+            }
         };
         if let Err(error) = sent.await {
-            tracing::debug!(%error, "Notification arrived signal not sent");
+            tracing::debug!(%error, reaction = ?self, "Reaction signal not sent");
+        }
+    }
+}
+
+/// Admits the first of a run of events; the run ends after `window` without one.
+struct Burst {
+    window: Duration,
+    last: Option<Instant>,
+}
+
+impl Burst {
+    fn new(window: Duration) -> Self {
+        Self { window, last: None }
+    }
+
+    fn admit(&mut self, now: Instant) -> bool {
+        let last = self.last.replace(now);
+        last.is_none_or(|t| now.saturating_duration_since(t) >= self.window)
+    }
+}
+
+/// Sends `reaction` for each new count that `admit` lets through.
+async fn relay_count(
+    connection: zbus::Connection,
+    reaction: Reaction,
+    mut count: watch::Receiver<u64>,
+    mut admit: impl FnMut(Instant) -> bool,
+) {
+    while count.changed().await.is_ok() {
+        if admit(Instant::now()) {
+            reaction.emit(&connection).await;
         }
     }
 }
 
 async fn relay_opened(connection: zbus::Connection, mut state: watch::Receiver<IslandState>) {
     let mut prev = state.borrow_and_update().clone();
-    loop {
-        if state.changed().await.is_err() {
-            break;
-        }
+    while state.changed().await.is_ok() {
         let next = state.borrow_and_update().clone();
         let opened = is_closed_to_open(&prev, &next);
         prev = next;
-        if !opened {
+        if opened {
+            Reaction::Opened.emit(&connection).await;
+        }
+    }
+}
+
+/// Sleeps until the next event is five minutes away, and looks again when the agenda or the
+/// clock changes. `calendar` holds the running calendar's agenda, or `None` while it is off.
+async fn relay_event_soon(
+    connection: zbus::Connection,
+    mut calendar: watch::Receiver<Option<AgendaFeed>>,
+    state: watch::Receiver<IslandState>,
+) {
+    let timer = match WallTimer::new() {
+        Ok(timer) => timer,
+        Err(error) => {
+            tracing::warn!(%error, "Calendar cues unavailable");
+            return;
+        }
+    };
+    let mut soon = Soon::default();
+    let mut agenda = calendar.borrow_and_update().clone();
+    loop {
+        let now_s = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_secs_f64();
+        let current = agenda
+            .as_mut()
+            .and_then(|feed| feed.borrow_and_update().clone());
+        // Checked after reading the agenda: `select!` may report an edit made after the calendar
+        // was turned off before it reports the turning off.
+        if calendar.has_changed().unwrap_or(false) {
+            agenda = calendar.borrow_and_update().clone();
             continue;
         }
-        let sent = async {
-            let iface = connection
-                .object_server()
-                .interface::<_, ReactionsBus>(OBJECT_PATH)
-                .await?;
-            ReactionsBus::opened(iface.signal_emitter()).await
+        let plan = current.map(|c| soon.plan(&c.agenda, now_s));
+        if plan.is_some_and(|p| p.due) && !state.borrow().dnd {
+            Reaction::EventSoon.emit(&connection).await;
+        }
+        let deadline = async {
+            match plan.and_then(|p| p.next) {
+                Some(at) => timer.until(at).await,
+                None => pending().await,
+            }
         };
-        if let Err(error) = sent.await {
-            tracing::debug!(%error, "Island opened signal not sent");
+        let edited = async {
+            match &mut agenda {
+                Some(feed) => feed.changed().await.is_ok(),
+                None => pending().await,
+            }
+        };
+        tokio::select! {
+            changed = calendar.changed() => {
+                if changed.is_err() {
+                    return;
+                }
+                agenda = calendar.borrow_and_update().clone();
+            }
+            open = edited => {
+                if !open {
+                    agenda = None;
+                }
+            }
+            reached = deadline => {
+                if let Err(error) = reached {
+                    tracing::warn!(%error, "Calendar cues stopped");
+                    return;
+                }
+            }
         }
     }
 }
@@ -316,8 +439,7 @@ pub struct CompanionBus {
     clicking: Arc<std::sync::atomic::AtomicBool>,
     relay: Mutex<Option<crate::runtime::JoinHandle<()>>>,
     clicker_relay: Mutex<Option<crate::runtime::JoinHandle<()>>>,
-    notify_relay: Mutex<Option<crate::runtime::JoinHandle<()>>>,
-    open_relay: Mutex<Option<crate::runtime::JoinHandle<()>>>,
+    reactions: Mutex<BTreeMap<Reaction, crate::runtime::JoinHandle<()>>>,
 }
 
 impl CompanionBus {
@@ -378,8 +500,7 @@ impl CompanionBus {
             clicking,
             relay: Mutex::new(None),
             clicker_relay: Mutex::new(None),
-            notify_relay: Mutex::new(None),
-            open_relay: Mutex::new(None),
+            reactions: Mutex::default(),
         })
     }
 
@@ -415,19 +536,92 @@ impl CompanionBus {
 
     /// Starts relaying new notification arrivals as payload-free `Arrived` signals (≤1 per 2 s).
     pub fn relay_notifications(&self, arrived: watch::Receiver<u64>) {
-        let task = crate::runtime::spawn(relay_notifications(self.connection.clone(), arrived));
-        if let Ok(mut slot) = self.notify_relay.lock() {
-            if let Some(old) = slot.replace(task) {
-                old.abort();
-            }
-        }
+        let mut coalescer = NotifyCoalescer::default();
+        self.relay_new(Reaction::Arrived, arrived, move |now| coalescer.admit(now));
     }
 
     /// Starts relaying closed→open state transitions as `Opened` signals.
     pub fn relay_opened(&self, state: watch::Receiver<IslandState>) {
-        let task = crate::runtime::spawn(relay_opened(self.connection.clone(), state));
-        if let Ok(mut slot) = self.open_relay.lock() {
-            if let Some(old) = slot.replace(task) {
+        self.keep(
+            Reaction::Opened,
+            relay_opened(self.connection.clone(), state),
+        );
+    }
+
+    /// Starts relaying ended Hermes turns as `ReplyDone` and `ReplyFailed`.
+    pub fn relay_replies(
+        &self,
+        done: watch::Receiver<u64>,
+        failed: watch::Receiver<u64>,
+        state: watch::Receiver<IslandState>,
+    ) {
+        self.relay_burst(Reaction::ReplyDone, REPLY_BURST, done, state.clone());
+        self.relay_burst(Reaction::ReplyFailed, REPLY_BURST, failed, state);
+    }
+
+    /// Starts relaying finished countdowns and Pomodoro phases as `TimerDone`.
+    pub fn relay_timer_done(
+        &self,
+        done: watch::Receiver<u64>,
+        state: watch::Receiver<IslandState>,
+    ) {
+        self.relay_burst(Reaction::TimerDone, TIMER_BURST, done, state);
+    }
+
+    /// Starts relaying finished copies, moves and downloads as `FilesDone`, one per burst.
+    pub fn relay_files_done(
+        &self,
+        done: watch::Receiver<u64>,
+        state: watch::Receiver<IslandState>,
+    ) {
+        self.relay_burst(Reaction::FilesDone, FILES_BURST, done, state);
+    }
+
+    /// Starts sending `EventSoon` five minutes before each timed event of the running calendar.
+    pub fn relay_event_soon(
+        &self,
+        calendar: watch::Receiver<Option<AgendaFeed>>,
+        state: watch::Receiver<IslandState>,
+    ) {
+        self.keep(
+            Reaction::EventSoon,
+            relay_event_soon(self.connection.clone(), calendar, state),
+        );
+    }
+
+    /// One cue per burst, none under Do Not Disturb.
+    fn relay_burst(
+        &self,
+        reaction: Reaction,
+        window: Duration,
+        count: watch::Receiver<u64>,
+        state: watch::Receiver<IslandState>,
+    ) {
+        let mut burst = Burst::new(window);
+        self.relay_new(reaction, count, move |now| {
+            !state.borrow().dnd && burst.admit(now)
+        });
+    }
+
+    /// Relays only what is counted from now on.
+    fn relay_new(
+        &self,
+        reaction: Reaction,
+        mut count: watch::Receiver<u64>,
+        admit: impl FnMut(Instant) -> bool + Send + 'static,
+    ) {
+        count.mark_unchanged();
+        self.keep(
+            reaction,
+            relay_count(self.connection.clone(), reaction, count, admit),
+        );
+    }
+
+    /// Runs `relay` in place of an earlier one for the same cue.
+    fn keep(&self, reaction: Reaction, relay: impl Future<Output = ()> + Send + 'static) {
+        let task = crate::runtime::spawn(relay);
+        if let Ok(mut tasks) = self.reactions.lock() {
+            if let Some(old) = tasks.insert(reaction, task) {
                 old.abort();
             }
         }
@@ -458,15 +652,13 @@ impl CompanionBus {
 
 impl Drop for CompanionBus {
     fn drop(&mut self) {
-        for slot in [
-            &self.relay,
-            &self.clicker_relay,
-            &self.notify_relay,
-            &self.open_relay,
-        ] {
+        for slot in [&self.relay, &self.clicker_relay] {
             if let Some(task) = slot.lock().ok().and_then(|mut t| t.take()) {
                 task.abort();
             }
+        }
+        if let Ok(tasks) = self.reactions.lock() {
+            tasks.values().for_each(|task| task.abort());
         }
     }
 }

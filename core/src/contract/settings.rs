@@ -63,6 +63,8 @@ pub enum CompanionCharacter {
     /// A cute kawaii toadstool with spore puffs.
     Mushroom,
     Sonichu,
+    /// A gloomy little raincloud, Monolith's own.
+    Drizzle,
 }
 
 // Deserialize removed IDs ("obelisk", "salamander", "notchmimic") at the boundary only, as
@@ -86,6 +88,7 @@ impl<'de> Deserialize<'de> for CompanionCharacter {
             "eyeofsauron" => Ok(Self::Eyeofsauron),
             "mushroom" => Ok(Self::Mushroom),
             "sonichu" => Ok(Self::Sonichu),
+            "drizzle" => Ok(Self::Drizzle),
             _ => Err(serde::de::Error::unknown_variant(
                 &id,
                 &[
@@ -102,6 +105,7 @@ impl<'de> Deserialize<'de> for CompanionCharacter {
                     "eyeofsauron",
                     "mushroom",
                     "sonichu",
+                    "drizzle",
                 ],
             )),
         }

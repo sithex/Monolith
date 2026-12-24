@@ -3,74 +3,36 @@ import QtQuick
 import com.monolith.island 1.0
 import "./settings"
 import "../ThemeCache.js" as ThemeCache
+import "P8Metrics.js" as Metrics
+import "PaletteModel.js" as Model
 
-// Command palette (CommandPalette.tsx + command-search.ts). Ctrl+K or the side button (Shell.palette_open rising
-// edge) opens it. Items: Pages, Quick actions, Settings rows, Clipboard history, and Calendar events.
+// Command palette. Ctrl+K or the side button (Shell.palette_open rising edge) opens it. It searches pages, quick
+// actions, settings, notes, events, clips and processes, and runs typed commands. PaletteModel.js decides which
+// rows show and in what order; this file gathers the items and runs the chosen one.
 Item {
     id: root
     required property var viewData
     property bool open: false
-    property string query: ""
-    property int selection: 0
+    property alias query: field.text
     property string notice: ""
-    property var clips: []
-    property var calendarEvents: []
+    property bool failed: false
+    property bool running: false
     property int fetchSeq: 0
     readonly property bool fieldFocused: field.activeFocus
-    visible: open && Shell.mode === "large"
+    readonly property int rowLimit: 24
+
+    property var usage: []
+    property var clips: []
+    property bool clipsReady: false
+    property string clipsNote: ""
+    property var calendarEvents: []
+    property var processes: []
+    property string newNoteId: ""
+
+    visible: (open || shade.opacity > 0) && Shell.mode === "large"
     z: 80
 
     SettingsModel { id: settingsModel }
-
-    // ---- command-search.ts ----
-    function norm(s) {
-        return String(s).toLowerCase().normalize("NFKD").replace(/[\u0300-\u036f]/g, "");
-    }
-    function fuzzyScore(text, q) {
-        const hay = norm(text).slice(0, 1200);
-        const words = norm(q).trim().slice(0, 120).split(/\s+/).filter(w => w.length);
-        if (!words.length)
-            return 0;
-        let score = 0;
-        for (const word of words) {
-            const exact = hay.indexOf(word);
-            if (exact >= 0) {
-                score += exact === 0 ? 0 : (/[\s/·-]/.test(hay[exact - 1]) ? 3 : 8);
-                continue;
-            }
-            let pos = -1, gaps = 0;
-            for (const c of word) {
-                const next = hay.indexOf(c, pos + 1);
-                if (next < 0)
-                    return null;
-                gaps += next - pos - 1;
-                pos = next;
-            }
-            score += 30 + gaps;
-        }
-        return score;
-    }
-    function searchCommands(items, q, limit) {
-        const nq = norm(q).trim();
-        const scored = [];
-        items.forEach((item, index) => {
-            const s = fuzzyScore(item.label + " " + item.group + " " + (item.detail || "") + " " + (item.keywords || ""), q);
-            if (s === null)
-                return;
-            scored.push({ item: item, index: index, score: s - (nq && norm(item.label) === nq ? 10 : 0) });
-        });
-        scored.sort((a, b) => a.score - b.score || a.index - b.index);
-        return scored.slice(0, Math.max(0, Math.min(24, limit))).map(r => r.item);
-    }
-    function nextSelection(index, key, count) {
-        if (!count)
-            return 0;
-        if (key === "Home")
-            return 0;
-        if (key === "End")
-            return count - 1;
-        return (index + (key === "Up" ? -1 : 1) + count) % count;
-    }
 
     // Match Tauri settings-model.ts `when` predicates for hidden conditional rows.
     function settingVisible(rowId, s) {
@@ -105,190 +67,356 @@ Item {
     ]
 
     readonly property var labels: ThemeCache.viewLabels(Shell)
-    readonly property var items: {
-        const out = [];
-        const lau = viewData.launcher.items || [];
-        const allowed = {};
-        for (const i of lau) {
+    readonly property var allowed: {
+        const views = { launcher: true, settings: true };
+        for (const i of viewData.launcher.items || []) {
             if (i.known && i.enabled)
-                allowed[i.view || i.id] = true;
+                views[i.view || i.id] = true;
         }
-        // 1. Pages (ACTION_OPTIONS Apps order, CommandPalette.tsx:89-90)
+        return views;
+    }
+    readonly property var menuItems: {
+        const out = Model.templateItems();
         for (const v of pageOrder) {
-            if (v !== "launcher" && v !== "settings" && !allowed[v])
-                continue;
-            out.push({
-                id: v === "launcher" ? "appGrid" : ("open:" + v),
-                label: v === "launcher" ? (labels.launcher || "All apps") : (labels[v] || v),
-                group: "Pages",
-                kind: "view",
-                view: v
-            });
+            if (allowed[v])
+                out.push({ id: v === "launcher" ? "appGrid" : "open:" + v, label: labels[v] || (v === "launcher" ? "All apps" : v), group: "Page", kind: "view", view: v });
         }
-        // 2. Quick actions (ACTION_OPTIONS Quick actions order, excluding commandPalette)
-        for (const q of quickActions) {
-            out.push({
-                id: q.key,
-                label: q.label,
-                group: "Quick actions",
-                kind: "quick",
-                actionType: q.key
-            });
-        }
-        // 3. Settings rows (CommandPalette.tsx:91-100)
+        for (const q of quickActions)
+            out.push({ id: q.key, label: q.label, group: "Action", keywords: "quick actions", kind: "quick" });
+        out.push({ id: "timer:five", label: "Start a five-minute timer", group: "Action", keywords: "quick actions countdown 5 minutes", kind: "timer" });
         const cfg = viewData.settings || ({});
         for (const card of settingsModel.cards) {
-            const tabName = settingsModel.sectionName(card.tab);
             for (const row of card.rows) {
                 if (!settingVisible(row.id, cfg))
                     continue;
-                const keysStr = Array.isArray(row.keys) ? row.keys.join(" ") : "";
                 out.push({
                     id: "setting:" + row.id,
                     label: row.label,
-                    group: "Settings",
+                    group: "Setting",
                     detail: card.title,
-                    keywords: (row.hint || "") + " " + (row.synonyms || "") + " " + tabName + " " + keysStr,
+                    keywords: [row.hint, row.synonyms, settingsModel.sectionName(card.tab)].concat(row.keys || []).filter(Boolean).join(" "),
                     kind: "setting",
                     rowId: row.id
                 });
             }
         }
-        // 4. Five-minute timer quick action (CommandPalette.tsx:101)
-        out.push({ id: "timer:five", label: "Start a five-minute timer", group: "Quick actions", keywords: "countdown 5 minutes", kind: "timer" });
-        // 5. Clipboard history (CommandPalette.tsx:102)
-        for (const c of clips)
-            out.push({ id: "clip:" + c.id, label: (c.preview || "").slice(0, 160) || (c.kind + " clipboard item"), group: "Clipboard", detail: c.sourceApp || "Copy to clipboard", kind: "clip", clipId: c.id });
-        // 6. Calendar events (CommandPalette.tsx:103)
-        for (const ev of calendarEvents.slice(0, 100)) {
-            const whenStr = new Date(ev.startS * 1000).toLocaleString();
+        return out;
+    }
+    readonly property var foundItems: {
+        const out = [];
+        for (const n of allowed.scratchpad && viewData.scratchpad ? viewData.scratchpad.notes : []) {
+            const body = Model.oneLine(n.body);
+            const title = Model.oneLine(n.title);
             out.push({
-                id: "event:" + ev.source + ":" + ev.uid + ":" + ev.startS,
-                label: ev.summary || "",
-                group: "Calendar",
-                detail: whenStr + (ev.location ? (" " + ev.location) : ""),
-                kind: "view",
-                view: "calendar"
+                id: "note:" + n.id,
+                label: Model.shorten(title || body, 160) || "Empty note",
+                group: "Note",
+                detail: title && body !== title ? Model.shorten(body, 160) : "",
+                keywords: body,
+                kind: "note",
+                noteId: n.id,
+                searchOnly: true
+            });
+        }
+        for (const e of calendarEvents) {
+            const key = e.source + ":" + e.uid + ":" + e.startS;
+            const when = Qt.formatDateTime(new Date(e.startS * 1000), e.allDay ? "ddd d MMM" : Theme.hour_format === "h24" ? "ddd d MMM, HH:mm" : "ddd d MMM, h:mm AP");
+            out.push({
+                id: "event:" + key,
+                label: Model.shorten(e.summary, 160) || "Untitled event",
+                group: "Event",
+                detail: when + (e.location ? " · " + Model.shorten(e.location, 80) : ""),
+                kind: "event",
+                key: key,
+                startS: e.startS,
+                searchOnly: true
+            });
+        }
+        for (const c of clips) {
+            out.push({
+                id: "clip:" + c.id,
+                label: Model.shorten(c.preview, 160) || c.kind + " clip",
+                group: "Clip",
+                detail: c.sourceApp ? "From " + c.sourceApp : "Clipboard history",
+                kind: "clip",
+                clipId: c.id,
+                searchOnly: true
+            });
+        }
+        for (const g of Metrics.groups(processes, "", true, "memory", Infinity)) {
+            out.push({
+                id: "process:" + g.key,
+                label: g.lead.name,
+                group: "Process",
+                detail: (g.members.length > 1 ? g.members.length + " processes" : "PID " + g.lead.pid) + " · " + Metrics.bytes(g.memory),
+                kind: "process",
+                key: g.key,
+                searchOnly: true
             });
         }
         return out;
     }
-    readonly property var results: searchCommands(items, query, 12)
-    readonly property int selected: Math.min(selection, Math.max(0, results.length - 1))
+    readonly property var context: ({
+        timer: viewData.timer,
+        mixer: viewData.mixer,
+        brightness: viewData.brightness,
+        scratchpad: allowed.scratchpad ? viewData.scratchpad : null,
+        newNoteId: newNoteId,
+        clips: clips,
+        clipsReady: clipsReady,
+        clipsNote: clipsNote
+    })
+    readonly property var rows: Model.rowsFor(query, menuItems.concat(foundItems), usage, context, rowLimit)
+
+    // The chosen row stays chosen when late results move it; until the user moves, that is the first row.
+    property int selection: 0
+    property string movedTo: ""
+    property bool glide: false
+    onRowsChanged: {
+        glide = false;
+        const at = movedTo ? Model.indexOfId(rows, movedTo) : -1;
+        selection = Math.max(0, at);
+        Qt.callLater(reveal);
+    }
+    onQueryChanged: {
+        movedTo = "";
+        notice = "";
+        failed = false;
+    }
+
+    function move(index) {
+        if (!rows.length)
+            return;
+        glide = true;
+        selection = index;
+        movedTo = rows[index].item.id;
+        reveal();
+    }
+    function reveal() {
+        const row = rowPool.itemAt(selection);
+        if (!row || selection === 0)
+            list.contentY = 0;
+        else if (row.y < list.contentY)
+            list.contentY = row.y;
+        else if (row.y + row.height + 8 > list.contentY + list.height)
+            list.contentY = row.y + row.height + 8 - list.height;
+    }
 
     function show() {
         const seq = ++fetchSeq;
+        const fetch = function (command, args, then) {
+            root.viewData.call(command, args, function (ok, reply) {
+                if (seq === root.fetchSeq && root.open)
+                    then(ok, reply);
+            });
+        };
         query = "";
-        selection = 0;
+        movedTo = "";
         notice = "";
+        failed = false;
+        running = false;
         clips = [];
+        clipsReady = false;
+        clipsNote = "";
         calendarEvents = [];
+        processes = [];
+        newNoteId = freshNoteId();
         open = true;
         Shell.report_palette_open(true);
         Shell.dispatch_intent(JSON.stringify({ type: "pin" }));
-        if (viewData.settings.clipboardHistory !== false) {
-            viewData.call("clipboard_list", { query: null, limit: 100 }, function (ok, rows) {
-                if (seq !== root.fetchSeq || !root.open)
-                    return;
-                if (ok && Array.isArray(rows))
-                    root.clips = rows;
-                else if (!ok)
-                    root.notice = "Clipboard history unavailable";
+        fetch("palette_usage_get", {}, function (ok, reply) {
+            if (ok && Array.isArray(reply))
+                root.usage = reply;
+        });
+        if (viewData.settings.clipboardHistory === false) {
+            clipsNote = "Clipboard history is off";
+        } else {
+            fetch("clipboard_list", { query: null, limit: 500 }, function (ok, reply) {
+                root.clipsReady = ok && Array.isArray(reply);
+                if (root.clipsReady)
+                    root.clips = reply;
+                else
+                    root.notice = root.clipsNote = "Clipboard history unavailable";
             });
         }
-        const startS = Math.floor(Date.now() / 1000);
-        viewData.call("calendar_get", {
-            query: {
-                startS: startS,
-                endS: startS + 30 * 86400,
-                localOffsetS: -new Date().getTimezoneOffset() * 60
-            }
-        }, function (ok, data) {
-            if (seq !== root.fetchSeq || !root.open)
-                return;
-            if (ok && data && Array.isArray(data.agenda))
-                root.calendarEvents = data.agenda;
-        });
+        if (allowed.calendar) {
+            const startS = Math.floor(Date.now() / 1000);
+            const query = { startS: startS, endS: startS + 30 * 86400, localOffsetS: -new Date().getTimezoneOffset() * 60 };
+            fetch("calendar_get", { query: query }, function (ok, reply) {
+                if (ok && reply && Array.isArray(reply.agenda))
+                    root.calendarEvents = reply.agenda;
+            });
+        }
+        if (allowed.monitor) {
+            fetch("process_list", {}, function (ok, reply) {
+                if (ok && reply && Array.isArray(reply.rows))
+                    root.processes = reply.rows;
+            });
+        }
         Qt.callLater(() => field.forceActiveFocus());
     }
-    function close() {
+    function hide() {
         fetchSeq += 1;
         open = false;
+        field.focus = false;
+    }
+    function close() {
+        hide();
         Shell.report_palette_open(false);
     }
-    function runQuickAction(actionType) {
-        switch (actionType) {
+    function freshNoteId() {
+        return "n" + Date.now().toString(36) + Math.floor(Math.random() * 1e6).toString(36);
+    }
+
+    // Sends the calls one after the other. Closes when all of them worked; a failure stays on screen with its reason.
+    function send(calls, item) {
+        const seq = fetchSeq;
+        const next = function (at) {
+            if (at === calls.length) {
+                root.remember(item);
+                if (seq === root.fetchSeq)
+                    root.close();
+                return;
+            }
+            root.viewData.call(calls[at].command, calls[at].args, function (ok, reply) {
+                if (ok) {
+                    root.accept(calls[at].command, reply);
+                    next(at + 1);
+                } else if (seq === root.fetchSeq) {
+                    root.running = false;
+                    root.newNoteId = root.freshNoteId();
+                    root.failed = true;
+                    root.notice = reply && reply.message ? reply.message : "That did not work";
+                }
+            });
+        };
+        running = true;
+        next(0);
+    }
+    // These replies carry the new state of their topic.
+    function accept(command, reply) {
+        if (!reply)
+            return;
+        if (command === "settings_patch")
+            viewData.applyEvent("settings-changed", reply);
+        else if (/^(timer|mixer|brightness|scratchpad|toggles|tiles|autoclicker)_command$/.test(command))
+            viewData.applyEvent(command.replace("_command", "-changed"), reply);
+    }
+    function remember(item) {
+        if (["view", "quick", "timer", "setting", "command"].includes(item.kind))
+            viewData.call("palette_usage_record", { id: item.id });
+    }
+
+    function runQuickAction(item) {
+        const op = (command, value) => send([{ command: command, args: { op: value } }], item);
+        const instant = () => { remember(item); close(); };
+        switch (item.id) {
         case "playPause":
         case "nextTrack":
-        case "previousTrack":
-            viewData.call("media_control", { cmd: { type: actionType === "playPause" ? "playPause" : (actionType === "nextTrack" ? "next" : "previous") } });
+        case "previousTrack": {
+            const type = { playPause: "playPause", nextTrack: "next", previousTrack: "previous" }[item.id];
+            send([{ command: "media_control", args: { cmd: { type: type } } }], item);
             break;
+        }
         case "toggleDnd":
             Shell.dispatch_intent(JSON.stringify({ type: "setDnd", on: !Shell.dnd }));
+            instant();
             break;
         case "micMute":
-            if (!viewData.toggles || !viewData.toggles.micAvailable) {
+            if (viewData.toggles && viewData.toggles.micAvailable) {
+                op("toggles_command", { type: "micMute", muted: !viewData.toggles.micMuted });
+            } else {
+                failed = true;
                 notice = "Microphone control unavailable";
-                return false;
             }
-            viewData.call("toggles_command", { op: { type: "micMute", muted: !viewData.toggles.micMuted } }, function (ok, r) {
-                if (ok && r) viewData.applyEvent("toggles-changed", r);
-            });
             break;
         case "cyclePowerProfile":
-            viewData.call("toggles_command", { op: { type: "cycleProfile" } }, function (ok, r) {
-                if (ok && r) viewData.applyEvent("toggles-changed", r);
-            });
+            op("toggles_command", { type: "cycleProfile" });
             break;
         case "keepAwake":
-            viewData.call("tiles_command", { op: { type: "keepAwake", on: !(viewData.tiles && viewData.tiles.keepAwake && viewData.tiles.keepAwake.on), durationMs: null } });
+            op("tiles_command", { type: "keepAwake", on: !(viewData.tiles && viewData.tiles.keepAwake && viewData.tiles.keepAwake.on), durationMs: null });
             break;
         case "screenshot":
         case "pickColour":
             Shell.collapse();
-            viewData.call("tiles_command", { op: { type: actionType } });
+            op("tiles_command", { type: item.id });
             break;
         case "toggleAutoclicker": {
-            const running = !!(viewData.autoclicker && viewData.autoclicker.running);
-            if (!running) Shell.collapse();
-            viewData.call("autoclicker_command", { op: { type: running ? "stop" : "start" } }, function (ok, r) {
-                if (ok && r) viewData.applyEvent("autoclicker-changed", r);
-            });
+            const clicking = !!(viewData.autoclicker && viewData.autoclicker.running);
+            if (!clicking)
+                Shell.collapse();
+            op("autoclicker_command", { type: clicking ? "stop" : "start" });
             break;
         }
         case "toggleGameMode":
-            viewData.call("settings_patch", { patch: { gameMode: !Shell.game_mode } });
+            send([{ command: "settings_patch", args: { patch: { gameMode: !Shell.game_mode } } }], item);
             break;
         case "collapse":
+            instant();
             Shell.collapse();
             break;
-        default:
-            break;
         }
-        return true;
     }
-    function run(item) {
-        if (!item)
+    // `at` is where the page opens from: the click, or the middle of the row for Enter.
+    function openPage(view, landing, at) {
+        Shell.hint_navigation("forward", at.x, at.y);
+        if (landing)
+            viewData.landing = Object.assign({ view: view }, landing);
+        Shell.select_view(view);
+        close();
+    }
+    function run(item, at) {
+        if (!open || running)
             return;
-        if (item.kind === "view") {
-            Shell.select_view(item.view);
-            close();
-        } else if (item.kind === "setting") {
+        switch (item.kind) {
+        case "template":
+            query = item.fill;
+            break;
+        case "view":
+            remember(item);
+            openPage(item.view, null, at);
+            break;
+        case "event":
+            openPage("calendar", { key: item.key, startS: item.startS }, at);
+            break;
+        case "note":
+            openPage("scratchpad", { noteId: item.noteId }, at);
+            break;
+        case "process":
+            openPage("monitor", { key: item.key, name: item.label }, at);
+            break;
+        case "setting":
+            remember(item);
+            Shell.hint_navigation("forward", at.x, at.y);
             close();
             viewData.openSetting(item.rowId);
-        } else if (item.kind === "quick") {
-            if (runQuickAction(item.actionType))
-                close();
-        } else if (item.kind === "timer") {
-            viewData.call("timer_command", { op: { type: "setCountdown", durationMs: 300000 } }, function (ok, r) {
-                if (ok && r)
-                    viewData.timer = r;
-            });
-            close();
-        } else if (item.kind === "clip") {
-            viewData.call("clipboard_copy", { id: item.clipId });
-            close();
+            break;
+        case "clip":
+            send([{ command: "clipboard_copy", args: { id: item.clipId } }], item);
+            break;
+        case "timer":
+            send(Model.commandRow("timer 5m", context).calls, item);
+            break;
+        case "command":
+            send(item.calls, item);
+            break;
+        case "quick":
+            runQuickAction(item);
+            break;
         }
+    }
+    function runSelected() {
+        const row = rowPool.itemAt(selection);
+        if (selection < rows.length)
+            run(rows[selection].item, row.mapToItem(null, row.width / 2, row.height / 2));
+    }
+    function enterVerb(kind) {
+        switch (kind) {
+        case "view": case "event": case "note": case "process": case "setting": return "Open";
+        case "clip": return "Copy";
+        case "template": return "Fill in";
+        }
+        return "Run";
     }
 
     // Side-button open
@@ -297,15 +425,12 @@ Item {
         function onPalette_openChanged() {
             if (Shell.palette_open && !root.open)
                 Qt.callLater(root.show);
-            else if (!Shell.palette_open && root.open) {
-                root.fetchSeq += 1;
-                root.open = false;
-            }
+            else if (!Shell.palette_open && root.open)
+                root.hide();
         }
         function onModeChanged() {
             if (Shell.mode !== "large" && root.open) {
-                root.fetchSeq += 1;
-                root.open = false;
+                root.hide();
                 Qt.callLater(() => Shell.report_palette_open(false));
             }
         }
@@ -333,6 +458,7 @@ Item {
         }
         MouseArea {
             anchors.fill: parent
+            enabled: root.open
             onClicked: root.close()
         }
     }
@@ -342,6 +468,7 @@ Item {
         anchors.fill: shade
         anchors.margins: 8
         opacity: shade.opacity
+        enabled: root.open
 
         // box-shadow: 0 12px 32px #0006 (approximated by two soft offset layers)
         Rectangle {
@@ -366,7 +493,7 @@ Item {
             anchors.top: parent.top
             anchors.horizontalCenter: parent.horizontalCenter
             width: Math.min(parent.width, 640)
-            height: Math.min(parent.height, header.height + inputBox.height + 8 + list.contentHeight + 4 + footer.height + 2)
+            height: Math.min(parent.height, header.height + inputBox.height + 8 + list.contentHeight + footer.height + 2)
             radius: 16
             color: Theme.background
             border.width: 1
@@ -431,42 +558,44 @@ Item {
                     anchors.leftMargin: 11
                     anchors.rightMargin: 11
                     verticalAlignment: TextInput.AlignVCenter
-                    maximumLength: 120
+                    maximumLength: 500
                     color: Theme.text
                     selectionColor: Theme.accent
                     font.family: Theme.font_family
                     font.pixelSize: 14
                     clip: true
-                    text: root.query
-                    onTextChanged: {
-                        root.query = text;
-                        root.selection = 0;
-                    }
+                    Accessible.role: Accessible.EditableText
+                    Accessible.name: "Search or type a command"
                     Keys.onPressed: function (event) {
-                        if (event.key === Qt.Key_Escape) {
-                            root.close();
-                        } else if (event.key === Qt.Key_Down || event.key === Qt.Key_Up || event.key === Qt.Key_Home || event.key === Qt.Key_End) {
-                            const name = event.key === Qt.Key_Down ? "Down" : event.key === Qt.Key_Up ? "Up" : event.key === Qt.Key_Home ? "Home" : "End";
-                            root.selection = root.nextSelection(root.selected, name, root.results.length);
-                            list.positionViewAtIndex(root.selection, ListView.Contain);
-                        } else if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter) {
-                            root.run(root.results[root.selected]);
-                        } else {
-                            return;
+                        const count = root.rows.length;
+                        switch (event.key) {
+                        case Qt.Key_Escape: root.close(); break;
+                        case Qt.Key_Down:
+                        case Qt.Key_Tab: root.move(Model.step(root.selection, 1, count)); break;
+                        case Qt.Key_Up:
+                        case Qt.Key_Backtab: root.move(Model.step(root.selection, -1, count)); break;
+                        case Qt.Key_Home: root.move(0); break;
+                        case Qt.Key_End: root.move(count - 1); break;
+                        case Qt.Key_Return:
+                        case Qt.Key_Enter:
+                            if (!event.isAutoRepeat)
+                                root.runSelected();
+                            break;
+                        default: return;
                         }
                         event.accepted = true;
                     }
                     Text {
                         visible: field.text.length === 0
                         anchors.verticalCenter: parent.verticalCenter
-                        text: "Search pages, settings, actions…"
+                        text: "Search, or type a command like timer 15m"
                         color: Theme.text_hint
                         font: field.font
                     }
                 }
             }
 
-            ListView {
+            Flickable {
                 id: list
                 anchors.top: inputBox.bottom
                 anchors.topMargin: 8
@@ -475,75 +604,121 @@ Item {
                 anchors.right: parent.right
                 anchors.leftMargin: 8
                 anchors.rightMargin: 8
-                topMargin: 2
-                bottomMargin: 2
+                contentHeight: (root.rows.length ? rowColumn.height : 60) + 8
+                boundsBehavior: Flickable.StopAtBounds
                 clip: true
-                model: root.results
-                delegate: Rectangle {
-                    id: rowItem
-                    required property var modelData
-                    required property int index
-                    width: list.width
-                    // 1px border + 8px/10px padding; strong 13px and small 11px at line-height 1.5, 4px gap.
-                    height: 18 + 19.5 + (modelData.detail ? 4 + 16.5 : 0)
+
+                Rectangle {
+                    id: marker
+                    objectName: "paletteMarker"
+                    readonly property Item row: rowPool.count > root.selection ? rowPool.itemAt(root.selection) : null
+                    visible: root.rows.length > 0 && root.rows[root.selection]?.item.kind !== "hint"
+                    y: row ? rowColumn.y + row.y : 0
+                    width: parent.width
+                    height: row ? row.height : 0
                     radius: 10
-                    color: index === root.selected ? Qt.tint(Theme.surface, Qt.rgba(Qt.color(Theme.accent).r, Qt.color(Theme.accent).g, Qt.color(Theme.accent).b, 0.14)) : "transparent"
+                    color: Qt.tint(Theme.surface, Qt.alpha(Theme.accent, 0.14))
                     border.width: 1
-                    border.color: index === root.selected ? Qt.rgba(Qt.color(Theme.accent).r, Qt.color(Theme.accent).g, Qt.color(Theme.accent).b, 0.45) : "transparent"
-                    Column {
-                        anchors.left: parent.left
-                        anchors.leftMargin: 11
-                        anchors.right: groupText.left
-                        anchors.rightMargin: 10
-                        anchors.verticalCenter: parent.verticalCenter
-                        spacing: 4
-                        Text {
-                            width: parent.width
-                            text: rowItem.modelData.label
-                            elide: Text.ElideRight
-                            color: Theme.text
-                            font.family: Theme.font_family
-                            font.pixelSize: 13
-                            font.weight: Font.DemiBold
-                            lineHeightMode: Text.FixedHeight
-                            lineHeight: 19.5
-                        }
-                        Text {
-                            visible: !!rowItem.modelData.detail
-                            width: parent.width
-                            text: rowItem.modelData.detail || ""
-                            elide: Text.ElideRight
-                            color: Theme.text_hint
-                            font.family: Theme.font_family
-                            font.pixelSize: 11
-                            lineHeightMode: Text.FixedHeight
-                            lineHeight: 16.5
-                        }
+                    border.color: Qt.alpha(Theme.accent, 0.45)
+                    Behavior on y {
+                        enabled: root.glide && !Theme.reduce_motion
+                        NumberAnimation { duration: 120; easing.type: Easing.OutCubic }
                     }
-                    Text {
-                        id: groupText
-                        anchors.right: parent.right
-                        anchors.rightMargin: 11
-                        anchors.verticalCenter: parent.verticalCenter
-                        text: rowItem.modelData.group
-                        color: Theme.text_hint
-                        font.family: Theme.font_family
-                        font.pixelSize: 11
+                    Behavior on height {
+                        enabled: root.glide && !Theme.reduce_motion
+                        NumberAnimation { duration: 120; easing.type: Easing.OutCubic }
                     }
-                    MouseArea {
-                        anchors.fill: parent
-                        hoverEnabled: true
-                        onPositionChanged: root.selection = rowItem.index
-                        onClicked: root.run(rowItem.modelData)
+                }
+                Column {
+                    id: rowColumn
+                    y: 2
+                    width: parent.width
+                    Repeater {
+                        id: rowPool
+                        // A fixed pool: rows keep their items, and so their hover tint, while the results change.
+                        model: root.rowLimit
+                        delegate: Item {
+                            id: rowItem
+                            required property int index
+                            readonly property var row: root.rows[index] ?? null
+                            readonly property var item: row ? row.item : ({ label: "", detail: "", group: "", kind: "" })
+                            objectName: "paletteRow" + index
+                            visible: row !== null
+                            width: rowColumn.width
+                            // 1px border + 8px/10px padding; strong 13px and small 11px at line-height 1.5, 4px gap.
+                            height: 18 + 19.5 + (item.detail ? 4 + 16.5 : 0)
+                            Accessible.role: Accessible.ListItem
+                            Accessible.name: item.label + ", " + item.group
+                            Accessible.selected: index === root.selection
+                            Rectangle {
+                                anchors.fill: parent
+                                radius: 10
+                                color: Theme.v_hover
+                                opacity: rowArea.containsMouse && rowItem.item.kind !== "hint" ? 1 : 0
+                                Behavior on opacity {
+                                    enabled: !Theme.reduce_motion
+                                    NumberAnimation { duration: 200; easing.type: Easing.OutCubic }
+                                }
+                            }
+                            Column {
+                                anchors.left: parent.left
+                                anchors.leftMargin: 11
+                                anchors.right: groupText.left
+                                anchors.rightMargin: 10
+                                anchors.verticalCenter: parent.verticalCenter
+                                spacing: 4
+                                Text {
+                                    width: parent.width
+                                    text: Model.markup(rowItem.item.label, rowItem.row ? rowItem.row.ranges : [], String(Theme.accent))
+                                    textFormat: Text.StyledText
+                                    elide: Text.ElideRight
+                                    maximumLineCount: 1
+                                    color: rowItem.item.kind === "hint" ? Theme.text_hint : Theme.text
+                                    font.family: Theme.font_family
+                                    font.pixelSize: 13
+                                    font.weight: Font.DemiBold
+                                    lineHeightMode: Text.FixedHeight
+                                    lineHeight: 19.5
+                                }
+                                Text {
+                                    visible: !!rowItem.item.detail
+                                    width: parent.width
+                                    text: rowItem.item.detail || ""
+                                    textFormat: Text.PlainText
+                                    elide: Text.ElideRight
+                                    maximumLineCount: 1
+                                    color: Theme.text_hint
+                                    font.family: Theme.font_family
+                                    font.pixelSize: 11
+                                    lineHeightMode: Text.FixedHeight
+                                    lineHeight: 16.5
+                                }
+                            }
+                            Text {
+                                id: groupText
+                                anchors.right: parent.right
+                                anchors.rightMargin: 11
+                                anchors.verticalCenter: parent.verticalCenter
+                                text: rowItem.item.group
+                                color: Theme.text_hint
+                                font.family: Theme.font_family
+                                font.pixelSize: 11
+                            }
+                            MouseArea {
+                                id: rowArea
+                                anchors.fill: parent
+                                hoverEnabled: true
+                                cursorShape: rowItem.item.kind === "hint" ? Qt.ArrowCursor : Qt.PointingHandCursor
+                                onClicked: mouse => root.run(rowItem.item, mapToItem(null, mouse.x, mouse.y))
+                            }
+                        }
                     }
                 }
                 Text {
-                    visible: root.results.length === 0
-                    anchors.left: parent.left
-                    anchors.leftMargin: 12
-                    anchors.top: parent.top
-                    anchors.topMargin: 24
-                    text: "No matching commands"
+                    visible: root.rows.length === 0
+                    x: 12
+                    y: 22
+                    text: "Nothing found"
                     color: Theme.text_hint
                     font.family: Theme.font_family
                     font.pixelSize: 13
@@ -564,21 +739,28 @@ Item {
                     color: Theme.border
                 }
                 Text {
+                    readonly property string kind: root.rows.length ? root.rows[root.selection]?.item.kind ?? "" : ""
+                    objectName: "paletteFooter"
                     anchors.left: parent.left
                     anchors.leftMargin: 14
+                    anchors.right: shownText.left
+                    anchors.rightMargin: 10
                     anchors.verticalCenter: parent.verticalCenter
                     anchors.verticalCenterOffset: 0.5
-                    text: root.notice || "↑ ↓ Navigate · Enter Run · Esc Close"
-                    color: Theme.text_hint
+                    text: root.notice || (kind && kind !== "hint" ? "↑ ↓ Navigate · Enter " + root.enterVerb(kind) + " · Esc Close" : "Esc Close")
+                    textFormat: Text.PlainText
+                    elide: Text.ElideRight
+                    color: root.failed ? Theme.error : Theme.text_hint
                     font.family: Theme.font_family
                     font.pixelSize: 11
                 }
                 Text {
+                    id: shownText
                     anchors.right: parent.right
                     anchors.rightMargin: 14
                     anchors.verticalCenter: parent.verticalCenter
                     anchors.verticalCenterOffset: 0.5
-                    text: root.results.length + " shown"
+                    text: root.rows.length + " shown"
                     color: Theme.text_hint
                     font.family: Theme.font_family
                     font.pixelSize: 11

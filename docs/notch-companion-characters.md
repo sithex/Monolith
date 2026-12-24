@@ -110,8 +110,10 @@ at 16–20 px) are drawn as **crisp pixel sprites** instead:
   error), `timer` (a timer or focus phase ended), `soon` (a calendar event is about to
   start), `files` (a copy or download finished) and `drop` (files dropped on the notch).
   `face.reaction` holds the kind while `face.reactionFrame` counts from 1 to
-  `face.events[kind].frames`, 125 ms each. The brain adds no motion here: **every character
-  acts out all six in its own way**, never a recolour of another character's act. An act
+  `face.events[kind].frames`, 125 ms each. The brain adds no motion here: a character
+  with `readonly property bool actsEvents: true` **acts out all six in its own way**, never a
+  recolour of another character's act. Without it, events pass the character by and it
+  carries on as it was. Add a new one to `actors` in `tst_companion_events.qml`. An act
   wins over hover, waiting and music looks, uses no timers, starts readable on frame 1 and
   returns to rest by itself. `tst_companion_events.qml` checks all of this per character.
 - `face.quarter(v)`: snap to quarter pixels.

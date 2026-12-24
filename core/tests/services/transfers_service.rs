@@ -7,7 +7,9 @@ use crate::private_bus::{wait_until, PrivateBus};
 use monolith_core::runtime::block_on;
 use monolith_core::{
     error::IslandError,
-    integrations::{downloads::Opener, jobs::TransfersService, plasma::companion::CompanionBus},
+    integrations::{
+        downloads::Opener, jobs::TransfersService, plasma::companion::CompanionBus, pulse::Pulse,
+    },
 };
 use std::{
     collections::HashMap,
@@ -22,9 +24,9 @@ use std::{
 use zbus::{MessageStream, OwnedObjectPath, OwnedVariant, Variant};
 
 const T: Duration = Duration::from_secs(10);
-const VIEW: &str = "/org/kde/notificationmanager/jobs/JobView_1";
+pub(crate) const VIEW: &str = "/org/kde/notificationmanager/jobs/JobView_1";
 
-struct Server;
+pub(crate) struct Server;
 #[zbus::interface(name = "org.kde.JobViewServerV2")]
 impl Server {
     #[zbus(name = "requestView")]
@@ -38,7 +40,8 @@ impl Server {
     }
 }
 
-struct View {
+#[derive(Default)]
+pub(crate) struct View {
     updates: Arc<AtomicU32>,
 }
 #[zbus::interface(name = "org.kde.JobViewV3")]
@@ -52,7 +55,7 @@ impl View {
 }
 
 #[derive(Default)]
-struct Recorder(Mutex<Vec<Vec<OsString>>>);
+pub(crate) struct Recorder(Mutex<Vec<Vec<OsString>>>);
 impl Opener for Recorder {
     fn open(&self, argv: &[OsString]) -> Result<(), IslandError> {
         self.0.lock().unwrap().push(argv.to_vec());
@@ -88,7 +91,12 @@ fn a_kde_copy_reaches_the_card_and_the_notch_in_steps_and_the_job_is_undisturbed
     .unwrap();
 
     let opener = Arc::new(Recorder::default());
-    let service = TransfersService::start(Some(address.clone()), true, opener.clone());
+    let service = TransfersService::start(
+        Some(address.clone()),
+        true,
+        opener.clone(),
+        Pulse::default(),
+    );
     wait_until("monitor armed", T, || {
         (service.current().detail == "monitoring").then_some(())
     });

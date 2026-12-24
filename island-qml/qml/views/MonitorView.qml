@@ -9,11 +9,25 @@ ColumnLayout {
     id: root
     objectName: "monitorView"
     required property bool active
+    property var viewData: null
     readonly property bool hasSample: system.value !== null && cost.value !== null
     readonly property bool samplingRates: system.samples < 2 && system.error === ""
     readonly property bool hasRates: !samplingRates
     property bool processes: false
     spacing: 12
+
+    function takeLanding() {
+        const target = viewData ? viewData.takeLanding("monitor") : null;
+        if (!target)
+            return;
+        processes = true;
+        processesView.showProcess(target.key, target.name);
+    }
+    Connections {
+        target: root.viewData
+        function onLandingChanged() { root.takeLanding(); }
+    }
+    Component.onCompleted: takeLanding()
     Rectangle {
         Layout.alignment: Qt.AlignLeft
         implicitWidth: tabRow.implicitWidth + 4
@@ -166,6 +180,8 @@ ColumnLayout {
         }
     }
     ProcessesView {
+        id: processesView
+        objectName: "processesView"
         Layout.fillWidth: true
         Layout.fillHeight: true
         active: root.active && root.processes

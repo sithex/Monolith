@@ -10,6 +10,7 @@ use monolith_core::{
         calendar::{CalendarConfig, CalendarService, TzConfig},
         downloads::{DownloadsService, Opener},
         private_file,
+        pulse::Pulse,
     },
 };
 use std::{
@@ -231,7 +232,8 @@ fn wait(label: &str, ready: impl Fn() -> bool) {
 fn downloads_open_refuses_a_regular_file_that_is_not_a_visible_model_item() {
     let dir = Scratch::new();
     let recorder = Arc::new(Record::default());
-    let s = DownloadsService::start(Some(dir.0.clone()), recorder.clone()).unwrap();
+    let s =
+        DownloadsService::start(Some(dir.0.clone()), recorder.clone(), Pulse::default()).unwrap();
     wait("inotify armed", || s.current().unwrap().available);
     // Hidden (leading dot) regular file exists on disk but is not a visible model item.
     fs::write(dir.0.join(".hidden.pdf"), b"secret").unwrap();

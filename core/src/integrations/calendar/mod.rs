@@ -2,6 +2,7 @@
 //! write-only setup IPC or private file, never returned. HTTP errors and parser warnings
 //! are deliberately never formatted.
 pub mod core;
+pub mod soon;
 use crate::{
     bus::Latest,
     contract::apps::{AgendaRow, CalendarChanged, CalendarOp, CalendarSource},

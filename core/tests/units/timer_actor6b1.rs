@@ -9,6 +9,7 @@ use monolith_core::{
     integrations::{
         apps::TimerHubSink,
         notifications::hub::Hub,
+        pulse::Pulse,
         timer::{core::TimerEvent, CompletionSink, TimerService},
     },
     services::{autostart::Autostart, settings::SettingsService},
@@ -73,6 +74,7 @@ fn timer_completion_reaches_own_hub_and_activity_after_view_switch() {
         Arc::new(TimerHubSink {
             hub: hub.clone(),
             actor: handle.clone(),
+            finished: Pulse::default(),
             alarm: None,
         }),
     )

@@ -203,7 +203,7 @@ mod tests {
     }
 
     #[test]
-    fn companion_picker_includes_all_13_characters() {
+    fn companion_picker_includes_every_character() {
         let picker_src =
             std::fs::read_to_string(qml_root().join("views/settings/SettingsCompanionPicker.qml"))
                 .expect("read SettingsCompanionPicker.qml");
@@ -221,6 +221,7 @@ mod tests {
             "eyeofsauron",
             "mushroom",
             "sonichu",
+            "drizzle",
         ];
         for id in expected {
             let pat = format!("id: \"{id}\"");

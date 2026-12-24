@@ -7,14 +7,16 @@ use crate::{
         agents::{AgentConfig, AgentHubSink, AgentService},
         autoclicker::Autoclicker,
         brightness::BrightnessService,
-        calendar::{CalendarConfig, CalendarService, TzConfig},
+        calendar::{soon::AgendaFeed, CalendarConfig, CalendarService, TzConfig},
         clipboard::Clipboard,
         control_process::{fixture_from_env, Runner},
         downloads::{DesktopOpener, DownloadsService, Opener},
         jobs::TransfersService,
         mixer::MixerService,
         notifications::{hub::Hub, NotificationInput, NotificationSource, Urgency},
+        palette_usage::PaletteUsage,
         power::PowerService,
+        pulse::Pulse,
         scratchpad::ScratchpadService,
         shelf::ShelfStore,
         system_services::{SystemEvent, SystemOutlet},
@@ -61,6 +63,14 @@ pub struct AppServices {
     pub shelf: Arc<ShelfStore>,
     /// Autoclicker (virtual mouse + KDE hotkey). Idle until started.
     pub autoclicker: Arc<Autoclicker>,
+    /// A countdown finished or a Pomodoro phase ended.
+    pub timer_done: Pulse,
+    /// A copy, move or download finished well.
+    pub files_done: Pulse,
+    /// The running calendar's agenda; `None` while the calendar is off.
+    agenda: watch::Sender<Option<AgendaFeed>>,
+    /// What the command palette offers before anything is typed.
+    pub palette_usage: Arc<PaletteUsage>,
     slots: Mutex<Slots>,
     /// Modules the side buttons need (`side_button_needs`) and the settings last configured,
     /// so a layout change can re-run `configure`.
@@ -77,11 +87,13 @@ pub struct AppServices {
 pub struct TimerHubSink {
     pub hub: Arc<Hub>,
     pub actor: Handle,
+    pub finished: Pulse,
     /// `None` in test instances: they never make real sounds.
     pub alarm: Option<AlarmPlayer>,
 }
 impl CompletionSink for TimerHubSink {
     fn complete(&self, event: TimerEvent, now: u64) -> Result<(), IslandError> {
+        self.finished.fire();
         let (title, chime) = match event {
             TimerEvent::CountdownFinished => ("Timer finished", Chime::Alarm),
             TimerEvent::PomodoroPhaseEnded { .. } => ("Pomodoro phase finished", Chime::Phase),
@@ -386,6 +398,8 @@ impl AppServices {
         };
         let shelf = ShelfStore::new(data, opener.clone());
         let autoclicker = Autoclicker::new(data, test_instance);
+        let files_done = Pulse::default();
+        let palette_usage = Arc::new(PaletteUsage::new(data));
         let transfers = TransfersService::start(
             super::system_services::session_bus_address(
                 test_instance,
@@ -394,6 +408,7 @@ impl AppServices {
             ),
             false,
             opener,
+            files_done.clone(),
         );
         let sink = Arc::clone(&out);
         crate::runtime::spawn(transfers.topic.forwarder(COALESCE, move |v| {
@@ -412,6 +427,10 @@ impl AppServices {
             transfers,
             shelf,
             autoclicker,
+            timer_done: Pulse::default(),
+            files_done,
+            agenda: watch::channel(None).0,
+            palette_usage,
             power,
             slots: Mutex::new(Slots::default()),
             side_needs: Mutex::new(Vec::new()),
@@ -465,6 +484,10 @@ impl AppServices {
                 .lock()
                 .is_ok_and(|needs| needs.contains(&id))
     }
+    pub fn agenda(&self) -> watch::Receiver<Option<AgendaFeed>> {
+        self.agenda.subscribe()
+    }
+
     pub fn configure(&self, settings: &Settings) -> Result<(), IslandError> {
         if let Ok(mut last) = self.last_settings.lock() {
             *last = Some(settings.clone());
@@ -480,6 +503,7 @@ impl AppServices {
                     Arc::new(TimerHubSink {
                         hub: self.hub.clone(),
                         actor: self.actor.clone(),
+                        finished: self.timer_done.clone(),
                         alarm: (!self.test_instance).then(AlarmPlayer::default),
                     }),
                 )?;
@@ -509,6 +533,7 @@ impl AppServices {
                 let downloads = DownloadsService::start(
                     download_directory(self.test_instance, |n| std::env::var(n).ok()),
                     opener,
+                    self.files_done.clone(),
                 )?;
                 self.forward(&downloads.topic);
                 slots.downloads = Some(downloads);
@@ -535,10 +560,12 @@ impl AppServices {
                     self.game_pause.clone(),
                 )?;
                 self.forward(&calendar.topic);
+                self.agenda.send_replace(Some(calendar.topic.subscribe()));
                 calendar.start()?;
                 slots.calendar = Some(calendar);
             }
         } else if let Some(calendar) = slots.calendar.take() {
+            self.agenda.send_replace(None);
             calendar.shutdown()?;
         }
         if self.wanted(settings, "system-tiles") {

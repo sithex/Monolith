@@ -369,6 +369,16 @@
       "name": "autoclicker_command"
     },
     {
+      "args": [],
+      "name": "palette_usage_get"
+    },
+    {
+      "args": [
+        "id"
+      ],
+      "name": "palette_usage_record"
+    },
+    {
       "args": [
         "query"
       ],
@@ -3267,6 +3277,10 @@
           {
             "fields": "unit",
             "name": "Sonichu"
+          },
+          {
+            "fields": "unit",
+            "name": "Drizzle"
           }
         ]
       }
@@ -6945,6 +6959,26 @@
               }
             }
           ]
+        }
+      }
+    },
+    {
+      "generics": [],
+      "name": "PaletteUse",
+      "ty": {
+        "struct": {
+          "named": {
+            "count": {
+              "optional": false,
+              "ty": "u32"
+            },
+            "id": {
+              "optional": false,
+              "ty": {
+                "inline": "str"
+              }
+            }
+          }
         }
       }
     },

@@ -608,6 +608,16 @@ pub async fn autoclicker_command(
     let s = system.apps.autoclicker.clone();
     blocking(move || s.command(op)).await
 }
+pub async fn palette_usage_get(system: &SystemServices) -> Result<Vec<PaletteUse>, IslandError> {
+    system.apps.palette_usage.current()
+}
+pub async fn palette_usage_record(
+    system: &SystemServices,
+    id: String,
+) -> Result<Vec<PaletteUse>, IslandError> {
+    let s = system.apps.palette_usage.clone();
+    blocking(move || s.record(&id)).await
+}
 fn now_ms() -> Result<f64, IslandError> {
     Ok(std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)

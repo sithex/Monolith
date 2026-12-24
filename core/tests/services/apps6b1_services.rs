@@ -8,6 +8,7 @@ use monolith_core::{
         calendar::{CalendarConfig, CalendarService, TzConfig},
         downloads::{DownloadsService, Opener},
         private_file,
+        pulse::Pulse,
         scratchpad::{core::MAX_BODY_BYTES, ScratchpadService},
     },
 };
@@ -343,7 +344,8 @@ fn wait(label: &str, ready: impl Fn() -> bool) {
 fn downloads_real_inotify_add_rename_delete_and_only_injected_opener() {
     let dir = Scratch::new();
     let recorder = Arc::new(Record::default());
-    let s = DownloadsService::start(Some(dir.0.clone()), recorder.clone()).unwrap();
+    let s =
+        DownloadsService::start(Some(dir.0.clone()), recorder.clone(), Pulse::default()).unwrap();
     let _guard = DownloadGuard(s.clone());
     wait("inotify armed", || s.current().unwrap().available);
     fs::write(dir.0.join("one.part"), b"download").unwrap();
@@ -377,7 +379,7 @@ fn downloads_real_inotify_add_rename_delete_and_only_injected_opener() {
 }
 #[test]
 fn downloads_missing_injected_directory_is_unavailable_not_real_home() {
-    let s = DownloadsService::start(None, Arc::new(Record::default())).unwrap();
+    let s = DownloadsService::start(None, Arc::new(Record::default()), Pulse::default()).unwrap();
     let _guard = DownloadGuard(s.clone());
     wait("missing directory", || {
         s.current().unwrap().detail == "not-configured"

@@ -25,6 +25,21 @@ Column {
             layers: []
         },
         {
+            id: "drizzle", name: "Drizzle", group: "Originals", source: "", viewBox: 26,
+            layers: [
+                ["#1d1a33", "M9 1h7v1h-7zM8 2h1v1h-1zM16 2h1v1h-1zM7 3h1v1h-1zM17 3h1v1h-1zM6 4h1v1h-1zM18 4h1v1h-1zM6 5h1v1h-1zM18 5h4v1h-4zM4 6h2v1h-2zM22 6h1v1h-1zM3 7h1v1h-1zM23 7h1v1h-1zM2 8h1v1h-1zM24 8h1v1h-1zM1 9h1v1h-1zM24 9h1v1h-1zM1 10h1v1h-1zM25 10h1v1h-1zM1 11h1v1h-1zM25 11h1v1h-1zM1 12h1v1h-1zM25 12h1v1h-1zM1 13h1v1h-1zM24 13h1v1h-1zM1 14h1v1h-1zM24 14h1v1h-1zM2 15h1v1h-1zM23 15h1v1h-1zM3 16h1v1h-1zM22 16h1v1h-1zM4 17h18v1h-18z"],
+                ["#c9c6ea", "M9 2h5v1h-5zM8 3h4v1h-4zM7 4h3v1h-3zM7 5h2v1h-2zM6 6h2v1h-2zM18 6h2v1h-2zM4 7h3v1h-3zM18 7h2v1h-2zM3 8h2v1h-2z"],
+                ["#a19dcd", "M14 2h2v1h-2zM12 3h5v1h-5zM10 4h8v1h-8zM9 5h9v1h-9zM8 6h10v1h-10zM20 6h2v1h-2zM7 7h1v1h-1zM10 7h4v1h-4zM16 7h2v1h-2zM20 7h3v1h-3zM5 8h1v1h-1zM10 8h4v1h-4zM18 8h4v1h-4zM2 9h4v1h-4zM10 9h4v1h-4zM18 9h2v1h-2zM2 10h4v1h-4zM10 10h4v1h-4zM2 11h5v1h-5zM9 11h5v1h-5zM2 12h4v1h-4z"],
+                ["#4a4578", "M8 7h2v1h-2zM14 7h2v1h-2zM6 8h2v1h-2zM16 8h2v1h-2z"],
+                ["#15122a", "M8 8h2v1h-2zM14 8h2v1h-2zM6 9h2v1h-2zM9 9h1v1h-1zM14 9h1v1h-1zM16 9h2v1h-2zM6 10h4v1h-4zM14 10h4v1h-4zM7 11h2v1h-2zM15 11h2v1h-2zM11 13h3v1h-3zM10 14h1v1h-1zM14 14h1v1h-1z"],
+                ["#7d78ae", "M22 8h2v1h-2zM20 9h4v1h-4zM18 10h7v1h-7zM14 11h1v1h-1zM17 11h8v1h-8zM6 12h19v1h-19zM2 13h9v1h-9zM14 13h10v1h-10zM3 14h2v1h-2zM8 14h2v1h-2zM13 14h1v1h-1zM18 14h2v1h-2zM23 14h1v1h-1z"],
+                ["#ffffff", "M8 9h1v1h-1zM15 9h1v1h-1z"],
+                ["#5b568a", "M2 14h1v1h-1zM5 14h3v1h-3zM11 14h2v1h-2zM15 14h3v1h-3zM20 14h3v1h-3zM3 15h20v1h-20zM4 16h18v1h-18z"],
+                ["#4aa3bd", "M5 18h1v1h-1zM15 19h1v1h-1zM10 21h1v1h-1zM20 22h1v1h-1z"],
+                ["#8be0e6", "M5 19h1v1h-1zM15 20h1v1h-1zM10 22h1v1h-1zM20 23h1v1h-1z"]
+            ]
+        },
+        {
             id: "isaac", name: "Isaac", group: "Games", source: "The Binding of Isaac", viewBox: 26,
             layers: [
                 ["#140606", "M8 0h10v1h-10zM6 1h2v1h-2zM18 1h2v1h-2zM4 2h2v1h-2zM20 2h2v1h-2zM3 3h1v1h-1zM22 3h1v1h-1zM2 4h1v1h-1zM23 4h1v1h-1zM2 5h1v1h-1zM6 5h2v1h-2zM18 5h2v1h-2zM23 5h1v1h-1zM1 6h1v1h-1zM4 6h2v1h-2zM20 6h2v1h-2zM24 6h1v1h-1zM1 7h1v1h-1zM24 7h1v1h-1zM1 8h1v1h-1zM5 8h2v1h-2zM19 8h2v1h-2zM24 8h1v1h-1zM1 9h1v1h-1zM4 9h1v1h-1zM7 9h1v1h-1zM18 9h1v1h-1zM21 9h1v1h-1zM24 9h1v1h-1zM1 10h1v1h-1zM4 10h1v1h-1zM6 10h2v1h-2zM18 10h1v1h-1zM20 10h2v1h-2zM24 10h1v1h-1zM1 11h1v1h-1zM4 11h4v1h-4zM12 11h2v1h-2zM18 11h4v1h-4zM24 11h1v1h-1zM1 12h1v1h-1zM11 12h1v1h-1zM14 12h1v1h-1zM24 12h1v1h-1zM2 13h1v1h-1zM11 13h4v1h-4zM23 13h1v1h-1zM2 14h1v1h-1zM23 14h1v1h-1zM3 15h1v1h-1zM22 15h1v1h-1zM4 16h2v1h-2zM20 16h2v1h-2zM6 17h14v1h-14zM7 18h2v1h-2zM17 18h2v1h-2zM6 19h1v1h-1zM19 19h1v1h-1zM5 20h1v1h-1zM8 20h1v1h-1zM17 20h1v1h-1zM20 20h1v1h-1zM5 21h1v1h-1zM8 21h1v1h-1zM17 21h1v1h-1zM20 21h1v1h-1zM5 22h3v1h-3zM9 22h1v1h-1zM16 22h1v1h-1zM18 22h3v1h-3zM9 23h1v1h-1zM12 23h2v1h-2zM16 23h1v1h-1zM9 24h1v1h-1zM12 24h2v1h-2zM16 24h1v1h-1zM9 25h3v1h-3zM14 25h3v1h-3z"],

@@ -4,6 +4,7 @@ use crate::{
     bus::Latest,
     contract::apps::{DownloadRow, DownloadsChanged, OpenDownload},
     error::IslandError,
+    integrations::pulse::Pulse,
 };
 use notify::{
     event::{ModifyKind, RenameMode},
@@ -75,6 +76,7 @@ enum Message {
 pub struct DownloadsService {
     dir: Option<PathBuf>,
     opener: Arc<dyn Opener>,
+    completed: Pulse,
     state: Mutex<State>,
     pub topic: Latest<DownloadsChanged>,
     tx: mpsc::SyncSender<Message>,
@@ -113,13 +115,20 @@ fn scan(dir: &Path) -> Result<Vec<core::FileStat>, IslandError> {
     Ok(result)
 }
 impl DownloadsService {
-    pub fn start(dir: Option<PathBuf>, opener: Arc<dyn Opener>) -> Result<Arc<Self>, IslandError> {
+    /// `completed` fires when a browser renames a partial file to its final name, which is how a
+    /// finished download shows. A file written under its final name gives no such proof.
+    pub fn start(
+        dir: Option<PathBuf>,
+        opener: Arc<dyn Opener>,
+        completed: Pulse,
+    ) -> Result<Arc<Self>, IslandError> {
         let (tx, rx) = mpsc::sync_channel(128);
         let model = core::DownloadsModel::new(core::DownloadsConfig::default())
             .map_err(|_| IslandError::invalid("Downloads config invalid"))?;
         let service = Arc::new(Self {
             dir,
             opener,
+            completed,
             state: Mutex::new(State {
                 model,
                 rev: 0,
@@ -296,6 +305,9 @@ impl DownloadsService {
                     event.paths[0].file_name().and_then(|n| n.to_str()),
                     stat(&event.paths[1]),
                 ) {
+                    if core::is_partial(from) && !core::is_partial(&to.name) {
+                        self.completed.fire();
+                    }
                     let mut s = self.lock()?;
                     s.model.apply(
                         self.now(),

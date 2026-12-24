@@ -3,9 +3,12 @@
 use monolith_qml_island::{
     core::{
         contract::settings::Settings,
-        integrations::plasma::{
-            companion::CompanionBus,
-            gamemode::{self, Desired, Event, GameModeHost},
+        integrations::{
+            agents::TurnWatch,
+            plasma::{
+                companion::CompanionBus,
+                gamemode::{self, Desired, Event, GameModeHost},
+            },
         },
         runtime,
         state::machine::Intent,
@@ -140,11 +143,19 @@ async fn run_companion(host: Arc<AppHost>, initial: Settings, mut stopped: watch
     if let Some(system) = &host.system {
         companion.relay_copy_progress(system.apps.transfers.progress());
         companion.relay_clicking(system.apps.autoclicker.running());
+        let state = || host.actor.handle.watch();
+        companion.relay_timer_done(system.apps.timer_done.watch(), state());
+        companion.relay_files_done(system.apps.files_done.watch(), state());
+        companion.relay_event_soon(system.apps.agenda(), state());
     }
     if let Some(notifications) = &host.notifications {
         companion.relay_notifications(notifications.hub.arrived());
     }
     companion.relay_opened(host.actor.handle.watch());
+    let turns = watch_turns(&host).await;
+    if let Some(turns) = &turns {
+        companion.relay_replies(turns.done(), turns.failed(), host.actor.handle.watch());
+    }
     let mut attempted = None;
     loop {
         if *stopped.borrow() {
@@ -168,6 +179,23 @@ async fn run_companion(host: Arc<AppHost>, initial: Settings, mut stopped: watch
         reconcile_companion(&companion, false).await;
     }
     drop(companion);
+}
+
+/// Reads the Hermes event log, so it runs off the async workers.
+async fn watch_turns(host: &Arc<AppHost>) -> Option<TurnWatch> {
+    let live = host.services.agent_live.clone();
+    let started = runtime::spawn_blocking(move || TurnWatch::start(live.hermes_home())).await;
+    match started {
+        Ok(Ok(turns)) => Some(turns),
+        Ok(Err(error)) => {
+            tracing::warn!(%error, "Hermes reply cues unavailable");
+            None
+        }
+        Err(error) => {
+            tracing::warn!(%error, "Hermes reply cues unavailable");
+            None
+        }
+    }
 }
 
 async fn reconcile_companion(companion: &CompanionBus, enabled: bool) {

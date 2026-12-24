@@ -301,6 +301,14 @@ pub const COMMANDS: &[CommandDef] = &[
         args: &["op"],
     },
     CommandDef {
+        name: "palette_usage_get",
+        args: &[],
+    },
+    CommandDef {
+        name: "palette_usage_record",
+        args: &["id"],
+    },
+    CommandDef {
         name: "calendar_get",
         args: &["query"],
     },
@@ -560,8 +568,8 @@ pub fn contract_types() -> Types {
             approvals::{ApprovalAnswer, ApprovalChanged},
             apps::{
                 AutoclickerChanged, AutoclickerOp, CalendarChanged, CalendarOp, CalendarQuery,
-                DownloadsChanged, OpenDownload, ScratchpadChanged, ScratchpadOp, ShelfChanged,
-                ShelfOp, TimerChanged, TimerOp, TransfersChanged,
+                DownloadsChanged, OpenDownload, PaletteUse, ScratchpadChanged, ScratchpadOp,
+                ShelfChanged, ShelfOp, TimerChanged, TimerOp, TransfersChanged,
             },
             claude_code::{ClaudeCodeRaw, ClaudeCodeRequest},
             clipboard::{ClipContent, ClipSummary, ClipboardAdded, ClipboardStatusChanged},
@@ -649,6 +657,7 @@ pub fn contract_types() -> Types {
         .register_mut::<OpenDownload>()
         .register_mut::<ShelfOp>()
         .register_mut::<AutoclickerOp>()
+        .register_mut::<Vec<PaletteUse>>()
         .register_mut::<CalendarQuery>()
         .register_mut::<CalendarOp>()
         .register_mut::<BrightnessOp>()
@@ -1128,6 +1137,7 @@ pub fn check_contract_types_clean() -> Result<(), String> {
                         "eyeofsauron",
                         "mushroom",
                         "sonichu",
+                        "drizzle",
                     ];
                     for id in expected {
                         if !names.iter().any(|n| n == id) {

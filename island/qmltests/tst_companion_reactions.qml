@@ -569,43 +569,44 @@ TestCase {
         tryCompare(face, "blink", 1, 500);
         tryCompare(face, "glance", 0, 500);
         const eye = findChild(art, "companionEye0");
-        const osl = findChild(art, "warriorOsl");
-        const jumpGlow = findChild(art, "warriorJumpGlow");
-        const scan = findChild(art, "warriorScanLine");
+        const plates = [0, 1, 2, 3, 4].map(level => findChild(art, "hoodedPlateLeft" + level));
+        const at = () => JSON.stringify(plates.map(plate => [plate.x, plate.y]));
+        const seam = () => String(plates[1].colors.v);
         const restEyeRows = JSON.stringify(eye.rows);
-        const restOslRows = JSON.stringify(osl.rows);
+        const restPlates = at();
+        const restSeam = seam();
         const restSig = signature(face);
 
-        // Music: eye glow and cheek OSL brighten on the up-beat, then snap back on pause.
+        // Music: eyes and seams brighten and the lower plates lift on the up-beat, then snap back on pause.
         pill.playing = true;
         tryVerify(() => face.bobbing && face.bobPx === 1, 1400);
         verify(JSON.stringify(eye.rows) !== restEyeRows, "music up-beat brightens eye glow");
-        verify(JSON.stringify(osl.rows) !== restOslRows, "music up-beat brightens cheek OSL glow");
+        verify(seam() !== restSeam, "music up-beat lights the seams");
+        verify(at() !== restPlates, "music up-beat lifts the lower plates");
         pill.playing = false;
         compare(signature(face), restSig);
 
-        // Notification startle: eyes flare white-green and a 1 px green scan line crosses the face.
+        // Notification startle: eyes flash white-green and the plates flare 1 px.
         pill.notifyArrived();
         compare(face.startled, true);
         verify(eye.rows.join("").includes("W"), "startle flares eyes white-green");
-        verify(scan.visible && scan.height === 1, "startle shows 1 px green scan line across face");
+        compare(at(), JSON.stringify([[1, 3], [1, 8], [0, 12], [0, 16], [0, 20]]), "startle flares the plates");
         tryCompare(face, "reaction", "", 1500);
         tryCompare(face, "shownY", 0, 400);
         compare(signature(face), restSig);
 
-        // Jump: eyes go full bright and green glow appears under the jaw while airborne, then settle back.
-        verify(!jumpGlow.visible);
+        // Jump: eyes go full bright and the seams run at full power while airborne, then settle back.
         pill.islandOpened();
         compare(face.reaction, "jump");
-        verify(jumpGlow.visible && jumpGlow.y === 20, "jump shows green glow under the jaw while airborne");
+        compare(seam(), String(art.gauss.G), "jump lights the seams at full power");
         verify(eye.rows.join("").includes("W"), "jump drives eyes full bright");
         tryCompare(face, "reaction", "", 1000);
-        verify(!jumpGlow.visible);
+        compare(seam(), restSeam);
         compare(signature(face), restSig);
 
-        // Waiting: eyes pulse bright straight at you.
+        // Waiting: eyes wide and bright, straight at you.
         pill.waiting = true;
-        verify(JSON.stringify(eye.rows) !== restEyeRows && eye.rows[0].includes("C"), "waiting pulses eyes bright");
+        verify(JSON.stringify(eye.rows) !== restEyeRows && eye.rows.join("").includes("CC"), "waiting holds eyes bright");
         pill.waiting = false;
         compare(signature(face), restSig);
     }

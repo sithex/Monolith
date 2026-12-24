@@ -240,40 +240,41 @@ TestCase {
         compare(picture(f), rest, "nail slash settles to exact rest picture");
     }
 
-    function test_necronwarriorhooded_skull_and_flayer() {
+    function test_necronwarriorhooded_headdress_and_scan() {
         const f = createTemporaryObject(factory, suite, { character: "necronwarriorhooded" }), a = f.art;
         compare(f.preferredSize, 26);
-        const head = findChild(a, "warriorHead");
-        const skull = findChild(a, "warriorSkull");
-        const eye = findChild(a, "companionEye0");
-        const osl = findChild(a, "warriorOsl");
-        const habitGun = findChild(a, "warriorGauss");
-        verify(head.height >= 18, "head-dominant skull fills >=70% height of 26 px slot");
-        verify(!findChild(a, "warriorGaussRest"), "no gun at rest");
-        verify(!habitGun.visible, "gauss flayer hidden at rest");
+        const mask = findChild(a, "hoodedMask"), jaw = findChild(a, "hoodedJaw"), crest = findChild(a, "hoodedCrest");
+        const eye = findChild(a, "companionEye0"), eye1 = findChild(a, "companionEye1");
+        const plates = [0, 1, 2, 3, 4].map(level => findChild(a, "hoodedPlateLeft" + level));
+        const line = findChild(a, "hoodedScanLine"), glow = findChild(a, "hoodedAfterglow");
+        verify(!line.visible && !glow.visible, "no scan at rest");
         const poses = new Set();
         for (const p of [[0, 0], [-900, 0], [900, 0], [0, -900], [0, 900]]) {
             point(f, p[0], p[1]);
             poses.add(picture(f));
-            if (p[0] < 0) compare(head.x, -1, "Necron Warrior (Hooded) turns head 1 px left");
-            else if (p[0] > 0) compare(head.x, 1, "Necron Warrior (Hooded) turns head 1 px right");
-            else compare(head.x, 0, "Necron Warrior (Hooded) head centered");
+            compare(mask.x, Math.sign(p[0]), "the mask turns 1 px inside the hood");
+            compare(mask.y, Math.sign(p[1]), "and tilts 1 px");
+            compare(crest.x, 6, "the headdress stays put");
         }
         compare(poses.size, 5, "Necron Warrior (Hooded) center and L/R/U/D poses all differ");
         point(f, 0, 0);
         const rest = picture(f);
-        compare(skull.rows.length, 20);
-        compare(skull.rows[0].indexOf("O"), 8, "flat-topped carapace crest at top");
-        compare(skull.rows[0].lastIndexOf("O"), 17);
-        verify(skull.rows[16].indexOf("O") < skull.rows[9].indexOf("O"), "nemes hood plates flare outward at bottom");
-        compare(skull.rows[18].slice(10, 16), "OMSSMO", "narrow chin inside hood");
-        verify(findChild(a, "warriorBrow").rows[0].includes("SD"), "angry angled brow overhang");
+        compare(crest.y, 0);
+        compare(crest.rows[0], ".OOOOOOOOOOOO.", "flat-topped crest at the top of the slot");
+        for (let level = 1; level < 5; level++) verify(plates[level].x <= plates[level - 1].x, "plates widen downward");
+        compare(plates[4].x, 0);
+        compare(plates[4].y + plates[4].height, 26, "the headdress reaches the bottom, past the jaw");
+        compare(jaw.rows[0], "HxHxxHxH", "vertical mouth slits");
+        verify(jaw.rows[8].trim().replace(/\./g, "").length < jaw.rows[0].length, "the jaw tapers to a narrow chin");
+        // The brow is solid over the socket and comes down to the nose.
+        compare(a.mask[1].indexOf("."), -1);
+        verify(a.mask[2].indexOf("H") < a.mask[3].indexOf("W"), "sockets angle toward the nose");
         verify(eye.rows.length >= 2 && eye.rows[0].length >= 3, "eyes at least 3x2");
+        compare(eye1.x, 26 - eye.x - eye.width, "eyes mirror each other");
 
         // Blink: glow narrows to a 1 px slit.
         f.blink = 0.08;
         compare(eye.rows.length, 1, "blink narrows eye glow to a thin slit");
-        verify(!osl.visible, "blink dims cheek OSL glow");
         f.blink = 1;
 
         // Hover: eyes flare and fill the sockets (`hoverMark`).
@@ -283,27 +284,35 @@ TestCase {
         f.happy = false;
         compare(picture(f), rest, "unhover restores exact rest picture");
 
-        // Doze (stasis): glow dims to a low ember at the bottom of each socket.
+        // Doze (stasis): an ember at the bottom of each socket, the mask in shadow.
+        const lit = findChild(a, "hoodedMask0").colors.H;
         f.sleepy = true;
-        compare(eye.y, 11, "stasis ember sits at bottom of socket");
-        compare(JSON.stringify(eye.rows), JSON.stringify(["ee"]), "stasis ember eye glow");
-        verify(!osl.visible, "stasis turns off cheek OSL glow");
+        compare(eye.y, 12, "stasis ember sits at bottom of socket");
+        compare(JSON.stringify(eye.rows), JSON.stringify([".ee."]), "stasis ember eye glow");
+        verify(findChild(a, "hoodedMask0").colors.H !== lit, "stasis shadows the mask");
         f.sleepy = false;
         compare(picture(f), rest, "waking from stasis restores exact rest picture");
 
-        // Idle habit: raises gauss flayer toward gaze side, charges, fires beam, mirrors cleanly.
-        verify(!habitGun.visible);
-        a.habitDirection = 1;
-        a.habitFrame = 2;
-        verify(habitGun.visible, "habit raises gauss flayer");
-        compare(habitGun.x, 12);
-        a.habitFrame = 3;
-        const rightRows = habitGun.rows;
-        a.habitDirection = -1;
-        compare(habitGun.x, 0);
-        compare(JSON.stringify(habitGun.rows), JSON.stringify(rightRows.map(r => r.split("").reverse().join(""))));
+        // Idle habit: a scan plane crosses the whole slot toward the pointer, glowing metal behind it.
+        const sweeps = {};
+        for (const direction of [1, -1]) {
+            a.habitDirection = direction;
+            sweeps[direction] = [];
+            for (let frame = 1; frame <= a.habitFrames; frame++) {
+                a.habitFrame = frame;
+                verify(line.visible && glow.visible);
+                compare(line.width, 1);
+                compare(line.height, 26, "the plane is as tall as the slot");
+                verify(direction > 0 ? glow.x + glow.width === line.x : glow.x === line.x + 1, "the glow trails the plane");
+                checkBounds(f, "scan " + direction + "/" + frame);
+                sweeps[direction].push(line.x);
+            }
+        }
+        compare(sweeps[1][7], 25);
+        for (let i = 1; i < 8; i++) verify(sweeps[1][i] > sweeps[1][i - 1], "always toward the pointer");
+        compare(JSON.stringify(sweeps[-1]), JSON.stringify(sweeps[1].map(x => 25 - x)), "mirrored to the left");
         a.resetHabit();
-        compare(picture(f), rest, "gauss flayer habit settles to exact rest picture");
+        compare(picture(f), rest, "the scan settles to exact rest picture");
     }
 
     function test_mushroom_reference_bob() {

@@ -54,6 +54,27 @@ TestCase {
         }
     }
 
+    function test_freeze_lands_eyes_and_lids_caught_mid_move() {
+        const c = lively("isaac");
+        wait(300);
+        c.notch.working = false;
+        c.face.sleepy = true;
+        tryVerify(function() { return c.face.lid === c.face.lidTarget; }, 2000);
+        // Waking opens the lids while the eyes swing across to the pointer.
+        c.notch.pointerX = c.centre.x - 300; c.notch.pointerY = c.centre.y - 200; c.notch.pointerAt = Date.now() + 5;
+        verify(c.face.shownX !== c.face.targetX, "the eyes are gliding");
+        verify(c.face.lid !== c.face.lidTarget, "the lids are opening");
+        c.notch.companionFrozen = true;
+        compare(c.face.shownX, c.face.targetX);
+        compare(c.face.shownY, c.face.targetY);
+        compare(c.face.lid, c.face.lidTarget);
+        const seen = [];
+        c.face.shownXChanged.connect(() => seen.push("x")); c.face.shownYChanged.connect(() => seen.push("y"));
+        c.face.lidChanged.connect(() => seen.push("lid"));
+        wait(700);
+        compare(seen.join(), "", "nothing moves once frozen");
+    }
+
     function test_freeze_holds_every_frame_and_pointer_is_ignored() {
         const c = lively("isaac");
         const art = c.face.art;

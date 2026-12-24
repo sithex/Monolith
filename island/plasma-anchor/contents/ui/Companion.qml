@@ -98,9 +98,16 @@ Item {
     // parked is the common state, so this is where steady redraws would cost the most.
     property bool settled: false
     // How open the eyes are when not blinking: heavy-lidded while dozing.
-    property real lid: sleepy ? .42 : waiting && reactive ? 1.15 : 1
-    // Eases only where the pointer is; other notches change once, in a single frame.
-    Behavior on lid { enabled: face.motion && face.attended && !face.frozen; NumberAnimation { duration: 600; easing.type: Easing.InOutSine } }
+    readonly property real lidTarget: sleepy ? .42 : waiting && reactive ? 1.15 : 1
+    property real lid: 1
+    onLidTargetChanged: lid = lidTarget
+    // Eases only where the pointer is; other notches change once, in a single frame. An ease
+    // under way when that stops being true (a freeze, the pointer leaving) ends at once.
+    Behavior on lid {
+        enabled: face.motion && face.attended && !face.frozen
+        onEnabledChanged: if (!enabled) face.lid = face.lidTarget
+        NumberAnimation { duration: 600; easing.type: Easing.InOutSine }
+    }
     property bool thinking: false
     property real glance: 0         // a side look now and then while nothing moves
     // After each idle blink: for characters with a habit of their own (tears, a twitch).
@@ -186,13 +193,16 @@ Item {
     }
     onReactiveChanged: if (!reactive) stopReaction()
     // Freeze: stop every timer and animation and leave the face as it is (a blink in progress
-    // is closed out to open eyes, a side glance ends). Thaw: pick the pointer up again; the
-    // doze and settle clocks start over, nothing else resets.
+    // is closed out to open eyes, a side glance ends, gliding eyes land). Thaw: pick the pointer
+    // up again; the doze and settle clocks start over, nothing else resets.
     onFrozenChanged: {
         if (frozen) {
             stopReaction();
             wake.stop(); blinkOnce.stop(); blink = 1;
             unglance.stop(); glance = 0;
+            // Turning `glide` off first makes these writes end a glide instead of starting one.
+            glide = false;
+            shownX = targetX; shownY = targetY;
             ponder.stop(); settle.stop(); blinker.stop();
         } else if (attended) {
             settle.restart();

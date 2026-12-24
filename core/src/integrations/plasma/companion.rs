@@ -300,10 +300,16 @@ async fn relay_event_soon(
             .duration_since(UNIX_EPOCH)
             .unwrap_or_default()
             .as_secs_f64();
-        let plan = agenda.as_mut().and_then(|feed| {
-            let current = feed.borrow_and_update();
-            current.as_ref().map(|c| soon.plan(&c.agenda, now_s))
-        });
+        let current = agenda
+            .as_mut()
+            .and_then(|feed| feed.borrow_and_update().clone());
+        // Checked after reading the agenda: `select!` may report an edit made after the calendar
+        // was turned off before it reports the turning off.
+        if calendar.has_changed().unwrap_or(false) {
+            agenda = calendar.borrow_and_update().clone();
+            continue;
+        }
+        let plan = current.map(|c| soon.plan(&c.agenda, now_s));
         if plan.is_some_and(|p| p.due) && !state.borrow().dnd {
             Reaction::EventSoon.emit(&connection).await;
         }

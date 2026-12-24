@@ -124,7 +124,7 @@ TestCase {
     }
 
     // The characters with acts of their own. Named here so one can't lose them unnoticed.
-    readonly property var actors: ["blob", "frog", "drizzle"]
+    readonly property var actors: ["blob", "frog", "drizzle", "isaac", "sonichu", "necronwarrior", "necronwarriorhooded"]
 
     function test_characters_without_acts_carry_on() {
         const s = setup("frog");

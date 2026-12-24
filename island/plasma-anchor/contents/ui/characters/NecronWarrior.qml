@@ -17,6 +17,7 @@ import QtQuick
 // flayed layer by layer into motes his eyes absorb.
 HabitCharacter {
     id: art
+    readonly property bool actsEvents: true
 
     gazeScale: 1
     habitFrames: 8

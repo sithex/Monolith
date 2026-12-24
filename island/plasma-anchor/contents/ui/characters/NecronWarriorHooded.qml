@@ -18,6 +18,7 @@ import QtQuick
 // glyphs run down the plates; drop = the jaw falls open and draws the file in as a stream.
 HabitCharacter {
     id: art
+    readonly property bool actsEvents: true
 
     gazeScale: 1
     habitFrames: 8

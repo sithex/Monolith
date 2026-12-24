@@ -16,6 +16,7 @@ pub mod jobs;
 pub mod media;
 pub mod mixer;
 pub mod notifications;
+pub mod palette_usage;
 pub mod plasma;
 pub mod power;
 pub mod private_file;

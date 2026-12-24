@@ -9,7 +9,7 @@ roll back to a prior backup, and run the test suites. All commands use standard 
 
 - **User data directories (never moved, deleted, or overwritten):**
   - `~/.config/monolith/` (`settings.json`, `layout.json`, `appearance.json`)
-  - `~/.local/state/monolith/` (`status.json`, `shelf.json`, `scratchpad.json`, `lyrics-cache`, `monolith.log`)
+  - `~/.local/state/monolith/` (`status.json`, `shelf.json`, `scratchpad.json`, `palette-usage.json`, `lyrics-cache`, `monolith.log`)
   Settings preserve unknown keys across upgrades and rollbacks.
 - **Updated targets:**
   - `~/.config/autostart/hermes-island.desktop` (and `systemctl --user daemon-reload` for `app-hermes\x2disland@autostart.service`)

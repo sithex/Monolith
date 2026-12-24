@@ -149,6 +149,16 @@ Item {
     property bool ready: false
     property int stateRev: 0
 
+    // What a page should show when it opens next: { view, ... }. That page takes it once.
+    property var landing: null
+    function takeLanding(view) {
+        if (!landing || landing.view !== view)
+            return null;
+        const target = landing;
+        landing = null;
+        return target;
+    }
+
     property var pending: ({})
 
     function call(command, args, cb) {

@@ -14,6 +14,7 @@ use crate::{
         jobs::TransfersService,
         mixer::MixerService,
         notifications::{hub::Hub, NotificationInput, NotificationSource, Urgency},
+        palette_usage::PaletteUsage,
         power::PowerService,
         pulse::Pulse,
         scratchpad::ScratchpadService,
@@ -68,6 +69,8 @@ pub struct AppServices {
     pub files_done: Pulse,
     /// The running calendar's agenda; `None` while the calendar is off.
     agenda: watch::Sender<Option<AgendaFeed>>,
+    /// What the command palette offers before anything is typed.
+    pub palette_usage: Arc<PaletteUsage>,
     slots: Mutex<Slots>,
     /// Modules the side buttons need (`side_button_needs`) and the settings last configured,
     /// so a layout change can re-run `configure`.
@@ -396,6 +399,7 @@ impl AppServices {
         let shelf = ShelfStore::new(data, opener.clone());
         let autoclicker = Autoclicker::new(data, test_instance);
         let files_done = Pulse::default();
+        let palette_usage = Arc::new(PaletteUsage::new(data));
         let transfers = TransfersService::start(
             super::system_services::session_bus_address(
                 test_instance,
@@ -426,6 +430,7 @@ impl AppServices {
             timer_done: Pulse::default(),
             files_done,
             agenda: watch::channel(None).0,
+            palette_usage,
             power,
             slots: Mutex::new(Slots::default()),
             side_needs: Mutex::new(Vec::new()),

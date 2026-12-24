@@ -322,17 +322,6 @@ HabitCharacter {
         }
     }
 
-    // Stacks [rows, x, y] layers into one slot-sized picture; "." lets the lower layer through.
-    function compose(layers) {
-        const grid = Array.from({ length: slotSize }, () => Array(slotSize).fill("."));
-        for (const [rows, x, y] of layers)
-            rows.forEach((row, j) => {
-                for (let i = 0; i < row.length; i++)
-                    if (row[i] !== "." && grid[y + j] && grid[y + j][x + i]) grid[y + j][x + i] = row[i];
-            });
-        return grid.map(row => row.join(""));
-    }
-
     // A whole-slot layer whose pixels come from ink(dx, dy), measured from the eye's centre.
     function painted(ink, cy = 8.5) {
         return [Array.from({ length: 26 }, (_, y) => Array.from({ length: 26 }, (_, x) => ink(x - 12.5, y - cy)).join("")), 0, 0];

@@ -1251,7 +1251,11 @@ pub fn companion_notch_slot(character: crate::core::contract::settings::Companio
         | CompanionCharacter::Companioncube
         | CompanionCharacter::Nurgling
         | CompanionCharacter::Hollowknight
+        | CompanionCharacter::Necronwarrior
         | CompanionCharacter::Necronwarriorhooded
+        | CompanionCharacter::Necronoverlord
+        | CompanionCharacter::Canoptekscarab
+        | CompanionCharacter::Sonichu
         | CompanionCharacter::Drizzle => 26.0,
         _ => 20.0,
     }

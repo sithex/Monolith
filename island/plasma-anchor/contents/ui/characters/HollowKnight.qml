@@ -281,16 +281,6 @@ HabitCharacter {
             : poses[art.habitFrame]
     }
 
-    // Stacks [rows, x, y] layers into one slot-sized picture; "." lets the lower layer through.
-    function compose(layers) {
-        const grid = Array.from({ length: slotSize }, () => Array(slotSize).fill("."));
-        for (const [rows, x, y] of layers)
-            rows.forEach((row, j) => {
-                for (let i = 0; i < row.length; i++)
-                    if (row[i] !== "." && grid[y + j] && grid[y + j][x + i]) grid[y + j][x + i] = row[i];
-            });
-        return grid.map(row => row.join(""));
-    }
     function inked(rows, map) { return rows.map(row => Array.from(row, c => map[c] ?? c).join("")); }
     // Single pixels of one ink, as layers.
     function dots(ink, points) { return points.map(([x, y]) => [[ink], x, y]); }

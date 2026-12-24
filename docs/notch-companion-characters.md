@@ -116,6 +116,7 @@ at 16–20 px) are drawn as **crisp pixel sprites** instead:
   carries on as it was. Add a new one to `actors` in `tst_companion_events.qml`. An act
   wins over hover, waiting and music looks, uses no timers, starts readable on frame 1 and
   returns to rest by itself. `tst_companion_events.qml` checks all of this per character.
+  `HabitCharacter.compose(layers)` stacks sprite rows into one picture for an act to draw.
 - `face.quarter(v)`: snap to quarter pixels.
 - `face.bodyColor` / `face.eyeColor` follow the notch scheme. A character with fixed
   colours (Isaac's skin) may ignore them.

@@ -245,17 +245,6 @@ HabitCharacter {
             : art.habitFrame % 2 ? ["w.w", ".EF"] : [".w.", "FEw"]
     }
 
-    // Stacks [rows, x, y] layers into one slot-sized picture; "." lets the lower layer through.
-    function compose(layers) {
-        const grid = Array.from({ length: slotSize }, () => Array(slotSize).fill("."));
-        for (const [rows, x, y] of layers)
-            rows.forEach((row, j) => {
-                for (let i = 0; i < row.length; i++)
-                    if (row[i] !== "." && grid[y + j] && grid[y + j][x + i]) grid[y + j][x + i] = row[i];
-            });
-        return grid.map(row => row.join(""));
-    }
-
     // Both eyes on a head moved by (x, y): "squint", "shut", "wide", or a gaze per eye.
     function eyes(x, y, left, right = left) {
         const eye = (at, look) => {

@@ -122,17 +122,6 @@ HabitCharacter {
         }
     }
 
-    // Lays sprites [rows, x, y] over one another on the slot's pixel grid: "." shows what is
-    // underneath, and whatever falls outside the slot is cut off.
-    function compose(layers) {
-        const grid = Array.from({ length: slotSize }, () => Array(slotSize).fill("."));
-        for (const [rows, x, y] of layers)
-            rows.forEach((row, j) => {
-                for (let i = 0; i < row.length; i++)
-                    if (row[i] !== "." && grid[y + j] && grid[y + j][x + i]) grid[y + j][x + i] = row[i];
-            });
-        return grid.map(row => row.join(""));
-    }
     function pale(rows) { return rows.map(r => r.replace(/G/g, "1").replace(/g/g, "2").replace(/L/g, "3")); }
 
     // The frog with its feet on row `floor`. `tall` stretches it up on its legs, or squats it

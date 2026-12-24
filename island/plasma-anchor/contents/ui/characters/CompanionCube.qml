@@ -348,17 +348,6 @@ HabitCharacter {
         "1": "#ffffff", "2": "#c3c8d4", "3": "#5d73a3"
     })
 
-    // Stacks [rows, x, y] layers into one slot-sized picture; "." lets the lower layer through.
-    function compose(layers) {
-        const grid = Array.from({ length: slotSize }, () => Array(slotSize).fill("."));
-        for (const [rows, x, y] of layers)
-            rows.forEach((row, j) => {
-                for (let i = 0; i < row.length; i++)
-                    if (row[i] !== "." && grid[y + j] && grid[y + j][x + i]) grid[y + j][x + i] = row[i];
-            });
-        return grid.map(row => row.join(""));
-    }
-
     readonly property var heartRows: [".KK.KK.", "KLKKKKR", "KKKKKKR", ".KKKRR.", "..KRR..", "...R..."]
     readonly property var litHeartRows: ["..MM.MM..", ".MNMMMMK.", "MNNMMMMMK", "MNMMMMMMK", ".MMMMMKK.", "..MMMKK..", "...MKK...", "....K...."]
     readonly property var restRows: compose([[shellRows, 0, 0], [heartRows, 9, 12]])
